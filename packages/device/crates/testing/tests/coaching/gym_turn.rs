@@ -121,10 +121,16 @@ fn a_question_to_the_gyms_coach_is_answered_over_its_real_store_and_found_again_
         TurnNext::Over(TurnOver::Gone)
     ));
 
+    // What a turn writes is on its way by itself, though the gym had nothing left to do.
     process.types("Big task?");
+    while process.0.step(Lane::Gym).more() == [Lane::Gym] {}
     let turn = process.ask().unwrap();
     assert_eq!(turn.conversation(), None);
-    assert_eq!(turn.step().changed(), [Lane::Gym]);
+    let opened = turn.step();
+    assert_eq!(
+        (opened.changed(), opened.more()),
+        (&[Lane::Gym][..], &[Lane::Gym][..])
+    );
     assert_eq!(turn.conversation(), Some(process.newest_conversation()));
     let first = sent(&turn);
     assert!(String::from_utf8_lossy(first.body()).contains("Big task?"));

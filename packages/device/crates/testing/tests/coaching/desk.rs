@@ -4,6 +4,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use device_account::ai_answers::AiFeature;
+use device_account::phone_file::PhoneFile;
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassNumber, PassSeat};
 use device_ai::refusals::PassRefusal;
@@ -17,6 +18,8 @@ use device_coach::end::TurnOver;
 use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
 use sync_core::id::AccountId;
+use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
+use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::instance::presence::Presence;
 
 use crate::kept::KeptProduct;
@@ -207,6 +210,29 @@ fn an_app_that_starts_again_with_the_same_account_leaves_the_turn_alone() {
 }
 
 #[test]
+fn a_sign_out_that_was_answered_before_a_kill_ends_the_turn_that_the_next_process_took_up() {
+    let folder = Folder::new("answered_sign_out");
+    Process::new(&folder).sending();
+
+    let place = DataPlace::new(&folder.0, &folder.0);
+    let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+    let answered = AnsweredSignOut::new(john(), SignOutAnswer::Keep, vec![]);
+    phone.keep_answered_sign_out(&answered).unwrap();
+    drop(phone);
+
+    let process = Process::new(&folder);
+    let turn = process.take_up().unwrap();
+    go_on(&turn);
+    process.device.resume_account(&[john()]);
+
+    assert!(matches!(
+        turn.next().0,
+        TurnNext::Over(TurnOver::Recorded(_))
+    ));
+    assert_eq!(process.product.held().told(), r#"interrupted """#);
+}
+
+#[test]
 fn a_question_goes_back_to_its_field_only_while_the_phone_has_no_network() {
     for (name, comes_back) in [("no_network", false), ("network_back", true)] {
         let folder = Folder::new(name);
@@ -235,6 +261,7 @@ fn an_answer_is_read_on_after_stop_and_its_abilities_stay_undone() {
     let (turn, sent) = process.sending();
 
     turn.stop();
+    turn.wake();
     hear_reply(&turn, Script::TwoRounds.reply(&process.life, &sent), || {});
     run(&turn, &process.life);
 

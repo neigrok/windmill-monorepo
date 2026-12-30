@@ -285,7 +285,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 whileOpen(opened(draft.step.roadmap))?.let { opened ->
                     if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
-                    val step = DraftedStep(draft, pages)
+                    val step = DraftedStep(draft.step, pages)
                     StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closePlace, snackbar)
                 }
             }
@@ -390,7 +390,7 @@ private fun readings(
 
                 val form = pages.at(id)?.step
                 val last = reading.last
-                if (form != null && last != null) roadmap.work.setAside(form.step, last)
+                if (form != null && last != null) roadmap.work.setAside(form.withLine, last)
                 pages.forget(id)
             }
 
