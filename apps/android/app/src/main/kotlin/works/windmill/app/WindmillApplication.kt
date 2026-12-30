@@ -7,11 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
+import works.windmill.app.account.OfferTurn
 import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
@@ -32,6 +34,7 @@ import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
+import works.windmill.app.talk.JournalTalk
 import works.windmill.app.talk.TalkKeeper
 import works.windmill.app.talk.TalkLine
 import works.windmill.coach.field.TakenPhotos
@@ -110,7 +113,7 @@ open class WindmillApplication(
     val talk: TalkKeeper? = microphone()?.let {
         val line = TalkLine(network, live, aiPasses, doors, vault)
         val own = scope + Dispatchers.Default.limitedParallelism(1)
-        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { driver.showAgain(LaneName.JOURNAL) }, events::tellOfTalk, own)
+        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { withContext(Dispatchers.Main) { journal.readAgain() } }, events::tellOfTalk, own)
     }
 
     // Google's own sheet, over the one activity.
@@ -137,6 +140,7 @@ open class WindmillApplication(
         apple,
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
+    val journalTalk = talk?.let { JournalTalk(it, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope) }
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
     val deletion = DeletionKeeper(phone, account, events::tell)
@@ -168,7 +172,7 @@ open class WindmillApplication(
                     watch.start()
                 },
                 onBehind = {
-                    talk?.hear(TalkHeard.LeftFront)
+                    journalTalk?.leaveFront()
                     watch.stop()
                     life.goBehind()
                 },
@@ -208,7 +212,7 @@ open class WindmillApplication(
     }
 
     // Whoever closes this offer is not made it again.
-    fun keepPages() = signIn.offer(SignInOffer.KeepPages, onDeclined = journal::declineKeep)
+    fun keepPages() = signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) journal.declineKeep() }
 
     // Whoever is signed in keeps it already.
     private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
@@ -242,7 +246,7 @@ open class WindmillApplication(
             isSignedIn = person?.isPaused == false,
             signIn.isOffline,
             signIn.coversPage,
-            onSignIn = { signIn.offer(offer, onStrayed = { roadmap.roadmap?.work?.endSharing() }) },
+            onSignIn = { signIn.offer(offer) { if (it == OfferTurn.Strayed) roadmap.roadmap?.work?.endSharing() } },
         )
     }
 
@@ -271,7 +275,10 @@ open class WindmillApplication(
 
     private suspend fun readAgain(lane: LaneName) {
         when (lane) {
-            LaneName.JOURNAL -> journal.readAgain()
+            LaneName.JOURNAL -> {
+                journal.readAgain()
+                if (journal.open != null) talk?.hear(TalkHeard.RoomOpened)
+            }
             LaneName.GYM -> gym.readAgain()
             LaneName.ROADMAP -> {
                 roadmap.readAgain()

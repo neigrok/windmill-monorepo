@@ -121,17 +121,20 @@ class JournalKeeper(
 
     // A person has come to the journal, or asks for it once more.
     fun look() {
-        scope.launch {
-            val today = store.today()
-            isShut = !read() && open == null
-            val tonight = moment?.tonight(today) ?: return@launch
+        scope.launch { comeToToday() }
+    }
 
-            val open = open
-            if (open == null) {
-                this@JournalKeeper.open = Open(tonight)
-            } else {
-                open.writing.arrived(DayPage(today, tonight.page.words))
-            }
+    // Today's page stands to be written on once it returns, unless another is still being written.
+    suspend fun comeToToday() {
+        val today = store.today()
+        isShut = !read() && open == null
+        val tonight = moment?.tonight(today) ?: return
+
+        val open = open
+        if (open == null) {
+            this.open = Open(tonight)
+        } else {
+            open.writing.arrived(DayPage(today, tonight.page.words))
         }
     }
 

@@ -50,6 +50,7 @@ class MainActivity : ComponentActivity() {
                         app.aiAnswers,
                         asksToWrite = way == Way.WriteTonight,
                         onAsked = { way = null },
+                        app.journalTalk,
                         menu,
                     )
                 },
