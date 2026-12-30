@@ -156,6 +156,7 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     }
 
     private fun accountRests() {
+        if (account.person != null) gym.followSignIn()
         gymCoach.letGoOfOthers()
         aiAnswers.readAgain()
         aiPasses.settle()

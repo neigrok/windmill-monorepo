@@ -104,13 +104,16 @@ class WindmillApplicationTest {
     }
 
     // The gym's room takes nothing until it opens for Coach, so this asks what its field asks.
-    private fun ComposeUiTest.ask(question: String? = null) {
+    private fun ComposeUiTest.openField() {
         app.scope.launch {
             app.gym.readOnce()
             coach.work.question(null).keepAsTyped()
         }
         waitUntilSo { app.gym.gym?.coach?.work?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+    }
 
+    private fun ComposeUiTest.ask(question: String? = null) {
+        openField()
         if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
         coach.work.send(null, checkNotNull(coach.calls.onSend))
     }
@@ -144,11 +147,12 @@ class WindmillApplicationTest {
         phone.close()
     }
 
-    // This service never sends the log of an account.
+    // This service never sends the log of an account. The field is opened signed out, as whoever comes to Coach first opens it.
     @Test
     fun `a question before the log has arrived stays in its field with the reason, and whoever comes next does not read it`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
-        waitUntilSo { app.remembered.firstPage != null }
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+        openField()
         signIn()
 
         ask("Big task")

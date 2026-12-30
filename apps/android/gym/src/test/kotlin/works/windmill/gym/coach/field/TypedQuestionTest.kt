@@ -173,6 +173,36 @@ class TypedQuestionTest {
         assertEquals("Big goal", question.words.text.toString())
     }
 
+    // The gym's file takes nothing under the phone's name once it is an account's.
+    @Test
+    fun `whoever signs in goes on typing in the field that they opened before, and what was not kept yet stays there`() = runTest {
+        var opened: FieldFake? = field
+        val question = TypedQuestion(backgroundScope) { opened }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        type(question, "Big goal")
+
+        val theirs = FieldFake().apply { text = "Small goal" }
+        field.writes = false
+        opened = theirs
+        question.followSignIn()
+        assertEquals("Small goal", question.words.text)
+        type(question, "Small goals")
+        assertEquals(listOf("Big goal") to listOf("Small goals"), field.writings to theirs.writings)
+
+        val later = FieldFake().apply { text = "Small goals" }
+        theirs.writes = false
+        type(question, "Small goals?")
+        opened = later
+        question.followSignIn()
+        assertEquals("Small goals?" to null, question.words.text to question.fault)
+        assertEquals(listOf("Small goals?"), later.writings)
+
+        opened = null
+        question.followSignIn()
+        assertEquals(TypedQuestion.Stands.Unread, question.stands)
+    }
+
     @Test
     fun `a field that could not be read keeps nothing over what is there, and is read again`() = runTest {
         field.text = "Big goal"

@@ -47,6 +47,9 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     // For a drawing: none until somebody has begun it.
     fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
 
+    // Whoever typed them signed out goes on with them as they sign in.
+    fun followSignIn() = questions.values.forEach { scope.launch { it.followSignIn() } }
+
     // Whoever typed them has left. What was kept of them stays with that person's gym, and is read again only there.
     fun forgetQuestions() = questions.clear()
 

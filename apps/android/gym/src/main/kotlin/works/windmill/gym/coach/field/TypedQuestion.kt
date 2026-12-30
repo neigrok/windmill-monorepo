@@ -173,6 +173,29 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         if (isVacant) show(opened)
     }
 
+    // Somebody has signed in. What was typed before is theirs now, and what was opened for the phone alone takes no more of
+    // it. Words that are not kept yet stay, and are kept there.
+    suspend fun followSignIn() {
+        open().join()
+
+        turns.withLock {
+            if (stands != Stands.Here) return@withLock
+
+            val opened = ask()
+            when {
+                opened == null -> if (isKept) stands = Stands.Unread
+                isKept -> show(opened)
+                else -> {
+                    field = opened
+                    kept = Kept(opened.text, opened.picture?.id)
+                    write()
+                }
+            }
+        }
+    }
+
+    private val isKept get() = words.text.toString() == kept.text && photo.asked?.id == kept.photo
+
     private val isVacant get() = stands == Stands.Here && isEmpty && kept.text.isEmpty() && kept.photo == null
 
     private fun keep() {
@@ -185,15 +208,14 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         val field = field ?: return false
         val text = words.text.toString()
         val asked = photo.asked
-        val isThere = text == kept.text && asked?.id == kept.photo
 
-        val isKept = isThere || field.keep(text, asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it })
-        if (isKept) {
+        val isWritten = isKept || field.keep(text, asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it })
+        if (isWritten) {
             kept = Kept(text, asked?.id)
             if (fault == QuestionFault.NotKept) fault = null
         } else {
             fault = QuestionFault.NotKept
         }
-        return isKept
+        return isWritten
     }
 }

@@ -1032,8 +1032,10 @@ review has Apply under all the changes. A removal is asked about there too.
 
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
-conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
-What the network and an account give stands in `CoachCalls`.
+conversation. Whoever signs in goes on typing where they were (`GymKeeper.followSignIn`): a field that was opened signed out
+is read again as theirs, for the gym's file takes nothing more under the phone's name. Whoever signs out takes it along
+(`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
+`CoachCalls`.
 
 **From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
 asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
