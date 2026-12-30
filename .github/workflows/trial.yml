@@ -1,0 +1,32 @@
+# Mistakes planted where a quote is found in its page, and in the echoes of the journal's room.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  mistakes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        part: [quote, echoes, crossing]
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/trial/plant.py ${{ matrix.part }}
