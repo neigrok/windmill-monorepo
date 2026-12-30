@@ -636,10 +636,11 @@ store is touched before the service has said `200` and `phone.db` holds that it 
    nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
 5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.
 
-**The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start, as the app
-comes to the front, as the network returns and when the person asks: `GET /v1/me` with the same session says `200` while
-the account is open, and `401` once it is not or the session ended for another reason. Only then is the request sent
-again.
+**The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
+service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
+the same session says `200` while the account is open, and `401` once it is closed or the session ended for another
+reason. Only after a `401` is the request sent again. A first request that is still on its way as the account is looked
+at may close it afterwards: the phone is then as if signed out elsewhere, and signing in brings the account back.
 
 | What the service says to the request | What the phone knows | What becomes of it |
 |---|---|---|
