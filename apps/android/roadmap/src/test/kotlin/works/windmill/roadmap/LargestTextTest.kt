@@ -1,0 +1,68 @@
+@file:OptIn(ExperimentalTestApi::class)
+
+package works.windmill.roadmap
+
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.AndroidComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performSemanticsAction
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import works.windmill.design.theme.Palette
+import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.assertFieldInSightOverKeyboard
+import works.windmill.pictures.unwholeTexts
+import works.windmill.roadmap.kept.FakeRoadmap
+import works.windmill.roadmap.kept.FakeStep
+import works.windmill.roadmap.kept.RoadmapFake
+import works.windmill.roadmap.kept.RoadmapWork
+
+@RunWith(RobolectricTestRunner::class)
+class LargestTextTest {
+    private fun assertWhole(roadmap: String, cut: List<String>, lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
+        val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(FakeStep("task", "Big task")))))
+
+        val texts = unwholeTexts(lead) {
+            val work = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
+            WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) }
+        }
+
+        assertEquals(emptyList<String>(), texts.broken)
+        assertEquals(cut, texts.cut)
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.act(words: Int) = act(activity!!.getString(words))
+
+    private fun AndroidComposeUiTest<ComponentActivity>.act(words: String) {
+        onNode((hasText(words) or hasContentDescription(words)) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+    }
+
+    @Test
+    fun `the Board breaks no word of a roadmap that a person named`() =
+        assertWhole("Donaudampfschifffahrt lernen", cut = emptyList()) {}
+
+    @Test
+    fun `the kinds break no word`() = assertWhole("Big roadmap", cut = emptyList()) {
+        act("Big roadmap")
+        act(R.string.roadmap_details)
+        act(R.string.kinds)
+    }
+
+    @Test
+    fun `a new roadmap breaks no word`() = assertWhole("Big roadmap", cut = listOf("es: Nueva|hoja de …")) {
+        act("Big roadmap")
+        act(R.string.all_roadmaps_and_more)
+        act(R.string.new_roadmap)
+        assertFieldInSightOverKeyboard(height = 260)
+    }
+}

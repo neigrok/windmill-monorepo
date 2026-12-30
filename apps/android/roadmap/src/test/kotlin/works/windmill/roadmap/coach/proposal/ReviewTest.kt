@@ -34,7 +34,7 @@ import works.windmill.coach.answered
 import works.windmill.coach.question
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
-import works.windmill.pictures.brokenWords
+import works.windmill.pictures.unwholeTexts
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.coach.ChatSubject
@@ -122,9 +122,9 @@ class ReviewTest {
 
         val broken = listOf(waiting, waiting.standing(ProposalStanding.Applied)).flatMap { proposal ->
             val read = Read.Told(FoundProposal.Open(proposal))
-            brokenWords {
+            unwholeTexts {
                 WindmillTheme(Palette.Roadmap) { ReviewPage("p1", read, notRead = "", roadmapTitle = { "Big plan" }, acts, snackbar = {}) }
-            }
+            }.broken
         }
 
         assertEquals(emptyList<String>(), broken)
