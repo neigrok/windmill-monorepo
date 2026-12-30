@@ -325,3 +325,22 @@ impl Kept {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wait_may_be_drawn_as_none_at_all_and_the_next_socket_then_opens_at_once() {
+        let moment = ClockReading::new(5_000, 1_000, "first boot");
+        let mut live = LiveSocket::new();
+
+        live.wait_for_next(&moment, None);
+        assert_eq!(live.looks_at(), Some(1_999));
+        assert!(!live.may_open(&moment));
+
+        live.wait_for_next(&moment, Some([0; LiveSocket::DRAWS]));
+        assert_eq!(live.looks_at(), Some(1_000));
+        assert!(live.may_open(&moment));
+    }
+}

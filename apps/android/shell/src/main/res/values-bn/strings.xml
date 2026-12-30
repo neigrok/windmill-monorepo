@@ -79,6 +79,7 @@
     <string name="golden_hour">সূর্যাস্তের সময় একজন পথিক আঁকাবাঁকা পথ ধরে একটি হাওয়াকলের দিকে হাঁটছেন।</string>
     <string name="google_in_use">Google অ্যাকাউন্ট আগে থেকেই ব্যবহৃত</string>
     <string name="google_in_use_words">এটি অন্য একটি Windmill অ্যাকাউন্ট খোলে, যার নিজস্ব ডেটা আছে। Windmill অ্যাকাউন্ট একসঙ্গে মেশায় না। আগে সেখান থেকে Google সরান।</string>
+    <string name="google_needs_account">Google দিয়ে চালিয়ে যেতে এই ফোনে একটি Google অ্যাকাউন্ট লাগে। ইমেইল ব্যবহার করুন।</string>
     <string name="google_not_finished">Google দিয়ে চালিয়ে যাওয়া যায়নি। আবার চেষ্টা করুন, অথবা ইমেইল ব্যবহার করুন।</string>
     <string name="google_opens_this_account">Google এই একই অ্যাকাউন্ট খুলবে।</string>
     <string name="gym">জিম</string>

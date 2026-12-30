@@ -592,7 +592,7 @@ product's too (`written_plan`).
 - **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
-  cases.
+  cases, each with the folder it is read in, and their folders by name, each with how many of the listed roadmaps are in it.
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
   earlier moment had not. **NewStepLanding**: where a step will stand. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
@@ -632,6 +632,12 @@ product's too (`written_plan`).
   store and not from the gesture, and it refuses to drop one below another that the same gesture makes. Their order is then
   left to their ids. An act that adds several gives each its own place after the last one's, as `AddedSubtasks`
   (`acts/added_subtasks.rs`) does; `ChangeBeside` adds one at a time.
+- **The acts on folders** answer `folders-actions.json`. What a name, a place or an end may be is `product_roadmap::folders`',
+  which the service asks too; **ListDraft** (`acts/list_draft.rs`) is what one of them writes. `DeleteFolder` takes the
+  roadmaps a person was asked about and that are in the folder still, and waits on the phone as `DeleteRoadmap` does.
+  **Two folders of one name are read as one, the eldest.** No reading makes them one: `SettleFolders` does, once the whole
+  list is here. It first files what is in the younger ones, and asked again it ends them, since the one goes at once and the
+  other waits, and one gesture is all held or all sent. `Device::settle_folders` asks it twice.
 - **MadeNote** (`made_note.rs`): the phone's own row of a roadmap it made, or has not finished writing. A transaction of the
   library takes one scope's gesture, and a new roadmap is three scopes' and pasted steps two's, in chunks of 500 records.
   So such an act writes its first part with a note of the rest, and `WriteLeft` writes the next part and shortens the note
@@ -689,7 +695,7 @@ or 33 ms to the new rows. With fifty roadmaps inside, three deep, the first open
 ms to the Board or the Graph: only the open roadmap is read from the views the store keeps, since four of them cannot
 hold fifty more, and each of the others costs half a millisecond. Signed in, what the server received is read beside each
 view and kept by nobody, so a roadmap of 5,000 steps takes some 47 ms after a mark, one of 250 some 3, and a list of
-twenty of them, that large one among them, some 150. A window of 50 rows takes microseconds, and a query a
+twenty of them, that large one among them, some 150, in ten folders or in none. A window of 50 rows takes microseconds, and a query a
 fraction of a millisecond. The ignored tests of `device_roadmap`, `device_testing` and `device_android` tell these times.
 
 ## `device_graph`

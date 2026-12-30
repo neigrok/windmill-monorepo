@@ -6,6 +6,7 @@
     <string name="discards_it">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_them">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_these">%1$s dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
+    <string name="google_needs_account">Melanjutkan dengan Google memerlukan akun Google di perangkat ini. Pakai email saja.</string>
     <string name="join_it_question">Perangkat ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari perangkat ini.</string>
     <string name="join_them_question">Perangkat ini punya %1$s dari sebelum kamu masuk. Akunmu sudah punya %2$s. Tambahkan, atau buang dari perangkat ini.</string>
     <string name="keep_working_here">Lanjut bekerja di perangkat ini</string>

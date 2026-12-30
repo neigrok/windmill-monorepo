@@ -4,7 +4,7 @@ use std::collections::btree_map::Entry;
 use crate::errors::{AskError, LinksError, TextError};
 use crate::records::Link;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct BoundedText(Box<str>);
 
 impl BoundedText {
@@ -57,7 +57,7 @@ impl TreeTitle {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GuideText(BoundedText);
 
 impl GuideText {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.GoogleSignInKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -33,12 +34,14 @@ import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
+import works.windmill.system.CredentialManagerSheet
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
+import works.windmill.system.SheetFault
 import works.windmill.system.StreamingNetwork
 import works.windmill.system.TabFault
 import works.windmill.system.VaultFault
@@ -80,7 +83,13 @@ open class WindmillApplication(
     private val storedCoach = StoredCoach(phone)
     val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
-    val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
+
+    // Google's own sheet, over the one activity.
+    val google: CredentialManagerSheet? = googleClient().ifEmpty { null }?.let { client ->
+        CredentialManagerSheet(this, client) { fault -> failures.send(told(fault)) }
+    }
+    val account =
+        AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
     val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
     private val doors = AccountDoors(network, events::tell)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
@@ -90,10 +99,17 @@ open class WindmillApplication(
     private val apple: AppleWalkKeeper? = tab?.let {
         AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
     }
-    val signIn: SignInKeeper =
-        SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), events::tell, scope), events::tell, scope, apple)
-    // Google's sheet comes with the libraries that show it.
-    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, apple, update::refuseSignIn, events::tell, scope)
+    val signIn: SignInKeeper = SignInKeeper(
+        doors,
+        account,
+        update,
+        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
+        events::tell,
+        scope,
+        apple,
+        google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
+    )
+    val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
@@ -123,6 +139,9 @@ open class WindmillApplication(
 
     // Asked while the app is still being made.
     protected open fun offersApple(): Boolean = BuildConfig.OFFERS_APPLE
+
+    // Empty where nobody is offered to continue with Google.
+    protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp))
@@ -195,6 +214,8 @@ open class WindmillApplication(
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
 
     private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: SheetFault) = Report(call = "auth.google", cause = Cause.Failure(fault.word, code = null))
 
     // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
     private inner class StaysWithTurn : Staying {

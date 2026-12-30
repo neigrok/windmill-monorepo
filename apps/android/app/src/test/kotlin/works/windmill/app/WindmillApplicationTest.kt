@@ -2,6 +2,7 @@ package works.windmill.app
 
 import android.app.Activity
 import android.app.job.JobScheduler
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -25,6 +26,8 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import org.robolectric.shadow.api.Shadow
+import org.robolectric.shadows.ShadowContextImpl
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.ProductCoach
@@ -44,6 +47,7 @@ import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.SignInOffer
+import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -124,7 +128,7 @@ class WindmillApplicationTest {
 
         val phone = Robolectric.buildActivity(MainActivity::class.java, back).setup()
         waitUntilSo { apple.stand is AppleStand.AsksWhose }
-        app.signIn.leaveApple()
+        app.signIn.leaveDoors()
         walk(phone)
 
         val again = phone.madeAnew(back)
@@ -315,6 +319,18 @@ class WindmillApplicationTest {
     }
 
     @Test
+    fun `a phone without Google's services is told what Google's door needs, by Android's own word for it`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        // Android has a service of its own for such sheets where Google's are.
+        Shadow.extract<ShadowContextImpl>(phone.get().baseContext).removeSystemService(Context.CREDENTIAL_SERVICE)
+        app.signIn.continueWithGoogle()
+
+        waitUntilSo { !app.signIn.isFinishing }
+        assertEquals(SignInRefusal.GoogleNeedsAccount, app.signIn.doorRefusal)
+        phone.close()
+    }
+
+    @Test
     fun `whoever leaves takes along the question that Coach has not answered yet`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
@@ -343,6 +359,8 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
 
     override fun offersApple() = true
 
+    override fun googleClient() = "our-service"
+
     override fun coaches() = super.coaches() + ProductCoach(chat::takeUp)
 
     class NewerServices : Network, StreamingNetwork {
@@ -361,6 +379,7 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
                     applesAsked += 1
                     ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray())
                 }
+                "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
                 "/v1/ai/installations" ->
                     ServiceAnswer(201, """{"allowance":null,"bound":false,"credential":"${"i".repeat(43)}"}""".toByteArray())
                 "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
