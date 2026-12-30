@@ -4,6 +4,7 @@ pub mod batch;
 pub mod blocks;
 pub mod branches;
 pub mod changes;
+pub mod closed_roadmaps;
 pub mod coach;
 pub mod commands;
 pub mod commit;

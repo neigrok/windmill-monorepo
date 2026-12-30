@@ -6,7 +6,7 @@ use domain::folders::Folders;
 use domain::gallery::OwnScopeEditedAt;
 use domain::ids::{AccountId as DomainAccount, TreeId};
 use domain::reads::summaries::TreeDates;
-use domain::records::Life;
+use domain::records::{Life, Tree};
 use domain::time::EpochMillis;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{AccountId, RecordKey};
@@ -95,6 +95,26 @@ impl StoredAccount {
             edited_at,
             dates,
         })
+    }
+
+    // The owner's tree records alone, dead ones included: which roadmap hangs from which.
+    pub async fn find_trees<R: ReadTransaction>(
+        codec: &Arc<RecordCodec>,
+        read: &mut R,
+        owner: &AccountId,
+    ) -> Result<Vec<Tree>, StoredAccountError> {
+        let account_scope = codec.account_scope(owner);
+        let tree_type = codec.type_decl(RoadmapType::Tree);
+        let rows = read.find_rows(&account_scope, tree_type).await?;
+
+        let mut trees = Vec::new();
+        for row in &rows {
+            let key = RecordKey::new(tree_type.id(), row.id().clone());
+            let address = RowAddress::new(account_scope.clone(), key);
+            trees.push(codec.tree(&address, row.record())?);
+        }
+
+        Ok(trees)
     }
 
     // The owner's living folders alone, for an edit that files a roadmap without reading his whole account.

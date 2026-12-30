@@ -1,11 +1,10 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::errors::AskError;
 use crate::ids::{AccountId, TreeId};
 use crate::reads::heading::Heading;
 use crate::time::EpochMillis;
-use crate::values::PageLimit;
+use crate::values::PageAsk;
 
 // A roadmap's owner blocked by one of its readers, who named the roadmap he pressed it on and is never told whose it is.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -76,43 +75,16 @@ impl Blocks {
         self.by_owner.values().find(|block| block.tree == tree)
     }
 
-    pub fn page(self, asked: BlocksAsk) -> BlockPage {
+    pub fn page(self, asked: PageAsk) -> BlockPage {
         let count = self.count();
 
         let mut newest_first: Vec<Block> = self.by_owner.into_values().collect();
         newest_first.sort_by_key(|block| (Reverse(block.at), block.tree));
-        let page = newest_first.into_iter().skip(asked.offset).take(asked.limit.count()).collect();
-
         BlockPage {
-            page,
+            page: asked.page(newest_first),
             count,
             headings: BTreeMap::new(),
         }
-    }
-}
-
-// What a page of one's blocks asks: how many, past how many; an empty value asks nothing.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct BlocksAsk {
-    offset: usize,
-    limit: PageLimit,
-}
-
-impl BlocksAsk {
-    pub const DEFAULT: usize = 50;
-    pub const MOST: usize = 100;
-
-    pub fn new(offset: Option<&str>, limit: Option<&str>) -> Result<BlocksAsk, AskError> {
-        let limit = PageLimit::new(limit, BlocksAsk::DEFAULT, BlocksAsk::MOST)?;
-        let Some(asked) = offset.filter(|asked| !asked.is_empty()) else {
-            return Ok(BlocksAsk { offset: 0, limit });
-        };
-
-        let offset = asked.parse().map_err(|_| AskError::Offset {
-            got: asked.to_owned(),
-        })?;
-
-        Ok(BlocksAsk { offset, limit })
     }
 }
 
@@ -218,7 +190,7 @@ mod tests {
             block("Tim Low", 4, 4_000),
         ]);
         let told = |offset: Option<&str>, limit: Option<&str>| {
-            let asked = BlocksAsk::new(offset, limit).unwrap();
+            let asked = PageAsk::new(offset, limit, "blocks").unwrap();
             let page = blocks.clone().page(asked).with_headings(headings());
             let entries: Vec<(TreeId, Option<String>)> = page
                 .entries()
@@ -246,7 +218,7 @@ mod tests {
     fn a_page_asked_for_outside_its_range_is_refused_naming_what_it_takes() {
         let refused =
             [("-1", "50"), ("ten", "50"), ("0", "0"), ("0", "101")].map(|(offset, limit)| {
-                BlocksAsk::new(Some(offset), Some(limit)).map_err(|error| error.to_string())
+                PageAsk::new(Some(offset), Some(limit), "blocks").map_err(|error| error.to_string())
             });
 
         assert_eq!(

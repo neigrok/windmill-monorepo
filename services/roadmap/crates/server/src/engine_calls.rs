@@ -17,6 +17,7 @@ use service_shell::host::HostEngine;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::blocks::PgBlocks;
+use storage::closed_roadmaps::PgClosedRoadmaps;
 use storage::forks::PgForks;
 use sync_core::id::AccountId as EngineAccount;
 use sync_server::threads::CallPlace;
@@ -24,7 +25,7 @@ use sync_server::threads::CallPlace;
 // The engine's calls over the service's store and the roadmap's binding, as the service composes them.
 pub type ServedCalls = EngineCalls<
     HostEngine<
-        RoadmapRules,
+        RoadmapRules<PgClosedRoadmaps>,
         RoadmapCommands,
         RoadmapInverses,
         BlockedOwners<PgBlocks>,

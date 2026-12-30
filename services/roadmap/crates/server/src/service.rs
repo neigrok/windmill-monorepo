@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use actions::block_owner::BlockOwner;
+use actions::close_roadmap::CloseRoadmap;
 use actions::describe_fork::DescribeFork;
 use actions::find_blocks::FindBlocks;
 use actions::fork_tree::ForkTree;
@@ -9,7 +10,9 @@ use actions::list_blocks::ListBlocks;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
+use actions::read_reported_roadmap::ReadReportedRoadmap;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
+use actions::reopen_roadmap::ReopenRoadmap;
 use actions::unblock_owner::UnblockOwner;
 use axum::Router;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
@@ -23,6 +26,7 @@ use service_shell::running::Running;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::blocks::PgBlocks;
+use storage::closed_roadmaps::PgClosedRoadmaps;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
@@ -33,6 +37,7 @@ use crate::config::Config;
 use crate::engine_calls::EngineCalls;
 use crate::errors::StartError;
 use crate::internal;
+use crate::internal::closed_roadmaps::ActionClosings;
 use crate::internal::mcp::served_tools;
 use crate::internal::signup_forks::ActionForks;
 use crate::listing_worker::{ListingWorker, PgListingPass};
@@ -46,7 +51,7 @@ use crate::public::routes::{AppRoutes, BlockActions};
 // The shared host over the roadmap's binding.
 pub type RoadmapHost<'s> = Host<
     's,
-    RoadmapRules,
+    RoadmapRules<PgClosedRoadmaps>,
     RoadmapCommands,
     RoadmapInverses,
     BlockedOwners<PgBlocks>,
@@ -85,8 +90,9 @@ impl Service {
             PgBatchWriter::tables(),
         );
         let hidden_owners = BlockedOwners::new(PgBlocks::new());
-        let binding =
-            binding.into_binding(hidden_owners, projection).map_err(StartError::Binding)?;
+        let binding = binding
+            .into_binding(PgClosedRoadmaps::new(), hidden_owners, projection)
+            .map_err(StartError::Binding)?;
 
         let host = RoadmapHost::start(config.settings(), clock, binding, &MIGRATOR).await?;
         let store = host.store();
@@ -109,7 +115,41 @@ impl Service {
         };
 
         let describe = DescribeFork::new(Arc::clone(&store), Arc::clone(&codec));
-        let internal = internal::routes::router(ActionForks::new(describe, fork()));
+        let forks = ActionForks::new(describe, fork());
+
+        // A closing or its end is one of the owner's calls, on his turns, and few run at once.
+        let closing_ceiling = host.ceiling();
+        let closing_calls = || {
+            EngineCalls::new(
+                host.app_turns(),
+                Arc::clone(host.engine()),
+                Arc::clone(&codec),
+            )
+        };
+        let closed_roadmaps = ActionClosings::new(
+            ReadReportedRoadmap::new(
+                Arc::clone(&store),
+                Arc::clone(&codec),
+                PgClosedRoadmaps::new(),
+                PgForks::new(),
+            ),
+            CloseRoadmap::new(
+                Arc::clone(&store),
+                closing_calls(),
+                Arc::clone(&codec),
+                PgBatchWriter::tables(),
+                Arc::clone(host.clock()),
+                Arc::clone(&closing_ceiling),
+            ),
+            ReopenRoadmap::new(
+                Arc::clone(&store),
+                closing_calls(),
+                Arc::clone(&codec),
+                PgBatchWriter::tables(),
+                closing_ceiling,
+            ),
+        );
+        let internal = internal::routes::router(forks, closed_roadmaps);
 
         // The gallery's page and the apps' route read it alike, as anyone's or as the account's.
         let gallery = || {

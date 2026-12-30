@@ -23,11 +23,12 @@ use crate::errors::{BindError, CodecError, WireRefusals};
 use crate::reached::ReachedScopes;
 use crate::rules::RoadmapRules;
 
-// Roadmap bound to its rails registry: the rules, commands and inverses over one codec.
+// Roadmap bound to its rails registry: its commands and inverses, and what its rules are made of, over one codec.
 pub struct RoadmapBinding {
     registry: Arc<Registry>,
     codec: Arc<RecordCodec>,
-    rules: RoadmapRules,
+    reached: Arc<ReachedScopes>,
+    refusals: Arc<WireRefusals>,
     commands: RoadmapCommands,
     inverses: RoadmapInverses,
 }
@@ -47,23 +48,22 @@ impl RoadmapBinding {
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let refusals = Arc::new(WireRefusals::new(&registry)?);
 
-        let rules = RoadmapRules::new(
-            Arc::clone(&codec),
-            Arc::clone(&reached),
-            EndedConversations::new(Arc::clone(&codec)),
-            Arc::clone(&refusals),
-        );
         let commands = RoadmapCommands::new(
             Arc::clone(&codec),
             Arc::clone(&reached),
             Arc::clone(&refusals),
         )?;
-        let inverses = RoadmapInverses::new(Arc::clone(&codec), Arc::clone(&reached), refusals)?;
+        let inverses = RoadmapInverses::new(
+            Arc::clone(&codec),
+            Arc::clone(&reached),
+            Arc::clone(&refusals),
+        )?;
 
         Ok(Self {
             registry,
             codec,
-            rules,
+            reached,
+            refusals,
             commands,
             inverses,
         })
@@ -78,14 +78,22 @@ impl RoadmapBinding {
     }
 
     // A part resolved under another registry than the rails' is refused, naming it and both registries.
-    pub fn into_binding<E: ResolvedPart, P: ResolvedPart>(
+    pub fn into_binding<C, E: ResolvedPart, P: ResolvedPart>(
         self,
+        closed_roadmaps: C,
         elsewhere: E,
         projection: P,
-    ) -> Result<Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, E, P>, BindError> {
+    ) -> Result<Binding<RoadmapRules<C>, RoadmapCommands, RoadmapInverses, E, P>, BindError> {
+        let rules = RoadmapRules::new(
+            Arc::clone(&self.codec),
+            self.reached,
+            EndedConversations::new(self.codec),
+            self.refusals,
+            closed_roadmaps,
+        );
         let binding = Binding::new(
             self.registry,
-            self.rules,
+            rules,
             self.commands,
             self.inverses,
             elsewhere,

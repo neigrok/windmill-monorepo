@@ -290,6 +290,41 @@ impl PageLimit {
     }
 }
 
+// What a page of a whole list asks: how many of its entries, past how many; an empty value asks nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PageAsk {
+    offset: usize,
+    limit: PageLimit,
+}
+
+impl PageAsk {
+    pub const DEFAULT: usize = 50;
+    pub const MOST: usize = 100;
+
+    // `entries` is what the list holds, as a refused offset names them.
+    pub fn new(
+        offset: Option<&str>,
+        limit: Option<&str>,
+        entries: &'static str,
+    ) -> Result<PageAsk, AskError> {
+        let limit = PageLimit::new(limit, PageAsk::DEFAULT, PageAsk::MOST)?;
+        let Some(asked) = offset.filter(|asked| !asked.is_empty()) else {
+            return Ok(PageAsk { offset: 0, limit });
+        };
+
+        let offset = asked.parse().map_err(|_| AskError::Offset {
+            got: asked.to_owned(),
+            entries,
+        })?;
+
+        Ok(PageAsk { offset, limit })
+    }
+
+    pub fn page<T>(self, entries: Vec<T>) -> Vec<T> {
+        entries.into_iter().skip(self.offset).take(self.limit.count()).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

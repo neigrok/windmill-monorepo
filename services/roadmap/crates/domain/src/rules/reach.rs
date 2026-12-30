@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::branches::Branches;
 use crate::changes::{Change, Changes};
+use crate::closed_roadmaps::ClosedRoots;
 use crate::ids::TreeId;
 use crate::records::{Life, LifeChange, Meta, Parent, Step, Touched, Tree, Visibility};
 use crate::roadmap::Roadmap;
@@ -9,13 +10,19 @@ use crate::roadmap::Roadmap;
 pub struct Reach<'a> {
     branches: &'a Branches,
     roadmaps: BTreeMap<TreeId, &'a Roadmap>,
+    closed: &'a ClosedRoots,
 }
 
 impl<'a> Reach<'a> {
-    pub fn new(branches: &'a Branches, roadmaps: &'a [Roadmap]) -> Reach<'a> {
+    pub fn new(
+        branches: &'a Branches,
+        roadmaps: &'a [Roadmap],
+        closed: &'a ClosedRoots,
+    ) -> Reach<'a> {
         Reach {
             branches,
             roadmaps: roadmaps.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect(),
+            closed,
         }
     }
 
@@ -50,16 +57,21 @@ impl<'a> Reach<'a> {
         let stored_roadmaps: BTreeMap<TreeId, &Roadmap> =
             stored.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect();
 
+        // A root whose owner moved its visibility, or whose reach a closing or its end wrote; a subtree has its holder's.
         let republished: BTreeMap<TreeId, Visibility> = self
             .roadmaps
             .values()
             .filter_map(|roadmap| {
-                let visibility = roadmap.meta()?.visibility();
-                let stored_visibility = stored_roadmaps
-                    .get(&roadmap.tree())
-                    .and_then(|stored| stored.meta())
-                    .map_or(Visibility::Private, Meta::visibility);
-                (visibility != stored_visibility).then_some((roadmap.tree(), visibility))
+                let tree = roadmap.tree();
+                let is_root = self.branches.tree(tree).is_some_and(|tree| tree.parent().is_none());
+                let meta = roadmap.meta().filter(|_| is_root)?;
+
+                let stored_meta = stored_roadmaps.get(&tree).and_then(|stored| stored.meta());
+                let stored_visibility = stored_meta.map_or(Visibility::Private, Meta::visibility);
+                let stored_reach = stored_meta.map_or(Visibility::Private, Meta::reach);
+                let moved = meta.visibility() != stored_visibility || meta.reach() != stored_reach;
+
+                moved.then(|| (tree, self.closed.reach(tree, meta)))
             })
             .collect();
 
@@ -108,7 +120,7 @@ impl<'a> Reach<'a> {
             let stands = holder_step.is_some_and(Step::present);
 
             let reach = match (republished.get(&tree), place) {
-                (Some(&visibility), _) => visibility,
+                (Some(&reach), _) => reach,
                 (None, Some(place)) if stands => {
                     settled.get(&place.tree()).copied().unwrap_or_else(|| held_reach(place.tree()))
                 }
@@ -130,10 +142,11 @@ mod tests {
     use proptest::prelude::*;
     use proptest::test_runner::TestRunner;
 
-    use crate::ids::{FracKey, StepId};
+    use crate::closed_roadmaps::ClosedRoadmap;
+    use crate::ids::{AccountId, FracKey, StepId};
     use crate::intent::Revived;
     use crate::rules::writes::revive;
-    use crate::time::RecordStamp;
+    use crate::time::{EpochMillis, RecordStamp};
 
     use super::*;
 
@@ -224,7 +237,7 @@ mod tests {
         let stored = roadmaps(Meta::new("Original".to_owned()));
         let after = roadmaps(Meta::new("Original".to_owned()).with_visibility(Visibility::Public));
 
-        let changes = Reach::new(&branches, &after).settle(&stored);
+        let changes = Reach::new(&branches, &after, &ClosedRoots::default()).settle(&stored);
 
         assert_eq!(
             changes.changes(),
@@ -243,6 +256,51 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn a_closed_root_stays_private_with_all_under_it_though_its_owner_shares_it_until_it_is_opened_again()
+     {
+        let root = TreeId::new("t_0000000000000001").unwrap();
+        let subtree = TreeId::new("t_0000000000000002").unwrap();
+        let place = Parent::new(root, StepId::new("Big task").unwrap());
+        let trees = [Tree::new(root, None), Tree::new(subtree, Some(place))];
+        let branches = Branches::new(trees.iter().collect());
+
+        let roadmaps = |visibility: Visibility, root_reach: Visibility, held: Visibility| {
+            let root_meta =
+                Meta::new("Original".to_owned()).with_visibility(visibility).with_reach(root_reach);
+            vec![
+                roadmap(root, root_meta, &[("Big task", true)]),
+                roadmap(subtree, Meta::new(String::new()).with_reach(held), &[]),
+            ]
+        };
+        let public = Visibility::Public;
+        let private = Visibility::Private;
+        let closed = ClosedRoadmap::new(root, AccountId::new("John Doe"), EpochMillis::new(1_000));
+        let closed = ClosedRoots::new(&[closed]);
+        let open = ClosedRoots::default();
+        let written = |reach: Visibility| {
+            [root, subtree].map(|tree| Change::ReachWritten { tree, reach }).to_vec()
+        };
+
+        let shown = roadmaps(public, public, public);
+        let hidden = roadmaps(private, private, private);
+        let hidden_but_shared = roadmaps(public, private, private);
+
+        let closing = roadmaps(public, private, public);
+        let closing = Reach::new(&branches, &closing, &closed).settle(&shown);
+        let shared_again = Reach::new(&branches, &hidden_but_shared, &closed).settle(&hidden);
+        let opened_by_mistake = roadmaps(public, public, private);
+        let opened_by_mistake =
+            Reach::new(&branches, &opened_by_mistake, &closed).settle(&hidden_but_shared);
+        let opening = roadmaps(public, public, private);
+        let opening = Reach::new(&branches, &opening, &open).settle(&hidden_but_shared);
+
+        assert_eq!(closing.changes(), &written(private)[1..]);
+        assert_eq!(shared_again.changes(), []);
+        assert_eq!(opened_by_mistake.changes(), &written(private)[..1]);
+        assert_eq!(opening.changes(), &written(public)[1..]);
     }
 
     #[test]
@@ -273,7 +331,7 @@ mod tests {
         let stored = roadmaps(Meta::new("Original".to_owned()));
         let after = roadmaps(Meta::new("Original".to_owned()).with_visibility(Visibility::Public));
 
-        let changes = Reach::new(&branches, &after).settle(&stored);
+        let changes = Reach::new(&branches, &after, &ClosedRoots::default()).settle(&stored);
 
         assert_eq!(
             changes.changes(),
@@ -326,11 +384,11 @@ mod tests {
 
         let standing = roadmaps(true, Visibility::Public);
         let deleted = roadmaps(false, Visibility::Public);
-        let death = Reach::new(&branches, &deleted).settle(&standing);
+        let death = Reach::new(&branches, &deleted, &ClosedRoots::default()).settle(&standing);
 
         let hidden = roadmaps(false, Visibility::Private);
         let revived = roadmaps(true, Visibility::Private);
-        let revival = Reach::new(&branches, &revived).settle(&hidden);
+        let revival = Reach::new(&branches, &revived, &ClosedRoots::default()).settle(&hidden);
 
         assert_eq!(
             death.changes(),
@@ -387,7 +445,7 @@ mod tests {
         let revived = revive(&joined[0], &[Revived::Step(big_task.clone())]);
         let after: Vec<Roadmap> =
             joined.into_iter().map(|roadmap| roadmap.with_changes(&revived)).collect();
-        let reach = Reach::new(&branches, &after).settle(&stored);
+        let reach = Reach::new(&branches, &after, &ClosedRoots::default()).settle(&stored);
 
         assert_eq!(
             revived.merge(reach).changes(),
@@ -412,6 +470,8 @@ mod tests {
             step: usize,
             stored_public: bool,
             republished: bool,
+            stored_closed: bool,
+            closing_moved: bool,
             stored_steps: [bool; 3],
             flipped_steps: [bool; 3],
         }
@@ -420,21 +480,23 @@ mod tests {
         let planted = (
             0..tree_count,
             0..3usize,
-            any::<bool>(),
-            any::<bool>(),
+            prop::array::uniform4(any::<bool>()),
             prop::array::uniform3(any::<bool>()),
             prop::array::uniform3(any::<bool>()),
         )
-            .prop_map(
-                |(holder, step, stored_public, republished, stored_steps, flipped_steps)| Planted {
+            .prop_map(|(holder, step, opening, stored_steps, flipped_steps)| {
+                let [stored_public, republished, stored_closed, closing_moved] = opening;
+                Planted {
                     holder,
                     step,
                     stored_public,
                     republished,
+                    stored_closed,
+                    closing_moved,
                     stored_steps,
                     flipped_steps,
-                },
-            );
+                }
+            });
         let forests = prop::collection::vec(planted, 1..tree_count).prop_flat_map(|forest| {
             let numbers: Vec<u64> = (1..=forest.len() as u64).collect();
             (Just(forest), Just(numbers).prop_shuffle())
@@ -465,6 +527,12 @@ mod tests {
                     planted.stored_public != (planted.republished && holder.is_none())
                 })
                 .collect();
+            let stored_closed: Vec<bool> =
+                forest.iter().map(|planted| planted.stored_closed).collect();
+            let after_closed: Vec<bool> = forest
+                .iter()
+                .map(|planted| planted.stored_closed != planted.closing_moved)
+                .collect();
             let stored_steps: Vec<[bool; 3]> =
                 forest.iter().map(|planted| planted.stored_steps).collect();
             let after_steps: Vec<[bool; 3]> = forest
@@ -474,11 +542,11 @@ mod tests {
                 })
                 .collect();
 
-            let consistent = |public: &[bool], steps: &[[bool; 3]]| -> Vec<Visibility> {
+            let consistent = |public: &[bool], closed: &[bool], steps: &[[bool; 3]]| {
                 let mut reaches: Vec<Visibility> = Vec::new();
                 for (index, holder) in holders.iter().enumerate() {
                     let reach = match holder {
-                        None if public[index] => Visibility::Public,
+                        None if public[index] && !closed[index] => Visibility::Public,
                         None => Visibility::Private,
                         Some((holder, step)) if steps[*holder][*step] => reaches[*holder],
                         Some(_) => Visibility::Private,
@@ -487,7 +555,26 @@ mod tests {
                 }
                 reaches
             };
-            let stored_reaches = consistent(&stored_public, &stored_steps);
+            let stored_reaches = consistent(&stored_public, &stored_closed, &stored_steps);
+
+            // What a closing or its end writes on its root, before anything under it follows.
+            let after_reaches = consistent(&after_public, &after_closed, &after_steps);
+            let written_reaches: Vec<Visibility> = (0..forest.len())
+                .map(
+                    |index| match forest[index].closing_moved && holders[index].is_none() {
+                        true => after_reaches[index],
+                        false => stored_reaches[index],
+                    },
+                )
+                .collect();
+            let closed: Vec<ClosedRoadmap> = ids
+                .iter()
+                .zip(&after_closed)
+                .filter(|(_, closed)| **closed)
+                .map(|(&id, _)| {
+                    ClosedRoadmap::new(id, AccountId::new("John Doe"), EpochMillis::new(1_000))
+                })
+                .collect();
 
             let trees: Vec<Tree> = ids
                 .iter()
@@ -500,7 +587,7 @@ mod tests {
                 .collect();
             let branches = Branches::new(trees.iter().collect());
 
-            let roadmaps = |public: &[bool], steps: &[[bool; 3]]| -> Vec<Roadmap> {
+            let roadmaps = |public: &[bool], reaches: &[Visibility], steps: &[[bool; 3]]| {
                 ids.iter()
                     .enumerate()
                     .map(|(index, &id)| {
@@ -510,7 +597,7 @@ mod tests {
                         };
                         let meta = Meta::new(format!("Tree {index}"))
                             .with_visibility(visibility)
-                            .with_reach(stored_reaches[index]);
+                            .with_reach(reaches[index]);
                         let presence: Vec<(&str, bool)> = step_ids
                             .iter()
                             .zip(steps[index])
@@ -518,15 +605,15 @@ mod tests {
                             .collect();
                         roadmap(id, meta, &presence)
                     })
-                    .collect()
+                    .collect::<Vec<Roadmap>>()
             };
-            let stored = roadmaps(&stored_public, &stored_steps);
-            let after = roadmaps(&after_public, &after_steps);
+            let stored = roadmaps(&stored_public, &stored_reaches, &stored_steps);
+            let after = roadmaps(&after_public, &written_reaches, &after_steps);
 
-            let changes = Reach::new(&branches, &after).settle(&stored);
+            let changes = Reach::new(&branches, &after, &ClosedRoots::new(&closed)).settle(&stored);
 
             let mut settled: BTreeMap<TreeId, Visibility> =
-                ids.iter().copied().zip(stored_reaches.iter().copied()).collect();
+                ids.iter().copied().zip(written_reaches.iter().copied()).collect();
             for change in changes.changes() {
                 let Change::ReachWritten { tree, reach } = change else {
                     unreachable!("reach writes only reach, and wrote {change:?}");
@@ -534,7 +621,7 @@ mod tests {
                 settled.insert(*tree, *reach);
             }
             let expected: BTreeMap<TreeId, Visibility> =
-                ids.iter().copied().zip(consistent(&after_public, &after_steps)).collect();
+                ids.iter().copied().zip(after_reaches).collect();
             prop_assert_eq!(settled, expected);
 
             Ok(())

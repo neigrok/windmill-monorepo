@@ -8,6 +8,7 @@ use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
+use storage::closed_roadmaps::PgClosedRoadmaps;
 use storage::forks::PgForks;
 use storage::schema::MIGRATOR;
 use sync_conformance::corpus::{Corpus, CorpusFile};
@@ -25,7 +26,7 @@ pub struct ProjectedAdmission;
 
 impl
     AdmitProduct<
-        RoadmapRules,
+        RoadmapRules<PgClosedRoadmaps>,
         RoadmapCommands,
         RoadmapInverses,
         NothingElsewhere,
@@ -38,7 +39,7 @@ impl
         &self,
     ) -> Result<
         Binding<
-            RoadmapRules,
+            RoadmapRules<PgClosedRoadmaps>,
             RoadmapCommands,
             RoadmapInverses,
             NothingElsewhere,
@@ -56,9 +57,9 @@ impl
             PgBatchWriter::tables(),
         );
 
-        binding.into_binding(NothingElsewhere, projection).map_err(|error| {
-            StateError::new("registry", StateFault::Product(error.to_string().into()))
-        })
+        binding.into_binding(PgClosedRoadmaps::new(), NothingElsewhere, projection).map_err(
+            |error| StateError::new("registry", StateFault::Product(error.to_string().into())),
+        )
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::branches::Branches;
 use crate::changes::Changes;
+use crate::closed_roadmaps::ClosedRoots;
 use crate::coach::Coach;
 use crate::errors::Refusal;
 use crate::ids::{AccountId, MessageId, TreeId};
@@ -27,6 +28,7 @@ pub struct Held {
     trees: Vec<Tree>,
     roadmaps: Vec<Roadmap>,
     coach: Coach,
+    closed: ClosedRoots,
 }
 
 impl Held {
@@ -35,7 +37,12 @@ impl Held {
             trees,
             roadmaps,
             coach,
+            closed: ClosedRoots::default(),
         }
+    }
+
+    pub fn with_closed(self, closed: ClosedRoots) -> Held {
+        Held { closed, ..self }
     }
 
     pub fn trees(&self) -> &[Tree] {
@@ -56,10 +63,6 @@ impl Held {
 
     pub fn coach(&self) -> &Coach {
         &self.coach
-    }
-
-    pub fn into_roadmaps(self) -> Vec<Roadmap> {
-        self.roadmaps
     }
 
     pub fn branches(&self) -> Branches {
@@ -248,14 +251,13 @@ impl<'a> Consequences<'a> {
     }
 
     pub fn reach(self, branches: &Branches, consequences: &Changes) -> Changes {
-        let roadmaps: Vec<Roadmap> = self
-            .joined
-            .into_roadmaps()
-            .into_iter()
-            .map(|roadmap| roadmap.with_changes(consequences))
-            .collect();
+        let Held {
+            roadmaps, closed, ..
+        } = self.joined;
+        let roadmaps: Vec<Roadmap> =
+            roadmaps.into_iter().map(|roadmap| roadmap.with_changes(consequences)).collect();
 
-        Reach::new(branches, &roadmaps).settle(self.stored.roadmaps())
+        Reach::new(branches, &roadmaps, &closed).settle(self.stored.roadmaps())
     }
 }
 

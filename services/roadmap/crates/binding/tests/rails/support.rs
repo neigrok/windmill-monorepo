@@ -4,11 +4,14 @@ use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::batch::{Batch, VersionedBatch};
+use domain::closed_roadmaps::ClosedRoadmap;
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
-use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
+use domain::repositories::{
+    ActivityRepository, BatchWriter, ClosedRoadmapRepository, ForkRepository,
+};
 use sync_conformance::corpus::{CorpusFile, Vector};
 use sync_conformance::families::admit::{AdmitProduct, AdmitVector, admitted};
 use sync_conformance::stores::CorpusStore;
@@ -24,7 +27,7 @@ pub struct RailsAdmission;
 
 impl
     AdmitProduct<
-        RoadmapRules,
+        RoadmapRules<NoTables>,
         RoadmapCommands,
         RoadmapInverses,
         NothingElsewhere,
@@ -37,7 +40,7 @@ impl
         &self,
     ) -> Result<
         Binding<
-            RoadmapRules,
+            RoadmapRules<NoTables>,
             RoadmapCommands,
             RoadmapInverses,
             NothingElsewhere,
@@ -51,7 +54,7 @@ impl
         let projection =
             RoadmapProjection::new(Arc::clone(binding.codec()), NoTables, NoTables, NoTables);
 
-        binding.into_binding(NothingElsewhere, projection).map_err(|error| {
+        binding.into_binding(NoTables, NothingElsewhere, projection).map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })
     }
@@ -92,6 +95,18 @@ impl<H: Send> ActivityRepository<H> for NoTables {
     }
 }
 
+impl<H: Send> ClosedRoadmapRepository<H> for NoTables {
+    type Fault = StoreFault;
+
+    async fn find(
+        &self,
+        _handle: &mut H,
+        _roots: &[TreeId],
+    ) -> Result<Vec<ClosedRoadmap>, StoreFault> {
+        Ok(Vec::new())
+    }
+}
+
 impl<H: Send> ForkRepository<H> for NoTables {
     type Fault = StoreFault;
 
@@ -103,6 +118,14 @@ impl<H: Send> ForkRepository<H> for NoTables {
         &self,
         _handle: &mut H,
         _owner: &AccountId,
+    ) -> Result<Vec<Fork>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_by_source(
+        &self,
+        _handle: &mut H,
+        _source: TreeId,
     ) -> Result<Vec<Fork>, StoreFault> {
         Ok(Vec::new())
     }

@@ -6,7 +6,7 @@ use sync_server::errors::{RuleError, StoreFault, TransientCause};
 use sync_server::ports::product::{Locked, ProductCommand, ServerDelta};
 use sync_server::refusal::RefusalCode;
 
-use crate::calls::built::{BuiltCall, CallPart, Opened};
+use crate::calls::built::{BuiltCall, CallPart, NoStage, Opened};
 use crate::codec::RecordCodec;
 use crate::commands::create_roadmap::CreateRoadmap;
 use crate::commands::dispatch::RoadmapCommand;
@@ -25,10 +25,6 @@ pub enum RoadmapOpening {
     Declines { owner: EngineAccount },
 }
 
-// A founding has no stage after its command.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum RoadmapStage {}
-
 impl RoadmapCall {
     pub fn new(opening: RoadmapOpening, args: &str) -> Self {
         let Ok(scope) = ScopeRef::new("self/roadmap") else {
@@ -45,7 +41,7 @@ impl RoadmapCall {
 
 impl BuiltCall for RoadmapCall {
     type Receipt = TreeId;
-    type Stage = RoadmapStage;
+    type Stage = NoStage;
     type Refusal = RoadmapRefusal;
 
     fn tool(&self) -> &'static str {
@@ -98,11 +94,11 @@ impl BuiltCall for RoadmapCall {
         TreeId::new(written).ok()
     }
 
-    fn stages(&self, _receipt: &TreeId, _finished: &[RoadmapStage]) -> Vec<RoadmapStage> {
+    fn stages(&self, _receipt: &TreeId, _finished: &[NoStage]) -> Vec<NoStage> {
         Vec::new()
     }
 
-    fn stage_scope(&self, _codec: &RecordCodec, stage: &RoadmapStage) -> ScopeRef {
+    fn stage_scope(&self, _codec: &RecordCodec, stage: &NoStage) -> ScopeRef {
         match *stage {}
     }
 
@@ -110,7 +106,7 @@ impl BuiltCall for RoadmapCall {
         &self,
         _codec: &RecordCodec,
         _receipt: &TreeId,
-        stage: &RoadmapStage,
+        stage: &NoStage,
         _locked: &mut L,
     ) -> Result<Vec<ServerDelta>, RuleError> {
         match *stage {}
@@ -128,15 +124,5 @@ impl CallPart for TreeId {
 
     fn decode(part: &Json) -> Option<Self> {
         TreeId::new(part.as_str()?).ok()
-    }
-}
-
-impl CallPart for RoadmapStage {
-    fn to_json(&self) -> Json {
-        match *self {}
-    }
-
-    fn decode(_part: &Json) -> Option<Self> {
-        None
     }
 }

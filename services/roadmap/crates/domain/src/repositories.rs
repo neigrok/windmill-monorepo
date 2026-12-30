@@ -3,6 +3,7 @@ use std::future::Future;
 
 use crate::batch::{Batch, VersionedBatch};
 use crate::blocks::Block;
+use crate::closed_roadmaps::ClosedRoadmap;
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
 use crate::gallery::{Fork, Listing, RankCursor};
@@ -49,6 +50,12 @@ pub trait ForkRepository<H>: Send + Sync {
         owner: &AccountId,
     ) -> impl Future<Output = Result<Vec<Fork>, Self::Fault>> + Send;
 
+    fn find_by_source(
+        &self,
+        handle: &mut H,
+        source: TreeId,
+    ) -> impl Future<Output = Result<Vec<Fork>, Self::Fault>> + Send;
+
     fn count_by_source(
         &self,
         handle: &mut H,
@@ -92,6 +99,17 @@ pub trait BlockRepository<H>: Send + Sync {
         reader: &AccountId,
         owners: &BTreeSet<AccountId>,
     ) -> impl Future<Output = Result<BTreeSet<AccountId>, Self::Fault>> + Send;
+}
+
+pub trait ClosedRoadmapRepository<H>: Send + Sync {
+    type Fault: Send;
+
+    // Those of these roots that are closed.
+    fn find(
+        &self,
+        handle: &mut H,
+        roots: &[TreeId],
+    ) -> impl Future<Output = Result<Vec<ClosedRoadmap>, Self::Fault>> + Send;
 }
 
 pub trait RefreshRepository<H>: Send + Sync {
