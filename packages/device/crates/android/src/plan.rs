@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use device_account::account_call::AccountAnswer;
 use device_account::plan::{Plan, PlanCharge, Price, PurchaseEnd, Shop, Standing};
 use device_ai::wire::allowance::Allowance;
 use device_gym::coach::profile::GymCoach;
 use device_kit::day::EpochMillis;
+use device_kit::service_call::ServiceAnswer;
 
 use crate::ai_passes::PassUseIo;
 use crate::events::ApiFailure;
@@ -48,7 +48,7 @@ pub struct HeardSubscriptionOut {
 // What the account answered about its plan, or neither status nor body where no answer came.
 #[uniffi::export]
 pub fn hear_subscription(status: Option<u16>, body: Vec<u8>) -> HeardSubscriptionOut {
-    let answer = AccountAnswer::new(status.map(|status| (status, body.as_slice())));
+    let answer = ServiceAnswer::new(status.map(|status| (status, body.as_slice())));
 
     match Plan::heard(answer) {
         Ok(plan) => HeardSubscriptionOut {
@@ -103,7 +103,7 @@ pub fn hear_allowance(status: Option<u16>, body: Vec<u8>) -> HeardAllowanceOut {
         },
         None => HeardAllowanceOut {
             allowance: None,
-            failure: Some(AccountAnswer::new(answer).fault().into()),
+            failure: Some(ServiceAnswer::new(answer).fault().into()),
         },
     }
 }

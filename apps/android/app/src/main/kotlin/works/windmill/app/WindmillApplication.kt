@@ -7,11 +7,13 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
+import works.windmill.app.account.OfferTurn
 import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
@@ -32,6 +34,7 @@ import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
+import works.windmill.app.talk.JournalTalk
 import works.windmill.app.talk.TalkKeeper
 import works.windmill.app.talk.TalkLine
 import works.windmill.coach.field.TakenPhotos
@@ -46,6 +49,7 @@ import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
 import works.windmill.roadmap.SharingSeat
+import works.windmill.roadmap.SharingWish
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -102,15 +106,16 @@ open class WindmillApplication(
     private val storedGymCoach = StoredGymCoach(phone)
     private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
+    private val calls = ServiceCalls(network, events::tell)
     val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, doors, vault, scope)
     val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
     // None where the app has no way to a microphone. Its sounds do not wait for what is drawn.
     val talk: TalkKeeper? = microphone()?.let {
-        val line = TalkLine(network, live, aiPasses, doors, vault)
+        val line = TalkLine(network, live, aiPasses, calls, vault)
         val own = scope + Dispatchers.Default.limitedParallelism(1)
-        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { driver.showAgain(LaneName.JOURNAL) }, events::tellOfTalk, own)
+        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { withContext(Dispatchers.Main) { journal.readAgain() } }, events::tellOfTalk, own)
     }
 
     // Google's own sheet, over the one activity.
@@ -137,6 +142,7 @@ open class WindmillApplication(
         apple,
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
+    val journalTalk = talk?.let { JournalTalk(it, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope) }
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
     val deletion = DeletionKeeper(phone, account, events::tell)
@@ -149,7 +155,8 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks, ::sharingSeat)
+    private val sharedRoadmaps = SharedRoadmapsKeeper(phone, calls, vault) { account.person?.account }
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -168,7 +175,7 @@ open class WindmillApplication(
                     watch.start()
                 },
                 onBehind = {
-                    talk?.hear(TalkHeard.LeftFront)
+                    journalTalk?.leaveFront()
                     watch.stop()
                     life.goBehind()
                 },
@@ -208,7 +215,7 @@ open class WindmillApplication(
     }
 
     // Whoever closes this offer is not made it again.
-    fun keepPages() = signIn.offer(SignInOffer.KeepPages, onDeclined = journal::declineKeep)
+    fun keepPages() = signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) journal.declineKeep() }
 
     // Whoever is signed in keeps it already.
     private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
@@ -233,17 +240,18 @@ open class WindmillApplication(
         )
     }
 
-    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
-    private fun sharingSeat(): SharingSeat {
-        val person = account.person
-        val offer = if (person == null) SignInOffer.ShareRoadmap else SignInOffer.Again
+    private fun sharingSeat(): SharingSeat =
+        SharingSeat(isSignedIn = account.person?.isPaused == false, signIn.isOffline, signIn.coversPage, ::offerSharing)
 
-        return SharingSeat(
-            isSignedIn = person?.isPaused == false,
-            signIn.isOffline,
-            signIn.coversPage,
-            onSignIn = { signIn.offer(offer, onStrayed = { roadmap.roadmap?.work?.endSharing() }) },
-        )
+    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
+    private fun offerSharing(wish: SharingWish) {
+        val first = when (wish) {
+            SharingWish.Share -> SignInOffer.ShareRoadmap
+            SharingWish.Fork -> SignInOffer.ForkRoadmap
+        }
+        val offer = if (account.person == null) first else SignInOffer.Again
+
+        signIn.offer(offer) { if (it == OfferTurn.Strayed) roadmap.roadmap?.work?.endSharing() }
     }
 
     private fun networkIsBack() {
@@ -271,10 +279,14 @@ open class WindmillApplication(
 
     private suspend fun readAgain(lane: LaneName) {
         when (lane) {
-            LaneName.JOURNAL -> journal.readAgain()
+            LaneName.JOURNAL -> {
+                journal.readAgain()
+                if (journal.open != null) talk?.hear(TalkHeard.RoomOpened)
+            }
             LaneName.GYM -> gym.readAgain()
             LaneName.ROADMAP -> {
                 roadmap.readAgain()
+                sharedRoadmaps.readAgain()
                 roadmapTalks.readAgain()
             }
         }

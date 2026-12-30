@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use device_app::turn::{Lane, LaneOrder};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId, Speaker};
 use sync_replica::clock::ClockReading;
 
 use crate::turn::TurnOut;
@@ -84,13 +84,32 @@ impl From<MomentIo> for ClockReading {
     }
 }
 
-// One request, whole but for the credential, which is the account's. One with a body is posted, and one without is got.
+// As whom a service is asked: with the credential of an account, or with none, where it shows what its owner lets everybody see.
+#[derive(Clone, Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "Speaker")]
+pub enum SpeakerOut {
+    Nobody,
+    Account { id: String },
+}
+
+impl From<&Speaker> for SpeakerOut {
+    fn from(speaker: &Speaker) -> Self {
+        match speaker {
+            Speaker::Nobody => SpeakerOut::Nobody,
+            Speaker::Account(account) => SpeakerOut::Account {
+                id: account.as_str().to_owned(),
+            },
+        }
+    }
+}
+
+// One request, whole but for the credential, which is the speaker's. One with a body is posted, and one without is got.
 #[derive(Clone, Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "SyncRequest")]
 pub struct RequestOut {
     pub ask: u64,
     pub path: String,
-    pub account: String,
+    pub speaker: SpeakerOut,
     // What the header `Sync-Schema` says.
     pub schema: u64,
     pub body: Option<String>,
@@ -103,7 +122,7 @@ impl RequestOut {
         RequestOut {
             ask: request.ask().number(),
             path: format!("/{}{}", lane.product(), request.path()),
-            account: request.account().as_str().to_owned(),
+            speaker: SpeakerOut::from(request.speaker()),
             schema: request.schema(),
             body: request.body().map(str::to_owned),
             longest_answer: u64::try_from(request.longest_answer().get()).unwrap_or(u64::MAX),

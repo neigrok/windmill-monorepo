@@ -599,6 +599,33 @@ import XCTest
     return question
   }
 
+  // A note typed on a set stays while the sheet is swiped down on it, and saved it stands on that set's row and no other, and
+  // in Fix set as it opens again.
+  func testANoteWrittenOnASetOutlivesASwipeAndStandsOnItsRow() {
+    let app = launchTypingTheRack()
+    app.buttons["workout-log"].tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5))
+    let set = app.loggedSet(2)
+    XCTAssertTrue(set.waitForExistence(timeout: 5)); set.tap()
+    let note = app.descendants(matching: .any)["workout-fix-note"]
+    XCTAssertTrue(note.waitForExistence(timeout: 5)); note.tap()
+    XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 5))
+    note.typeText("Smooth last rep")
+    XCTAssertTrue(note.waitForValue("Smooth last rep"))
+
+    let title = app.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: app.frame.midX, dy: app.buttons["workout-fix-save"].frame.midY))
+    title.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.98)))
+    XCTAssertFalse(note.waitForNonExistence(timeout: 2), "A set's words are not swiped away")
+    XCTAssertTrue(note.waitForValue("Smooth last rep"))
+
+    app.buttons["workout-fix-save"].tap()
+    XCTAssertTrue(note.waitForNonExistence(timeout: 5))
+    XCTAssertTrue(set.waitForLabel("Set 2, logged, 100 kilograms, 5 reps, Smooth last rep"))
+    XCTAssertEqual(app.loggedSet(1).label, "Set 1, logged, 100 kilograms, 5 reps")
+    set.tap()
+    XCTAssertTrue(note.waitForExistence(timeout: 5) && note.waitForValue("Smooth last rep"))
+  }
+
   // Fix set's load emptied and saved keeps the set's load: only a readable value replaces it.
   func testFixSetSavesTheOpeningLoadWhenTheFieldIsEmptied() {
     let app = launchTypingTheRack()

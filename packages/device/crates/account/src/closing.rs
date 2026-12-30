@@ -1,8 +1,9 @@
 use device_kit::day::EpochMillis;
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use sync_core::id::AccountId;
 use sync_core::json::{Json, ObjectBuilder};
 
-use crate::account_call::{AccountAnswer, AccountCall, CallFault};
+use crate::account_call::AccountCall;
 use crate::sign_in_methods::SignInMethods;
 
 // What the phone's file holds of the deletion of an account, from before its service is asked until nothing of it is left here.
@@ -149,7 +150,7 @@ impl Closing {
     }
 
     // What came of that call, of which there may be something to report. An answer to no call is let go of.
-    pub fn hear(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    pub fn hear(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         let why = match answer.status() {
             None => NotClosed::NoAnswer,
             Some(401) => NotClosed::Unconfirmed,
@@ -184,7 +185,7 @@ impl Closing {
         (!is_expected).then(|| answer.fault())
     }
 
-    fn closed_until(answer: AccountAnswer<'_>) -> Option<EpochMillis> {
+    fn closed_until(answer: ServiceAnswer<'_>) -> Option<EpochMillis> {
         let until = answer.done(200)?.get("closesMs")?.as_number()?.safe_count()?;
 
         i64::try_from(until).ok().map(EpochMillis::new)
@@ -203,14 +204,14 @@ mod tests {
     fn heard(closing: &Closing, answer: Option<(u16, &str)>) -> (ClosingStep, Option<CallFault>) {
         let mut closing = closing.clone();
         let answer = answer.map(|(status, body)| (status, body.as_bytes()));
-        let fault = closing.hear(AccountAnswer::new(answer));
+        let fault = closing.hear(ServiceAnswer::new(answer));
         (closing.step(), fault)
     }
 
     #[test]
     fn an_account_is_closed_by_the_word_of_its_service_and_by_nothing_else() {
         let closing = Closing::new(john());
-        let call = closing.call().unwrap();
+        let call = closing.call().unwrap().request();
         assert_eq!(call.path(), "/v1/me");
         assert_eq!(call.body().unwrap(), r#"{"account":"John Doe"}"#);
 

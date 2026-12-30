@@ -72,7 +72,7 @@ export async function serveBuilt({ root, port, backend, durationSeconds = 1800 }
       method: request.method,
       path: request.url,
       headers: { ...proxyHeaders(request.headers, upgrade), host: target.host },
-      // Drogon must receive the upgrade on a connection that has carried no HTTP requests.
+      // An upgrade goes out on a connection that has carried no request.
       agent: upgrade ? false : agent,
     });
     requests.add(upstream);

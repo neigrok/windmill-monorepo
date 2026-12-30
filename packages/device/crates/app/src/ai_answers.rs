@@ -1,11 +1,11 @@
 use std::sync::PoisonError;
 
-use device_account::account_call::CallFault;
 use device_account::ai_answers::{AiAnswers, AiAsk, AiChoice, AiFeature, AiUse, Chosen};
 use device_account::ai_exchange::{AiExchange, AiRequest};
 use device_account::phone_file::PhoneFile;
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
+use device_kit::service_call::CallFault;
 
 use crate::device::Device;
 use crate::report::{CallName, Cause, Report};

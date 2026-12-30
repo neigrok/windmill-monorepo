@@ -163,6 +163,16 @@ pub enum AppEvent {
     JournalEcho {
         step: EchoStep,
     },
+    JournalTalkBand {
+        step: TalkBandStep,
+    },
+}
+
+// Where a person followed what Talk said to.
+#[derive(uniffi::Enum)]
+pub enum TalkBandStep {
+    Update,
+    Settings,
 }
 
 // What a person does with the echoes on a page. None of it says which page, which words, or how many.
@@ -283,7 +293,7 @@ pub enum AccountAction {
     CreateAccount,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum ApiOperation {
     RequestCode,
     VerifyCode,
@@ -307,6 +317,7 @@ pub enum ApiOperation {
     ReadEchoes,
     MarkEchoes,
     ReportAnswer,
+    ForkRoadmap,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -479,6 +490,14 @@ impl From<AppEvent> for Event {
                     EchoStep::Dismissed => Event::new("journal_echo_dismissed", vec![]),
                 }
             }
+            AppEvent::JournalTalkBand { step } => {
+                let step = match step {
+                    TalkBandStep::Update => "update",
+                    TalkBandStep::Settings => "settings",
+                };
+                let followed = vec![label("step", step), label("door", "band")];
+                Event::new("journal_talk_band", followed)
+            }
         }
     }
 }
@@ -586,6 +605,7 @@ impl ApiOperation {
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
             ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
+            ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
         }
     }
 }

@@ -3,6 +3,7 @@ use std::time::Duration;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::limits::{ByteCount, HELLO_RESPONSE_MAX_BYTES, SCOPED_RESPONSE_MAX_BYTES};
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::{Decided, Telemetry};
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -37,7 +38,30 @@ impl SocketId {
     }
 }
 
-// The socket by which a service tells of a change as it is made, whole but for the credential.
+// As whom a service is asked. Where nobody is signed in it shows what its owner lets everybody see, and takes nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Speaker {
+    Nobody,
+    Account(AccountId),
+}
+
+impl Speaker {
+    pub fn new(binding: &Binding) -> Speaker {
+        match binding.account() {
+            Some(account) => Speaker::Account(account.clone()),
+            None => Speaker::Nobody,
+        }
+    }
+
+    pub fn account(&self) -> Option<&AccountId> {
+        match self {
+            Speaker::Nobody => None,
+            Speaker::Account(account) => Some(account),
+        }
+    }
+}
+
+// The socket by which a service tells of a change as it is made, whole but for the credential. It is kept for an account alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Socket {
     id: SocketId,
@@ -81,16 +105,16 @@ pub enum Question {
 pub struct Request {
     ask: AskId,
     question: Question,
-    account: AccountId,
+    speaker: Speaker,
     schema: u64,
 }
 
 impl Request {
-    pub fn new(ask: AskId, question: Question, account: AccountId, schema: u64) -> Request {
+    pub fn new(ask: AskId, question: Question, speaker: Speaker, schema: u64) -> Request {
         Request {
             ask,
             question,
-            account,
+            speaker,
             schema,
         }
     }
@@ -103,8 +127,8 @@ impl Request {
         &self.question
     }
 
-    pub fn account(&self) -> &AccountId {
-        &self.account
+    pub fn speaker(&self) -> &Speaker {
+        &self.speaker
     }
 
     // The version of the registry, which goes in the header `Sync-Schema`.

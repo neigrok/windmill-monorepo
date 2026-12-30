@@ -38,8 +38,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, what may stand on each colour, and what puts a sheet away |
 | `./gradlew :pictures:testDebugUnitTest` | how far a picture may be from what is drawn |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
-| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read, answered and followed to their pages |
-| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, what its activity tells of, how it is shared, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
+| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, how its echoes are opened, read, answered and followed to their pages, and what a finger on Talk does and is told |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, what its activity tells of, how it is shared, how somebody else's is found by its link and copied, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :system:testDebugUnitTest` | what a request to a service of ours says, over a socket of this machine: whose it is, what counts as an answer, that no redirect is followed and that nothing leaves without TLS |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, what a report of a failure holds, and two phones that send what was written to the services' own rules, which Cargo builds and the test runs on a port of this machine |
@@ -73,6 +73,32 @@ The app serves Android 11 and is built against the newest, so the compiler takes
 have, and the tests here run on a Java that has it: `list.removeLast()` is Java's own since Android 15, and ends the app
 on any before it. Lint knows since when each call is there (`NewApi`), and no release is built with one that Android 11
 lacks. The probe is, and lint looks at our own code alone.
+
+## Every file by its sum
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library, plugin and tool that Gradle fetches, and of the
+files that say what each brings along. Gradle stops at one that is not in it, and at one whose bytes are others. After
+a version has changed, all of it is taken anew:
+
+```sh
+rm gradle/verification-metadata.xml
+for client in "" any; do
+  ./gradlew --write-verification-metadata sha256 --refresh-dependencies -Pwindmill.googleClient=$client help
+done
+```
+
+It builds nothing. It runs twice, since a build with Google's half takes some libraries in another version, and
+`--refresh-dependencies` asks for every file again: Gradle leaves out some that this machine has read before, and
+another machine would then stop at them.
+
+All of the first list was compared with what the makers publish beside their files, and nothing differed: 621 of its 982
+sums by SHA-256, and 361 by SHA-1, since Maven Central has nothing stronger for those. The list itself holds SHA-256 for
+every one.
+
+The change may hold the versions that you changed and what those bring, and nothing else. A new sum beside an old
+version is a file that somebody has replaced: find out why before anything is built. CI fetches the files by itself,
+so it stops where this machine was given others. `aapt2` is a file for each system, and its number in
+`libs.versions.toml` follows the build plugin's: a build that lacks it says which one it wants.
 
 ## The look
 

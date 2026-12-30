@@ -201,7 +201,7 @@ fn a_question_about_a_roadmap_is_answered_over_its_store_and_found_again_after_a
     planner.types("Small task?");
     let turn = planner.ask(ThreadId::new(&thread).ok()).unwrap();
     let left = sent(&turn);
-    let mut events = answer(&left, &["Three"], "completed", r#"{"text":"Three"}"#);
+    let mut events = answer(&left, &["Three"], "truncated", r#"{"text":"Three"}"#);
     let unheard = events.split_off(1);
     turn.begin_answer(200, "text/event-stream");
     wire::hear(&turn, &events[0]);
@@ -220,9 +220,36 @@ fn a_question_about_a_roadmap_is_answered_over_its_store_and_found_again_after_a
     assert!(matches!(over, TurnNext::Over(TurnOver::Recorded(_))));
     assert_eq!(
         planner.said(&thread),
-        ["Big task?", "Whole: One two", "Small task?", "Whole: Three"]
+        [
+            "Big task?",
+            "Whole: One two",
+            "Small task?",
+            "CutShort: Three"
+        ]
     );
+    let figure = r#"roadmap_coach_turn: ability_calls 0, answer_bytes 5, refusals 0, rounds 0, seat "anon", state "completed", truncated "true""#;
+    assert_eq!(planner.process.figures(&taken_up).last().unwrap(), figure);
     assert!(planner.take_up().is_none());
+}
+
+// A roadmap that a person only looks at does not stand in their list.
+#[test]
+fn coach_reads_a_roadmap_that_is_not_the_persons_own_and_is_offered_no_change_to_it() {
+    let folder = Folder::new("roadmap_of_somebody");
+    let planner = Planner::new(&folder);
+    go_on(&planner.take_up().unwrap());
+    let somebodys = Planner {
+        tree: TreeId::new("t_000000000000000b").unwrap(),
+        ..planner
+    };
+    somebodys.types("Big task?");
+
+    let asked = sent(&somebodys.ask(None).unwrap());
+
+    let asked = String::from_utf8_lossy(asked.body()).into_owned();
+    let offered = ["get_tree", "set_progress", "propose_roadmap_change"];
+    let offered = offered.map(|name| asked.contains(&format!(r#""name":"{name}""#)));
+    assert_eq!(offered, [true, false, false]);
 }
 
 #[test]
@@ -291,7 +318,7 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let step = step.shown().board(&BoardQuery::default());
     let step = step.column(StepState::Available).window(0, 1)[0].step().as_str().to_owned();
     let proposed = format!(
-        r#"{{"toolCall":{{"id":"one","name":"propose_roadmap_change","input":{{"treeId":"{}","changes":[{{"op":"rename","nodeId":"{step}","label":"Bigger task"}}]}}}}}}"#,
+        r#"{{"toolCall":{{"id":"one","name":"propose_roadmap_change","input":{{"treeId":"{}","changes":[{{"op":"rename","nodeId":"{step}","label":"Bigger task"}},{{"op":"set_progress","nodeId":"{step}","status":"complete"}}]}}}}}}"#,
         planner.tree.text()
     );
     let proposed = answer(&first, &["One "], "tool_calls", &proposed);
@@ -328,7 +355,12 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
             Turn::written(Lane::Roadmap)
         )
     );
-    assert_eq!(planner.steps()[0].0, "Bigger task");
+    let applied = [
+        ("Big task".to_owned(), StepState::Available),
+        ("Next task".to_owned(), StepState::Available),
+        ("Bigger task".to_owned(), StepState::Complete),
+    ];
+    assert_eq!(planner.steps(), applied);
     let still = Answer::new(End::Done(ProposalState::Applied), Turn::default());
     assert_eq!(device.reject_proposal(&conversation, id.clone()), still);
     let applied = device.open_proposal(&conversation, id.clone()).0.unwrap().unwrap();

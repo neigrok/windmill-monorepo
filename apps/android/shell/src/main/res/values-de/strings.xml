@@ -237,6 +237,7 @@
     <string name="set_broken_aside">Beiseitelegen</string>
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_to_share_roadmap">Melde dich an, um diese Roadmap zu teilen.</string>
+    <string name="sign_in_to_fork_roadmap">Melde dich an, um diese Roadmap zu kopieren.</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="sign_in_needs_connection">Zur Anmeldung braucht es eine Verbindung.</string>
     <string name="sign_in_needs_connection_pages">Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Smartphone gespeichert.</string>
@@ -257,6 +258,8 @@
     <string name="store_shut">Deine Arbeit ließ sich nicht öffnen</string>
     <string name="syncing_paused">Synchronisierung pausiert</string>
     <string name="system">System</string>
+    <string name="talk_signed_out">Talk ist Teil von Windmill One.</string>
+    <string name="talk_signed_out_words">Melde dich an, um es mit einem Konto zu nutzen, das es hat.</string>
     <string name="talk_to_your_journal">Talk für dein Tagebuch</string>
     <string name="talk_to_your_journal_words">Erzähl, wie der Tag war, und deine Worte stehen auf der Seite, während du sprichst.</string>
     <string name="test_purchase">Testkauf. Es wird kein Geld abgebucht.</string>

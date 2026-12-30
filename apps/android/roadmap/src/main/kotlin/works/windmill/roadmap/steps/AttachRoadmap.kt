@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -17,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,12 +26,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.platform.LocalClipboard
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
@@ -49,6 +55,7 @@ import works.windmill.design.rows.SectionHead
 import works.windmill.design.rows.chosenGround
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
+import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.kept.LeadsBack
@@ -58,13 +65,19 @@ import works.windmill.roadmap.kept.OpenableRow
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.lists.NoneFound
+import works.windmill.roadmap.lists.copiedText
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.refusalWords
 import works.windmill.roadmap.roadmapTitle
+import works.windmill.roadmap.sharing.CopiedLinkRow
+import works.windmill.roadmap.sharing.ForkFirst
+import works.windmill.roadmap.sharing.Forking
+import works.windmill.roadmap.sharing.PastedLink
+import works.windmill.roadmap.sharing.sharedRoadmap
 
 // Deeper ones stand no further in, or a narrow screen has no room for their names.
 private const val DEEPEST_INDENT = 4
@@ -72,16 +85,24 @@ private const val DEEPEST_INDENT = 4
 // What there is to choose from at one moment, and the roadmap that the step opens.
 private class Offered(val roadmaps: Openable, val current: OpenedRoadmap?)
 
+// How long a copy that is made is waited for.
+private val LONGEST_ARRIVAL = 15.seconds
+
 // The person's roadmaps, for this step to open one of them or none again. A tap chooses at once and goes back. Those that
-// lead back here say how, and cannot be chosen. While others are coming, none is said to be missing.
+// lead back here say how, and cannot be chosen. While others are coming, none is said to be missing. A pasted link chooses
+// one of theirs too, and leads to somebody else's, which they first make their own by a copy.
 @Composable
 fun AttachRoadmap(
     step: ListedStep,
     roadmap: OpenRoadmap,
-    roadmaps: Roadmaps,
+    room: Roadmap,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
+    val roadmaps = room.roadmaps
+    val shared = room.work.store.shared
+    val context = LocalContext.current
+    val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
     val scroll = rememberLazyListState()
     val typed = rememberTextFieldState()
@@ -93,6 +114,14 @@ fun AttachRoadmap(
     var rows by remember { mutableStateOf<List<OpenableRow>?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var isChoosing by remember { mutableStateOf(false) }
+
+    var link by rememberSaveable(stateSaver = PastedLink.Saver) { mutableStateOf(null) }
+    val linked = (link as? PastedLink.ToShared)?.roadmap
+    val seen by produceState<SharedRoadmap?>(null, linked) {
+        value = null
+        if (linked != null) shared.seen(linked).collect { value = it }
+    }
+    val readable = seen as? SharedRoadmap.Readable
 
     LaunchedEffect(roadmap, roadmaps) {
         val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
@@ -110,6 +139,20 @@ fun AttachRoadmap(
         rows = offered?.roadmaps?.rows(words, unfolded.orEmpty().toSet())
     }
 
+    // Its row and the way on from it stand at the two ends of the page.
+    LaunchedEffect(readable != null) { if (readable != null) scroll.animateScrollToItem(0) }
+    LaunchedEffect(link) {
+        if (link is PastedLink.Copied) {
+            delay(LONGEST_ARRIVAL)
+            link = null
+        }
+    }
+    // A copy comes to be the person's own, and so may the roadmap itself as they sign in.
+    LaunchedEffect(link, offered) {
+        val coming = (link as? PastedLink.Copied)?.copyId ?: linked
+        if (coming != null && offered?.roadmaps?.row(coming) != null) link = null
+    }
+
     val choose = { chosen: String? ->
         when {
             chosen == offered?.current?.id -> onBack()
@@ -124,14 +167,38 @@ fun AttachRoadmap(
         }
     }
 
+    fun paste() {
+        val own = offered?.roadmaps ?: return
+
+        scope.launch {
+            val pasted = PastedLink.followed(copiedText(context, clipboard), own, shared)
+            link = pasted
+            refusal = null
+
+            if (pasted !is PastedLink.ToOwn) return@launch
+            if (pasted.leadsBack == null) return@launch choose(pasted.roadmap)
+            typed.clearText()
+            unfolded = unfolded.orEmpty() + own.above(pasted.roadmap)
+        }
+    }
+
     RoomPage(
         bar = { TopBar(stringResource(R.string.opened_roadmap), lead = { BackButton(onBack) }) },
-        foot = { Foot { SearchField(typed, stringResource(R.string.find_a_roadmap)) } },
+        foot = {
+            Foot {
+                when (val stands = link) {
+                    is PastedLink.ToShared -> if (readable != null) ForkFirst(stands, room, onChange = { link = it })
+                    is PastedLink.Copied -> Forking()
+                    PastedLink.Nowhere, is PastedLink.ToOwn, null -> Unit
+                }
+                SearchField(typed, stringResource(R.string.find_a_roadmap))
+            }
+        },
         snackbar = snackbar,
     ) { inside ->
         val shown = rows
         val current = offered?.current
-        if (shown != null && shown.isEmpty() && words.isNotEmpty()) {
+        if (shown != null && shown.isEmpty() && words.isNotEmpty() && link == null) {
             Middle(inside) { NoneFound(words, roadmaps.areComing) }
             return@RoomPage
         }
@@ -148,6 +215,7 @@ fun AttachRoadmap(
             if (shown == null) return@LazyColumn
 
             if (current != null && words.isEmpty()) item("none") { NoneRow(current, onTap = { choose(null) }) }
+            if (readable != null) sharedRoadmap(readable.title)
             if (shown.isNotEmpty()) item("head") { SectionHead(stringResource(R.string.your_roadmaps), voice = HeadVoice.Quiet) }
             itemsIndexed(shown, key = { _, row -> row.id }) { at, row ->
                 RoadmapChoiceRow(
@@ -164,6 +232,8 @@ fun AttachRoadmap(
             if (words.isEmpty() && !roadmaps.areComing && shown.all { it.leadsBack == LeadsBack.This }) {
                 item("no others") { QuietLine(stringResource(R.string.no_other_roadmaps)) }
             }
+            if (words.isNotEmpty() && shown.isEmpty()) item("none found") { NoneFound(words, roadmaps.areComing) }
+            item("copied link") { CopiedLinkRow(link, seen, onPaste = ::paste) }
         }
     }
 }
@@ -249,7 +319,7 @@ private fun RoadmapChoiceRow(
 }
 
 @Composable
-private fun leadsBackWords(leadsBack: LeadsBack): String = when (leadsBack) {
+internal fun leadsBackWords(leadsBack: LeadsBack): String = when (leadsBack) {
     LeadsBack.This -> stringResource(R.string.is_this_roadmap)
     LeadsBack.Holds -> stringResource(R.string.holds_this_roadmap)
     LeadsBack.Opens -> stringResource(R.string.opens_this_roadmap)

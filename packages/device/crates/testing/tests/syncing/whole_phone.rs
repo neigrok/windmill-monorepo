@@ -6,7 +6,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
-use device_account::account_call::{AccountAnswer, AccountCall, CallMethod};
+use device_account::account_call::AccountCall;
 use device_account::account_desk::{FirstHello, Standstill};
 use device_account::person::Person;
 use device_app::account::Progress;
@@ -23,9 +23,10 @@ use device_gym::routines::LastTrained;
 use device_gym::workout::sets::{NewSet, SetValues};
 use device_journal::journal::Journal;
 use device_kit::acts::Held;
+use device_kit::service_call::{CallMethod, ServiceAnswer};
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId, Speaker};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
@@ -72,6 +73,7 @@ impl Accounts {
         let is_closing = self.closed.borrow().contains(account) && !is_erased;
         let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
 
+        let call = call.request();
         let is_deletion = call.method() == CallMethod::Delete;
         self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
         // The session that closed the account ended with it, so a closing one is answered alike to whoever asks.
@@ -83,7 +85,8 @@ impl Accounts {
             return (200, me.into());
         }
 
-        assert_eq!(call.body(), Some(format!(r#"{{"account":"{account}"}}"#)));
+        let named = format!(r#"{{"account":"{account}"}}"#);
+        assert_eq!(call.body(), Some(named.as_str()));
         self.closed.borrow_mut().insert(account.to_owned());
         self.ended.borrow_mut().insert(account.to_owned());
         (200, closed.to_vec())
@@ -182,6 +185,8 @@ pub struct WholePhone<'s> {
     pub slow: Option<Lane>,
     // The requests that somebody waits for.
     pub out: Vec<(Lane, AskId)>,
+    // As whom each service was asked, in that order.
+    pub speakers: Vec<(Lane, Speaker)>,
     late_answers: Vec<(Lane, Heard)>,
     // The accounts whose credential the phone keeps.
     pub credentials: Vec<AccountId>,
@@ -238,6 +243,7 @@ impl<'s> WholePhone<'s> {
             down: None,
             slow: None,
             out: vec![],
+            speakers: vec![],
             late_answers: vec![],
             credentials: vec![],
             waiting: vec![],
@@ -339,13 +345,13 @@ impl<'s> WholePhone<'s> {
             (progress, turn) = match progress {
                 // A sign-in that no credential is left for ends there.
                 Progress::Stands(Standstill::Greets(hellos))
-                    if !self.credentials.contains(hellos[0].request().account()) =>
+                    if !self.credentials.contains(hellos[0].account()) =>
                 {
-                    let account = hellos[0].request().account().clone();
+                    let account = hellos[0].account().clone();
                     self.device.cancel_sign_in(account, &self.credentials)
                 }
                 Progress::Stands(Standstill::Greets(hellos)) => {
-                    let account = hellos[0].request().account().clone();
+                    let account = hellos[0].account().clone();
                     let answers: Vec<_> = hellos.iter().map(|hello| self.greet(hello)).collect();
                     self.device.hear_first_hellos(&account, &answers, &self.credentials)
                 }
@@ -372,7 +378,7 @@ impl<'s> WholePhone<'s> {
                     let answer = answer.filter(|_| self.reach == Reach::Answers);
                     let answer = answer.as_ref().map(|(status, body)| (*status, body.as_slice()));
                     let (progress, turn, _) =
-                        self.device.hear_closing(AccountAnswer::new(answer), &self.credentials);
+                        self.device.hear_closing(ServiceAnswer::new(answer), &self.credentials);
                     (progress, turn)
                 }
                 Progress::Stands(
@@ -397,7 +403,7 @@ impl<'s> WholePhone<'s> {
 
         let sent_at = self.device.moment();
         let (status, body) =
-            self.services.behind(lane).answer(hello.request(), self.services.now(&sent_at));
+            self.services.behind(lane).answer(&hello.request(), self.services.now(&sent_at));
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
         (lane, Some(answer))
     }
@@ -467,6 +473,7 @@ impl<'s> WholePhone<'s> {
     }
 
     fn send(&mut self, lane: Lane, request: &Request) -> Turn {
+        self.speakers.push((lane, request.speaker().clone()));
         if self.down == Some(lane) {
             return self.device.hear(lane, Heard::NoAnswer(request.ask()));
         }

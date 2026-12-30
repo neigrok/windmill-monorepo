@@ -219,6 +219,9 @@ class RoadmapsInsideTest {
             waitForIdle()
             onNodeWithText("Small roadmap").assertIsDisplayed()
             onNodeWithText("You have no other roadmaps yet.").assertDoesNotExist()
+
+            // The app tells once that its list is behind, until that is read. The fake tells it after every change.
+            assertEquals(2, store.listings)
         }
     }
 
@@ -232,6 +235,7 @@ class RoadmapsInsideTest {
         store.change { it + FakeRoadmap("late", "Late roadmap", listOf(FakeStep("late"))) }
         waitForIdle()
         onNodeWithText("Late roadmap").assertIsDisplayed()
+        assertEquals(1, store.listings)
     }
 
     @Test

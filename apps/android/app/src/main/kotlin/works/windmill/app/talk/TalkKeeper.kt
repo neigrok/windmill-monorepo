@@ -6,6 +6,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
@@ -15,6 +17,7 @@ import works.windmill.app.PhoneDevice
 import works.windmill.app.ai.Staying
 import works.windmill.core.LaneName
 import works.windmill.core.MicrophoneStop
+import works.windmill.core.TalkFeel
 import works.windmill.core.TalkHeard
 import works.windmill.core.TalkOrder
 import works.windmill.core.TalkRequest
@@ -30,7 +33,8 @@ class TalkKeeper(
     private val microphone: Microphone,
     private val line: TalkLine,
     private val staying: Staying,
-    private val onWritten: () -> Unit,
+    // The room has read what was written by the time it returns, so the page never stands without words that were on it.
+    private val onWritten: suspend () -> Unit,
     private val onEvents: () -> Unit,
     private val scope: CoroutineScope,
 ) {
@@ -46,11 +50,15 @@ class TalkKeeper(
     private var listening: Job? = null
     private var waking: Job? = null
 
-    private val told = MutableStateFlow(TalkShown(phase = null, isChecking = false, page = null, refusal = null))
+    private val felt = MutableSharedFlow<TalkFeel>(extraBufferCapacity = 8)
+    private val told = MutableStateFlow(TalkShown(phase = null, isChecking = false, listening = null, page = null, answer = null))
     private val isUnderWay = MutableStateFlow(false)
     private val asksMicrophone = MutableStateFlow(false)
 
     val shown: StateFlow<TalkShown> = told
+
+    // For the hand that is there as it happens.
+    val feels: Flow<TalkFeel> = felt
 
     // The person is to be asked for the microphone, by whoever takes the question.
     val question: StateFlow<Boolean> = asksMicrophone
@@ -82,7 +90,7 @@ class TalkKeeper(
         isUnderWay.first { !it }
     }
 
-    private fun follow(turn: TalkTurn) {
+    private suspend fun follow(turn: TalkTurn) {
         phone.tell(turn.turn)
         if (LaneName.JOURNAL in turn.turn.changed) onWritten()
 
@@ -90,6 +98,7 @@ class TalkKeeper(
         waking?.cancel()
         waking = turn.wakesAfterMs?.let { scope.launch { wakeAfter(it) } }
 
+        turn.feel?.let(felt::tryEmit)
         told.value = turn.shown
         if (!turn.shown.isChecking) asksMicrophone.value = false
         stay(turn.isUnderWay)

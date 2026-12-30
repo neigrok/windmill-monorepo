@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/roadmap-service.md)
 the doors, the store and the cut-over. Production runs it on a database of its own, and Caddy routes roadmap's paths to it.
 How it is deployed, its secrets and its database are in
-[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services).
+[deploy/README.md](../../deploy/README.md#the-product-services).
 
 Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
 into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
@@ -47,11 +47,11 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `ROADMAP_DOORS_HELD_MIB` | `256` | the MiB requests may hold: a quarter for the bodies of `/mcp`, the rest for the sync doors' bodies and answers and the REST fork's bodies. `91` or more, so the doors' part holds the longest answer, 68. Production sets the default, by name ([Memory](#memory)) |
 | `ROADMAP_DOOR_CONNECTIONS` | `4` | the pool of hello and the doors' own reads |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists, and the one the pages and MCP's answers link to: a share page's address and the site's card, `<origin>/og-image.png` |
-| `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the C++ server mounts it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
+| `WINDMILL_WEB_ROOT` | required | the deployed web, mounted read-only (`/srv/windmill-web`, the deployment's `./web`, as the web deploy leaves it): the pages serve its `index.html` and `gallery.html`, read as each page is asked. The service does not start unless both are there, each holding its markers; one that loses a marker later, or a store that fails a share page's read, is served the shell as read, `200 no-store`; a store that fails the gallery's read answers `503 no-store` with `Retry-After: 60` and a notice that the wall didn't load; each with a `fault` line at error level |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
-| `ROADMAP_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`, where credentials resolve |
-| `ROADMAP_PLATFORM_SECRET` | required | the shared secret the C++ internal doors take, sent as `Authorization: Bearer` |
-| `ROADMAP_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend, as `Authorization: Bearer`; `/health` takes none |
+| `ROADMAP_PLATFORM_URL` | required | the accounts service's internal listener, such as `http://server:8081`, where credentials resolve |
+| `ROADMAP_PLATFORM_SECRET` | required | the shared secret the accounts service's internal doors take, sent as `Authorization: Bearer` |
+| `ROADMAP_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the accounts service, as `Authorization: Bearer`; `/health` takes none |
 | `SENTRY_DSN`, `SENTRY_RELEASE`, `SENTRY_ENVIRONMENT` | none | where errors are reported; the image sets the release |
 
 Each address is a host and a port, an IPv6 host in brackets. A host may be a name, resolved when the listener binds: the
@@ -68,7 +68,7 @@ The service holds at most 13 connections: the two pools and the session of the s
 ## Memory
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store.
-So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+So four numbers in [docker-compose.yml](../../deploy/docker-compose.yml) are chosen together: the workers
 (`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`), what the kernel holds of a connection
 (`sysctls`) and the limit. The most they can take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
@@ -86,7 +86,7 @@ So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml)
 | **the most** | **744** | **1 016** |
 | `mem_limit` | 768 | 1 024 |
 
-`backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
+`deploy/test/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
 
 Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`, with the settings deployed
 and with smaller ones, 2 workers and 128 MiB held in a limit of 512:
@@ -208,7 +208,7 @@ with a `roadmap.internal.health` line naming its outcome and `micros`. The image
 
 ## The internal doors
 
-The C++ backend calls them on the internal listener, each with `Authorization: Bearer $ROADMAP_INTERNAL_SECRET`
+The accounts service calls them on the internal listener, each with `Authorization: Bearer $ROADMAP_INTERNAL_SECRET`
 (roadmap-service.md §8.5 holds their wire):
 
 ```sh
@@ -224,8 +224,8 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
 
 - `PUT` keeps the name a tree page's header shows, `204`; `410` for an erased account, `400` for an `order` of 0. A
   name whose `order` is below the kept one's is dropped, `204`, and leaves a `WARN` line naming both orders: the
-  platform sent it before the name kept, or its sequence went back (RUNNING.md's restore step sets it past the kept
-  orders).
+  platform sent it before the name kept, or its sequence went back
+  ([a step after a restore](../accounts/RUNBOOK.md#after-a-restore) sets it past the kept orders).
 - `DELETE` erases the account for good, the library's rows and roadmap's own (activity, forks, listings, refreshes)
   in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
   of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or

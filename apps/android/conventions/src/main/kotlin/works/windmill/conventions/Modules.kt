@@ -4,6 +4,8 @@ import com.android.build.api.dsl.CommonExtension
 import org.gradle.api.Plugin
 import org.gradle.api.Project
 import org.gradle.api.plugins.JavaPluginExtension
+import org.gradle.api.tasks.testing.Test
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 import org.gradle.jvm.toolchain.JavaLanguageVersion
 
 // The Android that every module is built with, and the oldest it serves (android.md D-24).
@@ -19,6 +21,9 @@ class AndroidModule : Plugin<Project> {
 
         val java = project.extensions.getByType(JavaPluginExtension::class.java)
         java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))
+
+        // On GitHub the log is all that is left of a failure.
+        project.tasks.withType(Test::class.java).configureEach { it.testLogging.exceptionFormat = TestExceptionFormat.FULL }
     }
 }
 

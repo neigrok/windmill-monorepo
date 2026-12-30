@@ -189,6 +189,12 @@ fn a_phone_set_up_from_a_signed_in_one_shows_all_of_it_and_pauses_until_its_pers
     assert_eq!(new.shown(), old.shown());
     assert_eq!(new.shown()[1], ["Big day"]);
 
+    // Coach answers nobody else on it meanwhile, and takes up what its own person left.
+    let nobody = new.device.take_up_gym_coach(PassSeat::Installation);
+    let own = new.device.take_up_gym_coach(PassSeat::Account(john()));
+    assert!(nobody.0.is_none());
+    assert!(own.0.is_some());
+
     // The event that waited is the old phone's to send, and each of the two goes by an id of its own.
     opens(&new);
     let ids = [&old, &new].map(events_go_under);

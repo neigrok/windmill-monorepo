@@ -3,11 +3,12 @@ use std::fmt;
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassNumber, PassUse};
 use device_journal::talk::passage::ShownPage;
+use device_journal::talk::pause_rule::{Energy, Loudness};
 use device_journal::talk::step::TalkPhase;
 use sync_core::id::AccountId;
 
+use crate::talk::answer::{TalkAnswer, TalkFeel};
 use crate::talk::answers::PlanAnswer;
-use crate::talk::refusal::TalkRefusal;
 
 // The number one request of Talk's went by. An answer to one that nobody waits for any more is not heard.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -100,6 +101,8 @@ pub enum TalkHeard<'a> {
     },
     // The journal's room is open, or its pages have changed, so a take that was cut off may be brought to its end.
     RoomOpened,
+    // The person has read the answer, or goes on without it.
+    Dismissed,
     // The time a call before gave is up, or the phone's clock was set.
     Woke,
 }
@@ -194,16 +197,67 @@ impl fmt::Debug for TalkOrder {
     }
 }
 
+// An open microphone, by the clock that counts sleep: since when, and when it closes at the latest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Listening {
+    since: u64,
+    ends_at: u64,
+    loudness: Option<Loudness>,
+    sounds: u64,
+}
+
+impl Listening {
+    const LAST_MINUTE: u64 = 60_000;
+
+    pub fn new(since: u64, ends_at: u64) -> Listening {
+        Listening {
+            since,
+            ends_at,
+            loudness: None,
+            sounds: 0,
+        }
+    }
+
+    pub fn hear(&mut self, energy: Energy) {
+        self.loudness = Some(energy.loudness());
+        self.sounds += 1;
+    }
+
+    pub fn since(&self) -> u64 {
+        self.since
+    }
+
+    pub fn ends_at(&self) -> u64 {
+        self.ends_at
+    }
+
+    // From then on a person is told what is left, and no longer how long they have talked.
+    pub fn last_minute_at(&self) -> u64 {
+        self.ends_at.saturating_sub(Listening::LAST_MINUTE)
+    }
+
+    // Of the last sound, and how many there were, so that two alike are told apart.
+    pub fn loudness(&self) -> Option<Loudness> {
+        self.loudness
+    }
+
+    pub fn sounds(&self) -> u64 {
+        self.sounds
+    }
+}
+
 // What the room shows of Talk.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TalkShown {
     pub phase: Option<TalkPhase>,
     // A press is being looked into, and nothing listens yet.
     pub is_checking: bool,
+    // While the microphone is open.
+    pub listening: Option<Listening>,
     // Today's page while Talk writes on it.
     pub page: Option<ShownPage>,
-    // Why the last press came to no take, or the take to its end.
-    pub refusal: Option<TalkRefusal>,
+    // What the last press came to, until the person has read it.
+    pub answer: Option<TalkAnswer>,
 }
 
 #[derive(Debug)]
@@ -212,6 +266,8 @@ pub struct TalkTold {
     // In how many milliseconds something is due though nothing happens. It takes the place of the one before.
     pub wakes_after: Option<u64>,
     pub shown: TalkShown,
+    // What a hand feels of it, once.
+    pub feel: Option<TalkFeel>,
     // Whether words may still come, for which the phone stays at work though nobody looks.
     pub is_under_way: bool,
     // Whether there is something to record.

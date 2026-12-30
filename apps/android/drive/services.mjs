@@ -30,8 +30,8 @@ export class Services {
   });
 
   // `answers` is asked with all that was said so far, and has one of the three above: none where nobody asks Coach. `others`
-  // is asked for whatever Coach has nothing to do with, by its method, its address and its body, and has a status and what
-  // is told: none where nothing is there.
+  // is asked for whatever Coach has nothing to do with, by its method, its address, its body and its headers, and has a
+  // status and what is told: none where nothing is there.
   constructor(answers, others = () => null) {
     this.#answers = answers;
     this.#others = others;
@@ -67,7 +67,7 @@ export class Services {
 
     const [, call, kind] = /^\/v1\/calls\/([^/]+)\/(\w+)$/.exec(path) ?? [];
     if (!call) {
-      const { status, told } = this.#others(request.method, request.url, body) ?? { status: 404, told: { error: 'not-found' } };
+      const { status, told } = this.#others(request.method, request.url, body, request.headers) ?? { status: 404, told: { error: 'not-found' } };
       return json(status, told);
     }
 

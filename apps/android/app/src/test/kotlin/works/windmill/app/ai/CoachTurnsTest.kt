@@ -42,11 +42,11 @@ import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.CoachStands
 import works.windmill.coach.FieldKey
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
 import works.windmill.core.Cause
 import works.windmill.core.Device
+import works.windmill.core.DoorCall
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.ProbeCoach
@@ -156,7 +156,7 @@ class CoachTurnsTest {
                 override fun begin(device: Device, conversation: String?, account: String?) = coach(account).ask(device, account)
             }
 
-            override suspend fun report(report: AnswerReport): AccountDoorCall? = null
+            override suspend fun report(report: AnswerReport): DoorCall? = null
         }
 
         // As a disk that is full: the chat is written under this name first, and here a folder has it.

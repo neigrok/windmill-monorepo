@@ -8,12 +8,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import works.windmill.app.PhoneDevice
-import works.windmill.core.AccountDoorCall
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleEnd
 import works.windmill.core.AppleNext
 import works.windmill.core.AppleWalk
 import works.windmill.core.AppleWish
+import works.windmill.core.DoorCall
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.QuestionRefusal
 import works.windmill.core.SignInDoor
@@ -231,7 +231,7 @@ class AppleWalkKeeper(
     }
 
     // Whoever adds a door asks as themselves. Without their credential nothing is asked: the service would take them for somebody new.
-    private suspend fun send(carried: Way, call: AccountDoorCall) {
+    private suspend fun send(carried: Way, call: DoorCall) {
         val isAdding = carried.wish == AppleWish.ADD
         val session = if (isAdding) credential() else null
 

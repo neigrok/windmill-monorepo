@@ -86,7 +86,7 @@ class RoadmapCoachKeeperTest {
         private val passes = AiPasses(phone, phoneFile, server, vault, { }, own)
         private val stored = StoredRoadmapCoach(phone)
         val store = Unsure(stored)
-        val roadmap = RoadmapKeeper(StoredRoadmap(phone), own)
+        val roadmap = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, own)
         val turns = CoachTurns(
             phone,
             phoneFile,

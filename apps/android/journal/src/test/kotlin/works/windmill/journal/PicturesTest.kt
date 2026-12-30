@@ -34,6 +34,7 @@ import works.windmill.design.R
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.journal.talk.TalkPicturesTest
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
@@ -84,91 +85,90 @@ class PicturesTest {
     private val parser =
         Echo(LocalDate.of(2026, 3, 14), "the fortnight I spent writing the parser by hand", 53..100, EchoOrigin.Typed, isUseful = false)
 
-    private val pictures = Pictures(
-        listOf(
-            atRest("night", Phone(412, 839, night = true)),
-            atRest("day", Phone(412, 839)),
-            atRest("german", Phone(360, 724, language = "de")),
-            atRest("bengali", Phone(360, 724, language = "bn", night = true)),
-            atRest("text-200", Phone(412, 839, textScale = 2f)),
-            atRest("wide", Phone(840, 852)),
-            atRest("bengali-words", Phone(360, 724, language = "bn"), bengaliNight, listOf(bengaliNight.copy(day = nights[1].day))),
-            atRest("a-long-night", Phone(412, 839), longNight),
+    private val all = listOf(
+        atRest("night", Phone(412, 839, night = true)),
+        atRest("day", Phone(412, 839)),
+        atRest("german", Phone(360, 724, language = "de")),
+        atRest("bengali", Phone(360, 724, language = "bn", night = true)),
+        atRest("text-200", Phone(412, 839, textScale = 2f)),
+        atRest("wide", Phone(840, 852)),
+        atRest("bengali-words", Phone(360, 724, language = "bn"), bengaliNight, listOf(bengaliNight.copy(day = nights[1].day))),
+        atRest("a-long-night", Phone(412, 839), longNight),
 
-            firstOpen("night", Phone(412, 839, night = true)),
-            firstOpen("day", Phone(412, 839)),
-            firstOpen("german", Phone(360, 724, language = "de")),
-            firstOpen("bengali", Phone(360, 724, language = "bn", night = true)),
-            firstOpen("text-200", Phone(412, 839, textScale = 2f)),
-            firstOpen("too-low-for-the-note", Phone(712, 320)),
-            firstOpen("come-later", Phone(360, 724, language = "de"), comesLater = true),
+        firstOpen("night", Phone(412, 839, night = true)),
+        firstOpen("day", Phone(412, 839)),
+        firstOpen("german", Phone(360, 724, language = "de")),
+        firstOpen("bengali", Phone(360, 724, language = "bn", night = true)),
+        firstOpen("text-200", Phone(412, 839, textScale = 2f)),
+        firstOpen("too-low-for-the-note", Phone(712, 320)),
+        firstOpen("come-later", Phone(360, 724, language = "de"), comesLater = true),
 
-            menu("night", Phone(412, 839, night = true)),
-            menu("day", Phone(412, 839)),
-            menu("german", Phone(360, 724, language = "de")),
-            menu("text-200", Phone(412, 839, textScale = 2f)),
+        menu("night", Phone(412, 839, night = true)),
+        menu("day", Phone(412, 839)),
+        menu("german", Phone(360, 724, language = "de")),
+        menu("text-200", Phone(412, 839, textScale = 2f)),
 
-            copied("night", Phone(412, 839, night = true)),
-            copied("day", Phone(412, 839)),
+        copied("night", Phone(412, 839, night = true)),
+        copied("day", Phone(412, 839)),
 
-            question("night", Phone(412, 839, night = true)),
-            question("day", Phone(412, 839)),
-            question("bengali", Phone(360, 724, language = "bn", night = true)),
+        question("night", Phone(412, 839, night = true)),
+        question("day", Phone(412, 839)),
+        question("bengali", Phone(360, 724, language = "bn", night = true)),
 
-            notDeleted("day", Phone(412, 839)),
-            notDeleted("german", Phone(360, 724, language = "de")),
-            notDeleted("text-200", Phone(412, 839, textScale = 2f)),
+        notDeleted("day", Phone(412, 839)),
+        notDeleted("german", Phone(360, 724, language = "de")),
+        notDeleted("text-200", Phone(412, 839, textScale = 2f)),
 
-            notSaved("night", Phone(412, 839, night = true)),
-            notSaved("day", Phone(412, 839)),
-            notSaved("german", Phone(360, 724, language = "de")),
-            notSaved("bengali", Phone(360, 724, language = "bn", night = true)),
-            notSaved("text-200", Phone(412, 839, textScale = 2f)),
-            notSaved("full", Phone(412, 839), Saved.Full),
+        notSaved("night", Phone(412, 839, night = true)),
+        notSaved("day", Phone(412, 839)),
+        notSaved("german", Phone(360, 724, language = "de")),
+        notSaved("bengali", Phone(360, 724, language = "bn", night = true)),
+        notSaved("text-200", Phone(412, 839, textScale = 2f)),
+        notSaved("full", Phone(412, 839), Saved.Full),
 
-            notBackedUp("night", Phone(412, 839, night = true)),
-            notBackedUp("day", Phone(412, 839)),
-            notBackedUp("german", Phone(360, 724, language = "de")),
-            notBackedUp("bengali", Phone(360, 724, language = "bn", night = true)),
-            notBackedUp("text-200", Phone(412, 839, textScale = 2f)),
-            notBackedUp("wide", Phone(840, 852)),
-            earlierNotBackedUp("earlier-day", Phone(412, 839)),
-            earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
+        notBackedUp("night", Phone(412, 839, night = true)),
+        notBackedUp("day", Phone(412, 839)),
+        notBackedUp("german", Phone(360, 724, language = "de")),
+        notBackedUp("bengali", Phone(360, 724, language = "bn", night = true)),
+        notBackedUp("text-200", Phone(412, 839, textScale = 2f)),
+        notBackedUp("wide", Phone(840, 852)),
+        earlierNotBackedUp("earlier-day", Phone(412, 839)),
+        earlierNotBackedUp("earlier-day-night", Phone(412, 839, night = true)),
 
-            keep("night", Phone(412, 839, night = true)),
-            keep("day", Phone(412, 839)),
-            keep("german", Phone(360, 724, language = "de")),
-            keep("text-200", Phone(412, 839, textScale = 2f)),
-            keep("wide", Phone(840, 852)),
+        keep("night", Phone(412, 839, night = true)),
+        keep("day", Phone(412, 839)),
+        keep("german", Phone(360, 724, language = "de")),
+        keep("text-200", Phone(412, 839, textScale = 2f)),
+        keep("wide", Phone(840, 852)),
 
-            readingBack("up", Phone(412, 839), distance = 0f),
-            readingBack("down-again", Phone(412, 839), distance = -300f),
+        readingBack("up", Phone(412, 839), distance = 0f),
+        readingBack("down-again", Phone(412, 839), distance = -300f),
 
-            echoCount("night", Phone(412, 839, night = true)),
-            echoCount("day", Phone(412, 839)),
-            echoCount("new", Phone(412, 839, night = true), isNew = true),
+        echoCount("night", Phone(412, 839, night = true)),
+        echoCount("day", Phone(412, 839)),
+        echoCount("new", Phone(412, 839, night = true), isNew = true),
 
-            echoes("night", Phone(412, 839, night = true)),
-            echoes("day", Phone(412, 839)),
-            echoes("full", Phone(412, 839, night = true), isFull = true),
-            echoes("first", Phone(412, 839, night = true), areFirst = true),
-            echoes("german-useful", Phone(360, 724, language = "de"), areUseful = true),
-            echoes("bengali", Phone(360, 724, language = "bn", night = true)),
-            echoes("text-200", Phone(412, 839, textScale = 2f)),
-            echoes("wide", Phone(840, 852)),
-            echoes("on-its-side", Phone(839, 412)),
+        echoes("night", Phone(412, 839, night = true)),
+        echoes("day", Phone(412, 839)),
+        echoes("full", Phone(412, 839, night = true), isFull = true),
+        echoes("first", Phone(412, 839, night = true), areFirst = true),
+        echoes("german-useful", Phone(360, 724, language = "de"), areUseful = true),
+        echoes("bengali", Phone(360, 724, language = "bn", night = true)),
+        echoes("text-200", Phone(412, 839, textScale = 2f)),
+        echoes("wide", Phone(840, 852)),
+        echoes("on-its-side", Phone(839, 412)),
 
-            notAnswered("night", Phone(412, 839, night = true)),
-            notAnswered("german", Phone(360, 724, language = "de")),
+        notAnswered("night", Phone(412, 839, night = true)),
+        notAnswered("german", Phone(360, 724, language = "de")),
 
-            walk("night", Phone(412, 839, night = true)),
-            walk("day", Phone(412, 839)),
-            walk("bengali", Phone(360, 724, language = "bn", night = true)),
-            walk("text-200", Phone(412, 839, textScale = 2f)),
-            walk("wide", Phone(840, 852)),
-            walk("held", Phone(412, 839, night = true), isHeld = true),
-        ),
+        walk("night", Phone(412, 839, night = true)),
+        walk("day", Phone(412, 839)),
+        walk("bengali", Phone(360, 724, language = "bn", night = true)),
+        walk("text-200", Phone(412, 839, textScale = 2f)),
+        walk("wide", Phone(840, 852)),
+        walk("held", Phone(412, 839, night = true), isHeld = true),
     )
+    private val pictures = Pictures(all)
 
     private class Given(private val pages: List<DayPage>) : EarlierPages {
         override val count = pages.size
@@ -411,5 +411,5 @@ class PicturesTest {
     fun `the page that an echo led to`() = pictures.assertUnchanged("walk")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_750_000)
+    fun `every picture is taken and none is left over`() = Pictures(all + TalkPicturesTest().all).assertComplete(heaviest = 2_000_000)
 }

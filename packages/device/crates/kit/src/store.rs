@@ -11,6 +11,7 @@ use sync_replica::clock::ClockReading;
 use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::errors::FrameFault;
 use sync_replica::hooks::questions::Hook;
+use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::notice::ReadNotice;
@@ -18,6 +19,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::due::Silence;
 use sync_replica::replica::Replica;
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
@@ -436,6 +438,15 @@ impl ProductStore {
         })
     }
 
+    // What somebody else shows is here from now on, until whoever opened it lets go of it.
+    pub fn follow(&self, scope: &OpenScope) -> Result<(), StoreError> {
+        self.call(|engine| self.syncing().follow(engine, scope))
+    }
+
+    pub fn let_go_of(&self, scope: &OpenScope) -> Result<(), StoreError> {
+        self.call(|engine| self.syncing().let_go(engine, scope))
+    }
+
     // What was held for an Undo is held no longer, and goes with the rest.
     pub fn release_all(&self) -> Result<(), StoreError> {
         self.call(|engine| {
@@ -488,7 +499,7 @@ impl ProductStore {
     pub fn awaits(&self, app_version: &str) -> Result<Awaits, StoreError> {
         let due = self.read(ReadDue::new(app_version))?.into_parts().0;
 
-        Ok(Awaits::new(due.silence(), self.syncing().has_network()))
+        Ok(self.syncing().awaits(&due))
     }
 
     // Whether something keeps here what a person made, longer than a request takes: no network, a service that takes nothing now, a session that ended or an app too old. What is merely on its way is not kept, and with nobody signed in there is no account it could go to.
@@ -497,8 +508,12 @@ impl ProductStore {
         let syncing = self.syncing();
         let is_cut_off = !syncing.has_network() || syncing.is_failing();
 
-        // A store that asks nothing cannot say whether it owes anything.
-        Ok(due.silence().is_some() || (due.owes() && is_cut_off))
+        Ok(match due.silence() {
+            // A store that asks nothing cannot say whether it owes anything.
+            Some(Silence::CredentialFails | Silence::BuildRefused) => true,
+            Some(Silence::ReaderRefused) => false,
+            None => due.owes() && is_cut_off,
+        })
     }
 
     // Reads an answer to one of the requests that are out. That of a pull may take a while, and no step waits for it. Nothing is read of one that nobody waits for.

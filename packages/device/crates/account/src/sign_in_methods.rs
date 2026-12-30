@@ -1,6 +1,7 @@
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use sync_core::json::Json;
 
-use crate::account_call::{AccountAnswer, CallFault, ProviderRefusal};
+use crate::account_call::ProviderRefusal;
 
 // Who else than its mail opens an account.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -36,7 +37,7 @@ pub struct SignInMethods {
 
 impl SignInMethods {
     // What the account answered about itself. A kind that this build does not know is passed over.
-    pub fn heard(answer: AccountAnswer<'_>) -> Result<SignInMethods, CallFault> {
+    pub fn heard(answer: ServiceAnswer<'_>) -> Result<SignInMethods, CallFault> {
         let read = answer.done(200).and_then(|me| SignInMethods::parse(&me));
 
         read.ok_or_else(|| answer.fault())
@@ -83,11 +84,11 @@ impl SignInMethods {
 }
 
 // What came of taking a provider's door away. One that is not there is gone, as was asked.
-pub fn hear_removal(answer: AccountAnswer<'_>) -> Result<(), (ProviderRefusal, CallFault)> {
+pub fn hear_removal(answer: ServiceAnswer<'_>) -> Result<(), (ProviderRefusal, CallFault)> {
     let refusal = match answer.status() {
         Some(204 | 404) => return Ok(()),
         Some(401) => ProviderRefusal::SignedOut,
-        Some(_) | None => answer.common_refusal().unwrap_or(ProviderRefusal::NotNow),
+        Some(_) | None => ProviderRefusal::common(answer).unwrap_or(ProviderRefusal::NotNow),
     };
 
     Err((refusal, answer.fault()))
@@ -98,7 +99,7 @@ mod tests {
     use super::*;
 
     fn heard(status: u16, body: &str) -> Result<SignInMethods, CallFault> {
-        SignInMethods::heard(AccountAnswer::new(Some((status, body.as_bytes()))))
+        SignInMethods::heard(ServiceAnswer::new(Some((status, body.as_bytes()))))
     }
 
     #[test]
@@ -128,13 +129,13 @@ mod tests {
         assert_eq!(heard(200, unhidden), unread);
 
         assert_eq!(heard(401, "{}"), Err(CallFault::Refused));
-        let none = SignInMethods::heard(AccountAnswer::new(None));
+        let none = SignInMethods::heard(ServiceAnswer::new(None));
         assert_eq!(none, Err(CallFault::NoAnswer));
     }
 
     #[test]
     fn a_door_that_is_not_there_is_gone_as_was_asked() {
-        let removed = |status: u16| hear_removal(AccountAnswer::new(Some((status, b"{}"))));
+        let removed = |status: u16| hear_removal(ServiceAnswer::new(Some((status, b"{}"))));
         assert_eq!([204, 404].map(removed), [Ok(()), Ok(())]);
 
         let refused = [401, 426, 503, 400, 200].map(removed);
@@ -149,7 +150,7 @@ mod tests {
                 (ProviderRefusal::NotNow, CallFault::Unreadable),
             ]
         );
-        let none = hear_removal(AccountAnswer::new(None));
+        let none = hear_removal(ServiceAnswer::new(None));
         assert_eq!(none, Err((ProviderRefusal::NoAnswer, CallFault::NoAnswer)));
     }
 }
