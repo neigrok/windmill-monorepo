@@ -436,6 +436,11 @@ class SignInTest {
     // The way to Apple's page and back, from whatever stands on the screen.
     private fun ComposeUiTest.walk(app: App, back: String = "code=${"a".repeat(43)}") {
         tap("Continue with Apple")
+        comeBack(app, back)
+    }
+
+    // Apple's page answers once it is open, and never before.
+    private fun ComposeUiTest.comeBack(app: App, back: String = "code=${"a".repeat(43)}") {
         waitUntilSo { app.apple.stand is AppleStand.Away && !app.apple.isUnderWay }
         app.apple.hear("https://windmill.works/signin/apple?$back")
         waitForIdle()
@@ -702,7 +707,7 @@ class SignInTest {
             waitUntilSo { app.signIn.isOffering }
             waitForIdle()
             assertEquals(listOf("Update required"), stand())
-            app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+            comeBack(app)
             waitUntilSo { app.signIn.appleQuestion != null }
             waitForIdle()
             assertEquals(listOf("Update required"), stand())
