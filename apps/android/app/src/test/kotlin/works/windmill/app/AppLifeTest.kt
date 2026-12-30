@@ -203,6 +203,8 @@ class AppLifeTest {
         app.life.comeToFront()
         until { posts() == 1 }
 
+        // The post is still to hear its answer and to look for more, and would take the next event along.
+        delay(500)
         app.events.tell(AppEvent.AuthCodeRequested)
         delay(500)
         assertEquals(1, posts())
