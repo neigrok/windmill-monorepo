@@ -630,8 +630,9 @@ store is touched before the service has said `200` and `phone.db` holds that it 
    else goes out or comes in for the account, so an answer to a write cannot cross the deletion.
 2. `200` means closed, to the first request as to a repeated one. `phone.db` keeps it, with the day until which the
    account can be brought back. Everything after this line needs no service and is done by whatever process comes next.
-3. The credential goes, and then the account leaves the three stores whole, its unsent work, its drafts and its rows in
-   `phone.db` with it. What the phone shows of a product outside the app is taken down, and the photos taken for Coach go.
+3. The account leaves the first store and its credential goes, and then it leaves the other two. It goes whole, its
+   unsent work, its drafts and its rows in `phone.db` with it. What the phone shows of a product outside the app is taken
+   down, and the photos taken for Coach go.
 4. The files that were set aside (§5.1) go last, all of them. One may hold work that somebody else here has not sent, and
    nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
 5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runComposeUiTest
+import java.time.LocalDate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -91,5 +92,31 @@ class DeleteAccountPageTest {
             DeletionRefusal.NotBegun to "tries again",
         )
         assertEquals(expected, ways)
+    }
+
+    @Test
+    fun `whoever has data of a deleted account here tries again, and is done once it is gone`() = runComposeUiTest {
+        var isStillHere by mutableStateOf(true)
+        var isUnderWay by mutableStateOf(false)
+        val done = mutableListOf<String>()
+        setContent {
+            WindmillTheme(Palette.Shell) {
+                AccountDeletedPage(LocalDate.of(2027, 1, 24), isStillHere, isUnderWay, { done += "tries again" }, { done += "is done" })
+            }
+        }
+        onNodeWithText("Sign in before Jan 24 to bring it back.").assertIsDisplayed()
+        onNodeWithText("Its data is still on this phone.").assertIsDisplayed()
+        onNodeWithText("Try again").performClick()
+
+        isUnderWay = true
+        waitForIdle()
+        onNodeWithText("Deleting…").assertIsNotEnabled()
+
+        isStillHere = false
+        isUnderWay = false
+        waitForIdle()
+        onNodeWithText("Its data is still on this phone.").assertDoesNotExist()
+        onNodeWithText("Done").performClick()
+        assertEquals(listOf("tries again", "is done"), done)
     }
 }

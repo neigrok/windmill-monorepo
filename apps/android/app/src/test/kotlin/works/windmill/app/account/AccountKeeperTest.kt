@@ -721,14 +721,21 @@ class AccountKeeperTest {
         app.account.delete("John Doe")
         assertEquals(AccountProgress.Failed, app.rests())
         assertEquals("Big task", app.words())
-        assertEquals(CLOSES, app.account.closedUntil)
+        assertEquals(CLOSES to true, app.account.closedUntil to app.account.isStillHere)
+
+        // The next process knows it before its first page is drawn.
+        val next = App(server, this, seal)
+        next.account.resume()
+        assertEquals(CLOSES to true, next.account.closedUntil to next.account.isStillHere)
+        assertEquals(AccountProgress.Failed, next.rests())
 
         seal.isInReach = true
-        app.account.lookAgain()
-        assertEquals(AccountProgress.Rests, app.rests())
+        next.account.lookAgain()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals(CLOSES to false, next.account.closedUntil to next.account.isStillHere)
         assertEquals(listOf(DELETION), server.asked)
-        assertEquals("", app.words())
-        assertEquals(emptyList<Session>(), app.vault.sessions())
+        assertEquals("", next.words())
+        assertEquals(emptyList<Session>(), next.vault.sessions())
     }
 
     @Test
