@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">На это предложение уже есть ответ. Не применено.</string>
     <string name="applied_removal">Применено · %1$s · комплекс удалён</string>
     <string name="applied_what">Применено · %1$s</string>
-    <string name="apply">Применить</string>
     <string name="ask_about_training">Спроси о своих тренировках</string>
     <string name="barbell">Штанга</string>
     <string name="best_in_twelve_weeks">Лучшее за 12 недель: %1$s, по подходу %2$s.</string>
@@ -326,7 +325,6 @@
     <string name="planned_as">По плану %1$s</string>
     <string name="proposal">Предложение</string>
     <string name="proposal_already_answered">На это предложение уже есть ответ.</string>
-    <string name="proposal_gone">Этого предложения больше нет</string>
     <string name="proposal_is_gone">Этого предложения больше нет.</string>
     <string name="proposal_out_of_date">Это предложение устарело. Ничего не применено.</string>
     <string name="proposal_was_replaced">Это предложение заменено более новым. Ничего не применено.</string>
@@ -355,7 +353,6 @@
     <string name="record_still_syncing">Ещё синхронизируется</string>
     <string name="records">Рекорды</string>
     <string name="refused_by_the_log">Журнал не принял — исправь тренировку и повтори.</string>
-    <string name="reject">Отклонить</string>
     <string name="rejected_what">Отклонено · %1$s</string>
     <string name="remove">Убрать</string>
     <string name="remove_a_routine">Удалить комплекс</string>
@@ -384,7 +381,6 @@
     <string name="rest_of">отдых %1$s</string>
     <string name="rest_target">Отдых по плану %1$s</string>
     <string name="retry">Повторить</string>
-    <string name="review">Посмотреть</string>
     <string name="room_for">Максимум: %1$s. Удали одно, прежде чем добавлять новое.</string>
     <string name="routine">Комплекс</string>
     <string name="routine_changed_after">После этого предложения изменилось: %1$s. Ничего не применено.</string>

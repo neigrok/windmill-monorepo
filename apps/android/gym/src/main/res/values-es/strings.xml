@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">Esta sugerencia ya tuvo respuesta. No se aplicó.</string>
     <string name="applied_removal">Aplicada · %1$s · rutina eliminada</string>
     <string name="applied_what">Aplicada · %1$s</string>
-    <string name="apply">Aplicar</string>
     <string name="ask_about_training">Pregunta sobre tu entrenamiento</string>
     <string name="barbell">Barra</string>
     <string name="best_in_twelve_weeks">Mejor en 12 semanas: %1$s, con %2$s.</string>
@@ -309,7 +308,6 @@
     <string name="planned_as">Previsto %1$s</string>
     <string name="proposal">Propuesta</string>
     <string name="proposal_already_answered">Esta propuesta ya tuvo respuesta.</string>
-    <string name="proposal_gone">Esa propuesta ya no está</string>
     <string name="proposal_is_gone">Esa propuesta ya no está.</string>
     <string name="proposal_out_of_date">Esta sugerencia está desactualizada. No se aplicó nada.</string>
     <string name="proposal_was_replaced">Una sugerencia más reciente reemplazó a esta. No se aplicó nada.</string>
@@ -337,7 +335,6 @@
     <string name="record_still_syncing">Aún sincronizando</string>
     <string name="records">Récords</string>
     <string name="refused_by_the_log">El registro lo rechazó: corrige el entrenamiento y vuelve a intentarlo.</string>
-    <string name="reject">Rechazar</string>
     <string name="rejected_what">Rechazada · %1$s</string>
     <string name="remove">Quitar</string>
     <string name="remove_a_routine">Eliminar una rutina</string>
@@ -365,7 +362,6 @@
     <string name="rest_of">descanso %1$s</string>
     <string name="rest_target">Descanso objetivo %1$s</string>
     <string name="retry">Reintentar</string>
-    <string name="review">Revisar</string>
     <string name="room_for">El límite es %1$s. Quita un elemento antes de añadir otro.</string>
     <string name="routine">Rutina</string>
     <string name="routine_changed_after">%1$s cambió después de esta sugerencia. No se aplicó nada.</string>

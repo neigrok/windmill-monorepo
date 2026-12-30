@@ -233,7 +233,10 @@ sealed interface Deletion {
 }
 
 // What a step has of its own.
-data class Belongings(val subtree: Subtree? = null, val hasNote: Boolean = false, val subtasks: Int = 0, val links: Int = 0)
+data class Belongings(val subtree: Subtree? = null, val hasNote: Boolean = false, val subtasks: Int = 0, val links: Int = 0) {
+    // A roadmap whose steps have not been read is one thing.
+    val count get() = (subtree?.let { it.steps ?: 1 } ?: 0) + (if (hasNote) 1 else 0) + subtasks + links
+}
 
 // The roadmap that a step owns. Without a number its steps have not been read.
 data class Subtree(val steps: Int?)

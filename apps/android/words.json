@@ -2149,5 +2149,41 @@
       "pt-BR": "Este dispositivo está vinculado a uma conta. Entre para perguntar ao Coach.",
       "ru": "Это устройство привязано к аккаунту. Войди, чтобы спросить Coach."
     }
+  },
+  {
+    "android": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "The German one names an iPhone.",
+    "words": {
+      "de": "Deine Roadmap wird auf diesem Smartphone noch geladen. Tippe gleich noch einmal auf „Übernehmen“."
+    }
+  },
+  {
+    "android": "Your roadmap is still arriving on this device. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার রোডম্যাপ এখনো এই ডিভাইসে আসছে। একটু পরে আবার প্রয়োগ করুন।",
+      "de": "Deine Roadmap wird auf diesem Gerät noch geladen. Tippe gleich noch einmal auf „Übernehmen“.",
+      "es": "Tu hoja de ruta aún se está cargando en este dispositivo. Vuelve a aplicar en un momento.",
+      "fr": "Ton parcours est encore en train d’arriver sur cet appareil. Applique de nouveau dans un instant.",
+      "id": "Roadmap kamu masih dimuat di perangkat ini. Terapkan lagi sebentar lagi.",
+      "pt-BR": "Seu roteiro ainda está chegando neste dispositivo. Aplique de novo daqui a pouco.",
+      "ru": "Карта ещё загружается на это устройство. Примени снова чуть позже."
+    }
+  },
+  {
+    "android": "Your last change isn’t saved yet. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "A phone here writes a large change in parts, and no other change comes between them.",
+    "words": {
+      "bn": "আপনার শেষ পরিবর্তন এখনো সেভ হয়নি। একটু পরে আবার প্রয়োগ করুন।",
+      "de": "Deine letzte Änderung ist noch nicht gespeichert. Tippe gleich noch einmal auf „Übernehmen“.",
+      "es": "Tu último cambio aún no se ha guardado. Vuelve a aplicar en un momento.",
+      "fr": "Ton dernier changement n’est pas encore enregistré. Applique de nouveau dans un instant.",
+      "id": "Perubahan terakhirmu belum tersimpan. Terapkan lagi sebentar lagi.",
+      "pt-BR": "Sua última mudança ainda não foi salva. Aplique de novo daqui a pouco.",
+      "ru": "Последнее изменение ещё не сохранено. Примени снова чуть позже."
+    }
   }
 ]

@@ -104,7 +104,7 @@ private fun shownLeadsBack(held: StoredLeadsBack): LeadsBack = when (held) {
 
 private fun placed(held: BoardStep, kinds: Map<Hue, Kind>) = PlacedStep(shownRow(held, kinds), shownState(held.column))
 
-private fun shownLink(held: StoredLink) = StepLink(held.url, held.title, held.host, held.opens)
+internal fun shownLink(held: StoredLink) = StepLink(held.url, held.title, held.host, held.opens)
 
 private fun shownBlock(held: StoredBlock) = NoteBlock(held.isList, held.lines.map { it.map(::shownRun) })
 

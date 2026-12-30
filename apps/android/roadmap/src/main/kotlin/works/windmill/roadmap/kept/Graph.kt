@@ -28,13 +28,15 @@ interface Graph : MapPicture {
     fun steps(places: List<Int>): List<StepRow>
 }
 
+// A roadmap before and after a proposal at once: what goes stands there beside what comes.
+class ProposedGraph(val map: MapPicture, val marks: Marks)
+
 // What a proposal does to a step or to a link.
 enum class Mark { Stays, Comes, Changes, Goes }
 
-// A roadmap before and after a proposal at once: what goes stands there beside what comes, and each step and each link is
-// marked by its place.
-class ProposedGraph(val picture: MapPicture, val steps: List<Mark>, val links: List<Mark>) {
-    val isMarked get() = (steps + links).any { it != Mark.Stays }
+// By the places of the steps and of the links between them.
+class Marks(val steps: List<Mark>, val links: List<Mark>) {
+    val newStep: Int? = steps.indexOf(Mark.Comes).takeIf { it >= 0 }
 }
 
 // Where the steps stand, in the units of the map's own world, and how they are linked. All of it is flat, since a frame reads

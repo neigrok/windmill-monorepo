@@ -17,7 +17,6 @@
     <string name="already_answered_not_applied">Cette suggestion a déjà reçu une réponse. Non appliquée.</string>
     <string name="applied_removal">Appliquée · %1$s · routine supprimée</string>
     <string name="applied_what">Appliquée · %1$s</string>
-    <string name="apply">Appliquer</string>
     <string name="ask_about_training">Pose une question sur ton entraînement</string>
     <string name="barbell">Barre</string>
     <string name="best_in_twelve_weeks">Meilleur sur 12 semaines : %1$s, avec %2$s.</string>
@@ -309,7 +308,6 @@
     <string name="planned_as">Prévu %1$s</string>
     <string name="proposal">Proposition</string>
     <string name="proposal_already_answered">Cette proposition a déjà reçu une réponse.</string>
-    <string name="proposal_gone">Cette proposition n’existe plus</string>
     <string name="proposal_is_gone">Cette proposition n’existe plus.</string>
     <string name="proposal_out_of_date">Cette suggestion est obsolète. Rien n’a été appliqué.</string>
     <string name="proposal_was_replaced">Une suggestion plus récente a remplacé celle-ci. Rien n’a été appliqué.</string>
@@ -337,7 +335,6 @@
     <string name="record_still_syncing">Synchronisation en cours</string>
     <string name="records">Records</string>
     <string name="refused_by_the_log">Refusée par le carnet — corrige la séance, puis réessaie.</string>
-    <string name="reject">Refuser</string>
     <string name="rejected_what">Refusée · %1$s</string>
     <string name="remove">Retirer</string>
     <string name="remove_a_routine">Retirer une routine</string>
@@ -365,7 +362,6 @@
     <string name="rest_of">repos %1$s</string>
     <string name="rest_target">Objectif de repos %1$s</string>
     <string name="retry">Réessayer</string>
-    <string name="review">Examiner</string>
     <string name="room_for">Il y a de la place pour %1$s. Retires-en un avant d’en ajouter un autre.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_after">%1$s a changé après cette suggestion. Rien n’a été appliqué.</string>

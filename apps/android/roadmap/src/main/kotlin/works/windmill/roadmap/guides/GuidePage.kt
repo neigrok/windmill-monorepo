@@ -1,6 +1,5 @@
 package works.windmill.roadmap.guides
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -16,24 +15,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.IconButton
-import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
@@ -43,6 +37,7 @@ import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
+import works.windmill.roadmap.CopyWords
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.Middle
@@ -186,19 +181,6 @@ private fun Gone(@StringRes says: Int) {
         Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.bodyMedium,
-    )
-}
-
-@Composable
-private fun CopyWords(words: String) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    IconButton(
-        Design.drawable.content_copy,
-        stringResource(R.string.copy_words),
-        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words))) } },
-        style = IconButtonStyle.Main,
     )
 }
 

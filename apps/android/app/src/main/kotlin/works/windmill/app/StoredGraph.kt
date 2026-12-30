@@ -27,6 +27,7 @@ import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.MapPicture
 import works.windmill.roadmap.kept.Mark
+import works.windmill.roadmap.kept.Marks
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NameType
 import works.windmill.roadmap.kept.Names
@@ -41,11 +42,8 @@ import works.windmill.roadmap.kept.StepState
 internal class StoredGraph(
     val held: HeldGraph,
     private val kinds: Map<Hue, Kind>,
-    private val map: StoredMap,
+    val map: StoredMap,
 ) : Graph, MapPicture by map {
-    constructor(held: HeldGraph, kinds: Map<Hue, Kind>, lane: PhoneDevice.Lane, earlier: StoredGraph?) :
-        this(held, kinds, StoredMap(held.picture(), lane, earlier?.map))
-
     override val openings = held.openings().map(UInt::toInt)
 
     override fun place(step: String) = held.place(step)?.toInt()
@@ -125,8 +123,7 @@ internal fun shownGraph(held: ReviewGraph, lane: PhoneDevice.Lane): ProposedGrap
 
     return ProposedGraph(
         StoredMap(held.picture, lane, earlier = null),
-        held.steps.map { marks[it.toInt()] },
-        held.links.map { marks[it.toInt()] },
+        Marks(held.steps.map { marks[it.toInt()] }, held.links.map { marks[it.toInt()] }),
     )
 }
 
