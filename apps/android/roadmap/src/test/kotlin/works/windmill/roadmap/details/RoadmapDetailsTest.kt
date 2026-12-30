@@ -3,6 +3,7 @@
 package works.windmill.roadmap.details
 
 import android.app.Activity
+import android.content.ClipboardManager
 import android.content.ComponentName
 import android.content.Intent
 import android.net.Uri
@@ -267,6 +268,38 @@ class RoadmapDetailsTest {
         store.writes = true
         tapSymbol("Save")
         assertEquals("Two steps a day.", about.guide)
+    }
+
+    @Test
+    fun `words over the guide of a roadmap that is deleted elsewhere can be copied until they are let go`() = inDetails { restoration ->
+        val field = "What are you working toward?"
+        tap("Guide")
+        tapSymbol("Edit")
+        type("Two steps a day.", field)
+        store.change { emptyList() }
+        waitForIdle()
+        onNodeWithText("The roadmap was deleted elsewhere. Copy your words to keep them.").assertIsDisplayed()
+        onNodeWithContentDescription("Save").assertDoesNotExist()
+
+        type("Two steps a day, or three.", field)
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        tapSymbol("Copy")
+        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+        assertEquals("Two steps a day, or three.", clipboard.primaryClip?.getItemAt(0)?.text)
+
+        goBack()
+        tap("Discard")
+        onNodeWithText("No roadmaps yet").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a guide that nobody has typed in closes with its roadmap`() = inDetails {
+        tap("Guide")
+        tapSymbol("Edit")
+        store.change { emptyList() }
+        waitForIdle()
+        onNodeWithText("No roadmaps yet").assertIsDisplayed()
     }
 
     @Test

@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -124,10 +125,12 @@ private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar:
     val focus = remember { FocusRequester() }
     var isSaving by remember { mutableStateOf(false) }
     var asks by rememberSaveable { mutableStateOf(false) }
+    // What the guide is of may go elsewhere while its words are written.
+    val written by rememberUpdatedState(guide)
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(guide.text) { words.follow(guide.text) }
-    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect(guide::write) }
+    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect { written.write(it) } }
 
     val typed = Typed(words.text, words.over)
     val length = typed.text.codePointCount(0, typed.text.length)

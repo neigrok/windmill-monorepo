@@ -518,6 +518,7 @@
         <item quantity="many">Supprimer aussi %1$s de parcours</item>
         <item quantity="other">Supprimer aussi %1$s parcours</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.</string>
     <string name="folder_gone_copy_words">Le dossier a été supprimé ailleurs. Copie ton texte pour le garder.</string>
     <string name="folder_guide_readers">Il est lu en premier dans chaque parcours d’ici. Il n’y a que toi et tes agents qui pouvez le lire.</string>
     <string name="its_guide_goes">Son guide est supprimé avec lui.</string>

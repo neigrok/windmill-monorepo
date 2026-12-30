@@ -489,6 +489,13 @@ class PicturesTest {
             picture("guide", "none", day, listOf(house)) { openGuide() } +
             picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
             picture("guide", "over", night, listOf(furnished)) { writeGuide("Build it room by room. ".repeat(44)) } +
+            picture("guide", "gone", day, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-night", night, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-bengali", bengali, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-german-text-200", germanAndLarge, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+            } +
 
             everywhere("set-aside") { openSetAside() } +
             picture("set-aside", "bengali", bengali) { openSetAside() } +
@@ -843,8 +850,13 @@ class PicturesTest {
 
     private fun ComposeUiTest.writeGuide(words: String) {
         openGuide()
-        act(hasContentDescription("Edit"), SemanticsActions.OnClick)
+        act(hasContentDescription("Edit") or hasContentDescription("Bearbeiten") or hasContentDescription("এডিট করুন"), SemanticsActions.OnClick)
         type(words)
+    }
+
+    private fun ComposeUiTest.loseRoadmaps() {
+        store.change { emptyList() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.openRequires() {

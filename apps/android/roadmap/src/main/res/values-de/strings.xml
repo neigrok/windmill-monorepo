@@ -461,6 +461,7 @@
         <item quantity="one">Auch %1$s Roadmap löschen</item>
         <item quantity="other">Auch %1$s Roadmaps löschen</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">Die Roadmap wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.</string>
     <string name="folder_gone_copy_words">Der Ordner wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.</string>
     <string name="folder_guide_readers">Er wird in jeder Roadmap hier zuerst gelesen. Nur du und deine Agenten können ihn lesen.</string>
     <string name="its_guide_goes">Der Leitfaden wird mitgelöscht.</string>

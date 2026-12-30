@@ -575,6 +575,7 @@
         <item quantity="many">Удалить и %1$s карт</item>
         <item quantity="other">Удалить и %1$s карты</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">Карту удалили в другом месте. Скопируй текст, чтобы он не пропал.</string>
     <string name="folder_gone_copy_words">Папку удалили в другом месте. Скопируй текст, чтобы он не пропал.</string>
     <string name="folder_guide_readers">В каждой карте здесь её читают первой. Она видна только тебе и твоим агентам.</string>
     <string name="its_guide_goes">Вместе с ней удалится инструкция.</string>

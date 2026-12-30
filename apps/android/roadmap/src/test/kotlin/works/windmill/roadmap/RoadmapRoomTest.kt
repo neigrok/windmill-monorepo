@@ -509,6 +509,46 @@ class RoadmapRoomTest {
         onNodeWithText("Big roadmap").assertIsDisplayed()
     }
 
+    @Test
+    fun `what was typed of a new step is set aside as its roadmap is deleted on another device`() = inRoom {
+        does("Open roadmap", "Small tasks")
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
+        waitForIdle()
+        onNodeWithText("Create").assertDoesNotExist()
+
+        tap("Big roadmap")
+        tap("1 set aside")
+        for (words in listOf("Small roadmap", "New task", "New step", "The roadmap was deleted elsewhere.")) {
+            onNodeWithText(words).assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `roadmaps that led to the open one are deleted on another device, which closes nothing, and Back leads past them`() {
+        val home = FakeRoadmap("home", "Home roadmap", listOf(FakeStep("way", "Big tasks", opens = OpenedRoadmap("big", counts = Counts(0, 4)))))
+        val old = FakeRoadmap("old", "Old roadmap", listOf(FakeStep("way", "Home tasks", opens = OpenedRoadmap("home", counts = Counts(0, 1)))))
+        store = RoadmapFake(listOf(old, home, big, small))
+
+        inRoom {
+            does("Open roadmap", "Home tasks")
+            does("Open roadmap", "Big tasks")
+            does("Open roadmap", "Small tasks")
+            tapSymbol("New step")
+            type("New task", "Name this step")
+            store.change { roadmaps -> roadmaps.filter { it.id !in setOf("old", "big") } }
+            waitForIdle()
+
+            tap("Create")
+            assertEquals(listOf("Up next", "Only task", "New task"), list())
+
+            tapSymbol("Back")
+            onNodeWithText("Home roadmap").assertIsDisplayed()
+            onNodeWithContentDescription("Back").assertDoesNotExist()
+        }
+    }
+
     // The dialog was open while more came to one of its changes. What the person was asked about goes, and the rest stays.
     @Test
     fun `what was set aside is copied whole or discarded, after a question about what was on the screen`() {

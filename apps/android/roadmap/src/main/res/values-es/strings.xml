@@ -518,6 +518,7 @@
         <item quantity="many">Eliminar también %1$s de hojas de ruta</item>
         <item quantity="other">Eliminar también %1$s hojas de ruta</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">La hoja de ruta se eliminó en otro lugar. Copia tu texto para no perderlo.</string>
     <string name="folder_gone_copy_words">La carpeta se eliminó en otro lugar. Copia tu texto para no perderlo.</string>
     <string name="folder_guide_readers">Se lee primero en cada hoja de ruta de aquí. Solo tú y tus agentes pueden leerla.</string>
     <string name="its_guide_goes">Su guía también se elimina.</string>

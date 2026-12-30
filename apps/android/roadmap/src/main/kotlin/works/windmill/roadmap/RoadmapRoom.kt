@@ -44,6 +44,7 @@ import works.windmill.roadmap.folders.FoldersInSight
 import works.windmill.roadmap.folders.MoveSheet
 import works.windmill.roadmap.guides.FolderGuide
 import works.windmill.roadmap.guides.GuidePage
+import works.windmill.roadmap.guides.LostGuide
 import works.windmill.roadmap.guides.RoadmapGuide
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Folder
@@ -184,11 +185,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             }
             open.step?.list?.let { add(RoomPlace.Placing(it)) }
             if (open.areDetailsOpen) add(RoomPlace.Details)
-            when (open.about?.page) {
-                AboutPage.Guide -> add(RoomPlace.Guide)
-                AboutPage.Kinds -> add(RoomPlace.Kinds)
-                null -> Unit
-            }
+            if (open.about?.page == AboutPage.Guide || open.lostGuide != null) add(RoomPlace.Guide)
+            if (open.about?.page == AboutPage.Kinds) add(RoomPlace.Kinds)
             if (open.about?.kind != null) add(RoomPlace.Kind)
             if (open.list != null) add(RoomPlace.AllRoadmaps)
             if (open.list?.folder != null) add(RoomPlace.Folder)
@@ -254,8 +252,12 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 RoadmapDetails(opened, now, work, pages, onPaste = { frame.onPaste(opened.id) }, snackbar)
             }
 
-            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now ->
-                GuidePage(RoadmapGuide(opened, now, work, pages), work.store.limits.guide, snackbar)
+            // One page for both, so that a person goes on writing where they were.
+            RoomPlace.Guide -> {
+                val lost = open.lostGuide?.let { LostGuide(it, pages) }
+                val standing = if (shown != null && about != null) RoadmapGuide(shown, about, work, pages) else null
+
+                whileOpen(lost ?: standing)?.let { GuidePage(it, work.store.limits.guide, snackbar) }
             }
 
             RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
@@ -328,7 +330,14 @@ private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: Roa
         key(id) {
             val reading = readings.getOrPut(id, ::BoardReading)
             reading.Following(roadmap.roadmaps, id, of.query, of.isGraph)
-            LaunchedEffect(reading.opening) { if (reading.opening == Opening.Gone) pages.forget(id) }
+            LaunchedEffect(reading.opening) {
+                if (reading.opening != Opening.Gone) return@LaunchedEffect
+
+                val form = pages.at(id)?.step
+                val last = reading.last
+                if (form != null && last != null) roadmap.work.setAside(form.step, last)
+                pages.forget(id)
+            }
         }
     }
     return readings

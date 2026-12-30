@@ -60,6 +60,22 @@ class RoadmapGuide(
     override fun close() = pages.closeAboutPage()
 }
 
+// What was being written of a roadmap that has gone elsewhere since. It can only be copied, and let go.
+class LostGuide(override val draft: Typed, private val pages: RoadmapPages) : ShownGuide {
+    override val text get() = draft.over
+    override val above get() = emptyList<GuideAbove>()
+    override val readers get() = null
+    override val goneSays get() = R.string.roadmap_gone_copy_words
+
+    override fun write(words: Typed) = pages.writeLostGuide(words)
+
+    override fun save(words: Typed, onEnd: (isMade: Boolean) -> Unit) = onEnd(false)
+
+    override fun closeDraft() = pages.closeLostGuide()
+
+    override fun close() = pages.closeLostGuide()
+}
+
 // `stands` is the guide as it was last read. There is none for an app that was ended and comes back once the folder is gone.
 class FolderGuide(
     private val open: OpenGuide,
