@@ -116,7 +116,7 @@ The web's raw design tokens live in `web/src/styles/tokens/`, the iPhone's colou
 |---|---|
 | `backend.yml` | test the deploy scripts, the production edge and every product's database beside the other ledgers; require each Rust service's checks before publishing the images production runs |
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
-| `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
+| `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request, though not on one into `android-app`, and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
