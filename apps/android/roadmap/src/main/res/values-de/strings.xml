@@ -658,6 +658,7 @@
     <string name="shared_roadmap_and_progress">Geteilte Roadmap · %1$s</string>
     <string name="cannot_be_opened">Diese Roadmap lässt sich nicht öffnen</string>
     <string name="private_or_moved">Vielleicht ist sie privat oder wurde verschoben.</string>
+    <string name="update_to_continue">Aktualisiere Windmill, um fortzufahren.</string>
     <string name="fork_roadmap">Roadmap kopieren</string>
     <string name="sign_in_to_fork">Zum Kopieren anmelden</string>
     <string name="forking">Wird kopiert…</string>

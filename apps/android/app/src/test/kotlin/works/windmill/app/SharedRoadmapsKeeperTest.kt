@@ -53,8 +53,8 @@ class SharedRoadmapsKeeperTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    // Hears who asks for what, and says how far an owner is, which the played services do not know.
-    private class HeardNetwork(private val network: Network, private val progress: String) : Network by network {
+    // Hears who asks for what, and says how far an owner is, which the played services do not know, or gives no answer to it.
+    private class HeardNetwork(private val network: Network, var progress: String?) : Network by network {
         val speakers = mutableSetOf<String?>()
         var progressAsks = 0
             private set
@@ -64,7 +64,7 @@ class SharedRoadmapsKeeperTest {
             if (!request.path.endsWith("/progress")) return network.send(request)
 
             progressAsks += 1
-            return ServiceAnswer(200, progress.toByteArray())
+            return progress?.let { ServiceAnswer(200, it.toByteArray()) }
         }
     }
 
@@ -134,6 +134,17 @@ class SharedRoadmapsKeeperTest {
             // Nobody looks any more.
             looking.cancelAndJoin()
             assertEquals(Opening.Gone, StoredRoadmap(phone).openShared(id, progress = null))
+
+            // Where there is no answer it is not asked for again, and no change waits for it.
+            network.progress = null
+            seen.clear()
+            val lookingAgain = launch { keeper.seenWithProgress(id).collect(seen::add) }
+            waitFor("Small roadmap")
+            shared.change(id, RoadmapChange.Rename("Original roadmap"))
+            waitFor("Original roadmap")
+            assertEquals(setOf(Counts(0, 1)), seen.filterIsInstance<Opening.Read>().map { it.roadmap.counts }.toSet())
+            assertEquals(2, network.progressAsks)
+            lookingAgain.cancelAndJoin()
         }
         coroutineContext.job.cancelChildren()
     }

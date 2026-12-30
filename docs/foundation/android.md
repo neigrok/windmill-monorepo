@@ -1476,11 +1476,11 @@ is is known once the list has come; where that takes longer than ten seconds the
 
 **Somebody else's is shown by the pages of the person's own,** with nothing to tick and nothing to write. It opens on the
 Graph; a step's link opens the step. The one act is *Fork roadmap*. The copy takes its place once it is among the person's
-roadmaps. How far its owner is comes from a door of the service's, asked as the page opens and never told who asks. A mark
-that the owner makes meanwhile is seen the next time.
+roadmaps. How far its owner is comes from a door of the service's, asked once as the page opens and never told who asks.
+Where it does not answer, the steps stand as they were planted. A mark that the owner makes meanwhile is seen the next time.
 
 **Where a roadmap can't be opened the page does not say why,** since whoever has its address is not told that a private one is
-there. Signed out it offers *Sign in*, for it may be their own.
+there. Signed out it offers *Sign in*, for it may be their own. An app that is too old says that it has to be updated.
 
 **Nobody is asked before a link is followed,** since nothing is lost by it: the page lies on those that were open, and what
 was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this

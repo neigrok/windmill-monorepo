@@ -475,8 +475,9 @@ class RoadmapFake(
     inner class Shared : SharedRoadmaps {
         val known = mutableStateMapOf<String, FakeRoadmap>()
 
-        // Those that somebody looks at just now.
+        // Those that somebody looks at just now, and each time that anybody began to.
         val lookedAt = mutableListOf<String>()
+        val followed = mutableListOf<String>()
 
         // The copies that were asked for, and what the next ones come to where they are not made.
         val asked = mutableListOf<Fork>()
@@ -490,6 +491,7 @@ class RoadmapFake(
 
         override fun seen(roadmap: String) = flow {
             lookedAt += roadmap
+            followed += roadmap
             try {
                 emitAll(snapshotFlow { opening(known[roadmap]) })
             } finally {

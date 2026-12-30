@@ -586,6 +586,7 @@
     <string name="shared_roadmap_and_progress">Roadmap yang dibagikan · %1$s</string>
     <string name="cannot_be_opened">Roadmap ini tidak bisa dibuka</string>
     <string name="private_or_moved">Mungkin privat, atau mungkin sudah dipindahkan.</string>
+    <string name="update_to_continue">Perbarui Windmill untuk melanjutkan.</string>
     <string name="fork_roadmap">Salin roadmap</string>
     <string name="sign_in_to_fork">Masuk untuk menyalin</string>
     <string name="forking">Menyalin…</string>

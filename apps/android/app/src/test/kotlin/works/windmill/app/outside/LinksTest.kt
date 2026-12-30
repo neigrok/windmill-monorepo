@@ -25,6 +25,8 @@ import works.windmill.app.MainActivity
 import works.windmill.app.PlayedApplication
 import works.windmill.app.pageField
 import works.windmill.app.shows
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.app.tap
 import works.windmill.app.tapTopmost
 import works.windmill.app.type
@@ -42,7 +44,7 @@ import works.windmill.pictures.waitUntilSo
 class LinksTest {
     private val app = RuntimeEnvironment.getApplication() as PlayedApplication
 
-    // Its services take only a newer app, so nothing of this roadmap comes, and the app asks for its update the first time.
+    // Services that take only a newer app let nothing of this roadmap come, and the app asks for its update the first time.
     private val link = Intent(Intent.ACTION_VIEW, Uri.parse("https://windmill.works/t/t_0123456789abcdef")).setPackage(app.packageName)
     private val closed = "This roadmap can’t be opened"
 
@@ -165,21 +167,22 @@ class LinksTest {
 
     @Test
     fun `a sign-in that is given up leaves the page as it was, and an app made anew does not follow the link twice`() = runEmptyComposeUiTest {
-        val phone = begin(link)
-        waitUntilSo { shows(closed) }
-        keepWorking()
-        tap("Sign in")
-        waitUntilSo { shows("Continue with email") }
-        runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
-        waitUntilSo { !shows("Continue with email") }
-        assertEquals(true, shows(closed))
+        ServicesOnLoopback(emptyList()).use { services ->
+            app.services.stores = PlainNetwork(services.origin, lostAnswers = 0)
+            val phone = begin(link)
+            tap("Sign in")
+            waitUntilSo { shows("Continue with email") }
+            runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+            waitUntilSo { !shows("Continue with email") }
+            assertEquals(true, shows(closed))
 
-        tap("Close")
-        waitUntilSo { !shows(closed) }
-        val kept = Bundle()
-        phone.pause().stop().saveInstanceState(kept).destroy()
-        val anew = begin(link, kept)
-        assertEquals(false, shows(closed))
-        anew.close()
+            tap("Close")
+            waitUntilSo { !shows(closed) }
+            val kept = Bundle()
+            phone.pause().stop().saveInstanceState(kept).destroy()
+            val anew = begin(link, kept)
+            assertEquals(false, shows(closed))
+            anew.close()
+        }
     }
 }

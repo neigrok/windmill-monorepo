@@ -1,5 +1,6 @@
 package works.windmill.roadmap.cover
 
+import androidx.annotation.StringRes
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -83,13 +84,12 @@ fun LinkedRoadmap(address: String, room: Roadmap?, onClose: () -> Unit) {
 @Composable
 private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit) {
     // Once it was the person's own it is not somebody else's again, even if they delete it there.
-    var own by rememberSaveable { mutableStateOf<String?>(null) }
-    var waits by rememberSaveable { mutableStateOf(true) }
+    var kept by rememberSaveable { mutableStateOf<String?>(null) }
+    val own = kept ?: room.roadmaps.root(link.roadmap)
+    LaunchedEffect(own) { kept = own }
 
+    var waits by rememberSaveable { mutableStateOf(true) }
     ListInSight(room)
-    LaunchedEffect(room.roadmaps) {
-        if (own == null) own = room.roadmaps.root(link.roadmap)
-    }
 
     own?.let { roadmap ->
         val trail = listOfNotNull(link.step.takeIf { roadmap == link.roadmap })
@@ -103,7 +103,7 @@ private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable ()
         return CoverPage(lead) { LoadingPage() }
     }
 
-    Cover(link, room, lead, onOwn = { own = it })
+    Cover(link, room, lead, onOwn = { kept = it })
 }
 
 @Composable
@@ -208,7 +208,8 @@ private fun NotOpen(opening: Opening?, room: Roadmap, onTryAgain: () -> Unit) {
         is Opening.Read, null -> LoadingPage()
         is Opening.OnItsWay -> when (opening.awaits) {
             Awaits.Answers, Awaits.Network -> OnItsWay(opening.awaits, isOneRoadmap = true)
-            Awaits.SignIn, Awaits.Update -> CannotOpen(signIn)
+            Awaits.SignIn -> CannotOpen(signIn)
+            Awaits.Update -> CannotOpen(onSignIn = null, words = R.string.update_to_continue)
         }
         Opening.Unread -> Unread(onTryAgain)
         Opening.Gone -> CannotOpen(signIn)
@@ -216,9 +217,9 @@ private fun NotOpen(opening: Opening?, room: Roadmap, onTryAgain: () -> Unit) {
 }
 
 @Composable
-private fun CannotOpen(onSignIn: (() -> Unit)?) = StatePage(
+private fun CannotOpen(onSignIn: (() -> Unit)?, @StringRes words: Int = R.string.private_or_moved) = StatePage(
     Design.drawable.map,
     stringResource(R.string.cannot_be_opened),
-    words = stringResource(R.string.private_or_moved),
+    words = stringResource(words),
     button = onSignIn?.let { { Button(stringResource(R.string.share_sign_in), it) } },
 )

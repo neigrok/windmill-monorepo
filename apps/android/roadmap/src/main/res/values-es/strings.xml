@@ -730,6 +730,7 @@
     <string name="shared_roadmap_and_progress">Hoja de ruta compartida · %1$s</string>
     <string name="cannot_be_opened">Esta hoja de ruta no se puede abrir</string>
     <string name="private_or_moved">Puede que sea privada o que se haya movido.</string>
+    <string name="update_to_continue">Actualiza Windmill para continuar.</string>
     <string name="fork_roadmap">Copiar hoja de ruta</string>
     <string name="sign_in_to_fork">Inicia sesión para copiar</string>
     <string name="forking">Copiando…</string>

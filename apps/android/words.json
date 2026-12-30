@@ -423,6 +423,20 @@
     "why": "Android writes what a menu does like a sentence."
   },
   {
+    "android": "Update Windmill to continue.",
+    "iphone": "This version can’t ask Coach any more. Update Windmill to continue.",
+    "why": "It stands under “This roadmap can’t be opened”, where the iPhone says nothing of an app that is too old.",
+    "words": {
+      "bn": "চালিয়ে যেতে Windmill আপডেট করুন।",
+      "de": "Aktualisiere Windmill, um fortzufahren.",
+      "es": "Actualiza Windmill para continuar.",
+      "fr": "Mets à jour Windmill pour continuer.",
+      "id": "Perbarui Windmill untuk melanjutkan.",
+      "pt-BR": "Atualize o Windmill para continuar.",
+      "ru": "Обнови Windmill, чтобы продолжить."
+    }
+  },
+  {
     "android": "Fork roadmap",
     "iphone": "Fork Roadmap",
     "why": "Android writes what a button does like a sentence."

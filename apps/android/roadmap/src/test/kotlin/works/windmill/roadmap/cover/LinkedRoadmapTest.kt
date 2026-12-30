@@ -150,16 +150,21 @@ class LinkedRoadmapTest {
 
     @Test
     fun `one of the person's own opens as in its room, at the step, and one inside another opens where it stands`() {
+        linked("https://windmill.works/t/deep") { stands("Own roadmap") }
+
         linked("https://windmill.works/t/own#/app/own?step=only") {
             stands("Only task")
             onNodeWithContentDescription("Open the menu").assertIsDisplayed()
             goBack()
             stands("Own roadmap")
             onNodeWithContentDescription("New step").assertIsDisplayed()
-        }
 
-        linked("https://windmill.works/t/deep") { stands("Own roadmap") }
-        assertEquals(emptyList<String>(), store.shared.lookedAt)
+            // Deleted there, it is not somebody else's now.
+            store.change { emptyList() }
+            waitForIdle()
+            isGone("This roadmap can’t be opened")
+        }
+        assertEquals(emptyList<String>(), store.shared.followed)
     }
 
     @Test
@@ -227,6 +232,13 @@ class LinkedRoadmapTest {
             store.shared.known["original"] = original.copy(isRead = false)
             waitForIdle()
             stands("Couldn’t load this roadmap")
+
+            seat = SharingSeat()
+            store.shared.known["original"] = original.copy(awaits = Awaits.Update)
+            waitForIdle()
+            stands("This roadmap can’t be opened")
+            stands("Update Windmill to continue.")
+            isGone("Sign in")
         }
 
         linked("https://windmill.works/privacy") { stands("This roadmap can’t be opened") }

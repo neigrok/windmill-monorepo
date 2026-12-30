@@ -58,11 +58,16 @@ class SharedRoadmapsKeeper(
         }
     }
 
+    // The service is asked once, as the roadmap comes in. Whatever it says, no later change waits for it.
     override fun seenWithProgress(roadmap: String): Flow<Opening> = flow {
+        var isAsked = false
         var progress: OwnersProgress? = null
 
         seen(roadmap).collect { opening ->
-            if (opening is Opening.Read) progress = progress ?: progress(roadmap)
+            if (opening is Opening.Read && !isAsked) {
+                isAsked = true
+                progress = progress(roadmap)
+            }
             emit(if (progress == null) opening else shelf.openShared(roadmap, progress))
         }
     }
