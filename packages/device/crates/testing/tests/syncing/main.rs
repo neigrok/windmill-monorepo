@@ -16,6 +16,7 @@ mod refused_gym;
 mod refused_pages;
 mod renaming;
 mod reopened;
+mod roadmap_folders;
 mod set_aside;
 mod signing_in;
 mod signing_in_kills;

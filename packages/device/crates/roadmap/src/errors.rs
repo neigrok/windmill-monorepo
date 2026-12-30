@@ -2,9 +2,9 @@ use std::error::Error;
 use std::fmt;
 
 use product_roadmap::errors::{
-    AccountError, Capacity, FolderError, LinksError, RoadmapError, TextError,
+    AccountError, Capacity, FolderError, FolderRefusal, LinksError, RoadmapError, TextError,
 };
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
 use product_roadmap::reads::leads_back::LeadsBack;
 use product_roadmap::records::Hue;
 use sync_replica::errors::FrameFault;
@@ -179,6 +179,12 @@ pub enum Refusal {
     Overtaken { now: String },
     // The step comes before the one it would follow, or is that one.
     ClosesLoop(StepId),
+    FolderName(TextError),
+    // The person has no such folder, or no more.
+    GoneFolder(FolderId),
+    // Another folder has the name, spelled as it says.
+    TakenFolderName { holder_name: String },
+    FullOfFolders,
 }
 
 // Why an act came to no decision.
@@ -213,6 +219,19 @@ impl From<FrameFault> for ActError {
 impl From<Unreadable> for ActError {
     fn from(unreadable: Unreadable) -> ActError {
         ActError::Unreadable(unreadable)
+    }
+}
+
+impl From<FolderRefusal> for Refusal {
+    fn from(refusal: FolderRefusal) -> Refusal {
+        match refusal {
+            FolderRefusal::NoSuchFolder(folder) => Refusal::GoneFolder(folder),
+            FolderRefusal::NameTaken { holder_name, .. } => {
+                Refusal::TakenFolderName { holder_name }
+            }
+            FolderRefusal::Capacity { .. } => Refusal::FullOfFolders,
+            FolderRefusal::NotARoot { tree, .. } => Refusal::OwnedByStep(tree),
+        }
     }
 }
 

@@ -3,7 +3,8 @@ use std::collections::BTreeMap;
 
 use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Standing};
-use product_roadmap::ids::TreeId;
+use product_roadmap::folders::Folder;
+use product_roadmap::ids::{FolderId, TreeId};
 use product_roadmap::reads::legend::Legend;
 use product_roadmap::records::{Hue, Life, Step};
 use product_roadmap::roadmap::Roadmap;
@@ -20,6 +21,7 @@ pub struct Listing {
     counts: Option<Counts>,
     updated_at: Option<EpochMillis>,
     hue: Option<Hue>,
+    folder: Option<FolderId>,
     is_on_its_way: bool,
 }
 
@@ -35,6 +37,7 @@ impl Listing {
             counts: account.counts(tree),
             updated_at: dates.updated_at(),
             hue: account.roadmap(tree).and_then(Listing::worn_hue),
+            folder: account.folder(tree).map(Folder::id),
             is_on_its_way: account.roadmap(tree).is_none(),
         })
     }
@@ -59,6 +62,11 @@ impl Listing {
         self.hue
     }
 
+    // The folder it is read in, which of twins is the eldest.
+    pub fn folder(&self) -> Option<FolderId> {
+        self.folder
+    }
+
     // It was made on another phone, and what is in it is not here yet.
     pub fn is_on_its_way(&self) -> bool {
         self.is_on_its_way
@@ -75,10 +83,49 @@ impl Listing {
     }
 }
 
-// The person's own top-level roadmaps, the last changed first.
+// A folder of the person's as a list shows it, with how many of the listed roadmaps are in it. Twins are one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedFolder {
+    id: FolderId,
+    name: String,
+    guide: String,
+    roadmaps: usize,
+}
+
+impl ListedFolder {
+    pub fn new(folder: &Folder, listings: &[Listing]) -> ListedFolder {
+        let filed = listings.iter().filter(|listing| listing.folder() == Some(folder.id()));
+
+        ListedFolder {
+            id: folder.id(),
+            name: folder.name().text().to_owned(),
+            guide: folder.guide().to_owned(),
+            roadmaps: filed.count(),
+        }
+    }
+
+    pub fn id(&self) -> FolderId {
+        self.id
+    }
+
+    pub fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub fn guide(&self) -> &str {
+        &self.guide
+    }
+
+    pub fn roadmaps(&self) -> usize {
+        self.roadmaps
+    }
+}
+
+// The person's own top-level roadmaps, the last changed first, and their folders by name.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadmapList {
     listings: Vec<Listing>,
+    folders: Vec<ListedFolder>,
     // What the rest of the list waits for. None where all of it is here.
     awaits: Option<Awaits>,
     set_aside: SetAside,
@@ -100,8 +147,11 @@ impl RoadmapList {
 
         let listings =
             roots.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
+        let listings: Vec<Listing> = listings.collect();
+        let folders = account.folders().listed().into_iter();
         RoadmapList {
-            listings: listings.collect(),
+            folders: folders.map(|folder| ListedFolder::new(folder, &listings)).collect(),
+            listings,
             awaits: None,
             set_aside: SetAside::default(),
         }
@@ -126,6 +176,10 @@ impl RoadmapList {
 
     pub fn listings(&self) -> &[Listing] {
         &self.listings
+    }
+
+    pub fn folders(&self) -> &[ListedFolder] {
+        &self.folders
     }
 
     // The one to show before a person chooses: the last that was open, or else the last changed.
@@ -166,6 +220,10 @@ impl RoadmapList {
 
 #[cfg(test)]
 mod tests {
+    use product_roadmap::folders::{FolderName, Folders};
+    use product_roadmap::ids::AccountId;
+    use product_roadmap::records::Tree;
+    use product_roadmap::time::{RecordStamp, Stamp};
     use product_vectors::roadmap::records::{Names, RoadmapRecord};
     use serde_json::{Value, json};
 
@@ -241,6 +299,46 @@ mod tests {
 
         let nothing = RoadmapList::new(&account, &BTreeMap::new());
         assert_eq!(nothing.first(Some(id("Old"))), None);
+    }
+
+    #[test]
+    fn a_folder_counts_all_that_is_listed_in_it_and_in_its_twins() {
+        let records = json!([{ "id": "Big", "nodes": [] }, { "id": "Loose", "nodes": [] }]);
+        let records: Vec<RoadmapRecord> = serde_json::from_value(records).unwrap();
+        let names = Names::new(&records, Some("On its way")).unwrap();
+        let here = RoadmapRecord::account(&records, &names).unwrap();
+        let id = |name: &str| names.id(name).unwrap();
+
+        let folder = |digits: u64, name: &str| {
+            let born = RecordStamp::Minted(Stamp::new(digits, 0, "r_aaaaaaaaaaaa"));
+            Folder::new(FolderId::derived(digits), born, FolderName::new(name))
+        };
+        let folders = vec![folder(1, "Work"), folder(2, " work"), folder(3, "Old")];
+        let filed = |name: &str, folder: Option<u64>| {
+            Tree::new(id(name), None).with_folder(folder.map(FolderId::derived))
+        };
+        let trees = vec![
+            filed("Big", Some(1)),
+            filed("On its way", Some(2)),
+            filed("Loose", None),
+        ];
+        let roadmaps = ["Big", "Loose"].map(|name| here.roadmap(id(name)).unwrap().clone());
+        let account = Account::new(AccountId::new("John Doe"), trees, roadmaps.into()).unwrap();
+        let account = account.with_folders(Folders::new(folders).unwrap());
+
+        let own = ["Big", "On its way", "Loose"].map(|name| (id(name), RoadmapDates::default()));
+        let list = RoadmapList::new(&account, &BTreeMap::from(own));
+        let folders = list.folders().iter();
+        let counted: Vec<(&str, usize)> =
+            folders.map(|folder| (folder.name(), folder.roadmaps())).collect();
+        assert_eq!(counted, [("Old", 0), ("Work", 2)]);
+
+        let listings = list.listings().iter();
+        let filed: BTreeMap<&str, Option<FolderId>> =
+            listings.map(|listing| (names.name(listing.tree()), listing.folder())).collect();
+        let work = Some(FolderId::derived(1));
+        let expected = [("Big", work), ("Loose", None), ("On its way", work)];
+        assert_eq!(filed, BTreeMap::from(expected));
     }
 
     #[test]

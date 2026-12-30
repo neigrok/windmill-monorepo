@@ -1,10 +1,14 @@
 use std::collections::BTreeSet;
 
+use product_roadmap::branches::Branches;
 use product_roadmap::errors::{Capacity, LinksError, TextError};
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::folders::{Folders, SentFolderName};
+use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
 use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
-use product_roadmap::values::{OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle};
+use product_roadmap::values::{
+    GuideText, OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle,
+};
 use product_roadmap::written_plan::imported::{Graft, Planting};
 use product_roadmap::written_plan::kinds::PlanKind;
 use product_roadmap::written_plan::plan::PlanStep;
@@ -14,14 +18,18 @@ use sync_core::json::Json;
 
 use crate::acts::act::Decision;
 use crate::acts::change_beside::{BesideChange, ChangeBeside};
+use crate::acts::change_folder::ChangeFolder;
 use crate::acts::change_kind::ChangeKind;
 use crate::acts::change_step::ChangeStep;
+use crate::acts::create_folder::CreateFolder;
 use crate::acts::create_kind::CreateKind;
 use crate::acts::create_roadmap::CreateRoadmap;
 use crate::acts::create_step::CreateStep;
+use crate::acts::delete_folder::DeleteFolder;
 use crate::acts::delete_kind::DeleteKind;
 use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::acts::delete_steps::DeleteSteps;
+use crate::acts::file_roadmap::FileRoadmap;
 use crate::acts::import_steps::ImportSteps;
 use crate::acts::link_steps::LinkSteps;
 use crate::acts::mark_step::{MarkStep, StepMark};
@@ -29,6 +37,7 @@ use crate::acts::move_step::MoveStep;
 use crate::acts::point_step::PointStep;
 use crate::acts::recolor_kind::{RecolorKind, Wearers};
 use crate::acts::rename_roadmap::RenameRoadmap;
+use crate::acts::settle_folders::SettleFolders;
 use crate::acts::write_guide::WriteGuide;
 use crate::cases::{CaseRecord, Segment};
 use crate::drawn::DrawnRecord;
@@ -98,6 +107,31 @@ impl Scene {
         let drawn = self.roadmap.step(step).cloned();
         let is_spent = self.spent.contains(step);
         HeldStep::new(self.tree, step.clone(), drawn, is_spent, self.note.clone())
+    }
+}
+
+// What a case's phone holds of the person's list.
+struct HeldList {
+    folders: Folders,
+    trees: Vec<Tree>,
+}
+
+impl HeldList {
+    fn new(registry: &Registry, input: &Value) -> HeldList {
+        let drawn = input["scopes"]["self/roadmap"]["drawn"].as_array().into_iter().flatten();
+        let of_type = |type_name: &str| -> Vec<CaseRecord> {
+            let rows = drawn.clone().filter(|row| row["t"] == type_name);
+            rows.map(|row| CaseRecord::new(registry, row, &[])).collect()
+        };
+
+        let folders = of_type(DrawnRecord::FOLDER);
+        let folders = folders.iter().map(|held| held.drawn().folder().unwrap());
+        let trees = of_type(DrawnRecord::TREE);
+        let trees = trees.iter().map(|held| held.drawn().tree().unwrap());
+        HeldList {
+            folders: Folders::new(folders.collect()).unwrap(),
+            trees: trees.collect(),
+        }
     }
 }
 
@@ -252,8 +286,23 @@ fn refused(refusal: &Refusal) -> Value {
             refused
         }
         Refusal::Words(error) => words_refused(error),
+        Refusal::GoneRoadmap(tree) => json!({ "gone": {
+            "subject": { "t": "tree", "id": tree.text() }, "path": "predicted",
+        } }),
+        Refusal::GoneFolder(folder) => json!({ "gone": {
+            "subject": { "t": "folder", "id": folder.text() }, "path": "predicted",
+        } }),
+        Refusal::FolderName(TextError::Blank) => json!({ "invalid": {
+            "rule": "folder.name", "path": "name", "reason": "blank",
+        } }),
+        Refusal::FolderName(error) => too_long("folder.name", "name", error),
+        Refusal::TakenFolderName { .. } => json!({ "invalid": {
+            "rule": "folder.name.taken", "path": "name", "reason": "custom", "custom": "taken",
+        } }),
+        Refusal::FullOfFolders => json!({ "full": {
+            "type": "folder", "cap": Folders::MAX_FOLDERS, "path": "predicted",
+        } }),
         Refusal::KeepsStart
-        | Refusal::GoneRoadmap(_)
         | Refusal::LeadsBack { .. }
         | Refusal::KindWorn(_)
         | Refusal::Full(Capacity::Steps | Capacity::Edges)
@@ -512,8 +561,6 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
         let asked = &input["input"];
         let tree = |id: &Value| TreeId::new(id.as_str().unwrap()).unwrap();
         let answer = match input["action"].as_str().unwrap() {
-            // A roadmap is made in a folder once the phone shows folders.
-            "CreateRoadmap" if asked["folder"].is_string() => continue,
             "CreateRoadmap" => {
                 let (steps, links) = brought(&asked["steps"], &Value::Null);
                 let follows = |step: &PlanStep| {
@@ -534,8 +581,11 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
                 let mut planted: Vec<StepId> = planted.iter().map(id).collect();
                 planted.extend(steps.iter().skip(planted.len()).map(|step| step.key().clone()));
                 let title = asked["title"].as_str().unwrap().to_owned();
-                let act = CreateRoadmap::new(Planting::new(title, kinds, steps));
-                match act.decision(tree(&minted[0]), &own, &planted) {
+                let folder = asked["folder"].as_str().map(|id| FolderId::new(id).unwrap());
+                let act = CreateRoadmap::new(Planting::new(title, kinds, steps)).in_folder(folder);
+                let list = HeldList::new(&registry, input);
+                let decided = act.refuse_gone_folder(&list.folders).map_err(ActError::from);
+                match decided.and_then(|()| act.decision(tree(&minted[0]), &own, &planted)) {
                     Ok(decision) => Ok(written(&registry, decision)),
                     Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
                     Err(error) => panic!("{name}: {error:?}"),
@@ -589,7 +639,98 @@ fn a_roadmap_is_made_named_and_deleted_as_the_shared_cases_say() {
             "{name}"
         );
     }
-    assert_eq!(answered, 17);
+    assert_eq!(answered, 19);
+}
+
+// A case tells what an act answers for its Undo too, which this phone has none of, and what else goes with a roadmap of what Coach keeps, which goes with none of this phone's yet.
+#[test]
+fn a_folder_is_made_changed_filed_in_deleted_and_settled_as_the_shared_cases_say() {
+    let registry = CaseRecord::registry();
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/folders-actions.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    for case in &cases {
+        let name = case["name"].as_str().unwrap();
+        let input = &case["input"];
+        let asked = &input["input"];
+        let list = HeldList::new(&registry, input);
+        let folders = &list.folders;
+        let trees = &list.trees;
+        let folder = |id: &Value| id.as_str().map(|id| FolderId::new(id).unwrap());
+        let roadmap = |id: &Value| id.as_str().map(|id| TreeId::new(id).unwrap());
+        let folder_name = || {
+            let named = asked["name"].as_str().map(SentFolderName::new).transpose();
+            named.map_err(Refusal::FolderName)
+        };
+        let guide = asked["guide"].as_str().map(GuideText::new).transpose();
+        let deletion = |roadmaps: &Value| {
+            let roadmaps = roadmaps.as_array().into_iter().flatten().filter_map(roadmap);
+            let act = DeleteFolder::new(folder(&asked["folder"]).unwrap(), roadmaps.collect());
+            let mut notes = act.notes(folders, trees);
+            notes.retain(|key| input["device"].get(&**key).is_some());
+            written(&registry, act.decision(folders, trees, &notes))
+        };
+
+        let answer = match (input["action"].as_str().unwrap(), guide) {
+            (_, Err(error)) => Err(too_long("folder.guide", "guide", &error)),
+            ("CreateFolder", Ok(guide)) => folder_name()
+                .and_then(|name| {
+                    let guide = guide.unwrap_or(GuideText::new("").unwrap());
+                    let act = CreateFolder::new(name.unwrap(), guide, roadmap(&asked["roadmap"]));
+                    act.decision(folder(&input["ids"][0]).unwrap(), folders, trees)
+                })
+                .map(|decision| written(&registry, decision))
+                .map_err(|refusal| refused(&refusal)),
+            ("ChangeFolder", Ok(guide)) => folder_name()
+                .and_then(|name| {
+                    let act = ChangeFolder::new(folder(&asked["folder"]).unwrap(), name, guide);
+                    act.decision(folders)
+                })
+                .map(|decision| written(&registry, decision))
+                .map_err(|refusal| refused(&refusal)),
+            ("FileRoadmap", _) => {
+                let tree = roadmap(&asked["roadmap"]).unwrap();
+                let decision = FileRoadmap::new(tree, folder(&asked["folder"]));
+                let decision = decision.decision(folders, trees);
+                decision
+                    .map(|decision| written(&registry, decision))
+                    .map_err(|refusal| refused(&refusal))
+            }
+            ("DeleteFolder", _) => Ok(deletion(&asked["roadmaps"])),
+            // It ends the folder alone, as a delete that names no roadmap does.
+            ("UngroupFolder", _) => Ok(deletion(&Value::Null)),
+            ("SettleFolderTwins", _) => {
+                let settling = folders.settling(trees);
+                let after = folders.clone().with_writes(settling.folders());
+                let filed = Branches::new(trees.iter().collect()).with_writes(settling.trees());
+                let filed: Vec<Tree> = filed.trees().into_iter().cloned().collect();
+
+                let mut segments = written(&registry, SettleFolders.decision(folders, trees));
+                if !settling.is_empty() {
+                    let ended = SettleFolders.decision(&after, &filed);
+                    segments.extend(written(&registry, ended));
+                }
+                Ok(segments)
+            }
+            (other, _) => panic!("no act is called {other}"),
+        };
+
+        let mut expected = case["expect"]["decision"].clone();
+        let segments = expected.pointer_mut("/write/segments").and_then(Value::as_array_mut);
+        for segment in segments.into_iter().flatten() {
+            let is_of_coach = |record: &Value| {
+                let kept = [DrawnRecord::THREAD, DrawnRecord::PROPOSAL];
+                kept.iter().any(|kept| record["t"] == *kept)
+                    || record["key"].as_str().is_some_and(|key| key.starts_with("picture:"))
+            };
+            let gesture = &mut segment["gesture"];
+            for written in ["changes", "local"] {
+                gesture[written].as_array_mut().unwrap().retain(|record| !is_of_coach(record));
+            }
+        }
+        assert_eq!(answer, Segment::decided(&registry, &expected), "{name}");
+    }
+    assert_eq!(cases.len(), 49);
 }
 
 #[test]
