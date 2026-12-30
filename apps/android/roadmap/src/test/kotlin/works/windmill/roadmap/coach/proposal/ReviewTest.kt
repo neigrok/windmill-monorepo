@@ -29,10 +29,12 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import works.windmill.coach.Read
 import works.windmill.coach.answered
 import works.windmill.coach.question
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.unwholeTexts
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.coach.ChatSubject
@@ -113,6 +115,20 @@ class ReviewTest {
             .sortedBy { it.boundsInRoot.top }
             .map { node -> node.config[SemanticsProperties.Text].joinToString(" | ") { it.text } }
             .filter { it in lines }
+
+    @Test
+    fun `no word of a review breaks at the largest text on a narrow phone, in any language`() {
+        val acts = ReviewActs(underWay = null, onApply = {}, onReject = {}, onCopy = {}, onReadAgain = {}, onBack = {})
+
+        val broken = listOf(waiting, waiting.standing(ProposalStanding.Applied)).flatMap { proposal ->
+            val read = Read.Told(FoundProposal.Open(proposal))
+            unwholeTexts {
+                WindmillTheme(Palette.Roadmap) { ReviewPage("p1", read, notRead = "", roadmapTitle = { "Big plan" }, acts, snackbar = {}) }
+            }.broken
+        }
+
+        assertEquals(emptyList<String>(), broken)
+    }
 
     @Test
     fun `a card names the first three changes, and its review has all of them, on the map and in words`() = inTalk { restoration ->

@@ -25,7 +25,7 @@ import works.windmill.design.theme.Space
 class Sheet(
     val name: String,
     val window: Dp? = null,
-    val sameEverywhere: Boolean = window == null,
+    val layers: Int = if (window == null) 0 else 1,
     val content: @Composable () -> Unit,
 )
 

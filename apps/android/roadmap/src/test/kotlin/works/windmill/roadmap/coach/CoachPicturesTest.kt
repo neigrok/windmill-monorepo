@@ -202,6 +202,10 @@ class CoachPicturesTest {
             act(hasText("Review"))
             act(hasText("Changes"))
         },
+        proposed("changes-german-text-200", Phone(320, 640, language = "de", textScale = 2f), proposal) {
+            act(hasText("Prüfen"))
+            act(hasText("Änderungen"))
+        },
         proposed("refused-german-text-200", germanLargeText, refused) {
             act(hasText("Prüfen"))
             act(hasText("Änderungen"))
@@ -256,7 +260,7 @@ class CoachPicturesTest {
         shown: List<FakeChat> = chats,
         proposals: List<FakeProposal> = emptyList(),
         lead: ComposeUiTest.() -> Unit,
-    ) = Picture(folder, name, phone, sameEverywhere = false, lead = lead) {
+    ) = Picture(folder, name, phone, layers = 1, lead = lead) {
         val scope = rememberCoroutineScope()
         val store = remember { RoadmapFake(listOf(sail, bread)) }
         val work = remember { RoadmapWork(store, scope) }

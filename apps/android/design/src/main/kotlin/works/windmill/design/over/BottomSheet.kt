@@ -63,6 +63,7 @@ fun BottomSheet(
         shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
+        scrimColor = MaterialTheme.colorScheme.scrim,
         dragHandle = if (onLeave == null) ({ Handle() }) else null,
         sheetGesturesEnabled = onLeave == null,
     ) {
