@@ -36,7 +36,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 |---|---|
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
-| `./gradlew :gallery:testDebugUnitTest` | every part against its picture |
+| `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, and how a page is deleted |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
@@ -70,8 +70,9 @@ file into `design/figma/look.tsv`, and `LookTest` holds the theme to that file, 
 Figma to the file by the script, never by hand, and from the file to `design/src/main/kotlin/…/theme` where the test
 says so.
 
-`gallery/pictures` holds each part by day, by night and at the largest text, and those that take another form at large
-text also as they start to. `app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
+`gallery/pictures` holds each part by day, by night and at the largest text, those that take another form at large text
+also as they start to, and the sheet beside a page also on a phone on its side and on one that is unfolded.
+`app/pictures` holds the frame around the rooms and You, at half that scale: by day, by
 night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
 in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
