@@ -138,7 +138,7 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         carry(call, session) { status, body -> Unit to walk.hearCall(status, body) }
 
     // A call that the library makes and whose answer it reads. What it finds wrong with the answer is told.
-    private suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {
+    suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: suspend (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {
         val method = when (call.method()) {
             CallMethod.GET -> Method.GET
             CallMethod.POST -> Method.POST
@@ -147,10 +147,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         val request = ServiceRequest(call.path(), headers = emptyMap(), session, call.body(), LONGEST_ANSWER, method)
         val began = TimeSource.Monotonic.markNow()
         val answer = withTimeoutOrNull(LONGEST_WAIT) { network.send(request) }
+        val took = began.took()
 
         val status = answer?.status?.toUShort()
         val (said, failure) = read(status, answer?.body ?: ByteArray(0))
-        failure?.let { tell(AppEvent.ApiRequestFailed(call.operation(), it, status, began.took())) }
+        failure?.let { tell(AppEvent.ApiRequestFailed(call.operation(), it, status, took)) }
         return said
     }
 

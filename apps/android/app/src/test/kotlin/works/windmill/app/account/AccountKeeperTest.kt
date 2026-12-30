@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -35,6 +36,8 @@ import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
+import works.windmill.core.ApiFailure
+import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.ClientOperation
 import works.windmill.core.CountedWork
@@ -42,12 +45,14 @@ import works.windmill.core.Heard
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.NotClosed
 import works.windmill.core.RestoreOutcome
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
 import works.windmill.system.Credential
+import works.windmill.system.Method
 import works.windmill.system.Network
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
@@ -69,7 +74,15 @@ class AccountKeeperTest {
         val ended = mutableListOf<String?>()
         var isThere = true
 
+        // What was asked of the account itself, with the session it was asked with, and what comes of it.
+        val asked = mutableListOf<String>()
+        var answers: suspend (Method) -> ServiceAnswer? = { null }
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path == "/v1/me") {
+                asked += "${request.method} ${request.body.orEmpty()} by ${request.credential?.token}"
+                return answers(request.method)
+            }
             if (!isThere) return null
             if (request.path != "/v1/auth/logout") return services.send(request)
 
@@ -602,7 +615,109 @@ class AccountKeeperTest {
         assertFalse(app.account.couldNotLeave)
     }
 
+    @Test
+    fun `a deleted account goes from the phone once its server closed it`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.writes("Big task")
+
+        server.answers = { CLOSED }
+        app.account.delete("John Doe")
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(listOf(DELETION), server.asked)
+        assertEquals("", app.words())
+        assertEquals(listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM), app.cleared)
+        assertEquals(emptyList<Session>(), app.vault.sessions())
+        assertEquals(Whose.Phones, app.account.whose)
+        assertTrue(app.account.hasLeft)
+        assertEquals(CLOSES, app.account.closedUntil)
+
+        app.signsIn("John Doe")
+        assertEquals(null, app.account.closedUntil)
+    }
+
+    // The server says so once, so whatever else is said meanwhile waits for it.
+    @Test
+    fun `what the server says to a deletion is heard though another word is said while it is on its way`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        app.writes("Big task")
+        val answer = CompletableDeferred<ServiceAnswer>()
+        server.answers = { answer.await() }
+
+        app.account.delete("John Doe")
+        until { server.asked.isNotEmpty() }
+        app.account.goOnAsBefore()
+        delay(200)
+        answer.complete(CLOSED)
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(listOf(DELETION), server.asked)
+        assertEquals("", app.words())
+        assertEquals(Whose.Phones, app.account.whose)
+    }
+
+    @Test
+    fun `a closed account stays while its credential cannot be let go, and goes as the person comes back`() = played { _, server ->
+        val seal = FailingSeal()
+        val app = App(server, this, seal)
+        app.starts()
+        app.signsIn("John Doe")
+        app.writes("Big task")
+        server.answers = {
+            seal.isInReach = false
+            CLOSED
+        }
+
+        app.account.delete("John Doe")
+        assertEquals(AccountProgress.Failed, app.rests())
+        assertEquals("Big task", app.words())
+        assertEquals(CLOSES, app.account.closedUntil)
+
+        seal.isInReach = true
+        app.account.lookAgain()
+        assertEquals(AccountProgress.Rests, app.rests())
+        assertEquals(listOf(DELETION), server.asked)
+        assertEquals("", app.words())
+        assertEquals(emptyList<Session>(), app.vault.sessions())
+    }
+
+    @Test
+    fun `a deletion that no answer came to is looked into again, and nothing goes until the server says that it is closed`() =
+        played { _, server ->
+            val app = App(server, this)
+            app.starts()
+            app.signsIn("John Doe")
+            app.writes("Big task")
+            app.told.clear()
+
+            app.account.delete("John Doe")
+            assertEquals(AccountProgress.NotClosed(NotClosed.NO_ANSWER, isUnanswered = true), app.rests())
+            val failed = app.told.single() as AppEvent.ApiRequestFailed
+            assertEquals(ApiOperation.CLOSE_ACCOUNT to ApiFailure.TRANSPORT, failed.operation to failed.failure)
+            assertEquals("Big task", app.words())
+
+            // The session has ended, and the server does not say why.
+            server.answers = { ServiceAnswer(401, ByteArray(0)) }
+            app.account.lookAgain()
+            val unconfirmed = AccountProgress.NotClosed(NotClosed.UNCONFIRMED, isUnanswered = false)
+            assertEquals(unconfirmed, app.rests())
+            assertEquals(listOf(DELETION, "GET  by session of John Doe", DELETION), server.asked)
+
+            app.account.lookAgain()
+            assertEquals(unconfirmed, app.account.progress)
+            assertEquals(3, server.asked.size)
+            assertEquals(null, app.account.closedUntil)
+            assertEquals("Big task", app.words())
+            assertEquals(listOf("John Doe"), app.vault.sessions()?.map(Session::account))
+            assertEquals(emptyList<LaneName>(), app.cleared)
+        }
+
     private companion object {
+        const val DELETION = "DELETE {\"account\":\"John Doe\"} by session of John Doe"
+        const val CLOSES = 1802592000000
+        val CLOSED = ServiceAnswer(200, """{"closesMs":$CLOSES,"closingOn":"2027-02-14T08:00:00Z"}""".toByteArray())
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         val NOTHING_WAITS = listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM)
             .map { UnsentCount(it, changes = 0uL, refused = 0uL, drafts = 0uL) }

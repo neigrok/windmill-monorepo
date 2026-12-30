@@ -57,6 +57,16 @@ pub enum NotClosed {
     Unconfirmed,
 }
 
+impl NotClosed {
+    // Whether the same question may be answered another time, by the phone's own asking.
+    pub fn is_unanswered(self) -> bool {
+        match self {
+            NotClosed::NotNow | NotClosed::NoAnswer => true,
+            NotClosed::NewerAppAlone | NotClosed::Unconfirmed => false,
+        }
+    }
+}
+
 // How far a deletion came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosingStep {

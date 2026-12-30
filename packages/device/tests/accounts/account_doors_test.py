@@ -192,6 +192,32 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
                          ([(*self.BACK[:2], 401)], "Rests(SignedOut)"))
         self.assertEqual(self.sql(f"select count(*) from user_identities where subject = '{subject}'"), "0")
 
+    CLOSE = ("DELETE", "/v1/me")
+    LOOK = ("GET", "/v1/me")
+
+    def test_an_account_is_closed_once_and_its_ended_session_confirms_nothing_until_its_person_signs_in_again(self):
+        john = self.person()
+
+        calls, end = self.phone("close", john.account, bearer=john.session)
+        closes = self.sql(f"select floor(extract(epoch from closes_at) * 1000)::bigint from users where id = '{john.account}'")
+        self.assertEqual((calls, end), ([(*self.CLOSE, 200)], f"ClosedUntil(EpochMillis({closes}))"))
+
+        self.assertEqual(self.phone("close-found", john.account, bearer=john.session),
+                         ([(*self.LOOK, 401), (*self.CLOSE, 401)], "Unknown(Unconfirmed)"))
+
+        back = self.ask("POST", "/v1/auth/verify-code", {"email": john.email, "code": self.mailed_code(john.email),
+                                                         "sessionTransport": "bearer"}).json
+        self.assertEqual(back["user"]["id"], john.account)
+        self.assertEqual(self.phone("close-found", john.account, bearer=back["session"]),
+                         ([(*self.LOOK, 200)], "Open(None)"))
+
+    def test_an_account_that_another_session_names_is_not_closed(self):
+        john, jane = self.person(), self.person("jane.doe")
+
+        self.assertEqual(self.phone("close", john.account, bearer=jane.session),
+                         ([(*self.CLOSE, 409)], "Open(Some(NotNow))"))
+        self.assertEqual([self.ask("GET", "/v1/me", bearer=person.session).status for person in (john, jane)], [200, 200])
+
 
 # The service's own cases are judged where the service is.
 def load_tests(loader, _tests, _pattern):

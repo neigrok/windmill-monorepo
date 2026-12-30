@@ -129,10 +129,9 @@ open class WindmillApplication(
         coachTurns.finish()
     }
 
-    // Whoever was signed in has left. The page that asked for a photo goes with them, and here goes all that it left behind.
+    // Whoever was signed in has left, and the pages have followed.
     fun followLeaving() {
         gym.forgetQuestions()
-        TakenPhotos(this).clear()
     }
 
     // Whoever closes this offer is not made it again.
@@ -161,9 +160,12 @@ open class WindmillApplication(
         signIn.update.look()
     }
 
-    // The gym alone shows anything outside the app.
+    // The gym alone shows anything outside the app, and keeps photos that the camera wrote for its Coach.
     private suspend fun clearOutside(lane: LaneName) = when (lane) {
-        LaneName.GYM -> outside.clear()
+        LaneName.GYM -> {
+            TakenPhotos(this).clear()
+            outside.clear()
+        }
         LaneName.JOURNAL, LaneName.ROADMAP -> Unit
     }
 

@@ -4,6 +4,7 @@ use std::{env, process};
 
 use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, OpenedSession, Secret};
 use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
+use device_account::closing::Closing;
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use sync_core::id::AccountId;
@@ -35,9 +36,13 @@ fn main() {
         }
         ["google-remove"] => remove(Provider::Google, &mut heard),
         ["apple-remove"] => remove(Provider::Apple, &mut heard),
+        ["close", account] => close(Closing::new(AccountId::new(account).unwrap()), &mut heard),
+        ["close-found", account] => {
+            close(Closing::found(AccountId::new(account).unwrap()), &mut heard)
+        }
         _ => {
             eprintln!(
-                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods"
+                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods | close <account> | close-found <account>"
             );
             process::exit(64);
         }
@@ -114,6 +119,15 @@ fn remove(provider: Provider, heard: &mut Lines<StdinLock<'static>>) -> String {
     let (status, body) = carry(&AccountCall::RemoveMethod(provider), heard);
     let removal = hear_removal(AccountAnswer::new(Some((status, &body))));
     format!("{removal:?}")
+}
+
+fn close(mut closing: Closing, heard: &mut Lines<StdinLock<'static>>) -> String {
+    while let Some(call) = closing.call() {
+        let (status, body) = carry(&call, heard);
+        closing.hear(AccountAnswer::new(Some((status, &body))));
+    }
+
+    format!("{:?}", closing.step())
 }
 
 fn signed_in(session: &OpenedSession) -> String {

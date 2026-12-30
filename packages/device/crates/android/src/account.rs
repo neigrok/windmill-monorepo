@@ -406,9 +406,10 @@ pub enum ProgressOut {
         account: String,
         call: Arc<AccountDoorCall>,
     },
-    // A deletion did not come to its end, and nothing of the account is touched. `resume_account` looks for the account again, and `begin_closing` asks anew.
+    // A deletion did not come to its end, and nothing of the account is touched. `resume_account` looks for the account again, as the phone does by itself where no answer came, and `begin_closing` asks anew.
     NotClosed {
         why: NotClosedOut,
+        is_unanswered: bool,
     },
     // These do not open, so what they hold is not known, and nothing was changed in any.
     Shut {
@@ -461,7 +462,10 @@ impl From<Progress> for ProgressOut {
                 account: account.as_str().to_owned(),
                 call: Arc::new(AccountDoorCall::new(call)),
             },
-            Standstill::NotClosed(why) => ProgressOut::NotClosed { why: why.into() },
+            Standstill::NotClosed(why) => ProgressOut::NotClosed {
+                why: why.into(),
+                is_unanswered: why.is_unanswered(),
+            },
         }
     }
 }
