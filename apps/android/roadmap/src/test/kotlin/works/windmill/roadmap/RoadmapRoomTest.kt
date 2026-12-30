@@ -358,10 +358,11 @@ class RoadmapRoomTest {
 
     @Test
     fun `another roadmap is opened from the list, and the one that is deleted gives way`() = inRoom {
-        tap("Big roadmap")
         assertEquals(0, store.refreshes)
-        tap("All roadmaps…")
+        tap("Big roadmap")
         assertEquals(1, store.refreshes)
+        tap("All roadmaps…")
+        assertEquals(2, store.refreshes)
         tap("Small roadmap")
         assertEquals(listOf("small"), store.remembered)
         onNodeWithText("Only task").assertIsDisplayed()
