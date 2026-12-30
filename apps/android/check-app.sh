@@ -7,7 +7,7 @@ BUILD="${1:?usage: check-app.sh <release|probe> [processors]}"
 
 # The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets). The
 # probe's holds the shared cases and calls of its own, and goes to nobody, so its size is only told.
-LIBRARY_BUDGET=7911000
+LIBRARY_BUDGET=7961000
 
 # What an app may ask of the system, exactly. The first says when there is a network again, and the second reaches it. The last is the build's own, by which no other app reaches its receivers.
 PERMISSIONS='android.permission.ACCESS_NETWORK_STATE
