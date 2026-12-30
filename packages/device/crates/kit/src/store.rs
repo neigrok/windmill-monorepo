@@ -95,6 +95,13 @@ impl DataPlace {
         moved().map_err(|error| StoreError::Folder(error.kind()))
     }
 
+    // Whether a store of the product was set aside here. They are counted from one, and all of them go together.
+    pub fn has_set_aside(&self, product: &str) -> Result<bool, StoreError> {
+        let first = self.left_out.join("set_aside").join(format!("{product}-1"));
+
+        first.try_exists().map_err(|error| StoreError::Folder(error.kind()))
+    }
+
     // Deletes every store that was set aside, whoever's work it holds: a file that does not open names nobody. It says whether there was any.
     pub fn delete_set_aside(&self) -> Result<bool, StoreError> {
         let deleted = || -> io::Result<bool> {

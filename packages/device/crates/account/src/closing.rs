@@ -105,6 +105,14 @@ impl Closing {
         }
     }
 
+    // The phone has no session left to ask with, which says no more of the account than one that is refused.
+    pub fn without_session(account: AccountId) -> Closing {
+        Closing {
+            account,
+            step: ClosingStep::Unknown(NotClosed::Unconfirmed),
+        }
+    }
+
     pub fn account(&self) -> &AccountId {
         &self.account
     }
