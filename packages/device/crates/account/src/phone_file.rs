@@ -56,6 +56,7 @@ impl PhoneFile {
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     const FIRST_ECHOES: &'static [u8] = b"journal/first_echoes";
+    const TALK_LET_IN: &'static [u8] = b"journal/talk_let_in";
 
     // One row for each seat: the handle of its replica follows.
     const COACH_SETUP: &'static str = "gym/coach_setup/";
@@ -272,6 +273,24 @@ impl PhoneFile {
         Ok(true)
     }
 
+    // Whether Talk's last check on this phone was this person's and let them in.
+    pub fn is_let_in_to_talk(&self, account: &AccountId) -> Result<bool, StoreError> {
+        let kept = self.table.value(PhoneFile::TALK_LET_IN)?;
+
+        Ok(kept.as_deref() == Some(account.as_str().as_bytes()))
+    }
+
+    // None where it let in nobody.
+    pub fn keep_let_in_to_talk(&self, account: Option<&AccountId>) -> Result<(), StoreError> {
+        let key = PhoneFile::TALK_LET_IN;
+        let let_in = match account {
+            Some(account) => EntryWrite::Put(Entry::new(key, account.as_str().as_bytes())),
+            None => EntryWrite::Delete { key: key.to_vec() },
+        };
+
+        Ok(self.table.write(&[let_in])?)
+    }
+
     // The last answer that signed-out AI is switched off. One that cannot be read is none, so the door is asked.
     pub fn shut_door(&self) -> Result<Option<ShutDoor>, StoreError> {
         let kept = self.table.value(PhoneFile::SHUT_DOOR)?;
@@ -411,6 +430,7 @@ impl PhoneFile {
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,
             PhoneFile::AI_ACCOUNT,
+            PhoneFile::TALK_LET_IN,
         ];
         let mut forgotten = self.events().forgotten_person()?;
         forgotten.extend(theirs.map(|key| EntryWrite::Delete { key: key.to_vec() }));
@@ -616,6 +636,28 @@ mod tests {
 
         folder.opened().forget_person().unwrap();
         assert_eq!(introduced(), Ok(false));
+    }
+
+    #[test]
+    fn talk_let_in_whoever_it_let_in_last_until_it_refuses_or_they_leave() {
+        let folder = Folder::new("let_in");
+        let [john, jane] = ["john", "jane"].map(|account| AccountId::new(account).unwrap());
+        let let_in = || {
+            let phone = folder.opened();
+            [&john, &jane].map(|account| phone.is_let_in_to_talk(account).unwrap())
+        };
+        assert_eq!(let_in(), [false, false]);
+
+        folder.opened().keep_let_in_to_talk(Some(&john)).unwrap();
+        assert_eq!(let_in(), [true, false]);
+        folder.opened().keep_let_in_to_talk(Some(&jane)).unwrap();
+        assert_eq!(let_in(), [false, true]);
+        folder.opened().keep_let_in_to_talk(None).unwrap();
+        assert_eq!(let_in(), [false, false]);
+
+        folder.opened().keep_let_in_to_talk(Some(&john)).unwrap();
+        folder.opened().forget_person().unwrap();
+        assert_eq!(let_in(), [false, false]);
     }
 
     #[test]

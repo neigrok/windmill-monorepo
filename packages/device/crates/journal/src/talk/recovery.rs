@@ -196,6 +196,11 @@ impl TakeRecovery {
         heard_at.plus_millis(TakeRecovery::GIVEN_UP_AFTER)
     }
 
+    // How many of its sessions' words have come.
+    pub fn answered(&self) -> usize {
+        self.answered
+    }
+
     pub fn is_reading(&self) -> bool {
         self.end.is_none()
     }

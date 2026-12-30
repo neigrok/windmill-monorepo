@@ -1,9 +1,11 @@
 use std::collections::BTreeSet;
 
+use device_kit::acts::Held;
 use device_kit::draft::Draft;
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use product_journal::page::Page;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -67,12 +69,12 @@ impl HeldPage {
     }
 }
 
-// The page of a day and the mark of a take, read in one turn.
+// The page of a day and the mark of a take, with whose they are, read in one turn.
 #[derive(Clone)]
 pub struct ReadHeldPage(pub Day);
 
 impl ReadingFunction for ReadHeldPage {
-    type Answer = Result<HeldPage, Violation>;
+    type Answer = Result<Held<HeldPage>, Violation>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let journal = JournalScope::new()?;
@@ -82,8 +84,26 @@ impl ReadingFunction for ReadHeldPage {
         let rows = store.read(&rows)?;
         let mark = rows.first().and_then(|row| TakeMark::from_row(row.value()));
 
+        let binding = store.read(&BindingQuery)?;
         let held = HeldDay::read(store, self.0)?;
-        Ok(held.map(|held| HeldPage::new(held.shown(), mark, held.joins_here())))
+        Ok(held.map(|held| {
+            Held::new(
+                binding,
+                HeldPage::new(held.shown(), mark, held.joins_here()),
+            )
+        }))
+    }
+}
+
+// Whether every page that the account has is here, as far as the phone knows. Signed out they all are.
+#[derive(Clone)]
+pub struct ReadCaughtUp;
+
+impl ReadingFunction for ReadCaughtUp {
+    type Answer = bool;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<bool, TurnError> {
+        store.has_caught_up(JournalScope::new()?.scope())
     }
 }
 

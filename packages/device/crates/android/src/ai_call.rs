@@ -215,11 +215,18 @@ impl CallRequest {
     ) -> Result<PassNumber, DoorFault> {
         match (number, refusal) {
             (Some(number), _) => Ok(PassNumber::new(number)),
-            (None, Some(code)) => {
+            (None, refusal) => Err(CallRequest::lacking_pass(refusal)),
+        }
+    }
+
+    // Why there is no pass, by its code, or by none where no answer came.
+    pub(crate) fn lacking_pass(refusal: Option<String>) -> DoorFault {
+        match refusal {
+            Some(code) => {
                 let refusal = PassRefusal::new(&code).unwrap_or(PassRefusal::Unreadable);
-                Err(DoorFault::Refused(refusal))
+                DoorFault::Refused(refusal)
             }
-            (None, None) => Err(DoorFault::Lost),
+            None => DoorFault::Lost,
         }
     }
 }

@@ -13,6 +13,13 @@ pub enum EventValue {
     Number(u32),
 }
 
+impl EventValue {
+    // As near as a property holds it.
+    pub fn count(count: usize) -> EventValue {
+        EventValue::Number(u32::try_from(count).unwrap_or(u32::MAX))
+    }
+}
+
 // Something that happened in the app, by its name and its properties.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Event {

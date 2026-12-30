@@ -26,6 +26,7 @@ mod signing_in;
 mod signing_in_kills;
 mod signing_out;
 mod signing_out_kills;
+mod talking;
 mod telling;
 mod three_products;
 mod training;
