@@ -24,6 +24,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.LoadingPage
@@ -38,7 +39,6 @@ import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.Read
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.NotRead

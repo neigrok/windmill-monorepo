@@ -6,5 +6,7 @@
     <string name="dismiss">Dismiss</string>
     <string name="keep_it">Keep it</string>
     <string name="only_here">Only on this phone</string>
+    <string name="today">Today</string>
     <string name="try_again">Try again</string>
+    <string name="yesterday">Yesterday</string>
 </resources>

@@ -30,6 +30,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
@@ -41,7 +42,6 @@ import works.windmill.gym.routines.ActRow
 import works.windmill.gym.routines.FormVerb
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Loading
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.ProgramRules
 import works.windmill.gym.routines.RestRow
 import works.windmill.gym.routines.SetRow

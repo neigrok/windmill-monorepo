@@ -6,5 +6,7 @@
     <string name="dismiss">Tutup</string>
     <string name="keep_it">Simpan</string>
     <string name="only_here">Hanya di ponsel ini</string>
+    <string name="today">Hari ini</string>
     <string name="try_again">Coba lagi</string>
+    <string name="yesterday">Kemarin</string>
 </resources>

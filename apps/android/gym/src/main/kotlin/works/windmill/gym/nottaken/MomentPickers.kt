@@ -22,9 +22,9 @@ import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.theme.largeText
 import works.windmill.design.theme.onItsSide
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.log.DayPicker
-import works.windmill.gym.log.LogDates
 
 private enum class Picker { Day, Time }
 
@@ -52,7 +52,7 @@ internal fun rememberMomentPickers(at: LocalDateTime, today: LocalDate, onChoose
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ClockPicker(time: LocalTime, onChoose: (LocalTime) -> Unit, onClose: () -> Unit) {
-    val picked = rememberTimePickerState(time.hour, time.minute, LogDates.hasWholeDay(LocalContext.current))
+    val picked = rememberTimePickerState(time.hour, time.minute, Dates.hasWholeDay(LocalContext.current))
 
     val use = @Composable {
         Button(

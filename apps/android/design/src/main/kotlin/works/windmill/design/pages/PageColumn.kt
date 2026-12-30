@@ -1,4 +1,4 @@
-package works.windmill.gym.routines
+package works.windmill.design.pages
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.imePadding
@@ -11,7 +11,7 @@ import works.windmill.design.theme.ColumnWidth
 
 // A page over the room: a column no wider than words are read, whose foot is the keyboard while that is up.
 @Composable
-internal fun PageColumn(
+fun PageColumn(
     bar: @Composable () -> Unit,
     snackbar: @Composable () -> Unit,
     foot: @Composable () -> Unit = {},

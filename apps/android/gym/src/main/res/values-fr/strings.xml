@@ -239,8 +239,6 @@
     </plurals>
     <string name="log_still_arriving">Ton carnet est encore en train d’arriver sur ce téléphone. Pose ta question de nouveau dans un instant.</string>
     <string name="log_still_readable">Tu peux toujours lire ton carnet.</string>
-    <string name="log_today">Aujourd’hui</string>
-    <string name="log_yesterday">Hier</string>
     <string name="logged_since">Tu as noté %1$s depuis cette suggestion. Rien n’a été appliqué.</string>
     <plurals name="long_workout">
         <item quantity="one">%1$s h %2$s min</item>

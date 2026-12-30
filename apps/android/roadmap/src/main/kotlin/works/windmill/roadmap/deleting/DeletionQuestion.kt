@@ -10,13 +10,13 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Openers
 import works.windmill.roadmap.kept.RoadmapWork
-import works.windmill.roadmap.number
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 

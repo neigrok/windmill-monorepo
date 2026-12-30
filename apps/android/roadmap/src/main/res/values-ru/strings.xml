@@ -363,7 +363,6 @@
         <item quantity="many">осталось %1$s</item>
         <item quantity="other">осталось %1$s</item>
     </plurals>
-    <string name="today">Сегодня</string>
     <string name="unlocks">Откроет «%1$s»</string>
     <string name="unlocks_and_more">Откроет «%1$s» +%2$s</string>
     <string name="unsaved_words_go">Несохранённый текст тоже удалится.</string>
@@ -376,7 +375,6 @@
         <item quantity="many">На очереди: %1$s</item>
         <item quantity="other">На очереди: %1$s</item>
     </plurals>
-    <string name="yesterday">Вчера</string>
     <string name="your_roadmaps">Твои карты</string>
     <string name="your_first_step">Твой первый шаг</string>
     <string name="added">Добавлено</string>

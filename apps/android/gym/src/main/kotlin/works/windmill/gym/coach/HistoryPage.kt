@@ -23,6 +23,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -34,9 +35,8 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.isTablet
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
-import works.windmill.gym.log.LogDates
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.workout.NotRead
 
@@ -53,7 +53,7 @@ internal class HistoryActs(
 
 // Every conversation, the one last spoken in first.
 @Composable
-internal fun HistoryPage(read: Read<Conversations>, talks: Talks, dates: LogDates, acts: HistoryActs, snackbar: @Composable () -> Unit) {
+internal fun HistoryPage(read: Read<Conversations>, dates: Dates, acts: HistoryActs, snackbar: @Composable () -> Unit) {
     PageColumn(
         bar = {
             TopBar(stringResource(R.string.conversation_history), lead = { BackButton(acts.onBack) }) {
@@ -66,7 +66,7 @@ internal fun HistoryPage(read: Read<Conversations>, talks: Talks, dates: LogDate
             when (read) {
                 Read.Waiting -> LoadingPage()
                 Read.Unread -> NotRead(acts.onReadAgain)
-                is Read.Told -> if (read.value.count == 0 && read.value.isWhole) NoConversations() else Rows(read.value, talks, dates, acts)
+                is Read.Told -> if (read.value.count == 0 && read.value.isWhole) NoConversations() else Rows(read.value, dates, acts)
             }
         }
     }
@@ -82,7 +82,7 @@ private fun NoConversations() {
 }
 
 @Composable
-private fun Rows(conversations: Conversations, talks: Talks, dates: LogDates, acts: HistoryActs) {
+private fun Rows(conversations: Conversations, dates: Dates, acts: HistoryActs) {
     val scroll = rememberLazyListState()
     val chunks = remember(conversations) { mutableMapOf<Int, List<ConversationRow>?>() }
 
@@ -98,7 +98,7 @@ private fun Rows(conversations: Conversations, talks: Talks, dates: LogDates, ac
         if (!conversations.isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
         items(conversations.count, key = { row(it)?.id ?: it }) { at ->
             row(at)?.let {
-                Box(Modifier.animateItem()) { Row(it, RowPlace.at(at, conversations.count), talks, dates, acts) }
+                Box(Modifier.animateItem()) { Row(it, RowPlace.at(at, conversations.count), dates, acts) }
             }
         }
     }
@@ -106,7 +106,7 @@ private fun Rows(conversations: Conversations, talks: Talks, dates: LogDates, ac
 
 // One that is being answered cannot be deleted.
 @Composable
-private fun Row(row: ConversationRow, place: RowPlace, talks: Talks, dates: LogDates, acts: HistoryActs) {
+private fun Row(row: ConversationRow, place: RowPlace, dates: Dates, acts: HistoryActs) {
     var isHeld by rememberSaveable { mutableStateOf(false) }
     val mayGo = row.comesTo != ComesTo.Answering
 
@@ -115,7 +115,7 @@ private fun Row(row: ConversationRow, place: RowPlace, talks: Talks, dates: LogD
             RowWords(
                 row.title.ifBlank { stringResource(R.string.conversation) },
                 row.comesTo.words(),
-                meta = row.lastSaidAt?.spokenDay(dates, talks),
+                meta = row.lastSaidAt?.let { dates.spoken(dates.day(it)) },
                 shortened = true,
             ),
             voice = RowVoice.Body,

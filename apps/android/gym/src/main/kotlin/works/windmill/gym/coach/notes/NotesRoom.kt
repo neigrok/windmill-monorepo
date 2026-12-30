@@ -4,14 +4,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.whileOpen
 import works.windmill.gym.R
 import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachWork
+import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteRefusal
-import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.read
-import works.windmill.gym.whileOpen
 
 @Composable
 internal fun CoachNotesPage(place: CoachPlace) {

@@ -226,8 +226,6 @@
     </plurals>
     <string name="log_still_arriving">আপনার লগ এখনো এই ফোনে আসছে। একটু পরে আবার জিজ্ঞেস করুন।</string>
     <string name="log_still_readable">তবে আপনি আপনার লগ দেখতে পারবেন।</string>
-    <string name="log_today">আজ</string>
-    <string name="log_yesterday">গতকাল</string>
     <string name="logged_since">এই প্রস্তাবের পরে আপনি %1$s লগ করেছেন। কিছুই প্রয়োগ হয়নি।</string>
     <plurals name="long_workout">
         <item quantity="one">%1$s ঘ. %2$s মি.</item>

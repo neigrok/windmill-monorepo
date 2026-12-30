@@ -19,13 +19,13 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
-import works.windmill.gym.log.LogDates
 import works.windmill.gym.workout.NotRead
 
 // What an answer rests on, step by step, over the conversation.
 @Composable
-internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, dates: LogDates, onReadAgain: () -> Unit, onClose: () -> Unit) {
+internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, dates: Dates, onReadAgain: () -> Unit, onClose: () -> Unit) {
     BottomSheet(isOpen, onClose) {
         SheetHead(stringResource(R.string.what_coach_read))
 

@@ -18,11 +18,11 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
+import works.windmill.design.words.number
 import works.windmill.gym.R
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachRefusal
-import works.windmill.gym.log.LogDates
-import works.windmill.gym.routines.Numbers
 
 // What stands in the way of a question, and the one thing that helps, where something does.
 internal class FieldNotice(val words: String, val help: Help? = null) {
@@ -40,8 +40,7 @@ internal fun fieldNotice(
     mostBytes: Int,
     calls: CoachCalls,
     acts: NoticeActs,
-    dates: LogDates,
-    numbers: Numbers,
+    dates: Dates,
 ): FieldNotice? {
     if (question.stands == TypedQuestion.Stands.Unread) {
         val again = FieldNotice.Help(stringResource(Design.string.try_again), question::readAgain)
@@ -49,7 +48,7 @@ internal fun fieldNotice(
     }
 
     if (tooLongBy > 0) {
-        return FieldNotice(stringResource(R.string.question_too_long, numbers.volume(tooLongBy.toDouble()), numbers.volume(mostBytes.toDouble())))
+        return FieldNotice(stringResource(R.string.question_too_long, number(tooLongBy), number(mostBytes)))
     }
 
     val fault = when (question.fault) {
@@ -67,7 +66,7 @@ internal fun fieldNotice(
 }
 
 @Composable
-private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, dates: LogDates): FieldNotice {
+private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, dates: Dates): FieldNotice {
     val signIn = calls.onSignIn?.let { FieldNotice.Help(stringResource(R.string.coach_sign_in), it) }
     val more = signIn ?: calls.onWindmillOne?.let { FieldNotice.Help(stringResource(R.string.get_windmill_one), it) }
 

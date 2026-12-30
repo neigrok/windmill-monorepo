@@ -34,10 +34,14 @@ import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.PageColumn
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
+import works.windmill.design.words.rememberDates
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.words
 import works.windmill.gym.coach.field.Greeting
@@ -56,13 +60,9 @@ import works.windmill.gym.coach.proposal.isRemoval
 import works.windmill.gym.coach.proposal.overRoutines
 import works.windmill.gym.coach.proposal.rejected
 import works.windmill.gym.coach.proposal.words
-import works.windmill.gym.log.LogDates
-import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.clock
-import works.windmill.gym.whileOpen
 import works.windmill.gym.workout.NotRead
 import works.windmill.gym.workout.Workout
 import works.windmill.gym.workout.WorkoutRules
@@ -96,8 +96,8 @@ internal class CoachPlace(
     val greets = open.conversation == null && isNew
 }
 
-internal val CoachPlace.dates: LogDates
-    @Composable get() = logDates(talks.today)
+internal val CoachPlace.dates: Dates
+    @Composable get() = rememberDates(talks.today)
 
 @Composable
 internal fun RowScope.CoachBarActs(place: CoachPlace) {
@@ -298,7 +298,6 @@ internal fun CoachHistoryPage(place: CoachPlace) {
 
     HistoryPage(
         read,
-        place.talks,
         place.dates,
         HistoryActs(
             onOpen = pages::openConversation,
@@ -437,7 +436,6 @@ private fun ReportQuestion(place: CoachPlace) {
             words,
             report.trouble,
             place.coach.work.isReporting,
-            place.numbers,
             onSend = { place.coach.work.report(AnswerReport(conversation, report.answer, words.text.toString()), onReport) },
             onNo = place.pages::closeReport,
         )

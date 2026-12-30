@@ -29,6 +29,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -44,7 +45,6 @@ import works.windmill.gym.coach.NoteHint
 import works.windmill.gym.coach.Notes
 import works.windmill.gym.coach.Read
 import works.windmill.gym.routines.ActRow
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.ScrollWhileDragging
 import works.windmill.gym.routines.dragged

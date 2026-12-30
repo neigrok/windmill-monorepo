@@ -6,5 +6,7 @@
     <string name="dismiss">Ausblenden</string>
     <string name="keep_it">Behalten</string>
     <string name="only_here">Nur auf diesem Smartphone</string>
+    <string name="today">Heute</string>
     <string name="try_again">Erneut versuchen</string>
+    <string name="yesterday">Gestern</string>
 </resources>

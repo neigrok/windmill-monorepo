@@ -23,6 +23,7 @@ import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.FloatingButton
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
@@ -34,7 +35,6 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.numbers
-import works.windmill.gym.whileOpen
 import works.windmill.gym.workout.ClosedPage
 import works.windmill.gym.workout.DiscardQuestion
 import works.windmill.gym.workout.FixSet

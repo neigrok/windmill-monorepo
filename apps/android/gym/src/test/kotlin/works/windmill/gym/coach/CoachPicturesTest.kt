@@ -39,6 +39,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.words.rememberDates
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.coach.proposal.ProposalActs
@@ -161,20 +162,20 @@ class CoachPicturesTest {
             waitFor(photo and hasNoClickAction())
         },
         alone("report", day) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
+            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
         },
         alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, reportNumbers(), onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, onSend = {}, onNo = {})
         },
         alone("report-sending", night) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, reportNumbers(), onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, onSend = {}, onNo = {})
         },
         alone("report-not-sent", german) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, reportNumbers(), onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
         },
         alone("report-german-text-200", germanLargeText) {
             val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
-            ReportDialog(words, trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
+            ReportDialog(words, trouble = null, isSending = false, onSend = {}, onNo = {})
         },
 
         history("night", night),
@@ -321,14 +322,11 @@ class CoachPicturesTest {
         }
 
     @Composable
-    private fun reportNumbers() = numbers(ProgramFake(emptyList()).limits)
-
-    @Composable
     private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {
         val items = remember { checkNotNull(Transcript().items(conversation, conversation.count, selecting = null, canSignIn)) }
         val limits = ProgramFake(emptyList()).limits
-        val dates = logDates(LocalDate.parse("2030-06-15"))
-        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits), dates)
+        val today = LocalDate.parse("2030-06-15")
+        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits), logDates(today))
         val proposals = ProposalPlace(reader, isWorkoutOpen = false, ProposalActs(isBusy = false, onReview = {}, onReject = {}))
         val acts = TranscriptActs({}, {}, {}, {}, {}, {}, proposals, onSignIn = onSignIn)
 
@@ -337,7 +335,7 @@ class CoachPicturesTest {
             items,
             selecting = null,
             TalksFake().talks,
-            dates,
+            rememberDates(today),
             rememberLazyListState(),
             acts,
         )

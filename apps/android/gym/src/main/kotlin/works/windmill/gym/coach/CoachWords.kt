@@ -3,10 +3,8 @@ package works.windmill.gym.coach
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import java.time.Instant
-import java.time.ZoneId
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
-import works.windmill.gym.log.LogDates
-import works.windmill.gym.log.spokenDay
 import works.windmill.gym.routines.counted
 
 private const val DOT = " · "
@@ -50,7 +48,7 @@ internal fun ReadStep.title(): String = when (detail) {
 }
 
 @Composable
-internal fun StepDetail.words(dates: LogDates): String? = when (this) {
+internal fun StepDetail.words(dates: Dates): String? = when (this) {
     is StepDetail.Workouts -> listOfNotNull(counted(R.plurals.count_of_weeks, weeks), began?.words(dates)).joinToString(DOT)
     is StepDetail.Notes -> counted(R.plurals.count_of_notes, count)
     is StepDetail.Routines -> names.joinToString(DOT).ifEmpty { null }
@@ -58,10 +56,9 @@ internal fun StepDetail.words(dates: LogDates): String? = when (this) {
     StepDetail.Nothing -> null
 }
 
-private fun ClosedRange<Instant>.words(dates: LogDates): String {
-    val zone = ZoneId.systemDefault()
-    val first = dates.short(start.atZone(zone).toLocalDate())
-    val last = dates.short(endInclusive.atZone(zone).toLocalDate())
+private fun ClosedRange<Instant>.words(dates: Dates): String {
+    val first = dates.short(dates.day(start))
+    val last = dates.short(dates.day(endInclusive))
 
     return if (first == last) first else "$first – $last"
 }
@@ -125,7 +122,3 @@ internal fun Standing.ending(): String? = when (this) {
     Standing.Stopped -> stringResource(R.string.answer_stopped)
     Standing.Interrupted -> stringResource(R.string.answer_interrupted)
 }
-
-@Composable
-internal fun Instant.spokenDay(dates: LogDates, talks: Talks): String =
-    dates.spokenDay(atZone(ZoneId.systemDefault()).toLocalDate(), talks.today)

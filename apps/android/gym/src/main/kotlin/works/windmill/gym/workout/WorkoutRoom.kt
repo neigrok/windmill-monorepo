@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -44,7 +45,6 @@ import works.windmill.gym.routines.ProgramStore
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.numbers
-import works.windmill.gym.whileOpen
 
 // The workout as it stands, and the work on it, which outlives the screen. Where `isRead` is false it could not be read, and
 // nobody can say whether one is open. `onKeep` leads a person without an account to one, after their first workout.

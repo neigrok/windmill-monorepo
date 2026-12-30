@@ -6,5 +6,7 @@
     <string name="dismiss">Fermer</string>
     <string name="keep_it">Garder</string>
     <string name="only_here">Uniquement sur ce téléphone</string>
+    <string name="today">Aujourd’hui</string>
     <string name="try_again">Réessayer</string>
+    <string name="yesterday">Hier</string>
 </resources>

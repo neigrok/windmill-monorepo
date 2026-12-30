@@ -32,6 +32,7 @@ import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowGap
@@ -46,7 +47,6 @@ import works.windmill.gym.log.SetCard
 import works.windmill.gym.log.SetLine
 import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.workout.DiscardQuestion
 import works.windmill.gym.workout.spoken

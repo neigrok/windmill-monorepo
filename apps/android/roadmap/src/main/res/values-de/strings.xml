@@ -281,7 +281,6 @@
         <item quantity="one">noch %1$s</item>
         <item quantity="other">noch %1$s</item>
     </plurals>
-    <string name="today">Heute</string>
     <string name="unlocks">Schaltet %1$s frei</string>
     <string name="unlocks_and_more">Schaltet %1$s +%2$s frei</string>
     <string name="unsaved_words_go">Dein ungespeicherter Text wird auch gelöscht.</string>
@@ -292,7 +291,6 @@
         <item quantity="one">%1$s als Nächstes</item>
         <item quantity="other">%1$s als Nächstes</item>
     </plurals>
-    <string name="yesterday">Gestern</string>
     <string name="your_roadmaps">Deine Roadmaps</string>
     <string name="your_first_step">Dein erster Schritt</string>
     <string name="added">Hinzugefügt</string>

@@ -239,8 +239,6 @@
     </plurals>
     <string name="log_still_arriving">Seu registro ainda está chegando neste celular. Pergunte de novo daqui a pouco.</string>
     <string name="log_still_readable">Você ainda pode ver seu registro.</string>
-    <string name="log_today">Hoje</string>
-    <string name="log_yesterday">Ontem</string>
     <string name="logged_since">Você registrou %1$s depois desta sugestão. Nada foi aplicado.</string>
     <plurals name="long_workout">
         <item quantity="one">%1$s h %2$s min</item>

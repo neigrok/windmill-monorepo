@@ -226,8 +226,6 @@
     </plurals>
     <string name="log_still_arriving">Dein Protokoll wird auf diesem Smartphone noch geladen. Frag gleich noch einmal.</string>
     <string name="log_still_readable">Dein Protokoll kannst du weiterhin lesen.</string>
-    <string name="log_today">Heute</string>
-    <string name="log_yesterday">Gestern</string>
     <string name="logged_since">Du hast seit diesem Vorschlag %1$s eingetragen. Nichts wurde übernommen.</string>
     <plurals name="long_workout">
         <item quantity="one">%1$s Std. %2$s Min.</item>

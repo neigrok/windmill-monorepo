@@ -281,7 +281,6 @@
         <item quantity="one">%1$s to go</item>
         <item quantity="other">%1$s to go</item>
     </plurals>
-    <string name="today">Today</string>
     <string name="unlocks">Unlocks %1$s</string>
     <string name="unlocks_and_more">Unlocks %1$s +%2$s</string>
     <string name="unsaved_words_go">Your unsaved words go too.</string>
@@ -292,7 +291,6 @@
         <item quantity="one">%1$s up next</item>
         <item quantity="other">%1$s up next</item>
     </plurals>
-    <string name="yesterday">Yesterday</string>
     <string name="your_roadmaps">Your roadmaps</string>
     <string name="your_first_step">Your first step</string>
     <string name="added">Added</string>

@@ -43,9 +43,10 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.ColumnWidth
+import works.windmill.design.words.number
+import works.windmill.roadmap.OpenPages
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapDoors
-import works.windmill.roadmap.OpenPages
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.StepActs
@@ -56,7 +57,6 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.StepRow
-import works.windmill.roadmap.number
 
 // How wide a step's disc reads well, and how much wider where there is room.
 private const val DISC = 32.0

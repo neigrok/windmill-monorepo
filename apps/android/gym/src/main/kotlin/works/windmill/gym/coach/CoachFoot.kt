@@ -71,7 +71,7 @@ private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) 
         }
 
         val acts = NoticeActs(onChat = awaitedIn?.let { chat -> { place.pages.openConversation(chat) } }, onSend = send.takeIf { maySend })
-        fieldNotice(question, tooLongBy, work.questionBytes, calls, acts, place.dates, place.numbers)?.let { NoticeCard(it) }
+        fieldNotice(question, tooLongBy, work.questionBytes, calls, acts, place.dates)?.let { NoticeCard(it) }
 
         CoachField(
             question,

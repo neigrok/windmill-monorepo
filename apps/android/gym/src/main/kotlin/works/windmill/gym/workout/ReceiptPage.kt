@@ -52,6 +52,7 @@ import works.windmill.design.acts.KeepLine
 import works.windmill.design.acts.OnOff
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.fade
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -63,7 +64,6 @@ import works.windmill.gym.R
 import works.windmill.gym.routines.FormRow
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.numbers
 
 internal class ReceiptActs(val onSaves: (Boolean) -> Unit, val onKeep: (() -> Unit)?, val onDone: () -> Unit)

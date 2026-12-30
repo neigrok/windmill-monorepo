@@ -281,7 +281,6 @@
         <item quantity="one">আর %1$sটি বাকি</item>
         <item quantity="other">আর %1$sটি বাকি</item>
     </plurals>
-    <string name="today">আজ</string>
     <string name="unlocks">আনলক করে: %1$s</string>
     <string name="unlocks_and_more">আনলক করে: %1$s +%2$s</string>
     <string name="unsaved_words_go">আপনার সেভ না করা লেখাও মুছে যাবে।</string>
@@ -292,7 +291,6 @@
         <item quantity="one">%1$sটি পরবর্তী</item>
         <item quantity="other">%1$sটি পরবর্তী</item>
     </plurals>
-    <string name="yesterday">গতকাল</string>
     <string name="your_roadmaps">আপনার রোডম্যাপ</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
     <string name="added">যোগ হয়েছে</string>

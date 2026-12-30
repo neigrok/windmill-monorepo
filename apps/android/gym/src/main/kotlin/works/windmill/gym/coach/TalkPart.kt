@@ -33,6 +33,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.KeepLine
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.rows.ListRow
@@ -41,13 +42,12 @@ import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.coach.proposal.ProposalCard
 import works.windmill.gym.coach.proposal.QuietProposalLine
-import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.equipmentName
-import works.windmill.design.acts.KeepLine
 
 private val WidestQuestion = 316.dp
 
@@ -56,9 +56,9 @@ private val AroundSymbol = Space.line
 
 // Whatever stands in a conversation beside the words of an answer.
 @Composable
-internal fun TalkPart(item: TalkItem, talks: Talks, dates: LogDates, acts: TranscriptActs) {
+internal fun TalkPart(item: TalkItem, talks: Talks, dates: Dates, acts: TranscriptActs) {
     when (item) {
-        is TalkItem.Stamp -> Stamp(item, talks, dates)
+        is TalkItem.Stamp -> Stamp(item, dates)
         is TalkItem.Photo -> AtEnd { SentPhoto(item.picture, talks) { acts.onPhoto(item.picture) } }
         is TalkItem.Asked -> AtEnd { Asked(item.question, acts.onCopy) }
         is TalkItem.Stands -> Stands(item.answer.standing)
@@ -79,7 +79,7 @@ internal fun TalkPart(item: TalkItem, talks: Talks, dates: LogDates, acts: Trans
 private fun AtEnd(part: @Composable () -> Unit) = Box(Modifier.fillMaxWidth(), Alignment.CenterEnd) { part() }
 
 @Composable
-private fun Stamp(stamp: TalkItem.Stamp, talks: Talks, dates: LogDates) {
+private fun Stamp(stamp: TalkItem.Stamp, dates: Dates) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
 
     Row(
@@ -87,7 +87,7 @@ private fun Stamp(stamp: TalkItem.Stamp, talks: Talks, dates: LogDates) {
         Arrangement.spacedBy(Space.hair, Alignment.CenterHorizontally),
         Alignment.CenterVertically,
     ) {
-        Text(stamp.at.spokenDay(dates, talks), color = quiet, style = MaterialTheme.typography.labelMedium)
+        Text(dates.spoken(dates.day(stamp.at)), color = quiet, style = MaterialTheme.typography.labelMedium)
         Text(dates.time(stamp.at), color = quiet, style = MaterialTheme.typography.bodySmall)
     }
 }

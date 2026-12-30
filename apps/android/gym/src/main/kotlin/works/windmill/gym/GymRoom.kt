@@ -48,6 +48,7 @@ import works.windmill.design.bars.TabRail
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.pages.PageStack
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
@@ -62,10 +63,10 @@ import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.OverCoach
-import works.windmill.gym.coach.openTalk
 import works.windmill.gym.coach.field.rememberPhotoSources
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
+import works.windmill.gym.coach.openTalk
 import works.windmill.gym.coach.proposal.CardsInSight
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposalRows
@@ -453,16 +454,6 @@ private val WorkoutPlace.pagesOver: List<GymPage>
             GymPage.WorkoutForm.takeIf { open.form != null },
         )
     }
-
-// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
-@Composable
-internal fun <T : Any> whileOpen(shown: T?): T? {
-    val last = remember { arrayOfNulls<Any>(1) }
-    if (shown != null) last[0] = shown
-
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T?
-}
 
 // Closes what is kept or deleted, and says what is not over the foot of the page that asked.
 @Composable

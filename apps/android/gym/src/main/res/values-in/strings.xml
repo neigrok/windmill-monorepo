@@ -213,8 +213,6 @@
     </plurals>
     <string name="log_still_arriving">Log kamu masih dimuat di ponsel ini. Tanyakan lagi sebentar lagi.</string>
     <string name="log_still_readable">Kamu tetap bisa membaca log kamu.</string>
-    <string name="log_today">Hari ini</string>
-    <string name="log_yesterday">Kemarin</string>
     <string name="logged_since">Kamu mencatat %1$s sejak saran ini. Tidak ada yang diterapkan.</string>
     <plurals name="long_workout">
         <item quantity="other">%1$s j %2$s mnt</item>

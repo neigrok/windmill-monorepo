@@ -11,8 +11,8 @@ import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.theme.largeText
+import works.windmill.design.words.number
 import works.windmill.gym.R
-import works.windmill.gym.routines.Numbers
 
 // So much that a long question and these words leave room for the answer, and how many times over it is still taken, for a
 // person to shorten it.
@@ -29,7 +29,6 @@ internal fun ReportDialog(
     words: TextFieldState,
     trouble: ReportTrouble?,
     isSending: Boolean,
-    numbers: Numbers,
     onSend: () -> Unit,
     onNo: () -> Unit,
 ) {
@@ -41,11 +40,7 @@ internal fun ReportDialog(
     }
     val fault = when {
         isSending -> null
-        tooLongBy > 0 -> stringResource(
-            R.string.question_too_long,
-            numbers.volume(tooLongBy.toDouble()),
-            numbers.volume(MOST_LETTERS.toDouble()),
-        )
+        tooLongBy > 0 -> stringResource(R.string.question_too_long, number(tooLongBy), number(MOST_LETTERS))
         else -> trouble?.let { stringResource(it.words) }
     }
 

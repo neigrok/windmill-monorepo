@@ -47,12 +47,12 @@ import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.bars.fade
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.AnswerBlock
 import works.windmill.gym.coach.answer.AnswerBlockView
 import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalReader
-import works.windmill.gym.log.LogDates
 
 // A reader who is this near the oldest part has more of them read, so that nobody waits for them.
 private const val AHEAD = 12
@@ -96,7 +96,7 @@ internal fun TranscriptList(
     items: List<TalkItem>,
     selecting: String?,
     talks: Talks,
-    dates: LogDates,
+    dates: Dates,
     scroll: LazyListState,
     acts: TranscriptActs,
     modifier: Modifier = Modifier,

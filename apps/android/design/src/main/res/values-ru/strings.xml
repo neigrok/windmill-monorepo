@@ -6,5 +6,7 @@
     <string name="dismiss">Скрыть</string>
     <string name="keep_it">Оставить</string>
     <string name="only_here">Только на этом телефоне</string>
+    <string name="today">Сегодня</string>
     <string name="try_again">Попробовать снова</string>
+    <string name="yesterday">Вчера</string>
 </resources>
