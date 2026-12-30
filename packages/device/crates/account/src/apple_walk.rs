@@ -1,3 +1,4 @@
+use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use std::collections::VecDeque;
 
 use sync_core::digest::RowHash;
@@ -6,9 +7,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica_sqlite::entropy::Entropy;
 
-use crate::account_call::{
-    AccountAnswer, AccountCall, CallFault, OpenedSession, ProviderRefusal, Secret,
-};
+use crate::account_call::{AccountCall, OpenedSession, ProviderRefusal};
 use crate::sign_in_methods::SignInMethods;
 
 // What a person wanted as they went to Apple, which is what the sheet says where it comes back.
@@ -263,7 +262,7 @@ impl AppleWalk {
     }
 
     // What the account service answered to the call that is out, and what of it there is to report.
-    pub fn hear_call(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    pub fn hear_call(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         let AppleStep::Calls(call) = &self.step else {
             return None;
         };
@@ -337,7 +336,7 @@ impl AppleWalk {
         }
     }
 
-    fn hear_return(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    fn hear_return(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         if let Some(opened) = answer.done(200) {
             let end = match self.wish {
                 // Whoever adds a door stays who they are, so a session in its place cannot be read.
@@ -380,7 +379,7 @@ impl AppleWalk {
             return Some(answer.fault());
         }
 
-        self.step = match answer.common_refusal() {
+        self.step = match ProviderRefusal::common(answer) {
             Some(why) => AppleStep::Rests(why),
             None if answer.is_refused(401, "unauthenticated") => {
                 AppleStep::Rests(ProviderRefusal::SignedOut)
@@ -393,7 +392,7 @@ impl AppleWalk {
         Some(answer.fault())
     }
 
-    fn hear_methods(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    fn hear_methods(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         match SignInMethods::heard(answer) {
             Ok(methods) if methods.apple().is_some() => {
                 self.step = AppleStep::Over(AppleEnd::Added);
@@ -404,14 +403,14 @@ impl AppleWalk {
                 None
             }
             Err(fault) => {
-                let why = answer.common_refusal().unwrap_or(ProviderRefusal::NotNow);
+                let why = ProviderRefusal::common(answer).unwrap_or(ProviderRefusal::NotNow);
                 self.step = AppleStep::Rests(why);
                 Some(fault)
             }
         }
     }
 
-    fn hear_question(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    fn hear_question(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         if let Some(opened) = answer.done(200) {
             return self.end(
                 OpenedSession::parse(&opened).map(AppleEnd::SignedIn),
@@ -432,7 +431,7 @@ impl AppleWalk {
             Some(410) => QuestionRefusal::WrongCode,
             Some(404) if answer.is_refused(404, "no-account") => QuestionRefusal::NoAccount,
             Some(_) | None => {
-                let why = answer.common_refusal().unwrap_or(ProviderRefusal::NotNow);
+                let why = ProviderRefusal::common(answer).unwrap_or(ProviderRefusal::NotNow);
                 QuestionRefusal::Provider(why)
             }
         };
@@ -454,7 +453,7 @@ impl AppleWalk {
         self.step = AppleStep::KeepsAttempt;
     }
 
-    fn end(&mut self, end: Option<AppleEnd>, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    fn end(&mut self, end: Option<AppleEnd>, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         let fault = end.is_none().then(|| answer.fault());
         let failed = AppleEnd::Refused(ProviderRefusal::ProviderFailed);
 
@@ -616,6 +615,7 @@ mod tests {
                         walk.hear_browser(true);
                     }
                     AppleStep::Calls(call) => {
+                        let call = call.request();
                         let body = call.body().unwrap_or_default().replace(&"07".repeat(32), "V");
                         let sent = format!("{} {body}", call.path());
                         let Some(answer) = answers.next() else {
@@ -624,7 +624,7 @@ mod tests {
                         };
 
                         let answer = answer.map(|(status, body)| (status, body.as_bytes()));
-                        let fault = walk.hear_call(AccountAnswer::new(answer));
+                        let fault = walk.hear_call(ServiceAnswer::new(answer));
                         let fault = fault.map_or(String::new(), |fault| format!(" {fault:?}"));
                         told.push(format!("sends {sent}{fault}"));
                     }
@@ -1065,7 +1065,7 @@ mod tests {
         walk.go_on(None);
         walk.create_account();
         walk.prove_account("john@example.com", "123456");
-        let fault = walk.hear_call(AccountAnswer::new(None));
+        let fault = walk.hear_call(ServiceAnswer::new(None));
         assert_eq!(walk.step(), &AppleStep::AwaitsLink { hint: None });
         assert_eq!(fault, None);
 

@@ -1,12 +1,12 @@
+use device_kit::service_call::ServiceAnswer;
 use std::sync::Arc;
 
-use device_account::account_call::AccountAnswer;
 use device_journal::echo_call::EchoCall;
 use device_journal::echoes::{EchoOrigin, Echoes, ShownEcho};
 use product_journal::day::Day;
 use product_journal::errors::DayError;
 
-use crate::account_doors::CallMethodOut;
+use crate::door_call::DoorCall;
 use crate::events::{ApiFailure, ApiOperation};
 use crate::journal::HeldJournal;
 use crate::turn::FailureOut;
@@ -55,7 +55,7 @@ impl HeldEchoes {
             let after =
                 call.zip(status).and_then(|(call, status)| self.0.after(call, status, &body));
 
-            let answer = AccountAnswer::new(status.map(|status| (status, body.as_slice())));
+            let answer = ServiceAnswer::new(status.map(|status| (status, body.as_slice())));
             HeardEchoesOut {
                 failure: after.is_none().then(|| ApiFailure::from(answer.fault())),
                 echoes: after.map(|echoes| Arc::new(HeldEchoes(echoes))),
@@ -106,30 +106,17 @@ impl TryFrom<EchoCallIn> for EchoCall {
     }
 }
 
-// How a call goes over the line, and the name it is told under where it fails.
-#[derive(uniffi::Record)]
-#[uniffi(name = "EchoRequest")]
-pub struct EchoRequestOut {
-    pub method: CallMethodOut,
-    pub path: String,
-    pub operation: ApiOperation,
-}
-
 // None for a text that is no day.
 #[uniffi::export]
-pub fn echo_request(call: EchoCallIn) -> Option<EchoRequestOut> {
+pub fn echo_door_call(call: EchoCallIn) -> Option<Arc<DoorCall>> {
     let call = EchoCall::try_from(call).ok()?;
-    let (method, operation) = if call.is_reading() {
-        (CallMethodOut::Get, ApiOperation::ReadEchoes)
+    let operation = if call.is_reading() {
+        ApiOperation::ReadEchoes
     } else {
-        (CallMethodOut::Post, ApiOperation::MarkEchoes)
+        ApiOperation::MarkEchoes
     };
 
-    Some(EchoRequestOut {
-        method,
-        path: call.path(),
-        operation,
-    })
+    Some(Arc::new(DoorCall::new(call.request(), operation)))
 }
 
 // Words of an earlier page that a later one echoes, and where in that page they stand, in units of UTF-16.
@@ -185,6 +172,7 @@ mod tests {
     use sync_replica::store::key::Handle;
 
     use super::*;
+    use crate::door_call::CallMethodOut;
 
     fn journal(pages: &[(&str, &str)]) -> HeldJournal {
         let pages = pages.iter().map(|(day, body)| {
@@ -248,14 +236,14 @@ mod tests {
         ];
 
         let requests = calls.map(|call| {
-            let request = echo_request(call).unwrap();
-            let method = match request.method {
+            let request = echo_door_call(call).unwrap();
+            let method = match request.method() {
                 CallMethodOut::Get => "GET",
                 CallMethodOut::Post => "POST",
                 CallMethodOut::Delete => "DELETE",
             };
-            let is_mark = matches!(request.operation, ApiOperation::MarkEchoes);
-            (format!("{method} {}", request.path), is_mark)
+            let is_mark = matches!(request.operation(), ApiOperation::MarkEchoes);
+            (format!("{method} {}", request.path()), is_mark)
         });
 
         let expected = [

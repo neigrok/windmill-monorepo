@@ -1,6 +1,5 @@
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use sync_core::json::Json;
-
-use crate::account_call::{AccountAnswer, CallFault};
 
 // Where Windmill One is sold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -42,7 +41,7 @@ struct Subscription<'a> {
 
 impl PlanCharge {
     // What the account answered about its plan. A shop that this build does not know may charge too, so nothing is guessed at.
-    pub fn heard(answer: AccountAnswer<'_>) -> Result<PlanCharge, CallFault> {
+    pub fn heard(answer: ServiceAnswer<'_>) -> Result<PlanCharge, CallFault> {
         let read = answer.done(200).and_then(|plan| PlanCharge::parse(&plan));
 
         read.ok_or_else(|| answer.fault())
@@ -92,7 +91,7 @@ mod tests {
     use super::*;
 
     fn heard(status: u16, body: &str) -> Result<PlanCharge, CallFault> {
-        PlanCharge::heard(AccountAnswer::new(Some((status, body.as_bytes()))))
+        PlanCharge::heard(ServiceAnswer::new(Some((status, body.as_bytes()))))
     }
 
     fn held(store: &str, state: &str, renews: bool) -> String {
@@ -181,7 +180,7 @@ mod tests {
         );
 
         assert_eq!(heard(401, "{}"), Err(CallFault::Refused));
-        let none = PlanCharge::heard(AccountAnswer::new(None));
+        let none = PlanCharge::heard(ServiceAnswer::new(None));
         assert_eq!(none, Err(CallFault::NoAnswer));
     }
 }

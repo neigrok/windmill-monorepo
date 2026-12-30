@@ -11,6 +11,7 @@ use sync_replica::clock::ClockReading;
 use sync_replica::decisions::dismiss::Dismiss;
 use sync_replica::errors::FrameFault;
 use sync_replica::hooks::questions::Hook;
+use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::notice::ReadNotice;
@@ -434,6 +435,15 @@ impl ProductStore {
 
             engine.decide(asked())
         })
+    }
+
+    // What somebody else shows is here from now on, until whoever opened it lets go of it.
+    pub fn follow(&self, scope: &OpenScope) -> Result<(), StoreError> {
+        self.call(|engine| self.syncing().follow(engine, scope))
+    }
+
+    pub fn let_go_of(&self, scope: &OpenScope) -> Result<(), StoreError> {
+        self.call(|engine| self.syncing().let_go(engine, scope))
     }
 
     // What was held for an Undo is held no longer, and goes with the rest.

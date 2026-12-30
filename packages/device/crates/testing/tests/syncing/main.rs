@@ -4,6 +4,7 @@ mod arriving;
 mod bringing_back;
 mod closing;
 mod closing_kills;
+mod following;
 mod forgetting;
 mod hours_without_a_service;
 mod kept_readings;

@@ -46,6 +46,7 @@ use crate::roadmap_names::RoadmapNames;
 use crate::set_aside::changes::SetAside;
 use crate::set_aside::known_names::KnownNames;
 use crate::set_aside::lost_drafts::LostDraft;
+use crate::shared_roadmap::SharedRoadmap;
 use crate::step::draft::StepDrafts;
 use crate::step::workspace::Workspaces;
 
@@ -191,6 +192,37 @@ impl ReadingFunction for ReadOpenable {
             Ok(OpenableRoadmaps::new(&account, &own, self.tree))
         });
         ReadingError::answered(openable)
+    }
+}
+
+// A roadmap that somebody else shows, as much of it as came since the phone follows it. It is in no list of the person's.
+#[derive(Clone)]
+pub struct ReadShared {
+    tree: TreeId,
+    awaits: Awaits,
+}
+
+impl ReadShared {
+    pub fn new(tree: TreeId, awaits: Awaits) -> ReadShared {
+        ReadShared { tree, awaits }
+    }
+}
+
+impl ReadingFunction for ReadShared {
+    type Answer = Result<SharedRoadmap, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let shared = RoadmapReading::new(store).and_then(|mut reading| {
+            let meta = reading.meta(self.tree)?;
+            let pulled = reading.store.pulled(&RoadmapScope::Tree(self.tree).reference()?)?;
+
+            Ok(SharedRoadmap::new(
+                meta.as_ref(),
+                pulled.is_first_complete(),
+                self.awaits,
+            ))
+        });
+        ReadingError::answered(shared)
     }
 }
 

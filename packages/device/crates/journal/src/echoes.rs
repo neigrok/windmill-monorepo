@@ -498,6 +498,6 @@ mod tests {
             "/journal/v1/echoes/2026-10-04/2026-09-30/useful",
             "/journal/v1/echoes/2026-10-04/dismiss",
         ];
-        assert_eq!(calls.map(EchoCall::path), expected);
+        assert_eq!(calls.map(|call| call.request().path().to_owned()), expected);
     }
 }

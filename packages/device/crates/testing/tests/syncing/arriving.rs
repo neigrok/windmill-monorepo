@@ -72,7 +72,7 @@ impl Service for ReadAnew {
             return self.service.answer(request, server_now);
         }
 
-        let account = request.account().as_str();
+        let account = request.speaker().account().unwrap().as_str();
         let reset = format!(
             r#"{{"serverTime":{server_now},"epoch":"ep-1","as":"{account}","pages":[{{"scope":"self/gym","kind":"reset"}}]}}"#
         );

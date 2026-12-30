@@ -1,6 +1,5 @@
 use std::sync::PoisonError;
 
-use device_account::account_call::{AccountAnswer, CallFault};
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::person::Person;
@@ -9,6 +8,7 @@ use device_account::phone_stores::{PhoneStores, SignedIn};
 use device_account::questions::DeletionQuestion;
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -117,7 +117,7 @@ impl Device {
     // What came of the call that a deletion waits for, with what there is to report of it.
     pub fn hear_closing(
         &self,
-        answer: AccountAnswer<'_>,
+        answer: ServiceAnswer<'_>,
         credentials: &[AccountId],
     ) -> (Progress, Turn, Option<CallFault>) {
         let call = CallName::new("account.hear_closing");

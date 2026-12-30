@@ -38,10 +38,12 @@ use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::openable::OpenableRoadmaps;
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
+use device_roadmap::shared_roadmap::SharedRoadmap;
 use device_roadmap::step::draft::Typed;
 use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
 use device_roadmap::words::StepWords;
+use product_roadmap::addresses::{AppOrigin, RoadmapAddress};
 use product_roadmap::errors::TextError;
 use product_roadmap::folders::SentFolderName;
 use product_roadmap::ids::{FolderId, StepId, TreeId};
@@ -297,6 +299,34 @@ impl Device {
 
         self.roadmap.read(CallName::new("roadmap.openable"), |roadmaps| {
             Ok(roadmaps.openable(tree)?.into_parts().0.ok())
+        })
+    }
+
+    // The roadmap that a pasted address leads to, and the step of it where it names one. None of any other page.
+    pub fn roadmap_address(text: &str) -> Option<RoadmapAddress> {
+        RoadmapAddress::new(text.trim(), &AppOrigin::new(Device::APP_ORIGIN))
+    }
+
+    // A roadmap that somebody else shows is asked for from now on, until whoever opened it lets go of it.
+    pub fn follow_roadmap(&self, tree: TreeId) -> Turn {
+        let followed = self.roadmap.ask(CallName::new("roadmap.follow"), |roadmaps| {
+            roadmaps.follow(tree)
+        });
+
+        followed.1.with_more(Lane::Roadmap)
+    }
+
+    pub fn let_go_of_roadmap(&self, tree: TreeId) -> Turn {
+        let let_go = self.roadmap.ask(CallName::new("roadmap.let_go"), |roadmaps| {
+            roadmaps.let_go_of(tree)
+        });
+
+        let_go.1.with_more(Lane::Roadmap)
+    }
+
+    pub fn shared_roadmap(&self, tree: TreeId) -> (Option<SharedRoadmap>, Turn) {
+        self.roadmap.read(CallName::new("roadmap.shared"), |roadmaps| {
+            Ok(roadmaps.shared(tree, &self.app_version)?.into_parts().0.ok())
         })
     }
 
@@ -620,7 +650,6 @@ mod tests {
     use device_roadmap::activity::MomentKind;
     use device_roadmap::board::BoardQuery;
     use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
-    use product_roadmap::addresses::AppOrigin;
     use product_roadmap::reads::graph::StepState;
 
     use super::*;

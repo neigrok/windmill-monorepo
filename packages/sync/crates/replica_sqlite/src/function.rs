@@ -21,6 +21,7 @@ use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::queries::whole::WholeQuery;
+use sync_replica::views::pulled_scope::PulledScope;
 use sync_replica::views::view::{View, ViewKind};
 
 use crate::entropy::Entropy;
@@ -182,8 +183,13 @@ impl<'l, 't> LentStore<'l, 't> {
             return Ok(true);
         }
 
-        let pulled = self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))?;
+        let pulled = self.pulled(scope)?;
         Ok(pulled.is_first_complete() && pulled.clean_seq().is_some())
+    }
+
+    // How much of a scope a server has sent, as a `PulledQuery` answers it, whether or not anybody is signed in.
+    pub fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
+        self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))
     }
 
     fn up_to_date(&self, whole: &ViewQuery) -> Result<Arc<View>, TurnError> {

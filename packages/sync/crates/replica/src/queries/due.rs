@@ -26,6 +26,8 @@ pub struct Due {
     first_hold: Option<u64>,
     // The replica this build asks its server for, with whose account: none while nobody is signed in, while the account's credential fails, and once the server refused the build.
     asks_for: Option<Binding>,
+    // The replica of a device nobody is signed in on, for which this build may ask what others show: none while somebody is, and once the server refused the build.
+    reads_for: Option<Binding>,
     // None where it asks, and where nobody is signed in.
     silence: Option<Silence>,
     // Whether that replica holds anything its server has not answered, held or ready or sent.
@@ -39,6 +41,10 @@ impl Due {
 
     pub fn asks_for(&self) -> Option<&Binding> {
         self.asks_for.as_ref()
+    }
+
+    pub fn reads_for(&self) -> Option<&Binding> {
+        self.reads_for.as_ref()
     }
 
     pub fn silence(&self) -> Option<Silence> {
@@ -116,6 +122,9 @@ impl TypedQuery for DueQuery {
         let holds: Vec<Option<_>> = holds.map(|holds| reader.met_at(&holds)).collect();
         let is_served = !device.stops(&self.app_version, registry.version());
         let asking = replicas.active().filter(|meta| is_served && meta.may_send());
+        let reading = replicas.active().filter(|meta| {
+            is_served && !meta.is_paused() && meta.binding().account().is_none()
+        });
         let silent = replicas.active().filter(|_| asking.is_none());
         let silent = silent.filter(|meta| meta.binding().account().is_some());
         let silence = silent.map(|_| match is_served {
@@ -143,6 +152,7 @@ impl TypedQuery for DueQuery {
         Ok(Due {
             first_hold,
             asks_for: asking.map(ReplicaMeta::binding),
+            reads_for: reading.map(ReplicaMeta::binding),
             silence,
             owes: unanswered.iter().any(|entries| !entries.is_empty()),
         })

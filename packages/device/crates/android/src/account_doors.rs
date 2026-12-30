@@ -1,57 +1,38 @@
+use device_kit::service_call::{Secret, ServiceAnswer};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use device_account::account_call::{
-    AccountAnswer, AccountCall, CallFault, CallMethod, OpenedSession, ProviderRefusal, Secret,
-    hear_report,
-};
+use device_account::account_call::{AccountCall, OpenedSession, ProviderRefusal, hear_report};
 use device_account::google_door::{self, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::plan_charge::{PlanCharge, Shop};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 
+use crate::door_call::DoorCall;
 use crate::events::{ApiFailure, ApiOperation};
 
-// One call to the account's own doors. The phone adds the credential of whoever is signed in.
-#[derive(Debug, PartialEq, uniffi::Object)]
-pub struct AccountDoorCall(AccountCall);
-
+// The calls to the account's own doors that a person's tap makes at once.
 #[uniffi::export]
-impl AccountDoorCall {
+impl DoorCall {
     // How the account is opened.
     #[uniffi::constructor]
-    pub fn reads_methods() -> AccountDoorCall {
-        AccountDoorCall(AccountCall::ReadMethods)
+    pub fn reads_methods() -> DoorCall {
+        DoorCall::from(&AccountCall::ReadMethods)
     }
 
     #[uniffi::constructor]
-    pub fn removes(provider: ProviderIo) -> AccountDoorCall {
-        AccountDoorCall(AccountCall::RemoveMethod(provider.into()))
+    pub fn removes(provider: ProviderIo) -> DoorCall {
+        DoorCall::from(&AccountCall::RemoveMethod(provider.into()))
     }
 
     // What the person pays for Windmill One, and where.
     #[uniffi::constructor]
-    pub fn reads_subscription() -> AccountDoorCall {
-        AccountDoorCall(AccountCall::ReadSubscription)
+    pub fn reads_subscription() -> DoorCall {
+        DoorCall::from(&AccountCall::ReadSubscription)
     }
+}
 
-    pub fn method(&self) -> CallMethodOut {
-        match self.0.method() {
-            CallMethod::Get => CallMethodOut::Get,
-            CallMethod::Post => CallMethodOut::Post,
-            CallMethod::Delete => CallMethodOut::Delete,
-        }
-    }
-
-    pub fn path(&self) -> String {
-        self.0.path().to_owned()
-    }
-
-    pub fn body(&self) -> Option<String> {
-        self.0.body()
-    }
-
-    // The name it is told under where it fails.
-    pub fn operation(&self) -> ApiOperation {
-        match self.0 {
+impl From<&AccountCall> for DoorCall {
+    fn from(call: &AccountCall) -> Self {
+        let operation = match call {
             AccountCall::ReadMethods => ApiOperation::ReadSignInMethods,
             AccountCall::RemoveMethod(Provider::Google) => ApiOperation::RemoveGoogle,
             AccountCall::RemoveMethod(Provider::Apple) => ApiOperation::RemoveApple,
@@ -63,22 +44,10 @@ impl AccountDoorCall {
             AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
             AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
             AccountCall::ReportAnswer(_) => ApiOperation::ReportAnswer,
-        }
-    }
-}
+        };
 
-impl AccountDoorCall {
-    pub(crate) fn new(call: AccountCall) -> AccountDoorCall {
-        AccountDoorCall(call)
+        DoorCall::new(call.request(), operation)
     }
-}
-
-#[derive(uniffi::Enum)]
-#[uniffi(name = "CallMethod")]
-pub enum CallMethodOut {
-    Get,
-    Post,
-    Delete,
 }
 
 #[derive(Clone, Copy, uniffi::Enum)]
@@ -139,7 +108,7 @@ pub struct HeardMethodsOut {
 pub fn hear_sign_in_methods(status: Option<u16>, body: Vec<u8>) -> HeardMethodsOut {
     let answer = status.map(|status| (status, body.as_slice()));
 
-    match SignInMethods::heard(AccountAnswer::new(answer)) {
+    match SignInMethods::heard(ServiceAnswer::new(answer)) {
         Ok(methods) => HeardMethodsOut {
             methods: Some(methods.into()),
             failure: None,
@@ -162,7 +131,7 @@ pub struct HeardRemovalOut {
 // What the account answered to a removal, or no status where no answer came.
 #[uniffi::export]
 pub fn hear_method_removal(status: Option<u16>) -> HeardRemovalOut {
-    let answer = AccountAnswer::new(status.map(|status| (status, [].as_slice())));
+    let answer = ServiceAnswer::new(status.map(|status| (status, [].as_slice())));
 
     match hear_removal(answer) {
         Ok(()) => HeardRemovalOut {
@@ -229,7 +198,7 @@ pub struct HeardSubscriptionOut {
 pub fn hear_subscription(status: Option<u16>, body: Vec<u8>) -> HeardSubscriptionOut {
     let answer = status.map(|status| (status, body.as_slice()));
 
-    match PlanCharge::heard(AccountAnswer::new(answer)) {
+    match PlanCharge::heard(ServiceAnswer::new(answer)) {
         Ok(charge) => HeardSubscriptionOut {
             charge: Some(charge.into()),
             failure: None,
@@ -244,7 +213,7 @@ pub fn hear_subscription(status: Option<u16>, body: Vec<u8>) -> HeardSubscriptio
 // Why a report of an answer was not taken, by its answer's status or by no status where none came. None where it was.
 #[uniffi::export]
 pub fn hear_answer_report(status: Option<u16>) -> Option<ApiFailure> {
-    let answer = AccountAnswer::new(status.map(|status| (status, [].as_slice())));
+    let answer = ServiceAnswer::new(status.map(|status| (status, [].as_slice())));
 
     hear_report(answer).err().map(ApiFailure::from)
 }
@@ -309,7 +278,7 @@ impl GoogleDoor {
         };
 
         GoogleNextOut::Calls {
-            call: Arc::new(AccountDoorCall(call)),
+            call: Arc::new(DoorCall::from(&call)),
         }
     }
 
@@ -318,7 +287,7 @@ impl GoogleDoor {
         let answer = status.map(|status| (status, body.as_slice()));
         let mut door = self.0.lock().unwrap_or_else(PoisonError::into_inner);
 
-        door.hear_call(AccountAnswer::new(answer)).map(ApiFailure::from)
+        door.hear_call(ServiceAnswer::new(answer)).map(ApiFailure::from)
     }
 
     // What Google signed of who the person is.
@@ -372,7 +341,7 @@ pub enum NoStatementIn {
 #[derive(uniffi::Enum)]
 #[uniffi(name = "GoogleNext")]
 pub enum GoogleNextOut {
-    Calls { call: Arc<AccountDoorCall> },
+    Calls { call: Arc<DoorCall> },
     // The nonce goes to Google exactly as it is.
     ShowsSheet { nonce: String },
     Over { end: GoogleEndOut },
@@ -426,15 +395,5 @@ impl DoorSession {
 impl DoorSession {
     pub(crate) fn new(session: OpenedSession) -> DoorSession {
         DoorSession(session)
-    }
-}
-
-impl From<CallFault> for ApiFailure {
-    fn from(fault: CallFault) -> Self {
-        match fault {
-            CallFault::NoAnswer => ApiFailure::Transport,
-            CallFault::Refused => ApiFailure::Http,
-            CallFault::Unreadable => ApiFailure::Decode,
-        }
     }
 }

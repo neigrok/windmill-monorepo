@@ -7,7 +7,7 @@ use std::{env, fs, process, thread};
 use device_gym::gym::Gym;
 use device_journal::journal::Journal;
 use device_kit::store::{DataPlace, ProductStore};
-use device_kit::syncing::orders::{AskId, Request, Socket, SocketId};
+use device_kit::syncing::orders::{AskId, Request, Socket, SocketId, Speaker};
 use device_roadmap::roadmaps::Roadmaps;
 use device_testing::service::{self, Service};
 use sync_core::id::AccountId;
@@ -149,7 +149,8 @@ fn serve(services: &[(&str, Box<dyn Service>)], stream: TcpStream) -> io::Result
         (door, Some(account)) => {
             let question = service::question(&format!("/{door}"), &body);
             let schema = header("Sync-Schema").unwrap().parse().unwrap();
-            let request = Request::new(AskId::new(1), question, account, schema);
+            let speaker = Speaker::Account(account);
+            let request = Request::new(AskId::new(1), question, speaker, schema);
 
             service.answer(&request, now())
         }

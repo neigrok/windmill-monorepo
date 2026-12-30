@@ -1,3 +1,4 @@
+use device_kit::service_call::{CallMethod, ServiceCall};
 use product_journal::day::Day;
 
 // One call to the service that finds echoes. Whose credential it goes with is not in it.
@@ -22,22 +23,26 @@ impl EchoCall {
         }
     }
 
-    pub fn path(self) -> String {
+    pub fn request(self) -> ServiceCall {
         let of_page = |page: Day| format!("/journal/v1/echoes/{}", page.text());
+        let read = |path: &str| ServiceCall::new(CallMethod::Get, path);
+        let mark = |path: &str| ServiceCall::new(CallMethod::Post, path);
 
         match self {
-            EchoCall::ReadAll { through } => format!("/journal/v1/echoes?to={}", through.text()),
+            EchoCall::ReadAll { through } => {
+                read(&format!("/journal/v1/echoes?to={}", through.text()))
+            }
             EchoCall::ReadPage(page) => {
                 let day = page.text();
-                format!("/journal/v1/echoes?from={day}&to={day}")
+                read(&format!("/journal/v1/echoes?from={day}&to={day}"))
             }
             EchoCall::Open { page, earlier } => {
-                format!("{}/{}/opened", of_page(page), earlier.text())
+                mark(&format!("{}/{}/opened", of_page(page), earlier.text()))
             }
             EchoCall::MarkUseful { page, earlier } => {
-                format!("{}/{}/useful", of_page(page), earlier.text())
+                mark(&format!("{}/{}/useful", of_page(page), earlier.text()))
             }
-            EchoCall::Dismiss { page } => format!("{}/dismiss", of_page(page)),
+            EchoCall::Dismiss { page } => mark(&format!("{}/dismiss", of_page(page))),
         }
     }
 

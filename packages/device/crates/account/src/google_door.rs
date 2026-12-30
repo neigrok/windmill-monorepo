@@ -1,8 +1,9 @@
+use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use std::mem;
 
 use sync_core::json::Json;
 
-use crate::account_call::{AccountAnswer, CallFault, OpenedSession, ProviderRefusal, Secret};
+use crate::account_call::{OpenedSession, ProviderRefusal};
 
 // What a person wants of Google.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -84,7 +85,7 @@ impl GoogleDoor {
     }
 
     // What the account service answered to the call that is out, and what of it there is to report.
-    pub fn hear_call(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+    pub fn hear_call(&mut self, answer: ServiceAnswer<'_>) -> Option<CallFault> {
         let next = match &self.step {
             GoogleStep::AsksNonce => GoogleDoor::read_nonce(answer),
             GoogleStep::SendsStatement(_) => self.read_end(answer).map(GoogleStep::Over),
@@ -104,7 +105,7 @@ impl GoogleDoor {
         Some(answer.fault())
     }
 
-    fn read_nonce(answer: AccountAnswer<'_>) -> Option<GoogleStep> {
+    fn read_nonce(answer: ServiceAnswer<'_>) -> Option<GoogleStep> {
         let minted = answer.done(201)?;
         let nonce = minted.get("nonce")?.as_str().filter(|nonce| !nonce.is_empty())?;
 
@@ -114,7 +115,7 @@ impl GoogleDoor {
     }
 
     // Whoever adds a door stays who they are: only an answer that says the door was added is one, and a session in its place cannot be read.
-    fn read_end(&self, answer: AccountAnswer<'_>) -> Option<GoogleEnd> {
+    fn read_end(&self, answer: ServiceAnswer<'_>) -> Option<GoogleEnd> {
         let opened = answer.done(200)?;
         match self.wish {
             GoogleWish::SignIn => OpenedSession::parse(&opened).map(GoogleEnd::SignedIn),
@@ -126,8 +127,8 @@ impl GoogleDoor {
     }
 
     // Two refusals are a 401, and only one of them is about the session.
-    fn refusal(&self, answer: AccountAnswer<'_>) -> ProviderRefusal {
-        if let Some(common) = answer.common_refusal() {
+    fn refusal(&self, answer: ServiceAnswer<'_>) -> ProviderRefusal {
+        if let Some(common) = ProviderRefusal::common(answer) {
             return common;
         }
         if answer.is_refused(409, "identity-taken") {
@@ -174,8 +175,9 @@ mod tests {
             };
 
             let answer = answers.next().map(|(status, body)| (*status, body.as_bytes()));
-            let fault = door.hear_call(AccountAnswer::new(answer));
+            let fault = door.hear_call(ServiceAnswer::new(answer));
             let fault = fault.map_or(String::new(), |fault| format!(" {fault:?}"));
+            let call = call.request();
             told.push(format!(
                 "{} {}{fault}",
                 call.path(),
@@ -303,7 +305,7 @@ mod tests {
             door.hear_sheet(SheetAnswer::Statement(Secret::new("too early")));
             assert_eq!(door.step(), &GoogleStep::AsksNonce);
 
-            door.hear_call(AccountAnswer::new(Some((
+            door.hear_call(ServiceAnswer::new(Some((
                 201,
                 br#"{"nonce":"first-nonce"}"#,
             ))));
@@ -312,7 +314,7 @@ mod tests {
         });
 
         let ends = sheets.each_mut().map(|door| {
-            let late = door.hear_call(AccountAnswer::new(Some((200, b"{}"))));
+            let late = door.hear_call(ServiceAnswer::new(Some((200, b"{}"))));
             (door.step().clone(), late)
         });
         let expected = [

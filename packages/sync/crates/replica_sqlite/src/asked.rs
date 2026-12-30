@@ -53,6 +53,8 @@ pub enum AskedRequest {
     Subscribe(OpenScope),
     // It closes what it opened.
     Unsubscribe(OpenScope),
+    // What is held of scopes that nobody follows any more goes, as where a process died that had one open.
+    Reconcile,
     // A gesture, planned under the binding its product read.
     Commit {
         planned: Option<Binding>,
@@ -189,6 +191,7 @@ impl AskedRequest {
             Self::Unsubscribe(scope) => {
                 Request::Reconcile(Box::new(Reconcile::unsubscribe(scope, instance)))
             }
+            Self::Reconcile => Request::Reconcile(Box::new(Reconcile::new(instance))),
             Self::Commit {
                 planned,
                 gesture,

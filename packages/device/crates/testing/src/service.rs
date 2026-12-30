@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use device_kit::syncing::orders::{Question, Request, Socket};
+use device_kit::syncing::orders::{Question, Request, Socket, Speaker};
 use gym_service::binding::{GymBinding, GymElsewhere};
 use gym_service::commands::dispatch::GymCommands;
 use gym_service::desk::GymDesk;
@@ -15,7 +15,6 @@ use journal_service::binding::JournalBinding;
 use journal_service::rules::JournalRules;
 use roadmap_service::binding::RoadmapBinding;
 use sync_core::clock::{EpochMs, ServerClock};
-use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::limits::ByteCount;
 use sync_memory::clock::{MemoryClock, MemoryEntropy};
@@ -130,11 +129,15 @@ impl<P: Clone + Default + Send + Sync + 'static, R, C, I, E, T> Served<P, R, C, 
     }
 
     // Whoever a request is made as has a session, for as long as the service answers it.
-    fn credentials(&self, account: &AccountId, expires_at: EpochMs) -> MemoryCredentials {
+    fn credentials(&self, speaker: &Speaker, expires_at: EpochMs) -> MemoryCredentials {
+        let credentials = MemoryCredentials::new(self.wall.clone());
+        let Speaker::Account(account) = speaker else {
+            return credentials;
+        };
         let session = SessionId::new(account.as_str());
         let session = Session::new(session, account.clone(), expires_at);
 
-        MemoryCredentials::new(self.wall.clone()).with_session("a-session", session)
+        credentials.with_session("a-session", session)
     }
 }
 
@@ -152,12 +155,16 @@ where
         self.wall.set(server_now);
 
         let expires_at = EpochMs::new(server_now.get() + 1).unwrap();
-        let credentials = self.credentials(request.account(), expires_at);
+        let credentials = self.credentials(request.speaker(), expires_at);
 
         let schema = request.schema().to_string();
-        let headers = [("Authorization", b"Bearer a-session".as_slice())];
+        let session = ("Authorization", b"Bearer a-session".as_slice());
+        let headers: &[_] = match request.speaker() {
+            Speaker::Nobody => &[],
+            Speaker::Account(_) => &[session],
+        };
         let body = request.body().unwrap_or_default().as_bytes();
-        let received = Received::new(Some(&schema), &headers, body);
+        let received = Received::new(Some(&schema), headers, body);
         let answered = match request.path() {
             "/v1/sync/hello" => {
                 let hello = Hello::new(self.engine.store(), &credentials);
@@ -217,7 +224,8 @@ where
 
         // It lasts for as long as the test does.
         let expires_at = EpochMs::new(server_now.get() * 2).unwrap();
-        let credentials = self.credentials(socket.account(), expires_at);
+        let speaker = Speaker::Account(socket.account().clone());
+        let credentials = self.credentials(&speaker, expires_at);
         let path = socket.path();
         let (_, schema) = path.split_once("?schema=").unwrap();
         let headers = [("Authorization", b"Bearer a-session".as_slice())];

@@ -2,11 +2,11 @@ use std::mem;
 
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
+use device_kit::service_call::CallFault;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 
-use crate::account_call::CallFault;
 use crate::ai_answers::{AiAnswers, AiFeature, AiWrite};
 use crate::phone_file::PhoneFile;
 

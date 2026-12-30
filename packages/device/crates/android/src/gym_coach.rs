@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use device_account::account_call::{AccountCall, Secret};
+use device_account::account_call::AccountCall;
 use device_app::turn::Turn;
 use device_coach::asked::ChatField;
 use device_coach::end::AnswerStanding;
@@ -12,13 +12,14 @@ use device_gym::coach::room::conversation::{RoomAnswer, RoomConversation, RoomMe
 use device_gym::coach::room::conversation_list::{ComesTo, ConversationList, ConversationRow};
 use device_gym::coach::room::room_records::Made;
 use device_kit::acts::Held;
+use device_kit::service_call::Secret;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
 
-use crate::account_doors::AccountDoorCall;
 use crate::coach_pictures::{KeptPictureOut, QuestionPictureIn, SentPictureReadOut};
 use crate::coach_turn::BegunCoachOut;
 use crate::device::Device;
+use crate::door_call::DoorCall;
 use crate::gym::{GymAnswerOut, MovementOut, RoutineOut};
 use crate::gym_proposals::ProposalOut;
 use crate::notes::NoteOut;
@@ -202,13 +203,13 @@ impl HeldGymConversation {
         &self,
         answer: String,
         words: String,
-    ) -> Result<Option<Arc<AccountDoorCall>>, FailureOut> {
+    ) -> Result<Option<Arc<DoorCall>>, FailureOut> {
         FailureOut::or_read("gym.report_answer", || {
             let answer = MessageId::new(&answer).ok()?;
             let report = self.0.shown().report(&answer, &words)?;
             let call = AccountCall::ReportAnswer(Secret::new(&report.text()));
 
-            Some(Arc::new(AccountDoorCall::new(call)))
+            Some(Arc::new(DoorCall::from(&call)))
         })
     }
 }

@@ -231,7 +231,7 @@ impl Line {
             let refused = match code {
                 // Of who asks it says something only once it knows them.
                 ErrorCode::ReplicaForeign | ErrorCode::ReplicaForked | ErrorCode::Gap => {
-                    Answer::error(code, Some(request.account()), &epoch, server_now)
+                    Answer::error(code, request.speaker().account(), &epoch, server_now)
                 }
                 ErrorCode::Malformed
                 | ErrorCode::Unauthenticated

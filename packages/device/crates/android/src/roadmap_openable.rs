@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use device_roadmap::openable::OpenableRoadmaps;
+use device_roadmap::openable::{OpenableRoadmap, OpenableRoadmaps};
 use product_roadmap::ids::TreeId;
 use product_roadmap::reads::leads_back::LeadsBack;
 
@@ -50,17 +50,16 @@ impl HeldOpenable {
                 words => self.0.found(words),
             };
 
-            rows.into_iter()
-                .map(|row| OpenableRowOut {
-                    id: row.tree().text(),
-                    is_on_its_way: row.is_on_its_way(),
-                    title: row.title().map(str::to_owned),
-                    counts: row.counts().map(RoadmapCountsOut::from),
-                    depth: row.above().len() as u32,
-                    holds_others: self.0.holds_others(row.tree()),
-                    leads_back: row.leads_back().map(LeadsBackOut::from),
-                })
-                .collect()
+            rows.into_iter().map(|row| self.shown(row)).collect()
+        })
+    }
+
+    // One of them by its id, and none of a roadmap that is not the person's.
+    pub fn row(&self, id: String) -> Result<Option<OpenableRowOut>, FailureOut> {
+        FailureOut::or_read("roadmap.openable_row", || {
+            let tree = TreeId::new(&id).ok()?;
+
+            self.0.row(tree).map(|row| self.shown(row))
         })
     }
 
@@ -72,6 +71,20 @@ impl HeldOpenable {
 
             row.map(|row| row.above().iter().map(|tree| tree.text()).collect()).unwrap_or_default()
         })
+    }
+}
+
+impl HeldOpenable {
+    fn shown(&self, row: &OpenableRoadmap) -> OpenableRowOut {
+        OpenableRowOut {
+            id: row.tree().text(),
+            is_on_its_way: row.is_on_its_way(),
+            title: row.title().map(str::to_owned),
+            counts: row.counts().map(RoadmapCountsOut::from),
+            depth: row.above().len() as u32,
+            holds_others: self.0.holds_others(row.tree()),
+            leads_back: row.leads_back().map(LeadsBackOut::from),
+        }
     }
 }
 

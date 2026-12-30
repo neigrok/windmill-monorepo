@@ -1,6 +1,6 @@
+use device_kit::service_call::CallFault;
 use std::sync::Arc;
 
-use device_account::account_call::CallFault;
 use device_account::ai_answers::{AiAnswers, AiAsk, AiChoice, AiFeature, AiUse};
 use device_account::ai_exchange::AiRequest;
 use device_app::ai_answers::AiStanding;

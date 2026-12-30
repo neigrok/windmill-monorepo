@@ -1,4 +1,4 @@
-use product_roadmap::addresses::AppOrigin;
+use product_roadmap::addresses::{AppOrigin, RoadmapAddress};
 use product_roadmap::ids::{StepId, TreeId};
 use serde::Deserialize;
 use serde_json::json;
@@ -13,7 +13,16 @@ pub fn answer_cases(text: &str) -> Result<Verdict, CaseError> {
     let mut verdict = Verdict::default();
     for case in &file.cases {
         let expected = format!("{}{}", file.local_origin, case.address);
-        verdict = verdict.with_answer(&case.why, &json!(expected), &json!(case.shown(&origin)?));
+        let read = RoadmapAddress::new(&expected, &origin);
+        let read = read.map(|read| {
+            (
+                read.tree().text(),
+                read.step().map(|step| step.as_str().to_owned()),
+            )
+        });
+
+        let expected = json!([expected, [case.tree_id, case.node_id]]);
+        verdict = verdict.with_answer(&case.why, &expected, &json!([case.shown(&origin)?, read]));
     }
     Ok(verdict)
 }

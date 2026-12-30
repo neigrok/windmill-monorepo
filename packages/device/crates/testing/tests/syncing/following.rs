@@ -1,0 +1,208 @@
+use device_app::device::Device;
+use device_app::turn::{End, Lane};
+use device_kit::store::DataPlace;
+use device_kit::syncing::awaits::Awaits;
+use device_kit::syncing::orders::Heard;
+use device_roadmap::coach::standing_reading::{Extent, StandingReading};
+use device_roadmap::errors::Unreadable;
+use device_roadmap::open::Asked;
+use device_roadmap::reading::RoadmapReading;
+use device_roadmap::roadmaps::Roadmaps;
+use device_roadmap::shared_roadmap::SharedRoadmap;
+use product_roadmap::ids::TreeId;
+use product_roadmap::records::Visibility;
+use sync_replica::instance::presence::Presence;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{LentStore, ReadingFunction};
+
+use crate::pages::Folder;
+use crate::whole_phone::{Services, WholePhone};
+
+// Somebody who pasted the address of a roadmap on a phone of theirs.
+struct Reader<'s> {
+    phone: WholePhone<'s>,
+    pasted: TreeId,
+}
+
+impl<'s> Reader<'s> {
+    fn new(phone: WholePhone<'s>, link: &str) -> Reader<'s> {
+        Reader {
+            phone,
+            pasted: Device::roadmap_address(link).unwrap().tree(),
+        }
+    }
+
+    fn follows(&mut self) {
+        let followed = self.phone.device.follow_roadmap(self.pasted);
+        self.phone.follow(followed);
+    }
+
+    fn lets_go(&mut self) {
+        let let_go = self.phone.device.let_go_of_roadmap(self.pasted);
+        self.phone.follow(let_go);
+    }
+
+    fn sees(&self) -> SharedRoadmap {
+        self.phone.device.shared_roadmap(self.pasted).0.unwrap()
+    }
+}
+
+// What Coach is shown of the person's roadmaps, or of one that a call of its names.
+#[derive(Clone)]
+struct CoachReads(Extent);
+
+impl ReadingFunction for CoachReads {
+    type Answer = Result<Vec<String>, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let mut reading = RoadmapReading::new(store).ok().unwrap();
+        let standing = StandingReading::new(self.0).standing(&mut reading).ok().unwrap();
+
+        let listed = standing.listings().into_iter();
+        let listed = listed.map(|listed| listed.title().unwrap().to_owned()).collect();
+        Ok(Ok(listed))
+    }
+}
+
+struct Sharer<'s> {
+    phone: WholePhone<'s>,
+}
+
+impl<'s> Sharer<'s> {
+    // A person who shows one roadmap to everybody that has its link.
+    fn new(folder: &Folder, services: &'s Services) -> Sharer<'s> {
+        let mut phone = WholePhone::signed_in(folder, services);
+        phone.comes_to_the_front();
+        phone.plants_roadmap("# Original roadmap\n\n- Big task\n- Small task\n");
+
+        let mut sharer = Sharer { phone };
+        sharer.shows_it(Visibility::Public);
+        sharer
+    }
+
+    fn shows_it(&mut self, visibility: Visibility) {
+        let set = self.phone.device.set_visibility(&self.phone.first_roadmap(), visibility);
+        assert_eq!(set.end(), &End::Done(()));
+        self.phone.follow(set.turn().clone());
+    }
+
+    fn link(&self) -> String {
+        let tree = self.phone.first_roadmap().shown().tree();
+        format!("{}/t/{}", Device::APP_ORIGIN, tree.text())
+    }
+}
+
+fn readable(title: &str) -> SharedRoadmap {
+    SharedRoadmap::Readable {
+        title: Some(title.to_owned()),
+    }
+}
+
+// The title of it that lies in the store of a phone that is not running.
+fn left_in(folder: &Folder, tree: TreeId) -> SharedRoadmap {
+    let place = DataPlace::new(folder.path(), folder.path());
+    let roadmaps = Roadmaps::new(&place, Presence::new(false)).unwrap();
+
+    roadmaps.shared(tree, "1.0.0").unwrap().into_parts().0.unwrap()
+}
+
+#[test]
+fn a_shared_roadmap_is_read_while_it_is_open_here_whether_or_not_somebody_is_signed_in() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("followed_sharer");
+    let mut sharer = Sharer::new(&sharers_folder, &services);
+    let link = sharer.link();
+
+    let nobodys_folder = Folder::new("followed_by_nobody");
+    let janes_folder = Folder::new("followed_by_jane");
+    let nobodys = WholePhone::new(&nobodys_folder, &services);
+    let mut janes = WholePhone::new(&janes_folder, &services);
+    janes.signs_in("Jane Doe");
+
+    for phone in [nobodys, janes] {
+        let mut reader = Reader::new(phone, &link);
+        reader.phone.comes_to_the_front();
+
+        let unreached = reader.phone.device.hear(Lane::Roadmap, Heard::NetworkGone);
+        reader.phone.follow(unreached);
+        let asked = reader.phone.device.follow_roadmap(reader.pasted);
+        assert_eq!(reader.sees(), SharedRoadmap::OnItsWay(Awaits::Network));
+        reader.phone.follow(asked);
+        assert_eq!(reader.sees(), readable("Original roadmap"));
+
+        sharer.phone.renames_the_first_roadmap("Big roadmap");
+        reader.phone.comes_to_the_front();
+        assert_eq!(reader.sees(), readable("Big roadmap"));
+
+        sharer.shows_it(Visibility::Private);
+        reader.phone.comes_to_the_front();
+        assert_eq!(reader.sees(), SharedRoadmap::Missing);
+
+        sharer.shows_it(Visibility::Public);
+        sharer.phone.renames_the_first_roadmap("Original roadmap");
+        reader.lets_go();
+        reader.follows();
+        assert_eq!(reader.sees(), readable("Original roadmap"));
+    }
+}
+
+#[test]
+fn a_roadmap_somebody_else_shows_is_in_nothing_that_is_read_of_the_readers_own() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("not_own_sharer");
+    let sharer = Sharer::new(&sharers_folder, &services);
+    let folder = Folder::new("not_own_reader");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("Jane Doe");
+    phone.plants_roadmap("# Small roadmap\n\n- Original task\n");
+
+    let mut reader = Reader::new(phone, &sharer.link());
+    reader.follows();
+    assert_eq!(reader.sees(), readable("Original roadmap"));
+
+    let list = reader.phone.device.roadmaps().0.unwrap().into_parts().0;
+    let titles = |listed: Vec<Option<&str>>| -> Vec<String> {
+        listed.into_iter().map(|title| title.unwrap().to_owned()).collect()
+    };
+    let listed = list.shown().listings().iter().map(|listed| listed.title());
+    let found = list.shown().search("Original").into_iter().map(|listed| listed.title());
+    assert_eq!(titles(listed.collect()), ["Small roadmap"]);
+    assert_eq!(titles(found.collect()), [""; 0]);
+
+    // One that opens for nobody is exported by nobody either.
+    let asked = reader.phone.device.open_roadmap(reader.pasted).0.unwrap().into_parts().0;
+    assert!(matches!(asked, Asked::Missing));
+    let open = reader.phone.first_roadmap();
+    let openable = reader.phone.device.openable_roadmaps(&open).0.unwrap();
+    let openable = openable.rows().iter().map(|row| row.title());
+    assert_eq!(titles(openable.collect()), ["Small roadmap"]);
+
+    let place = DataPlace::new(folder.path(), folder.path());
+    let coachs = Roadmaps::new(&place, Presence::new(false)).unwrap();
+    let read = |extent| coachs.store().read(CoachReads(extent)).unwrap().into_parts().0.unwrap();
+    assert_eq!(read(Extent::Whole), ["Small roadmap"]);
+    assert_eq!(read(Extent::Around(reader.pasted)), [""; 0]);
+}
+
+// Nobody has it open there any more, so it goes as the store is stepped for the first time: here, and on the phone that this one was copied to.
+#[test]
+fn what_was_open_as_the_app_was_killed_is_dropped_as_it_starts_again_and_on_a_new_phone() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("dropped_sharer");
+    let sharer = Sharer::new(&sharers_folder, &services);
+    let folder = Folder::new("dropped_reader");
+    let mut reader = Reader::new(WholePhone::new(&folder, &services), &sharer.link());
+    reader.follows();
+    let tree = reader.pasted;
+    drop(reader);
+
+    let copied = folder.copied("dropped_new_phone");
+    for folder in [&folder, &copied] {
+        assert_eq!(left_in(folder, tree), readable("Original roadmap"));
+
+        let mut phone = WholePhone::new(folder, &services);
+        phone.comes_to_the_front();
+        drop(phone);
+        assert_eq!(left_in(folder, tree), SharedRoadmap::Missing);
+    }
+}

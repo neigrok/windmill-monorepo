@@ -1,13 +1,14 @@
+use device_kit::service_call::{Secret, ServiceAnswer};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use device_account::account_call::{AccountAnswer, Secret};
 use device_account::apple_walk::{self, AppleEnd, AppleStep, AppleWish, QuestionRefusal, WalkHint};
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::Turn;
 use sync_core::id::AccountId;
 
-use crate::account_doors::{AccountDoorCall, DoorSession, ProviderRefusalOut};
+use crate::account_doors::{DoorSession, ProviderRefusalOut};
 use crate::device::Device;
+use crate::door_call::DoorCall;
 use crate::events::ApiFailure;
 use crate::turn::TurnOut;
 
@@ -67,7 +68,7 @@ impl AppleWalk {
                 hint: hint.map(WalkHintOut::from),
             },
             AppleStep::Calls(call) => AppleNextOut::Calls {
-                call: Arc::new(AccountDoorCall::new(call.clone())),
+                call: Arc::new(DoorCall::from(call)),
             },
             AppleStep::AsksWhose { refusal } => AppleNextOut::AsksWhose {
                 refusal: refusal.map(QuestionRefusalOut::from),
@@ -121,7 +122,7 @@ impl AppleWalk {
     pub fn hear_call(&self, status: Option<u16>, body: Vec<u8>) -> Option<ApiFailure> {
         let answer = status.map(|status| (status, body.as_slice()));
 
-        self.walk().hear_call(AccountAnswer::new(answer)).map(ApiFailure::from)
+        self.walk().hear_call(ServiceAnswer::new(answer)).map(ApiFailure::from)
     }
 }
 
@@ -177,7 +178,7 @@ pub enum AppleNextOut {
     // The address is one of ours, which leads on to Apple.
     OpensBrowser { path: String },
     AwaitsLink { hint: Option<WalkHintOut> },
-    Calls { call: Arc<AccountDoorCall> },
+    Calls { call: Arc<DoorCall> },
     AsksWhose { refusal: Option<QuestionRefusalOut> },
     Rests { why: ProviderRefusalOut },
     // Forgets the attempt.
