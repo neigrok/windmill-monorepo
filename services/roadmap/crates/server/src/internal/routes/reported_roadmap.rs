@@ -16,12 +16,12 @@ use crate::internal::closed_roadmaps::ClosedRoadmaps;
 use crate::page::PageIn;
 use crate::product::ROADMAP;
 
-// How a reported roadmap stands, by its root, and a page of the copies anybody may read: ids and dates, and no title.
+// How a reported roadmap stands, by its root, and a page of its public copies, without a title; no owner, it is not there.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ReportedRoadmapOut {
     tree: String,
-    owner: String,
+    owner: Option<String>,
     public: bool,
     closed_at: Option<u64>,
     copies: Vec<PublicCopyOut>,
@@ -40,7 +40,7 @@ impl From<ReportedRoadmap> for ReportedRoadmapOut {
     fn from(reported: ReportedRoadmap) -> Self {
         Self {
             tree: reported.root().text(),
-            owner: reported.owner().as_str().to_owned(),
+            owner: reported.owner().map(|owner| owner.as_str().to_owned()),
             public: reported.reach() == Visibility::Public,
             closed_at: reported.closed_at().map(EpochMillis::millis),
             copies: reported.copies().iter().map(PublicCopyOut::from).collect(),

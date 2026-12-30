@@ -57,7 +57,7 @@ impl<'a> Reach<'a> {
         let stored_roadmaps: BTreeMap<TreeId, &Roadmap> =
             stored.iter().map(|roadmap| (roadmap.tree(), roadmap)).collect();
 
-        // A root whose owner moved its visibility, or whose reach a closing or its end wrote; a subtree has its holder's.
+        // A closed root, one whose visibility its owner moved or whose reach a call wrote; a subtree has its holder's.
         let republished: BTreeMap<TreeId, Visibility> = self
             .roadmaps
             .values()
@@ -70,8 +70,9 @@ impl<'a> Reach<'a> {
                 let stored_visibility = stored_meta.map_or(Visibility::Private, Meta::visibility);
                 let stored_reach = stored_meta.map_or(Visibility::Private, Meta::reach);
                 let moved = meta.visibility() != stored_visibility || meta.reach() != stored_reach;
+                let republished = moved || self.closed.contains(tree);
 
-                moved.then(|| (tree, self.closed.reach(tree, meta)))
+                republished.then(|| (tree, self.closed.reach(tree, meta)))
             })
             .collect();
 
@@ -291,6 +292,7 @@ mod tests {
         let closing = roadmaps(public, private, public);
         let closing = Reach::new(&branches, &closing, &closed).settle(&shown);
         let shared_again = Reach::new(&branches, &hidden_but_shared, &closed).settle(&hidden);
+        let not_hidden_yet = Reach::new(&branches, &shown, &closed).settle(&shown);
         let opened_by_mistake = roadmaps(public, public, private);
         let opened_by_mistake =
             Reach::new(&branches, &opened_by_mistake, &closed).settle(&hidden_but_shared);
@@ -299,6 +301,7 @@ mod tests {
 
         assert_eq!(closing.changes(), &written(private)[1..]);
         assert_eq!(shared_again.changes(), []);
+        assert_eq!(not_hidden_yet.changes(), written(private));
         assert_eq!(opened_by_mistake.changes(), &written(private)[..1]);
         assert_eq!(opening.changes(), &written(public)[1..]);
     }

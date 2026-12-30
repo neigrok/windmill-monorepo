@@ -131,7 +131,7 @@ mod tests {
         async fn read(&self, tree: TreeId, asked: PageAsk) -> Result<ReportedRoadmap, ReadFailure> {
             self.calls.lock().unwrap().push(format!("read {}", tree.text()));
             if tree != TreeId::derived(1) {
-                return Err(ReadFailure::NoSuchTree(tree));
+                return Ok(ReportedRoadmap::new(tree, None, None, &[], asked));
             }
 
             let heading = |tree: u64, owner: &str, reach: Visibility| {
@@ -144,7 +144,13 @@ mod tests {
             let closed_at = EpochMillis::new(9_000);
             let closed = ClosedRoadmap::new(tree, AccountId::new("u-john"), closed_at);
             let copy = heading(2, "u-jane", Visibility::Public);
-            Ok(ReportedRoadmap::new(&root, Some(closed), &[copy], asked))
+            Ok(ReportedRoadmap::new(
+                tree,
+                Some(&root),
+                Some(closed),
+                &[copy],
+                asked,
+            ))
         }
 
         async fn close(&self, tree: TreeId) -> Result<(), ClosingFailure> {
@@ -404,11 +410,11 @@ mod tests {
             served.answered(Method::PUT, first, bearer, "").await,
             served.answered(Method::GET, first, bearer, "").await,
             served.answered(Method::DELETE, first, bearer, "").await,
+            served.answered(Method::GET, second, bearer, "").await,
         ];
         let failed = [
             served.answered(Method::PUT, "/internal/closed-roadmaps/t_1", bearer, "").await,
             served.answered(Method::GET, &format!("{first}?offset=-1"), bearer, "").await,
-            served.answered(Method::GET, second, bearer, "").await,
             served.answered(Method::PUT, second, bearer, "").await,
             served.answered(Method::DELETE, second, bearer, "").await,
         ];
@@ -432,6 +438,17 @@ mod tests {
                     })
                 ),
                 Answered::new(204, Value::Null),
+                Answered::new(
+                    200,
+                    json!({
+                        "tree": "t_0000000000000002",
+                        "owner": null,
+                        "public": false,
+                        "closedAt": null,
+                        "copies": [],
+                        "count": 0,
+                    })
+                ),
             ]
         );
         assert_eq!(
@@ -442,11 +459,6 @@ mod tests {
                     400,
                     "bad-offset",
                     "offset must be how many copies to skip, 0 or more; got -1",
-                ),
-                refused(
-                    404,
-                    "no-such-tree",
-                    "no tree t_0000000000000002 the caller may read",
                 ),
                 refused(
                     503,

@@ -16,7 +16,7 @@ use sync_server::ports::store::Store;
 
 use crate::errors::ReadFailure;
 
-// How a roadmap named by a report stands, from its root, with a page of its public copies, from one snapshot.
+// How a roadmap named by a report stands, from its root, with a page of its public copies, which outlive it.
 pub struct ReadReportedRoadmap<S, C, F> {
     store: Arc<S>,
     codec: Arc<RecordCodec>,
@@ -41,30 +41,31 @@ where
 
     pub async fn run(&self, tree: TreeId, asked: PageAsk) -> Result<ReportedRoadmap, ReadFailure> {
         let mut read = self.store.read().await?;
-        let Some(stored) = StoredTree::find(&self.codec, &mut read, tree).await? else {
-            return Err(ReadFailure::NoSuchTree(tree));
+        let root = match StoredTree::find(&self.codec, &mut read, tree).await? {
+            Some(stored) => {
+                let owner = stored.owner();
+                let trees = StoredAccount::find_trees(&self.codec, &mut read, owner).await?;
+                Branches::new(trees.iter().collect()).root(tree)
+            }
+            None => tree,
         };
-        let trees = StoredAccount::find_trees(&self.codec, &mut read, stored.owner()).await?;
-        let root = Branches::new(trees.iter().collect()).root(tree);
 
         let closed = self.closed_roadmaps.find(&mut read, &[root]).await?;
         let forks = self.forks.find_by_source(&mut read, root).await?;
-        let copies = forks.iter().map(Fork::fork).collect();
-        let copies = StoredHeadings::find(&self.codec, &mut read, &copies).await?;
+        let copied = forks.iter().map(Fork::fork).collect();
+        let copies = StoredHeadings::find(&self.codec, &mut read, &copied).await?;
         let reported =
             StoredHeadings::find(&self.codec, &mut read, &BTreeSet::from([root])).await?;
         drop(read);
 
         let reported = reported.into_headings();
-        let Some(heading) = reported.first() else {
-            return Err(ReadFailure::NoSuchTree(root));
-        };
+        let copies = copies.into_headings();
         let closed = closed.into_iter().next();
-
         Ok(ReportedRoadmap::new(
-            heading,
+            root,
+            reported.first(),
             closed,
-            &copies.into_headings(),
+            &copies,
             asked,
         ))
     }

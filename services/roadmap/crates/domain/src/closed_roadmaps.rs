@@ -46,9 +46,13 @@ impl ClosedRoots {
         }
     }
 
+    pub fn contains(&self, root: TreeId) -> bool {
+        self.roots.contains(&root)
+    }
+
     // How far a root is shown: as its owner's visibility says, which a closing overrules and never writes.
     pub fn reach(&self, root: TreeId, meta: &Meta) -> Visibility {
-        if self.roots.contains(&root) {
+        if self.contains(root) {
             return Visibility::Private;
         }
 
@@ -56,10 +60,10 @@ impl ClosedRoots {
     }
 }
 
-// How a reported roadmap stands, and the copies made of it that anybody may read.
+// How a reported roadmap stands, and the copies made of it that anybody may read; one its owner deleted has no owner.
 pub struct ReportedRoadmap {
     root: TreeId,
-    owner: AccountId,
+    owner: Option<AccountId>,
     reach: Visibility,
     closed: Option<ClosedRoadmap>,
     copies: Vec<PublicCopy>,
@@ -77,7 +81,8 @@ pub struct PublicCopy {
 impl ReportedRoadmap {
     // `copies` are the roadmaps forked from it, private ones among them; the newest of the public ones comes first.
     pub fn new(
-        root: &Heading,
+        root: TreeId,
+        heading: Option<&Heading>,
         closed: Option<ClosedRoadmap>,
         copies: &[Heading],
         asked: PageAsk,
@@ -94,9 +99,9 @@ impl ReportedRoadmap {
         let count = public.len();
 
         ReportedRoadmap {
-            root: root.tree(),
-            owner: root.owner().clone(),
-            reach: root.reach(),
+            root,
+            owner: heading.map(|heading| heading.owner().clone()),
+            reach: heading.map_or(Visibility::Private, Heading::reach),
             closed,
             copies: asked.page(public),
             count,
@@ -107,8 +112,8 @@ impl ReportedRoadmap {
         self.root
     }
 
-    pub fn owner(&self) -> &AccountId {
-        &self.owner
+    pub fn owner(&self) -> Option<&AccountId> {
+        self.owner.as_ref()
     }
 
     pub fn reach(&self) -> Visibility {
@@ -171,7 +176,7 @@ mod tests {
             let closed =
                 ClosedRoadmap::new(id(1), AccountId::new("John Doe"), EpochMillis::new(9_000));
             let asked = PageAsk::new(offset, limit, "copies").unwrap();
-            let reported = ReportedRoadmap::new(&root, Some(closed), &copies, asked);
+            let reported = ReportedRoadmap::new(id(1), Some(&root), Some(closed), &copies, asked);
             let copies: Vec<(TreeId, String, u64)> = reported
                 .copies()
                 .iter()
