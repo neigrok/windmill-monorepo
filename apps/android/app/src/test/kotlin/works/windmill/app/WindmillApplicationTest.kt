@@ -37,6 +37,7 @@ import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
+import works.windmill.app.talk.NobodyListens
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.FieldKey
@@ -404,7 +405,7 @@ class WindmillApplicationTest {
 }
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
-open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NobodyListens, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
     override fun offersApple() = true

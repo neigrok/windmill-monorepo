@@ -3,8 +3,10 @@ package works.windmill.app
 import android.app.Application
 import android.content.res.Configuration
 import java.io.File
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.plus
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
@@ -20,6 +22,7 @@ import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.ai.RunningTurn
 import works.windmill.app.ai.Staying
+import works.windmill.app.behind.BehindWork
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.outside.NoticeKeeper
@@ -27,6 +30,8 @@ import works.windmill.app.outside.Outside
 import works.windmill.app.outside.OutsideActs
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.FrontWatch
+import works.windmill.app.talk.TalkKeeper
+import works.windmill.app.talk.TalkLine
 import works.windmill.coach.field.TakenPhotos
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
@@ -34,6 +39,7 @@ import works.windmill.core.CoachTurn
 import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.Report
+import works.windmill.core.TalkHeard
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
@@ -41,6 +47,8 @@ import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
 import works.windmill.system.KeystoreSeal
+import works.windmill.system.LiveNetwork
+import works.windmill.system.Microphone
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
@@ -55,10 +63,11 @@ import works.windmill.system.VaultFault
 open class WindmillApplication(
     private val network: Network,
     streams: StreamingNetwork,
+    live: LiveNetwork,
     seal: Seal,
     zoneTables: String = PhoneDevice.ZONE_TABLES,
 ) : Application() {
-    protected constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
+    protected constructor(services: OkHttpNetwork) : this(services, services, services, KeystoreSeal("sessions"))
 
     constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
 
@@ -86,13 +95,20 @@ open class WindmillApplication(
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
-        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysAtWork(BehindWork.Coach), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
     private val storedCoach = StoredCoach(phone)
     private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
     val gymCoach = CoachCallsKeeper(LaneName.GYM, storedCoach, coachTurns, aiAnswers, doors, vault, scope)
     val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
+
+    // None where the app has no way to a microphone. Its sounds do not wait for what is drawn.
+    val talk: TalkKeeper? = microphone()?.let {
+        val line = TalkLine(network, live, aiPasses, doors, vault)
+        val own = scope + Dispatchers.Default.limitedParallelism(1)
+        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { driver.showAgain(LaneName.JOURNAL) }, events::tellOfTalk, own)
+    }
 
     // Google's own sheet, over the one activity.
     val google: CredentialManagerSheet? = googleClient().ifEmpty { null }?.let { client ->
@@ -148,6 +164,7 @@ open class WindmillApplication(
                     watch.start()
                 },
                 onBehind = {
+                    talk?.hear(TalkHeard.LeftFront)
                     watch.stop()
                     life.goBehind()
                 },
@@ -161,6 +178,9 @@ open class WindmillApplication(
     // Empty where nobody is offered to continue with Google.
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
+    // None hears a person yet.
+    protected open fun microphone(): Microphone? = null
+
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
 
@@ -173,6 +193,7 @@ open class WindmillApplication(
     private suspend fun finishBehind() {
         life.untilKnown()
         coachTurns.finish()
+        talk?.finish()
     }
 
     // Whoever was signed in has left, and the pages have followed.
@@ -227,6 +248,7 @@ open class WindmillApplication(
         aiLine.letGoOfOthers()
         coachTurns.letGoOfOthers()
         scope.launch { coachTurns.finish() }
+        talk?.hear(TalkHeard.Woke)
     }
 
     private suspend fun readAgain(lane: LaneName) {
@@ -257,16 +279,20 @@ open class WindmillApplication(
 
     private fun told(fault: SheetFault) = Report(call = "auth.google", cause = Cause.Failure(fault.word, code = null))
 
-    // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
-    private inner class StaysWithTurn : Staying {
+    // Whatever waits for a service keeps the process at work, and needs to know of the network, whether or not the app is in front. Both are asked on the main thread alone.
+    private inner class StaysAtWork(private val work: BehindWork) : Staying {
         override fun begin() {
-            behind.ask()
-            watch.start()
+            scope.launch(Dispatchers.Main.immediate) {
+                behind.ask(work)
+                watch.start()
+            }
         }
 
         override fun end() {
-            watch.stop()
-            behind.letGo()
+            scope.launch(Dispatchers.Main.immediate) {
+                watch.stop()
+                behind.letGo(work)
+            }
         }
     }
 
