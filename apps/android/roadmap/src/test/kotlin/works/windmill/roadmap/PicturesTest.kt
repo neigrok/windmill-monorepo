@@ -250,6 +250,8 @@ class PicturesTest {
         "Find a step" to "Schritt finden",
         "All roadmaps…" to "Alle Roadmaps…",
         "New folder" to "Neuer Ordner",
+        "Move to folder" to "In Ordner verschieben",
+        "Folder" to "Ordner",
         "Rename" to "Umbenennen",
         "Create" to "Erstellen",
         "New roadmap" to "Neue Roadmap",
@@ -265,6 +267,8 @@ class PicturesTest {
         "Opens" to "Schaltet frei",
     )
     private val inBengali = mapOf(
+        "Move to folder" to "ফোল্ডারে সরান",
+        "Roadmap details" to "রোডম্যাপের বিবরণ",
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
@@ -380,6 +384,17 @@ class PicturesTest {
             picture("folder", "empty-german-text-200", germanAndLarge, filed) { openFolder("Autumn") } +
             overlaid("folder", "menu", day, filed) { openList(); holdFolder("Work") } +
 
+            overlaid("folders", "row-menu", day, filed) { openList(); hold(house.title) } +
+            overlaid("folders", "swiped-right", day, filed) { openList(); drag(spanish.title.orEmpty(), 130f) } +
+            overlaid("folders", "swiped-right-night", night, filed) { openList(); drag(spanish.title.orEmpty(), 130f) } +
+
+            overlaidEverywhere("move", filed) { openFolder("Everything"); askToMove(garden) } +
+            overlaid("move", "bengali", bengali, filed) { openFolder("Everything"); askToMove(garden) } +
+            overlaid("move", "german-text-200", germanAndLarge, filed) { openFolder("Everything"); askToMove(garden) } +
+            overlaid("move", "in-no-folder", day, filed) { openList(); askToMove(spanish) } +
+            overlaid("move", "first-folder", day) { openList(); askToMove(spanish) } +
+            overlaid("move", "new-folder", day, filed) { openList(); askToMove(spanish); tap("New folder…") } +
+
             overlaidEverywhere("folder-name", filed) { nameFolder() } +
             overlaid("folder-name", "bengali", bengali, filed) { nameFolder() } +
             overlaid("folder-name", "taken", day, filed) { nameFolderAsAnother() } +
@@ -453,6 +468,12 @@ class PicturesTest {
 
             everywhere("details", listOf(furnished)) { openAbout() } +
             overlaid("details", "order", day, listOf(furnished)) { openAbout(); tap("Order") } +
+            picture("details", "in-a-folder", day, filed) { openAboutGarden() } +
+            picture("details", "in-a-folder-night", night, filed) { openAboutGarden() } +
+            picture("details", "in-a-folder-bengali", bengali, filed) { openAboutGarden() } +
+            picture("details", "in-a-folder-german-text-200", germanAndLarge, filed) { openAboutGarden() } +
+            overlaid("details", "folder", day, filed) { openAboutGarden(); tap("Folder") } +
+            overlaid("details", "folder-german-text-200", germanAndLarge, filed) { openAboutGarden(); tap("Folder") } +
             everywhere("kinds", listOf(furnished)) { openKinds() } +
             picture("kinds", "edited", day, listOf(furnished)) { openKinds(); tap("Edit") } +
             picture("kinds", "worn", day, listOf(furnished)) {
@@ -641,6 +662,11 @@ class PicturesTest {
 
     private fun ComposeUiTest.holdFolder(name: String) = act(folder(name), SemanticsActions.OnLongClick)
 
+    private fun ComposeUiTest.askToMove(roadmap: FakeRoadmap) {
+        hold(roadmap.title)
+        tap("Move to folder")
+    }
+
     private fun ComposeUiTest.nameFolder() {
         openList()
         val newFolder = hasContentDescription("New folder") or hasContentDescription("Neuer Ordner") or hasContentDescription("নতুন ফোল্ডার")
@@ -757,6 +783,13 @@ class PicturesTest {
         tap("Roadmap details")
     }
 
+    private fun ComposeUiTest.openAboutGarden() {
+        openFolder("Everything")
+        // Its row, and then the title of its Board.
+        repeat(2) { tap(garden.title) }
+        tap("Roadmap details")
+    }
+
     private fun ComposeUiTest.openKinds() {
         openAbout()
         tap("Kinds")
@@ -833,6 +866,9 @@ class PicturesTest {
     fun `a folder`() = pictures.assertUnchanged("folder")
 
     @Test
+    fun `where a roadmap goes`() = pictures.assertUnchanged("move")
+
+    @Test
     fun `the name of a folder`() = pictures.assertUnchanged("folder-name")
 
     @Test
@@ -875,5 +911,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 7_600_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_200_000)
 }

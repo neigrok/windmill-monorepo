@@ -132,12 +132,12 @@ internal fun RoadmapListPage(
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
-            itemsIndexed(folders, key = { _, folder -> folder.id }) { at, folder ->
-                FolderRow(folder, RowPlace.at(at, folders.size), pages, Modifier.animateItem())
+            itemsIndexed(folders, key = { _, listed -> listed.folder.id }) { at, listed ->
+                FolderRow(listed, RowPlace.at(at, folders.size), pages, Modifier.animateItem())
             }
             itemsIndexed(found, key = { _, listing -> listing.id }) { at, listing ->
                 val apart = if (at == 0 && folders.isNotEmpty()) Modifier.padding(top = Space.side - RowGap) else Modifier
-                val foundIn = if (looksFor.isEmpty()) null else roadmaps.folders.find { it.id == listing.folder }
+                val foundIn = if (looksFor.isEmpty()) null else roadmaps.folders.find { it.folder.id == listing.folder }
 
                 RoadmapRow(
                     listing,
@@ -146,7 +146,7 @@ internal fun RoadmapListPage(
                     work,
                     pages,
                     Modifier.animateItem().then(apart),
-                    foundIn,
+                    foundIn?.folder,
                 )
             }
         }
@@ -196,13 +196,15 @@ internal fun RoadmapRow(
 ) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val counts = listing.counts?.let { progress(it) }
+    val move = stringResource(R.string.move_to_folder)
+    val chooseFolder = { pages.move(listing.id) }
     val delete = stringResource(R.string.delete_roadmap)
     val askToDelete = { work.askAboutRoadmap(listing.id) }
 
     Box(modifier) {
         SwipedRow(
             place,
-            fromStart = null,
+            fromStart = Swipe(stringResource(R.string.move), Design.drawable.folder, act = chooseFolder),
             fromEnd = Swipe(stringResource(R.string.delete), Design.drawable.delete, destroys = true, act = askToDelete),
         ) {
             ListRow(
@@ -214,7 +216,10 @@ internal fun RoadmapRow(
                 ),
                 Modifier.heightIn(min = 72.dp).semantics {
                     selected = isOpen
-                    customActions = listOf(CustomAccessibilityAction(delete) { askToDelete(); true })
+                    customActions = listOf(
+                        CustomAccessibilityAction(move) { chooseFolder(); true },
+                        CustomAccessibilityAction(delete) { askToDelete(); true },
+                    )
                 },
                 voice = RowVoice.Body,
                 place = place,
@@ -232,6 +237,14 @@ internal fun RoadmapRow(
         }
 
         Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
+            MenuItem(
+                move,
+                onClick = {
+                    isMenuOpen = false
+                    chooseFolder()
+                },
+                symbol = Design.drawable.folder,
+            )
             MenuItem(
                 delete,
                 onClick = {

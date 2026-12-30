@@ -58,7 +58,11 @@ interface RoadmapStore {
 
     suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit>
 
-    suspend fun createFolder(name: String): Ended<Unit>
+    // From the list, whether it can be opened or not: into the folder with this id, or out of every one.
+    suspend fun file(roadmap: String, folder: String?): Ended<Unit>
+
+    // With the roadmap it is made for, where there is one.
+    suspend fun createFolder(name: String, roadmap: String?): Ended<Unit>
 
     suspend fun renameFolder(folder: String, name: String): Ended<Unit>
 

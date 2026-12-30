@@ -5,6 +5,9 @@ package works.windmill.roadmap
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -15,6 +18,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import java.util.concurrent.TimeUnit.SECONDS
 import org.robolectric.Shadows.shadowOf
@@ -45,6 +49,23 @@ internal fun AndroidComposeUiTest<ComponentActivity>.type(words: String, field: 
 
 internal fun AndroidComposeUiTest<ComponentActivity>.goBack() {
     runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+    waitForIdle()
+}
+
+// What TalkBack says of each row that a finger can hold, from the top down. A field is held too, to choose among its words.
+internal fun AndroidComposeUiTest<ComponentActivity>.rows(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick) and !hasSetTextAction()).fetchSemanticsNodes()
+        .sortedBy { it.boundsInRoot.top }
+        .map { row ->
+            val described = row.config.getOrNull(SemanticsProperties.ContentDescription)
+            (described ?: row.config[SemanticsProperties.Text].map { it.text }).joinToString(" | ")
+        }
+
+// A folder's row, by what TalkBack says of it.
+internal fun folder(says: String) = hasContentDescription(says) and hasClickAction()
+
+internal fun AndroidComposeUiTest<ComponentActivity>.openFolder(says: String) {
+    onNode(folder(says)).performSemanticsAction(SemanticsActions.OnClick)
     waitForIdle()
 }
 

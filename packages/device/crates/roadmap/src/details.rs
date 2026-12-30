@@ -2,7 +2,8 @@ use std::cmp::Reverse;
 
 use product_roadmap::account::Account;
 use product_roadmap::errors::Capacity;
-use product_roadmap::ids::TreeId;
+use product_roadmap::folders::Folder;
+use product_roadmap::ids::{FolderId, TreeId};
 use product_roadmap::reads::guides::{Guide, GuideSource, Guides};
 use product_roadmap::reads::legend::Legend;
 use product_roadmap::records::{Hue, Meta};
@@ -33,7 +34,7 @@ impl GuideAbove {
     }
 }
 
-// What a roadmap says of itself beside its steps: its guide, and its kinds.
+// What a roadmap says of itself beside its steps: its guide, its kinds, and the folder it is in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadmapDetails {
     is_owned_by_step: bool,
@@ -41,6 +42,8 @@ pub struct RoadmapDetails {
     guides_above: Vec<GuideAbove>,
     kinds: Vec<LegendRow>,
     next_hue: Option<Hue>,
+    folders: Vec<Folder>,
+    folder: Option<FolderId>,
 }
 
 impl RoadmapDetails {
@@ -59,12 +62,23 @@ impl RoadmapDetails {
         let after = roadmap.present_kinds().len() + 1;
         let takes_kind = roadmap.refuse_growth(Capacity::Kinds, after).is_ok();
 
+        let is_owned_by_step = account.tree(tree)?.parent().is_some();
+        let folders = account.folders().listed().into_iter().cloned();
+        let folders = if is_owned_by_step {
+            Vec::new()
+        } else {
+            folders.collect()
+        };
+        let folder = account.folder(tree).map(Folder::id).filter(|_| !is_owned_by_step);
+
         Some(RoadmapDetails {
-            is_owned_by_step: account.tree(tree)?.parent().is_some(),
+            is_owned_by_step,
             guide: roadmap.meta().map_or("", Meta::guide).to_owned(),
             guides_above: above.into_iter().map(|(_, &guide)| GuideAbove::new(guide)).collect(),
             kinds: kinds.collect(),
             next_hue: legend.free_hue().filter(|_| takes_kind),
+            folders,
+            folder,
         })
     }
 
@@ -91,14 +105,25 @@ impl RoadmapDetails {
     pub fn next_hue(&self) -> Option<Hue> {
         self.next_hue
     }
+
+    // Those it can be moved to, by name. None where a step owns it: such a roadmap is wherever the one of its step is.
+    pub fn folders(&self) -> &[Folder] {
+        &self.folders
+    }
+
+    // The one it is read in, which of twins is the eldest.
+    pub fn folder(&self) -> Option<FolderId> {
+        self.folder
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use product_roadmap::folders::{FolderName, Folders};
     use product_roadmap::ids::{AccountId, FracKey, KindId, StepId};
     use product_roadmap::records::{Branch, Kind, Parent, Step, Tree};
     use product_roadmap::roadmap::Roadmap;
-    use product_roadmap::time::RecordStamp;
+    use product_roadmap::time::{RecordStamp, Stamp};
 
     use super::*;
 
@@ -161,6 +186,38 @@ mod tests {
                 ("Step of Original roadmap", "The nearest."),
                 ("Original roadmap", "The farthest."),
             ]
+        );
+    }
+
+    #[test]
+    fn a_roadmap_tells_the_folders_it_can_be_moved_to_unless_a_step_owns_it() {
+        let folder = |digits: u64, name: &str| {
+            let born = RecordStamp::Minted(Stamp::new(digits, 0, "r_aaaaaaaaaaaa"));
+            Folder::new(FolderId::derived(digits), born, FolderName::new(name))
+        };
+        let folders = vec![folder(1, "Work"), folder(2, "work"), folder(3, "Reading")];
+
+        let place = Parent::new(tree(0), StepId::new("Big task").unwrap());
+        let trees = vec![
+            Tree::new(tree(0), None).with_folder(Some(FolderId::derived(2))),
+            Tree::new(tree(1), Some(place)),
+        ];
+        let roadmaps = vec![
+            guided(0, "Original roadmap", "", Some(1)),
+            guided(1, "Second roadmap", "", None),
+        ];
+        let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
+        let account = account.with_folders(Folders::new(folders).unwrap());
+
+        let told = [0, 1].map(|id| {
+            let details = RoadmapDetails::new(&account, tree(id)).unwrap();
+            let names = details.folders().iter().map(|folder| folder.name().text().to_owned());
+            (names.collect::<Vec<String>>(), details.folder())
+        });
+        let names = ["Reading", "Work"].map(String::from).to_vec();
+        assert_eq!(
+            told,
+            [(names, Some(FolderId::derived(1))), (Vec::new(), None)]
         );
     }
 

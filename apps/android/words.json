@@ -311,6 +311,26 @@
     "why": "Android writes what a button does like a sentence."
   },
   {
+    "android": "New folder…",
+    "iphone": "New Folder…",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Move to folder",
+    "iphone": "Move to Folder",
+    "why": "Android writes the title of a sheet like a sentence."
+  },
+  {
+    "android": "No folder",
+    "iphone": "No Folder",
+    "why": "Android writes a choice like a sentence."
+  },
+  {
+    "android": "Make one with +, or move one here from All roadmaps.",
+    "iphone": "Make one with +, or move one here from All Roadmaps.",
+    "why": "The page goes by the title that it has on Android."
+  },
+  {
     "android": "New roadmap",
     "iphone": "New Roadmap",
     "why": "Android writes what a button does like a sentence."

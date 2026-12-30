@@ -314,16 +314,26 @@ class RoadmapFake(
         readList()
     }
 
-    override suspend fun createFolder(name: String) = nameFolder("folder ${++made}", name)
+    override suspend fun file(roadmap: String, folder: String?) = act {
+        fileNow(roadmap, folder)
+        readList()
+    }
 
-    override suspend fun renameFolder(folder: String, name: String) = nameFolder(folder, name)
+    private fun fileNow(roadmap: String, folder: String?) =
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(folder = folder) else it } }
 
-    private suspend fun nameFolder(folder: String, name: String): Ended<Unit> {
+    override suspend fun createFolder(name: String, roadmap: String?) = nameFolder("folder ${++made}", name, roadmap)
+
+    override suspend fun renameFolder(folder: String, name: String) = nameFolder(folder, name, roadmap = null)
+
+    private suspend fun nameFolder(folder: String, name: String, roadmap: String?): Ended<Unit> {
         val holder = moment.kept.folders.find { it.id != folder && it.name.equals(name.trim(), ignoreCase = true) }
         if (holder != null) return Ended.Refused(Refusal.FolderNameTaken(holder.name))
+        if (roadmap != null && moment.roadmaps.none { it.id == roadmap }) return Ended.Refused(Refusal.ChangedElsewhere)
 
         return act {
             changeFolders { folders -> folders.filter { it.id != folder } + FakeFolder(folder, name.trim()) }
+            roadmap?.let { fileNow(it, folder) }
             readList()
         }
     }
@@ -334,6 +344,7 @@ class RoadmapFake(
 
     private fun FakeRoadmap.changed(change: RoadmapChange): FakeRoadmap = when (change) {
         is RoadmapChange.Rename -> copy(title = change.title)
+        is RoadmapChange.File -> copy(folder = change.folder)
         is RoadmapChange.WriteGuide -> copy(about = about.copy(guide = change.words.text))
         is RoadmapChange.MakeKind -> copy(about = about.of(about.kinds + LegendKind("kind ${++made}", Kind(change.hue, null), isRemovable = true)))
         is RoadmapChange.NameKind -> changed(change.kind) { it.copy(kind = it.kind.copy(name = change.name.ifBlank { null })) }
@@ -361,8 +372,12 @@ class RoadmapFake(
     // A roadmap that no change has touched is the one that was read before it, as the phone's keeper has it.
     private val boards = mutableMapOf<String, Opened>()
 
-    private fun read(roadmap: FakeRoadmap) =
-        boards[roadmap.id]?.takeIf { it.roadmap === roadmap } ?: Opened(roadmap).also { boards[roadmap.id] = it }
+    private fun read(roadmap: FakeRoadmap): Opened {
+        val folders = moment.kept.folders
+        val before = boards[roadmap.id]?.takeIf { it.roadmap === roadmap && it.folders === folders }
+
+        return before ?: Opened(roadmap, folders).also { boards[roadmap.id] = it }
+    }
 
     private fun listing(roadmap: FakeRoadmap): Listing {
         val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
@@ -375,7 +390,7 @@ class RoadmapFake(
 
         override val listed = listedFrom.roadmaps.map(::listing)
         override val folders = listedFrom.folders.sortedBy(FakeFolder::name).map { folder ->
-            Folder(folder.id, folder.name, roadmaps = listed.count { it.folder == folder.id })
+            ListedFolder(Folder(folder.id, folder.name), roadmaps = listed.count { it.folder == folder.id })
         }
         override val first = listedFrom.roadmaps.firstOrNull()?.id
         override val awaits get() = listedFrom.awaits
@@ -383,7 +398,10 @@ class RoadmapFake(
 
         override fun find(words: String) = listed.filter { it.title.orEmpty().contains(words, ignoreCase = true) }
 
-        override fun standing(seen: Folder) = folders.find { it.id == seen.id } ?: folders.find { it.name == seen.name }
+        override fun standing(seen: Folder): Folder? {
+            val standing = folders.map { it.folder }
+            return standing.find { it.id == seen.id } ?: standing.find { it.name == seen.name }
+        }
 
         override suspend fun open(roadmap: String): Opening {
             val asked = roadmaps.find { it.id == roadmap }
@@ -399,7 +417,7 @@ class RoadmapFake(
         }
     }
 
-    inner class Opened(val roadmap: FakeRoadmap) : OpenRoadmap {
+    inner class Opened(val roadmap: FakeRoadmap, val folders: List<FakeFolder>) : OpenRoadmap {
         private val names = mapOf(Hue.Olive to "Learn", Hue.Terracotta to "Build", Hue.Gold to "Milestone")
         private val byId = roadmap.steps.associateBy { it.id }
         private val followers = roadmap.steps.flatMap { step -> step.after.map { it to step } }.groupBy({ it.first }, { it.second })
@@ -464,7 +482,7 @@ class RoadmapFake(
         // This roadmap as it would be with the step.
         private fun with(step: NewStep): Opened {
             val others = roadmap.steps.map { if (it.id in step.opens) it.copy(after = it.after + step.id) else it }
-            return Opened(roadmap.copy(steps = others + made(step)))
+            return Opened(roadmap.copy(steps = others + made(step)), folders)
         }
 
         fun shown(id: String): StepPage {
@@ -494,7 +512,12 @@ class RoadmapFake(
             return PlacedStep(row(step, ""), state)
         }
 
-        override suspend fun about() = roadmap.about
+        override suspend fun about(): RoadmapAbout {
+            if (roadmap.about.isOwned) return roadmap.about
+
+            val named = folders.sortedBy(FakeFolder::name).map { Folder(it.id, it.name) }
+            return roadmap.about.copy(folders = named, folder = roadmap.folder)
+        }
 
         override suspend fun exported(shownName: String) = RoadmapFile("$shownName.md", "# $shownName")
 

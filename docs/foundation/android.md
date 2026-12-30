@@ -1106,8 +1106,9 @@ Everything else is this step's, in four requests:
 2. *The list by folder*, a folder's page, *Find*, a folder made and renamed, and a roadmap made in one. A page or a name
    that is open holds the folder as it was last seen, and the list answers which one that is now: the one of its id, or
    else the elder twin of its name. Once there is none, both close.
-3. *Moving* a roadmap, from the list and from its details. The keeper of the list asks for twins to be settled once the
-   whole list is here; a reading never writes that by itself.
+3. *Moving* a roadmap, from the list and from its details, and a new folder made around it. Folders of one name are settled
+   by the keeper of the list, once the whole list is here: a reading only says that there are twins and never writes. A try
+   that fails is not repeated while the app lives, and nobody is told, since the list shows them as one either way.
 4. *Deleting* a folder, and its guide.
 
 Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design/android/screens.md`), carried over to

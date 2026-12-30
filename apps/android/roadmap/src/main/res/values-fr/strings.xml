@@ -497,7 +497,13 @@
     <string name="folder_deleted_elsewhere">Le dossier a été supprimé ailleurs.</string>
     <string name="folder_name_taken">Tu as déjà un dossier qui s’appelle %1$s.</string>
     <string name="full_of_folders">Impossible d’ajouter un dossier de plus. Supprimes-en un pour faire de la place.</string>
+    <string name="folder">Dossier</string>
+    <string name="make_or_move_one_here">Crées-en un avec +, ou déplaces-en un ici depuis Tous les parcours.</string>
+    <string name="move">Déplacer</string>
+    <string name="move_to_folder">Déplacer vers un dossier</string>
     <string name="new_folder">Nouveau dossier</string>
+    <string name="new_folder_and_more">Nouveau dossier…</string>
+    <string name="no_folder">Aucun dossier</string>
     <string name="no_roadmaps_here_yet">Aucun parcours ici pour l’instant</string>
     <string name="rename_folder">Renommer le dossier</string>
 </resources>

@@ -126,6 +126,7 @@ impl ListedFolder {
 pub struct RoadmapList {
     listings: Vec<Listing>,
     folders: Vec<ListedFolder>,
+    has_twins: bool,
     // What the rest of the list waits for. None where all of it is here.
     awaits: Option<Awaits>,
     set_aside: SetAside,
@@ -151,6 +152,7 @@ impl RoadmapList {
         let folders = account.folders().listed().into_iter();
         RoadmapList {
             folders: folders.map(|folder| ListedFolder::new(folder, &listings)).collect(),
+            has_twins: !account.folders().twins_ending().is_empty(),
             listings,
             awaits: None,
             set_aside: SetAside::default(),
@@ -180,6 +182,11 @@ impl RoadmapList {
 
     pub fn folders(&self) -> &[ListedFolder] {
         &self.folders
+    }
+
+    // Whether folders that two phones made under one name are to become one. A roadmap still to come may be in either.
+    pub fn has_twins_to_settle(&self) -> bool {
+        self.has_twins && self.awaits.is_none()
     }
 
     // The folder that one seen earlier is read as now. Of one that was settled into its twin only the name is left to tell.
@@ -373,6 +380,24 @@ mod tests {
         assert_eq!(standing(2, " work"), Some("Work"));
         assert_eq!(standing(4, "WORK "), Some("Work"));
         assert_eq!(standing(4, "Old"), None);
+    }
+
+    #[test]
+    fn folders_of_one_name_wait_to_become_one_until_the_whole_list_is_here() {
+        let folder = |digits: u64, name: &str| {
+            let born = RecordStamp::Minted(Stamp::new(digits, 0, "r_aaaaaaaaaaaa"));
+            Folder::new(FolderId::derived(digits), born, FolderName::new(name))
+        };
+        let list = |folders: Vec<Folder>, awaits: Option<Awaits>| {
+            let account = Account::new(AccountId::new("John Doe"), vec![], vec![]).unwrap();
+            let account = account.with_folders(Folders::new(folders).unwrap());
+            RoadmapList::new(&account, &BTreeMap::new()).with_awaits(awaits)
+        };
+        let twins = || vec![folder(1, "Work"), folder(2, " work")];
+
+        assert!(list(twins(), None).has_twins_to_settle());
+        assert!(!list(twins(), Some(Awaits::Answers)).has_twins_to_settle());
+        assert!(!list(vec![folder(1, "Work"), folder(3, "Old")], None).has_twins_to_settle());
     }
 
     #[test]

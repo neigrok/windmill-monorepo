@@ -10,7 +10,7 @@ interface Roadmaps {
     val listed: List<Listing>
 
     // By name.
-    val folders: List<Folder>
+    val folders: List<ListedFolder>
 
     // The one to show before a person has chosen: the last that was open, or else the last changed. None where there is none.
     val first: String?
@@ -39,6 +39,9 @@ internal val Roadmaps.asideCount get() = setAside.sumOf { it.changes.size }
 // Those in one folder, or those in none.
 internal fun Roadmaps.filed(folder: Folder?) = listed.filter { it.folder == folder?.id }
 
+// None once it is deleted.
+internal fun Roadmaps.listing(roadmap: String): Listing? = listed.find { it.id == roadmap }
+
 // Without a title it is yet to be named, unless it is still on its way here. `folder` is the id of the one it is in.
 data class Listing(
     val id: String,
@@ -48,9 +51,11 @@ data class Listing(
     val folder: String? = null,
 )
 
-// `roadmaps` counts all that are listed in it.
 @Serializable
-data class Folder(val id: String, val name: String, val roadmaps: Int)
+data class Folder(val id: String, val name: String)
+
+// `roadmaps` counts all that are listed in it.
+data class ListedFolder(val folder: Folder, val roadmaps: Int)
 
 // What a roadmap waits for that is not all here.
 enum class Awaits {
