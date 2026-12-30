@@ -202,6 +202,10 @@ class CoachPicturesTest {
             act(hasText("Review"))
             act(hasText("Changes"))
         },
+        proposed("changes-german-text-200", Phone(320, 640, language = "de", textScale = 2f), proposal) {
+            act(hasText("Prüfen"))
+            act(hasText("Änderungen"))
+        },
         proposed("refused-german-text-200", germanLargeText, refused) {
             act(hasText("Prüfen"))
             act(hasText("Änderungen"))
