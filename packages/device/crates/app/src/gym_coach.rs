@@ -124,6 +124,22 @@ impl Device {
         )
     }
 
+    // Ends each answer that nobody has written to for half an hour by the server's clock, whichever phone was writing it. Nobody asked for it, so only what changed and what went wrong is told.
+    pub(crate) fn end_abandoned_gym_turns(&self) -> Turn {
+        let call = CallName::new("gym.end_abandoned");
+        let (running, turn) = self.gym.read(call, |gym| {
+            Ok(gym.running_answers(self.clock.now())?.into_parts().0.ok())
+        });
+        let Some(running) = running else {
+            return turn;
+        };
+
+        running.shown().iter().fold(turn, |turn, end| {
+            let ended = self.gym.act(call, self.gym_plan(&running), || Ok(OnRecords(end.clone())));
+            turn.followed_by(ended.into_parts().1)
+        })
+    }
+
     // A picture of a message, as the person chose it. None within on every phone but the one that sent it.
     pub fn gym_sent_picture(&self, picture: &str) -> (Option<Option<PictureBytes>>, Turn) {
         self.gym.read(CallName::new("gym.sent_picture"), |gym| {

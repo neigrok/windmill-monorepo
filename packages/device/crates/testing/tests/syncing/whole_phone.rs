@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -25,7 +25,7 @@ use device_journal::journal::Journal;
 use device_kit::acts::Held;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
-use device_kit::syncing::orders::{AskId, Heard, Order, Request};
+use device_kit::syncing::orders::{AskId, Heard, Order, Request, Socket, SocketId};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::read_plan::ReadPlan;
@@ -37,6 +37,7 @@ use product_journal::day::Day;
 use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
+use sync_replica::clock::ClockReading;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -121,6 +122,8 @@ pub struct Services {
     journal: Rc<dyn Service>,
     gym: Rc<dyn Service>,
     roadmap: Rc<dyn Service>,
+    // How much later it is with them than on the phones, whose clocks no test turns.
+    ahead: Cell<Duration>,
 }
 
 impl Services {
@@ -130,7 +133,17 @@ impl Services {
             journal: Rc::from(service::journal()),
             gym: Rc::from(service::gym()),
             roadmap: Rc::from(service::roadmap()),
+            ahead: Cell::default(),
         }
+    }
+
+    // Time that goes by for a phone which is not there yet: its clock is wrong by that much.
+    pub fn go_on(&self, time: Duration) {
+        self.ahead.set(self.ahead.get() + time);
+    }
+
+    fn now(&self, phone: &ClockReading) -> u64 {
+        phone.wall() + u64::try_from(self.ahead.get().as_millis()).unwrap()
     }
 
     pub fn behind(&self, lane: Lane) -> &Rc<dyn Service> {
@@ -186,6 +199,8 @@ pub struct WholePhone<'s> {
     pub seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
     is_watched: bool,
+    // Its sockets by the numbers the services gave them, where the services tell it of changes as they are made.
+    sockets: Option<BTreeMap<(&'static str, u64), u64>>,
     // What it goes on showing of the roadmaps, to be compared after every turn with what stands.
     pub kept: Option<KeptReadings>,
     reports: Vec<Report>,
@@ -232,6 +247,7 @@ impl<'s> WholePhone<'s> {
             outgrown_by: None,
             seen: vec![],
             is_watched: false,
+            sockets: None,
             kept: None,
             reports: vec![],
         }
@@ -239,6 +255,11 @@ impl<'s> WholePhone<'s> {
 
     pub fn watched(mut self) -> WholePhone<'s> {
         self.is_watched = true;
+        self
+    }
+
+    pub fn listening(mut self) -> WholePhone<'s> {
+        self.sockets = Some(BTreeMap::new());
         self
     }
 
@@ -375,7 +396,8 @@ impl<'s> WholePhone<'s> {
         }
 
         let sent_at = self.device.moment();
-        let (status, body) = self.services.behind(lane).answer(hello.request(), sent_at.wall());
+        let (status, body) =
+            self.services.behind(lane).answer(hello.request(), self.services.now(&sent_at));
         let answer = ServerAnswer::new(status, &body, sent_at, self.device.moment());
         (lane, Some(answer))
     }
@@ -430,12 +452,9 @@ impl<'s> WholePhone<'s> {
                         self.waiting.push(lane);
                     }
                     Order::GiveUp(ask) => self.out.retain(|out| *out != (lane, *ask)),
-                    Order::WakeAfter(_)
-                    | Order::Rest
-                    // Nobody opens its sockets: each store waits for word of its own.
-                    | Order::OpenLive(_)
-                    | Order::SendLive { .. }
-                    | Order::CloseLive(_) => {}
+                    Order::OpenLive(socket) => turns.extend(self.connect(lane, socket)),
+                    Order::SendLive { socket, text } => turns.extend(self.say(lane, *socket, text)),
+                    Order::WakeAfter(_) | Order::Rest | Order::CloseLive(_) => {}
                 }
             }
             for lane in turn.more() {
@@ -458,7 +477,7 @@ impl<'s> WholePhone<'s> {
         } else if self.outgrown_by == Some(lane) {
             (426, br#"{"error":"upgrade-required"}"#.to_vec())
         } else {
-            self.services.behind(lane).answer(request, sent_at.wall())
+            self.services.behind(lane).answer(request, self.services.now(&sent_at))
         };
         let came_at = self.device.moment();
         let (heard, turn) =
@@ -470,6 +489,31 @@ impl<'s> WholePhone<'s> {
             return Turn::default();
         }
         self.device.hear(lane, heard)
+    }
+
+    // One that does not listen is told nothing: each of its stores waits for word of its own.
+    fn connect(&mut self, lane: Lane, socket: &Socket) -> Option<Turn> {
+        let sockets = self.sockets.as_mut()?;
+        let service = self.services.behind(lane).live().unwrap();
+
+        let server_now = self.services.now(&self.device.moment());
+        let number = service.open(socket, server_now).unwrap();
+        sockets.insert((lane.product(), socket.id().number()), number);
+        Some(self.device.hear(lane, Heard::LiveOpened(socket.id())))
+    }
+
+    fn say(&mut self, lane: Lane, socket: SocketId, text: &str) -> Vec<Turn> {
+        let sockets = self.sockets.as_ref().unwrap();
+        let number = sockets[&(lane.product(), socket.number())];
+        let service = self.services.behind(lane).live().unwrap();
+
+        service.hear(number, text);
+        let said = service.says(number).unwrap().into_iter();
+        let said = said.map(|text| Heard::LiveMessage {
+            socket,
+            bytes: text.into_bytes(),
+        });
+        said.map(|heard| self.device.hear(lane, heard)).collect()
     }
 
     fn look(&mut self) -> Turn {

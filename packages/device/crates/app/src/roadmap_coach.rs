@@ -9,6 +9,7 @@ use device_roadmap::coach::proposals::review_proposal::ReviewProposal;
 use device_roadmap::coach::records::bring_forward::BringForward;
 use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::coach::records::delete_conversation::DeleteConversation;
+use device_roadmap::coach::records::interrupt_stale_turn::ReadRunningAnswers;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
 use device_roadmap::coach::room::answer_reading::{ReadAnswerRows, ReadRow};
 use device_roadmap::coach::room::conversation::{ReadConversation, RoomConversation};
@@ -111,6 +112,23 @@ impl Device {
                 ))
             },
         )
+    }
+
+    // Ends each answer that nobody has written to for half an hour by the server's clock, whichever phone was writing it. Nobody asked for it, so only what changed and what went wrong is told.
+    pub(crate) fn end_abandoned_roadmap_turns(&self) -> Turn {
+        let call = CallName::new("roadmap.end_abandoned");
+        let (running, turn) = self.roadmap.read(call, |roadmaps| {
+            let read = ReadRunningAnswers::new(self.clock.now());
+            Ok(roadmaps.store().read(read)?.into_parts().0.ok())
+        });
+        let Some(running) = running else {
+            return turn;
+        };
+
+        running.shown().iter().fold(turn, |turn, end| {
+            let ended = self.roadmap.act(call, self.roadmap_plan(&running), || Ok(end.clone()));
+            turn.followed_by(ended.into_parts().1)
+        })
     }
 
     // A picture of a message, as the person chose it. None within on every phone but the one that sent it.
