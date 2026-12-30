@@ -159,7 +159,7 @@ class WindmillApplicationTest {
 
         fun report(words: String): ReportTrouble? {
             val sent = app.scope.async {
-                val messages = checkNotNull(coach.talks.conversation(begun)).window(0, 2)
+                val messages = checkNotNull(coach.talks.conversation(begun)?.window(0, 2))
                 checkNotNull(coach.calls.onReport)(AnswerReport(begun, messages.last().id, words))
             }
             waitUntilSo { sent.isCompleted }
