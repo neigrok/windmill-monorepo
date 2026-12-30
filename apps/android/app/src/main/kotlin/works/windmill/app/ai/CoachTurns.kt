@@ -175,10 +175,10 @@ class CoachTurns(
         val found = phoneFile.ask { it.signedIn() }
         phone.tell(found.turn)
 
+        // The library begins nothing of nobody's while the phone holds an account, as where that is paused.
         val account = when (val signedIn = found.signedIn) {
             is SignedIn.Account -> signedIn.account
-            SignedIn.Nobody -> null
-            is SignedIn.Paused, null -> return null
+            SignedIn.Nobody, is SignedIn.Paused, null -> null
         }
         return phoneFile.ask { begin(it, account) }
     }

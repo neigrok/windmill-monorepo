@@ -15,7 +15,9 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
@@ -132,9 +134,11 @@ class EchoSheetTest {
     }
 
     @Test
-    fun `the count opens the echoes under their page, changes them for another page's, and closes them`() = onPage {
+    fun `the count opens the echoes under their page, new no longer, changes them for another page's, and closes them`() = onPage {
+        service.arrivedOn = yesterday
         press(count(1))
         onNodeWithText("Small echo", substring = true).assertDoesNotExist()
+        assertEquals(null, service.arrivedOn)
 
         press(count(2))
         onNodeWithText("Small echo", substring = true).assertIsDisplayed()
@@ -223,6 +227,24 @@ class EchoSheetTest {
         onNode(hasText("Your choice couldn’t be saved. Try again.")).assertIsDisplayed()
     }
 
+    @Test
+    fun `no second answer is taken while one is on its way, and a sheet whose echoes are gone goes with them`() = onPage {
+        press(count(2))
+        onNodeWithText("Useful").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNodeWithText("Useful").assertIsNotEnabled()
+        onNodeWithText("Not useful").assertIsNotEnabled()
+
+        service.isTaken.complete(true)
+        waitForIdle()
+        onNodeWithText("Not useful").assertIsEnabled()
+
+        service.found = emptyMap()
+        waitForIdle()
+        onNodeWithText("Not useful").assertDoesNotExist()
+        assertEquals(SheetHeight.Down, lookingBack.height)
+    }
+
     // The page of the big echo, and one for every day since.
     private val sinceMarch = List(204) { if (it == 0) "Big echo, and more" else "Small task" }
 
@@ -244,6 +266,33 @@ class EchoSheetTest {
             listOf(EchoStep.Opened, EchoStep.Shown, EchoStep.Shown, EchoStep.Followed, EchoStep.WentBack),
             service.steps,
         )
+    }
+
+    @Test
+    fun `the way is over once its person writes on tonight's page or opens the echoes of one`() = onPage(sinceMarch) {
+        val tonightInSight = {
+            onAllNodes(hasScrollToIndexAction()).onFirst().performScrollToNode(hasContentDescription("2 passages you wrote before"))
+            waitForIdle()
+        }
+        val follow = {
+            press(count(2))
+            onNodeWithText("Big echo").performClick()
+            waitForIdle()
+            onNodeWithText("Back to tonight").assertIsDisplayed()
+        }
+
+        follow()
+        tonightInSight()
+        runOnUiThread { field.requestFocus() }
+        waitForIdle()
+        onNodeWithText("Back to tonight").assertDoesNotExist()
+
+        follow()
+        tonightInSight()
+        press(count(2))
+        press(count(2))
+        assertEquals(SheetHeight.Down, lookingBack.height)
+        onNodeWithText("Back to tonight").assertDoesNotExist()
     }
 
     @Test
