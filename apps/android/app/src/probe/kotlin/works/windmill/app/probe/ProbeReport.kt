@@ -20,7 +20,6 @@ object ProbeReport {
 
         return JSONObject()
             .put("libraryBytes", bridge.libraryBytes)
-            .put("loadingMs", bridge.loading.toDouble(DurationUnit.MILLISECONDS))
             .put("firstAnswerMs", bridge.firstAnswer.toDouble(DurationUnit.MILLISECONDS))
             .put("callsUs", calls)
             .put("files", JSONArray(probe.answerVectors().map(::json)))

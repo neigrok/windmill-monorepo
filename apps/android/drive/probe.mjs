@@ -180,7 +180,7 @@ if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
   tellOf(running());
 } else {
-  console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
+  console.log(`         ${report.libraryBytes} bytes, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {
     const over = name === 'nothing' && cost.median > CALL_AIM_US ? `, over the aim of ${CALL_AIM_US} µs` : '';
     console.log(`         ${name}: first ${cost.first} µs, then ${cost.median} µs, one in twenty over ${cost.oneInTwenty} µs${over}`);
