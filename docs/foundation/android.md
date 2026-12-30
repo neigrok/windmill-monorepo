@@ -1243,13 +1243,13 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 89 | the folders, 98 |
+| The rest of sharing and links (step 23) | 78 | the folders, 98 |
 | Talk (step 30), whose call and pass are there already | 100 | the folders |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
-| The plan, seen (step 31) | 30 | the same |
+| The rest of the plan, seen (step 31) | 17 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 279 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 255 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
