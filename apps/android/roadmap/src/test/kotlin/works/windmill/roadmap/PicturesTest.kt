@@ -50,6 +50,7 @@ import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.coach.CoachFake
 import works.windmill.roadmap.coach.CoachPicturesTest
+import works.windmill.roadmap.cover.LinkedRoadmap
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -81,7 +82,6 @@ import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
-import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.kept.Sharing
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepState
@@ -190,6 +190,10 @@ class PicturesTest {
             seat = (far * cos(turn)).toFloat() to (far * sin(turn)).toFloat(),
         )
     })
+
+    // Somebody else's.
+    private val voyage = FakeRoadmap("voyage", "Learn to sail around the world", listOf(FakeStep("knots", "Tie the first knots")))
+
     // The house with its garden, in which one step leads back to the house and another opens a roadmap that has no steps.
     private val nested = listOf(
         house.copy(
@@ -491,9 +495,27 @@ class PicturesTest {
             picture("pasted", "signed-out", day, nested, seat = SharingSeat()) { pasteLink() } +
             picture("pasted", "forking", day, nested) { store.shared.held = CompletableDeferred(); pasteLink(); tap("Fork roadmap") } +
             picture("pasted", "not-forked", night, nested) { store.shared.end = ForkEnd.Unknown; pasteLink(); tap("Fork roadmap") } +
-            picture("pasted", "on-its-way", day, nested) { pasteLink(SharedRoadmap.OnItsWay(Awaits.Answers)) } +
-            picture("pasted", "nowhere", day, nested) { pasteLink(SharedRoadmap.Missing) } +
-            picture("pasted", "nowhere-german-text-200", germanAndLarge, nested) { pasteLink(SharedRoadmap.Missing) } +
+            picture("pasted", "on-its-way", day, nested) { pasteLink(voyage.copy(awaits = Awaits.Answers)) } +
+            picture("pasted", "nowhere", day, nested) { pasteLink(null) } +
+            picture("pasted", "nowhere-german-text-200", germanAndLarge, nested) { pasteLink(null) } +
+
+            everyPhone.flatMap { (name, phone) -> linked(name, phone) } +
+            linked("bengali", bengali) +
+            linked("board", day) { showBoard() } +
+            linked("board-night", night) { showBoard() } +
+            linked("board-bengali", bengali) { showBoard() } +
+            linked("board-german-text-200", germanAndLarge) { showBoard() } +
+            linked("menu", day, shared) { tap(shared.title) } +
+            linked("step", day, furnished, step = "permit") +
+            linked("step-night", night, furnished, step = "frame") +
+            linked("step-german-text-200", germanAndLarge, furnished, step = "permit") +
+            linked("forking", day) { store.shared.held = CompletableDeferred(); tap("Fork roadmap") } +
+            linked("not-forked", day) { store.shared.end = ForkEnd.Unknown; tap("Fork roadmap") } +
+            linked("needs-a-connection", day, sail.copy(awaits = Awaits.Network)) +
+            linked("closed", day, null) +
+            linked("closed-signed-out", night, null, seat = SharingSeat()) +
+            linked("closed-bengali", bengali, null, seat = SharingSeat()) +
+            linked("closed-german-text-200", germanAndLarge, null, seat = SharingSeat()) +
 
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
             overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
@@ -600,10 +622,10 @@ class PicturesTest {
     }
 
     // The address of a roadmap that somebody else has, or had.
-    private fun ComposeUiTest.pasteLink(found: SharedRoadmap = SharedRoadmap.Readable("Learn to sail around the world")) {
-        store.shared.known["sail"] = found
+    private fun ComposeUiTest.pasteLink(found: FakeRoadmap? = voyage) {
+        found?.let { store.shared.known[it.id] = it }
         attach(permit)
-        copy("https://windmill.works/t/sail")
+        copy("https://windmill.works/t/voyage")
         onNode(hasScrollToNodeAction()).performScrollToNode(said("A copied link"))
         tap("A copied link")
         waitUntilSo { store.shared.lookedAt.isNotEmpty() }
@@ -636,6 +658,16 @@ class PicturesTest {
         seat: SharingSeat = SharingSeat(isSignedIn = true),
         lead: ComposeUiTest.() -> Unit,
     ) = listOf(Picture(folder, name, phone, layers = layers, lead = lead) { Room(shown, seat = seat) })
+
+    // What a link opens. None is somebody's roadmap that is private.
+    private fun linked(
+        name: String,
+        phone: Phone,
+        roadmap: FakeRoadmap? = sail,
+        step: String? = null,
+        seat: SharingSeat = SharingSeat(isSignedIn = true),
+        lead: ComposeUiTest.() -> Unit = {},
+    ) = listOf(Picture("cover", name, phone, layers = if (name == "menu") 1 else 0, lead = lead) { Linked(roadmap, step, seat) })
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead = lead) }
@@ -718,6 +750,9 @@ class PicturesTest {
 
     private fun ComposeUiTest.openGraph() =
         act(hasContentDescription("Graph") or hasContentDescription("গ্রাফ"), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.showBoard() =
+        act(listOf("Show Board", "Board anzeigen", "বোর্ড দেখান").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or), SemanticsActions.OnClick)
 
     // As TalkBack does, which finds every step in its place over the map.
     private fun ComposeUiTest.select(step: String) =
@@ -940,6 +975,23 @@ class PicturesTest {
         tap("Requires")
     }
 
+    private val clock = Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)
+
+    @Composable
+    private fun Linked(roadmap: FakeRoadmap?, step: String?, seat: SharingSeat) {
+        val scope = rememberCoroutineScope()
+        val work = remember {
+            store = RoadmapFake(listOf(garden))
+            roadmap?.let { store.shared.known[it.id] = it }
+            RoadmapWork(store, scope)
+        }
+
+        val address = "https://windmill.works/t/${roadmap?.id ?: "private"}" + step?.let { "#?step=$it" }.orEmpty()
+        WindmillTheme(Palette.Roadmap) {
+            LinkedRoadmap(address, Roadmap(store.moment, work, clock = clock, sharing = seat), onClose = {})
+        }
+    }
+
     @Composable
     private fun Room(shown: List<FakeRoadmap>, aside: List<AsideGroup> = setAside, seat: SharingSeat = SharingSeat(isSignedIn = true)) {
         val scope = rememberCoroutineScope()
@@ -962,7 +1014,7 @@ class PicturesTest {
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
                 menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
-                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC), sharing = seat),
+                Roadmap(store.moment, roadmap, coach, clock, sharing = seat),
             )
         }
     }
@@ -1019,6 +1071,9 @@ class PicturesTest {
     fun `somebody else's roadmap by its link`() = pictures.assertUnchanged("pasted")
 
     @Test
+    fun `what a link opens`() = pictures.assertUnchanged("cover")
+
+    @Test
     fun `a step's details`() = pictures.assertUnchanged("step-details")
 
     @Test
@@ -1050,5 +1105,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 10_500_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_200_000)
 }

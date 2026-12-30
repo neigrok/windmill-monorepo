@@ -12,11 +12,16 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import works.windmill.app.outside.Way
 import works.windmill.coach.field.TakenPhotos
+import works.windmill.design.bars.CloseButton
+import works.windmill.roadmap.cover.LinkedRoadmap
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
     // Asked for from outside the app and not followed yet.
     private var way by mutableStateOf<Way?>(null)
+
+    // A person sees the app, or did a moment ago.
+    private var isInSight = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as WindmillApplication
@@ -39,7 +44,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val firstPage = app.remembered.firstPage ?: return@setContent
             Windmill(
-                rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
+                rememberSaveable(saver = Pages.Saver) { Pages((way as? Way.IntoRoom)?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
                 journal = { menu ->
                     KeptJournal(
@@ -62,7 +67,12 @@ class MainActivity : ComponentActivity() {
                     KeptRoadmap(app.roadmap, app.account, menu)
                     KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
                 },
+                ofLink = { address, onClose ->
+                    KeptRoadmap(app.roadmap, app.account, menu = { CloseButton(onClose) }) { LinkedRoadmap(address, it, onClose) }
+                    KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
+                },
                 way,
+                onLinkOpen = { way = null },
                 app.signIn,
                 app.aiAnswers,
                 app.signInMethods,
@@ -73,9 +83,19 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        isInSight = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        isInSight = false
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        Way.asked(intent)?.let { way = it }
+        Way.asked(intent, isInSight)?.let { way = it }
         hearLink(intent)
     }
 

@@ -21,8 +21,8 @@ import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapChange
+import works.windmill.roadmap.kept.RoadmapLink
 import works.windmill.roadmap.kept.Roadmaps
-import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.kept.SharedRoadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepWords
@@ -140,9 +140,11 @@ internal suspend fun CoroutineScope.keeper(shelf: RoadmapShelf) = RoadmapKeeper(
 
 // For the tests in which nobody pastes a link.
 internal object NobodyShares : SharedRoadmaps {
-    override suspend fun addressed(words: String): String? = null
+    override suspend fun addressed(words: String): RoadmapLink? = null
 
-    override fun seen(roadmap: String) = flowOf(SharedRoadmap.Missing)
+    override fun seen(roadmap: String) = flowOf(Opening.Gone)
+
+    override fun seenWithProgress(roadmap: String) = flowOf(Opening.Gone)
 
     override suspend fun fork(roadmap: String, copyId: String) = ForkEnd.Refused
 }

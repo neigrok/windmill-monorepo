@@ -109,26 +109,9 @@ impl Device {
     }
 
     pub fn open_roadmap(&self, id: String) -> RoadmapReadOut {
-        let Ok(tree) = TreeId::new(&id) else {
-            return RoadmapReadOut {
-                roadmap: AskedRoadmapOut::Missing,
-                turn: TurnOut::from(&Turn::default()),
-            };
-        };
-        let (asked, turn) = self.0.open_roadmap(tree);
-
-        RoadmapReadOut {
-            roadmap: match asked.map(Observed::into_parts) {
-                Some((Asked::Open(open), watch)) => AskedRoadmapOut::Open {
-                    roadmap: Arc::new(HeldRoadmap { open: *open, watch }),
-                },
-                Some((Asked::Missing, _)) => AskedRoadmapOut::Missing,
-                Some((Asked::OnItsWay(awaits), _)) => AskedRoadmapOut::OnItsWay {
-                    awaits: AwaitsOut::from(awaits),
-                },
-                None => AskedRoadmapOut::NotRead,
-            },
-            turn: TurnOut::from(&turn),
+        match TreeId::new(&id) {
+            Ok(tree) => RoadmapReadOut::from(self.0.open_roadmap(tree)),
+            Err(_) => RoadmapReadOut::missing(),
         }
     }
 
@@ -307,6 +290,34 @@ pub struct RoadmapReadOut {
     pub turn: TurnOut,
 }
 
+impl RoadmapReadOut {
+    // For what is no roadmap's id.
+    pub fn missing() -> RoadmapReadOut {
+        RoadmapReadOut {
+            roadmap: AskedRoadmapOut::Missing,
+            turn: TurnOut::from(&Turn::default()),
+        }
+    }
+}
+
+impl From<(Option<Observed<Asked>>, Turn)> for RoadmapReadOut {
+    fn from((asked, turn): (Option<Observed<Asked>>, Turn)) -> Self {
+        RoadmapReadOut {
+            roadmap: match asked.map(Observed::into_parts) {
+                Some((Asked::Open(open), watch)) => AskedRoadmapOut::Open {
+                    roadmap: Arc::new(HeldRoadmap { open: *open, watch }),
+                },
+                Some((Asked::Missing, _)) => AskedRoadmapOut::Missing,
+                Some((Asked::OnItsWay(awaits), _)) => AskedRoadmapOut::OnItsWay {
+                    awaits: AwaitsOut::from(awaits),
+                },
+                None => AskedRoadmapOut::NotRead,
+            },
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
 // Whether what was read is to be read anew. Any doubt says that it is.
 #[derive(uniffi::Record)]
 #[uniffi(name = "OutdatedRead")]
@@ -374,6 +385,15 @@ impl HeldRoadmaps {
     pub fn listed(&self, words: String) -> Result<Vec<ListedRoadmapOut>, FailureOut> {
         FailureOut::or_read("roadmap.listed", || {
             self.held().shown().search(&words).into_iter().map(ListedRoadmapOut::from).collect()
+        })
+    }
+
+    // The listed one that a roadmap of the person's own stands in, itself where it is listed. None of any other.
+    pub fn root(&self, id: String) -> Result<Option<String>, FailureOut> {
+        FailureOut::or_read("roadmap.root", || {
+            let root = TreeId::new(&id).ok().and_then(|tree| self.held().shown().root(tree));
+
+            root.map(TreeId::text)
         })
     }
 }
@@ -576,6 +596,8 @@ pub struct RoadmapHeadOut {
     pub counts: RoadmapCountsOut,
     // Whether there is room for one more step.
     pub takes_steps: bool,
+    // Whether a step of another roadmap owns it, so that it is copied with that one alone.
+    pub is_subtree: bool,
 }
 
 impl From<&OpenRoadmap> for RoadmapHeadOut {
@@ -585,6 +607,7 @@ impl From<&OpenRoadmap> for RoadmapHeadOut {
             title: open.title().to_owned(),
             counts: RoadmapCountsOut::from(open.counts()),
             takes_steps: open.takes_steps(),
+            is_subtree: open.is_subtree(),
         }
     }
 }
@@ -753,6 +776,10 @@ impl From<&OpenedRoadmap> for OpenedRoadmapOut {
         let state = match opened.status() {
             OpeningStatus::Loaded if opened.loops_back() => OpenedRoadmapState::LoopsBack,
             OpeningStatus::Loaded => OpenedRoadmapState::Here,
+            // One that a read elsewhere counts, which is as much as a reader is told of it.
+            OpeningStatus::Unread | OpeningStatus::Unknown if opened.counts().is_some() => {
+                OpenedRoadmapState::Here
+            }
             OpeningStatus::Unread => OpenedRoadmapState::OnItsWay,
             OpeningStatus::Unknown => OpenedRoadmapState::NotKnown,
             OpeningStatus::Dangling => OpenedRoadmapState::Gone,

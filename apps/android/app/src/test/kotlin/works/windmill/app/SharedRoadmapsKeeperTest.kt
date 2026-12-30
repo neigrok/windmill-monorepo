@@ -24,10 +24,12 @@ import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.Heard
 import works.windmill.core.LaneName
+import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.NewRoadmap
+import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.RoadmapChange
-import works.windmill.roadmap.kept.SharedRoadmap
+import works.windmill.roadmap.kept.RoadmapLink
 import works.windmill.system.Credential
 import works.windmill.system.Holding
 import works.windmill.system.Network
@@ -51,13 +53,18 @@ class SharedRoadmapsKeeperTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    // Hears who asks for what.
-    private class HeardNetwork(private val network: Network) : Network by network {
+    // Hears who asks for what, and says how far an owner is, which the played services do not know.
+    private class HeardNetwork(private val network: Network, private val progress: String) : Network by network {
         val speakers = mutableSetOf<String?>()
+        var progressAsks = 0
+            private set
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             speakers += request.credential?.token
-            return network.send(request)
+            if (!request.path.endsWith("/progress")) return network.send(request)
+
+            progressAsks += 1
+            return ServiceAnswer(200, progress.toByteArray())
         }
     }
 
@@ -89,7 +96,7 @@ class SharedRoadmapsKeeperTest {
     }
 
     @Test
-    fun `what somebody shares is here for as long as it is looked at, and whoever is signed out asks for it with no credential`() = runBlocking {
+    fun `what somebody shares is here with how far they are while it is looked at, and whoever is signed out asks with no credential`() = runBlocking {
         val johns = folder.newFolder("johns")
         ServicesOnLoopback(listOf(johns)).use { services ->
             val johnsPhone = phoneDevice(johns)
@@ -98,19 +105,21 @@ class SharedRoadmapsKeeperTest {
             john.start()
             john.hear(Heard.InFront)
             val (shared, id) = shares(johnsPhone, "Big roadmap")
+            val step = shared.idOf(id, "Big roadmap")
             val phone = phoneDevice(folder.newFolder("nobodys"))
-            val network = HeardNetwork(PlainNetwork(services.origin, lostAnswers = 0))
-            val keeper = SharedRoadmapsKeeper(phone, ServiceCalls(network, { }), vault(), account = { null })
+            val done = """{"marks":[{"node":"$step","status":"complete","at":"1000:0:sharer"}],"subtrees":[]}"""
+            val network = HeardNetwork(PlainNetwork(services.origin, lostAnswers = 0), progress = done)
+            val keeper = SharedRoadmapsKeeper(phone, StoredRoadmap(phone), network, vault(), { }, account = { null })
             val driver = Driver(phone, network, sessions, { if (it == LaneName.ROADMAP) keeper.readAgain() }, this)
             driver.start()
             driver.hear(Heard.InFront)
 
-            assertEquals(id, keeper.addressed("https://windmill.works/t/$id"))
-            val seen = mutableListOf<SharedRoadmap>()
-            val looking = launch { keeper.seen(id).collect(seen::add) }
+            assertEquals(RoadmapLink(id, "big"), keeper.addressed("https://windmill.works/t/$id#/app/$id?step=big"))
+            val seen = mutableListOf<Opening>()
+            val looking = launch { keeper.seenWithProgress(id).collect(seen::add) }
             // It asks once more each time that somebody comes back, as after a while in which it was not shared yet.
             suspend fun waitFor(title: String) = withTimeout(30_000) {
-                while (seen.lastOrNull() != SharedRoadmap.Readable(title)) {
+                while ((seen.lastOrNull() as? Opening.Read)?.roadmap?.title != title) {
                     driver.hear(Heard.InFront)
                     delay(200)
                 }
@@ -118,11 +127,13 @@ class SharedRoadmapsKeeperTest {
             waitFor("Big roadmap")
             shared.change(id, RoadmapChange.Rename("Small roadmap"))
             waitFor("Small roadmap")
+            assertEquals(setOf(Counts(1, 1)), seen.filterIsInstance<Opening.Read>().map { it.roadmap.counts }.toSet())
+            assertEquals(1, network.progressAsks)
             assertEquals(setOf<String?>(null), network.speakers)
 
             // Nobody looks any more.
             looking.cancelAndJoin()
-            assertEquals(works.windmill.core.SharedRoadmap.Missing, phone.lane(LaneName.ROADMAP).ask { it.sharedRoadmap(id) }.roadmap)
+            assertEquals(Opening.Gone, StoredRoadmap(phone).openShared(id, progress = null))
         }
         coroutineContext.job.cancelChildren()
     }
@@ -138,7 +149,7 @@ class SharedRoadmapsKeeperTest {
             val vault = vault()
             vault.keep(Session("John Doe", Credential("John's session")))
             var account: String? = null
-            val keeper = SharedRoadmapsKeeper(phoneDevice(folder.root), ServiceCalls(network, told::add), vault) { account }
+            val keeper = phoneDevice(folder.root).let { SharedRoadmapsKeeper(it, StoredRoadmap(it), network, vault, told::add) { account } }
 
             assertEquals(ForkEnd.SignedOut, keeper.fork(source, copy))
             assertEquals(emptyList<String>(), network.asked)

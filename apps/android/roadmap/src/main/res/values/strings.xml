@@ -656,6 +656,9 @@
     <string name="fork_it_first">Someone else’s roadmap? Fork it first — the copy is yours.</string>
     <string name="no_roadmap_at_address">No roadmap you can read is at that address.</string>
     <string name="sign_in_to_open">Sign in to open this roadmap.</string>
+    <string name="shared_roadmap_and_progress">Shared roadmap · %1$s</string>
+    <string name="cannot_be_opened">This roadmap can’t be opened</string>
+    <string name="private_or_moved">It may be private, or it may have moved.</string>
     <string name="fork_roadmap">Fork roadmap</string>
     <string name="sign_in_to_fork">Sign in to fork</string>
     <string name="forking">Forking…</string>

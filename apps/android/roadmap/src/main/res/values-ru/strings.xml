@@ -799,6 +799,9 @@
     <string name="fork_it_first">Чужая карта? Сначала скопируй её себе — копия будет твоей.</string>
     <string name="no_roadmap_at_address">По этому адресу нет карты, доступной тебе.</string>
     <string name="sign_in_to_open">Войди, чтобы открыть эту карту.</string>
+    <string name="shared_roadmap_and_progress">Карта по ссылке · %1$s</string>
+    <string name="cannot_be_opened">Эту карту нельзя открыть</string>
+    <string name="private_or_moved">Возможно, карта личная или перемещена.</string>
     <string name="fork_roadmap">Скопировать карту себе</string>
     <string name="sign_in_to_fork">Войти, чтобы скопировать</string>
     <string name="forking">Копируем…</string>

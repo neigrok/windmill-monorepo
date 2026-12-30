@@ -40,6 +40,7 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     Talk(symbol = null, R.string.talk_signed_out, R.string.talk_signed_out_words),
     ShareRoadmap(symbol = null, R.string.sign_in_to_share_roadmap, words = null),
     ForkRoadmap(symbol = null, R.string.sign_in_to_fork_roadmap, words = null),
+    OpenRoadmap(symbol = null, R.string.sign_in_to_open_roadmap, words = null),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 

@@ -88,7 +88,7 @@ class WorkoutTile : TileService() {
     }
 
     @SuppressLint("StartActivityAndCollapseDeprecated")
-    private fun start(way: Way) {
+    private fun start(way: Way.IntoRoom) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startActivityAndCollapse(way.tapped(this))
         } else {

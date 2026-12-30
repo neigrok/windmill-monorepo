@@ -727,6 +727,9 @@
     <string name="fork_it_first">Le parcours de quelqu’un d’autre ? Duplique-le d’abord — la copie est à toi.</string>
     <string name="no_roadmap_at_address">Aucun parcours lisible par toi ne se trouve à cette adresse.</string>
     <string name="sign_in_to_open">Connecte-toi pour ouvrir ce parcours.</string>
+    <string name="shared_roadmap_and_progress">Parcours partagé · %1$s</string>
+    <string name="cannot_be_opened">Ce parcours ne peut pas être ouvert</string>
+    <string name="private_or_moved">Il est peut-être privé, ou a peut-être été déplacé.</string>
     <string name="fork_roadmap">Dupliquer le parcours</string>
     <string name="sign_in_to_fork">Se connecter pour dupliquer</string>
     <string name="forking">Duplication…</string>

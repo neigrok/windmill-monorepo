@@ -588,6 +588,6 @@ class PicturesTest {
     fun `the plan looks as in its pictures`() = pictures.assertUnchanged("plan")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 6 MB`() =
-        pictures.assertComplete(heaviest = 6_000_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 6,1 MB`() =
+        pictures.assertComplete(heaviest = 6_100_000)
 }

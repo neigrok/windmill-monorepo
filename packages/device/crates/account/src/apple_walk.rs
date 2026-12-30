@@ -20,6 +20,7 @@ pub enum AppleWish {
     Talk,
     ShareRoadmap,
     ForkRoadmap,
+    OpenRoadmap,
     // The account is paused, and asks for its person again.
     SignInAgain,
     // A second door to the account that is signed in.
@@ -353,6 +354,7 @@ impl AppleWalk {
                 | AppleWish::Talk
                 | AppleWish::ShareRoadmap
                 | AppleWish::ForkRoadmap
+                | AppleWish::OpenRoadmap
                 | AppleWish::SignInAgain => {
                     let ticket = opened.get("appleTicket").and_then(Json::as_str);
                     if let Some(ticket) = ticket.filter(|ticket| !ticket.is_empty()) {
@@ -381,6 +383,7 @@ impl AppleWalk {
                 | AppleWish::Talk
                 | AppleWish::ShareRoadmap
                 | AppleWish::ForkRoadmap
+                | AppleWish::OpenRoadmap
                 | AppleWish::SignInAgain => self.await_another(),
             }
             return Some(answer.fault());
@@ -499,13 +502,14 @@ impl AppleWalk {
 }
 
 impl AppleWish {
-    const ALL: [AppleWish; 8] = [
+    const ALL: [AppleWish; 9] = [
         AppleWish::KeepPages,
         AppleWish::KeepLog,
         AppleWish::PickUp,
         AppleWish::Talk,
         AppleWish::ShareRoadmap,
         AppleWish::ForkRoadmap,
+        AppleWish::OpenRoadmap,
         AppleWish::SignInAgain,
         AppleWish::Add,
     ];
@@ -518,6 +522,7 @@ impl AppleWish {
             AppleWish::Talk => "talk",
             AppleWish::ShareRoadmap => "share-roadmap",
             AppleWish::ForkRoadmap => "fork-roadmap",
+            AppleWish::OpenRoadmap => "open-roadmap",
             AppleWish::SignInAgain => "sign-in-again",
             AppleWish::Add => "add",
         }

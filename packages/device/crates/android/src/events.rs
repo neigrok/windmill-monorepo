@@ -318,6 +318,7 @@ pub enum ApiOperation {
     MarkEchoes,
     ReportAnswer,
     ForkRoadmap,
+    RoadmapProgress,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -606,6 +607,7 @@ impl ApiOperation {
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
             ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
             ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
+            ApiOperation::RoadmapProgress => ("GET", "/v1/trees", "roadmap_progress"),
         }
     }
 }

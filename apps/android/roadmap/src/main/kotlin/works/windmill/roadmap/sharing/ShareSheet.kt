@@ -143,7 +143,7 @@ private fun Sharing.sentence(seat: SharingSeat): Int {
 }
 
 // To another app, by the phone's own sheet of them, which shows what it is a link to.
-private fun Context.handOn(link: String, title: String) {
+internal fun Context.handOn(link: String, title: String) {
     val send = Intent(Intent.ACTION_SEND)
         .setType("text/plain")
         .putExtra(Intent.EXTRA_TEXT, link)

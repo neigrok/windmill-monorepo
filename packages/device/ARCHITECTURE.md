@@ -714,11 +714,13 @@ product's too (`written_plan`).
 - **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
   to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
   `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
-- **SharedRoadmap** (`shared_roadmap.rs`): what is known of a roadmap that somebody else shows, once its address was read
-  (`product_roadmap`'s `RoadmapAddress`): its title, why it is not here yet, or that nobody shows one there. It is on no
-  list, in no search and no count, nothing exports it, and Coach is not told of it among the person's own. **ForkCall** has
-  the service copy it. The phone names the copy before it asks, and the request by it: so asked for once more after an
-  answer was lost, it is made once, and the phone derives no id by the service's rules.
+- **A roadmap that somebody else shows** is an `OpenRoadmap` too, for its readers (`for_readers`), once all of it came: the
+  pages of the person's own show it, with nothing to change. Its address is read by `product_roadmap`'s `RoadmapAddress`. It
+  is on no list, in no search and no count, nothing exports it, and Coach is not told of it among the person's own.
+- **OwnersProgress** (`owners_progress.rs`): how far the owner of such a roadmap is. No record that its readers receive says
+  so, so a door of the service tells it, by `answers.json`. Until it is heard the steps stand as they were planted.
+- **ForkCall** (`fork_call.rs`) has the service copy it. The phone names the copy before it asks, and the request by it: so
+  asked for once more after an answer was lost, it is made once, and the phone derives no id by the service's rules.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

@@ -1,0 +1,224 @@
+package works.windmill.roadmap.cover
+
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.res.stringResource
+import kotlin.time.Duration.Companion.seconds
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.bars.CloseButton
+import works.windmill.design.bars.TopBar
+import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.pages.PageStack
+import works.windmill.design.state.LoadingPage
+import works.windmill.design.state.StatePage
+import works.windmill.roadmap.BoardGroup
+import works.windmill.roadmap.ListInSight
+import works.windmill.roadmap.OpenPages
+import works.windmill.roadmap.R
+import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.RoadmapPages
+import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.RoomPage
+import works.windmill.roadmap.SharingWish
+import works.windmill.roadmap.board.BoardReading
+import works.windmill.roadmap.board.FollowingMap
+import works.windmill.roadmap.board.Middle
+import works.windmill.roadmap.board.OnItsWay
+import works.windmill.roadmap.board.ReadersStepActs
+import works.windmill.roadmap.board.Unread
+import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Opening
+import works.windmill.roadmap.kept.RoadmapLink
+import works.windmill.roadmap.rememberTelling
+import works.windmill.roadmap.sharing.forking
+
+// How long the person's own roadmaps are waited for before one that is not among them counts as somebody else's.
+private val LONGEST_WAIT_FOR_OWN = 10.seconds
+
+// How long a copy that is made is waited for.
+private val LONGEST_ARRIVAL = 15.seconds
+
+private sealed interface CoverPlace {
+    data object Views : CoverPlace
+
+    data class Group(val group: BoardGroup) : CoverPlace
+
+    data class Step(val step: String) : CoverPlace
+}
+
+// Where an address leads, once that is known.
+private class Leads(val to: RoadmapLink?)
+
+// What stands at an address of the site: the room itself where the roadmap is the person's own, and else somebody's roadmap
+// to look at. One that is no roadmap's says so.
+@Composable
+fun LinkedRoadmap(address: String, room: Roadmap?, onClose: () -> Unit) {
+    val lead = @Composable { CloseButton(onClose) }
+    val leads by produceState<Leads?>(null, address, room == null) {
+        if (room != null) value = Leads(room.work.store.shared.addressed(address))
+    }
+
+    val known = leads
+    if (room == null || known == null) return CoverPage(lead) { LoadingPage() }
+    if (known.to == null) return CoverPage(lead) { CannotOpen(onSignIn = null) }
+
+    LinkedRoadmap(known.to, room, lead)
+}
+
+@Composable
+private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit) {
+    // Once it was the person's own it is not somebody else's again, even if they delete it there.
+    var own by rememberSaveable { mutableStateOf<String?>(null) }
+    var waits by rememberSaveable { mutableStateOf(true) }
+
+    ListInSight(room)
+    LaunchedEffect(room.roadmaps) {
+        if (own == null) own = room.roadmaps.root(link.roadmap)
+    }
+
+    own?.let { roadmap ->
+        val trail = listOfNotNull(link.step.takeIf { roadmap == link.roadmap })
+        return RoadmapRoom(lead, room, start = OpenPages(roadmap, trail = trail))
+    }
+    if (waits && room.roadmaps.awaits == Awaits.Answers) {
+        LaunchedEffect(Unit) {
+            delay(LONGEST_WAIT_FOR_OWN)
+            waits = false
+        }
+        return CoverPage(lead) { LoadingPage() }
+    }
+
+    Cover(link, room, lead, onOwn = { own = it })
+}
+
+@Composable
+private fun Cover(link: RoadmapLink, room: Roadmap, lead: @Composable () -> Unit, onOwn: (roadmap: String) -> Unit) {
+    val shared = room.work.store.shared
+    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages(OpenPages(link.roadmap, isGraph = true)) }
+    val open = pages.open
+
+    val reading = remember { BoardReading() }
+    var opening by remember { mutableStateOf<Opening?>(null) }
+    LaunchedEffect(shared, reading.tries) {
+        opening = null
+        shared.seenWithProgress(link.roadmap).collect { opening = it }
+    }
+    LaunchedEffect(opening, open.query) { opening?.let { reading.read(it, open.query) } }
+    reading.FollowingMap(open.isGraph)
+
+    val snacks = remember { SnackbarHostState() }
+    val door = forkDoor(link.roadmap, room, rememberTelling(snacks), onOwn)
+    val roadmap = when (val stands = reading.opening) {
+        is Opening.Read -> stands.roadmap
+        else -> return CoverPage(lead) { NotOpen(stands, room, reading::tryAgain) }
+    }
+
+    var isStepFollowed by rememberSaveable { mutableStateOf(link.step == null) }
+    LaunchedEffect(roadmap) {
+        val step = link.step.takeUnless { isStepFollowed } ?: return@LaunchedEffect
+        isStepFollowed = true
+        if (roadmap.page(step) != null) pages.visit(step)
+    }
+
+    CoverPages(roadmap, reading, ReadersStepActs(door.takeUnless { roadmap.isSubtree }, pages), pages, room, lead, snacks)
+}
+
+@Composable
+private fun CoverPages(
+    roadmap: OpenRoadmap,
+    reading: BoardReading,
+    acts: ReadersStepActs,
+    pages: RoadmapPages,
+    room: Roadmap,
+    lead: @Composable () -> Unit,
+    snacks: SnackbarHostState,
+) {
+    val open = pages.open
+    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val noLink = stringResource(R.string.nothing_opens_link)
+    val tell = rememberTelling(snacks)
+
+    PageStack(
+        pages = buildList {
+            add(CoverPlace.Views)
+            open.group?.let { add(CoverPlace.Group(it)) }
+            for (step in open.trail) add(CoverPlace.Step(step))
+        },
+        onBack = { if (open.trail.isNotEmpty()) pages.leaveStep() else pages.closeGroup() },
+    ) { place ->
+        when (place) {
+            CoverPlace.Views -> CoverBoard(roadmap, reading, acts, pages, room.clock, lead, snackbar)
+            is CoverPlace.Group -> CoverGroup(place.group, roadmap, reading, acts, pages, room.clock, snackbar)
+            is CoverPlace.Step -> ReadStepPage(place.step, roadmap, acts, pages, onNothingOpens = { tell(noLink) }, snackbar)
+        }
+    }
+}
+
+// The copy takes the place of what it was made from, once it is among the person's roadmaps.
+@Composable
+private fun forkDoor(roadmap: String, room: Roadmap, tell: (String) -> Unit, onOwn: (roadmap: String) -> Unit): ForkDoor {
+    var copyId by rememberSaveable { mutableStateOf<String?>(null) }
+    val now by rememberUpdatedState(room)
+
+    val forking = forking(
+        roadmap,
+        copyId,
+        room,
+        onAsked = { copyId = it },
+        onMade = { made ->
+            val arrived = withTimeoutOrNull(LONGEST_ARRIVAL) { snapshotFlow { now.roadmaps.root(made) }.filterNotNull().first() }
+            room.work.leaveFork()
+            arrived?.let(onOwn)
+        },
+    )
+    forking.trouble?.let { trouble ->
+        val words = stringResource(trouble.words)
+        LaunchedEffect(trouble) { tell(words) }
+    }
+
+    return ForkDoor(forking.isUnderWay, forking.ask)
+}
+
+@Composable
+private fun CoverPage(lead: @Composable () -> Unit, content: @Composable () -> Unit) =
+    RoomPage(bar = { TopBar(lead = lead) }) { inside -> Middle(inside) { content() } }
+
+// Whoever is signed out may have one that is their own alone.
+@Composable
+private fun NotOpen(opening: Opening?, room: Roadmap, onTryAgain: () -> Unit) {
+    val seat = room.sharing
+    val signIn = { seat.onSignIn(SharingWish.Open) }.takeIf { !seat.isSignedIn }
+
+    when (opening) {
+        is Opening.Read, null -> LoadingPage()
+        is Opening.OnItsWay -> when (opening.awaits) {
+            Awaits.Answers, Awaits.Network -> OnItsWay(opening.awaits, isOneRoadmap = true)
+            Awaits.SignIn, Awaits.Update -> CannotOpen(signIn)
+        }
+        Opening.Unread -> Unread(onTryAgain)
+        Opening.Gone -> CannotOpen(signIn)
+    }
+}
+
+@Composable
+private fun CannotOpen(onSignIn: (() -> Unit)?) = StatePage(
+    Design.drawable.map,
+    stringResource(R.string.cannot_be_opened),
+    words = stringResource(R.string.private_or_moved),
+    button = onSignIn?.let { { Button(stringResource(R.string.share_sign_in), it) } },
+)

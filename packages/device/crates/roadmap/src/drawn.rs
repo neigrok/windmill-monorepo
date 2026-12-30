@@ -390,7 +390,7 @@ impl<'r> DrawnRecord<'r> {
         })
     }
 
-    fn stamp(stamp: stamp::Stamp) -> RecordStamp {
+    pub fn stamp(stamp: stamp::Stamp) -> RecordStamp {
         if stamp.is_unset() {
             return RecordStamp::Unstamped;
         }

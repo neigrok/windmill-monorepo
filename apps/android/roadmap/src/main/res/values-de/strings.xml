@@ -655,6 +655,9 @@
     <string name="fork_it_first">Die Roadmap einer anderen Person? Kopiere sie zuerst — die Kopie gehört dir.</string>
     <string name="no_roadmap_at_address">Unter dieser Adresse gibt es keine Roadmap, die du lesen kannst.</string>
     <string name="sign_in_to_open">Melde dich an, um diese Roadmap zu öffnen.</string>
+    <string name="shared_roadmap_and_progress">Geteilte Roadmap · %1$s</string>
+    <string name="cannot_be_opened">Diese Roadmap lässt sich nicht öffnen</string>
+    <string name="private_or_moved">Vielleicht ist sie privat oder wurde verschoben.</string>
     <string name="fork_roadmap">Roadmap kopieren</string>
     <string name="sign_in_to_fork">Zum Kopieren anmelden</string>
     <string name="forking">Wird kopiert…</string>

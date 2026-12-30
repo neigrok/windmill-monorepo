@@ -4,24 +4,21 @@ import kotlinx.coroutines.flow.Flow
 
 // The roadmaps that somebody else shows to whoever has their links. None of them is ever among a person's own.
 interface SharedRoadmaps {
-    // The roadmap that these words are the address of. None where they are the address of none.
-    suspend fun addressed(words: String): String?
+    // Where these words lead that are the address of a roadmap. None where they are the address of none.
+    suspend fun addressed(words: String): RoadmapLink?
 
-    // What is known of one, for as long as it is looked at. Nothing of it stays here afterwards.
-    fun seen(roadmap: String): Flow<SharedRoadmap>
+    // One as it stands, for as long as it is looked at. Nothing of it stays here afterwards.
+    fun seen(roadmap: String): Flow<Opening>
+
+    // The same, and how far its owner is, which it waits for. Where nobody says so, the steps are as they were planted.
+    fun seenWithProgress(roadmap: String): Flow<Opening>
 
     // Has the service make a copy, which is the person's own, under a name from `RoadmapStore.newRoadmapId`.
     suspend fun fork(roadmap: String, copyId: String): ForkEnd
 }
 
-sealed interface SharedRoadmap {
-    data class Readable(val title: String?) : SharedRoadmap
-
-    data class OnItsWay(val awaits: Awaits) : SharedRoadmap
-
-    // Nobody shows one there, or its owner no longer does.
-    data object Missing : SharedRoadmap
-}
+// A roadmap's address, and the step of it that it names.
+data class RoadmapLink(val roadmap: String, val step: String? = null)
 
 sealed interface ForkEnd {
     // It is on its way into the person's roadmaps, under the name it was given.

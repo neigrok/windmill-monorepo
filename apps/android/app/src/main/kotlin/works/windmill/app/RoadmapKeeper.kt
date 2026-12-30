@@ -77,6 +77,8 @@ interface ListMoment {
 
     fun standing(seen: Folder): Folder?
 
+    fun root(roadmap: String): String?
+
     fun guide(folder: String): String?
 
     // Whether the store may tell of them otherwise by now. Any doubt says that it may.
@@ -444,6 +446,8 @@ class RoadmapKeeper(
         override fun find(words: String) = list.find(words)
 
         override fun standing(seen: Folder) = list.standing(seen)
+
+        override fun root(roadmap: String) = list.root(roadmap)
 
         override fun guide(folder: Folder) = list.guide(folder.id)
 

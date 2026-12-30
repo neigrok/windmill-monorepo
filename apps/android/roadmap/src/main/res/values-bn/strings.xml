@@ -655,6 +655,9 @@
     <string name="fork_it_first">অন্য কারও রোডম্যাপ? আগে কপি নিন — কপিটি আপনার।</string>
     <string name="no_roadmap_at_address">ওই ঠিকানায় আপনার পড়ার মতো কোনো রোডম্যাপ নেই।</string>
     <string name="sign_in_to_open">এই রোডম্যাপ খুলতে সাইন ইন করুন।</string>
+    <string name="shared_roadmap_and_progress">শেয়ার করা রোডম্যাপ · %1$s</string>
+    <string name="cannot_be_opened">এই রোডম্যাপটি খোলা যাচ্ছে না</string>
+    <string name="private_or_moved">এটি হয়তো ব্যক্তিগত, অথবা সরানো হয়েছে।</string>
     <string name="fork_roadmap">রোডম্যাপের কপি নিন</string>
     <string name="sign_in_to_fork">কপি নিতে সাইন ইন করুন</string>
     <string name="forking">কপি নেওয়া হচ্ছে…</string>

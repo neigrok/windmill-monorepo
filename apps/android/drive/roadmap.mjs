@@ -3,7 +3,8 @@
 // page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
 // another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
 // account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside. A link to
-// somebody else's roadmap, pasted where that step chooses, shows whose it is, and a copy of it takes an account.
+// somebody else's roadmap, pasted where that step chooses, shows whose it is, and a copy of it takes an account. The same link
+// in another app opens that roadmap to look at, or one step of it, and Back leads to the other app again.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -27,6 +28,7 @@ import {
   pictures,
   say,
   screen,
+  windowInFront,
   within,
 } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
@@ -40,6 +42,11 @@ const OPENER = 'All of it';
 // What the roadmaps' service answers to whoever has no account and asks for a roadmap that somebody shows, as it once did.
 const SHARED = JSON.parse(readFileSync(join(import.meta.dirname, 'shared-roadmap.json'), 'utf8'));
 const SHARED_ID = SHARED.pages[0].scope.replace('tree/', '');
+const SHARED_STEPS = new Map(SHARED.pages[0].rows.filter(({ t }) => t === 'node').map(({ id, f }) => [f.label[0], id]));
+const PROGRESS = {
+  marks: [{ node: SHARED_STEPS.get('Original roadmap'), status: 'complete', at: '1798641799790:0:sharer', markedAt: 1798641799790 }],
+  subtrees: [],
+};
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
@@ -55,6 +62,8 @@ function told(asked, body, headers) {
     const schema = Number(headers['sync-schema']);
     return { as: null, epoch: SHARED.epoch, minSchema: 1, registry: 'roadmap', schema, serverTime: Date.now() };
   }
+
+  if (asked === `GET /v1/trees/${SHARED_ID}/progress`) return PROGRESS;
 
   return asked === 'POST /roadmap/v1/sync/pull' && body.includes(SHARED_ID) ? SHARED : null;
 }
@@ -297,6 +306,45 @@ async function goInside() {
   await keepPicture('outside-again');
 }
 
+// Android asks the site which app its links belong to, and this phone is told it instead.
+function letLinksOpenTheApp() {
+  const hasLinksByAddress = Number(phone('getprop ro.build.version.sdk')) >= 31;
+  phone(hasLinksByAddress ? `pm set-app-links --package ${APP} 1 windmill.works` : `pm set-app-link --user 0 ${APP} always`);
+}
+
+function tapLinkElsewhere(link) {
+  phone('input keyevent HOME');
+  phone(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '${link}'`);
+}
+
+// Nobody is signed in on this phone.
+async function followLinks() {
+  console.log('\nA link in another app');
+  letLinksOpenTheApp();
+  askedBy.length = 0;
+  const link = `https://windmill.works/t/${SHARED_ID}`;
+
+  tapLinkElsewhere(link);
+  say((await shows('Original roadmap')) && (await shows('Show Board')), 'a link in another app opens somebody else\'s roadmap');
+  say(await holds('1 of 3 done'), 'and says how far they are');
+  say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
+  await keepPicture('by-link');
+  phone('input keyevent BACK');
+  say((await within(10_000, () => !windowInFront().includes(APP))) !== null, 'Back leads to where the link was');
+  await openApp();
+  say((await shows(OUTER)) && (await shows('Graph')), 'and the app stands where it was left');
+
+  tapLinkElsewhere(`${link}#?step=${SHARED_STEPS.get('Big task')}`);
+  const isOnStep = () => find('Big task') && find('Fork roadmap') && !find('Show Board');
+  say((await within(10_000, isOnStep)) !== null, 'a link to one step opens that step');
+  await keepPicture('step-by-link');
+
+  await tap('Fork roadmap');
+  say(await shows('Sign in to fork this roadmap.'), 'of which a copy takes an account');
+  phone('input keyevent BACK');
+  say((await within(10_000, isOnStep)) !== null, 'from where Back leads to the step again');
+}
+
 mkdirSync(pictures, { recursive: true });
 await installProbe(asked);
 await services.listen();
@@ -314,6 +362,7 @@ try {
   await lookBack();
   await askToShare();
   await goInside();
+  await followLinks();
 } catch (error) {
   say(false, error.message);
 } finally {

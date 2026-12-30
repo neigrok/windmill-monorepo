@@ -1,30 +1,6 @@
 use device_kit::service_call::{CallMethod, ServiceAnswer, ServiceCall};
-use device_kit::syncing::awaits::Awaits;
 use product_roadmap::ids::TreeId;
-use product_roadmap::records::Meta;
 use sync_core::json::{Json, ObjectBuilder};
-
-// What the phone knows of a roadmap that somebody else shows, once it follows it by its address.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum SharedRoadmap {
-    // None of a title where its owner gave it none.
-    Readable { title: Option<String> },
-    OnItsWay(Awaits),
-    // Nobody shows one at that address, or its owner no longer does.
-    Missing,
-}
-
-impl SharedRoadmap {
-    pub fn new(meta: Option<&Meta>, is_pulled: bool, awaits: Awaits) -> SharedRoadmap {
-        match meta {
-            Some(meta) => SharedRoadmap::Readable {
-                title: Some(meta.title().to_owned()).filter(|title| !title.is_empty()),
-            },
-            None if is_pulled => SharedRoadmap::Missing,
-            None => SharedRoadmap::OnItsWay(awaits),
-        }
-    }
-}
 
 // A copy of a roadmap that somebody shows, asked of the service. The phone names the copy before it is made, and the call by it: so asked for once more after an answer was lost, it is made once.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -83,30 +59,6 @@ impl ForkEnd {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_roadmap_is_missing_only_once_all_of_its_first_answer_is_here_without_it() {
-        let titled = Meta::new("Big roadmap".to_owned());
-        let untitled = Meta::new(String::new());
-
-        let shown = [
-            (Some(&titled), false),
-            (Some(&untitled), true),
-            (None, false),
-            (None, true),
-        ];
-        assert_eq!(
-            shown.map(|(meta, is_pulled)| SharedRoadmap::new(meta, is_pulled, Awaits::Network)),
-            [
-                SharedRoadmap::Readable {
-                    title: Some("Big roadmap".to_owned())
-                },
-                SharedRoadmap::Readable { title: None },
-                SharedRoadmap::OnItsWay(Awaits::Network),
-                SharedRoadmap::Missing,
-            ]
-        );
-    }
 
     #[test]
     fn a_copy_is_asked_for_by_its_own_name_and_a_refusal_alone_uses_that_up() {

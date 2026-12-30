@@ -116,7 +116,7 @@ class RoadmapFake(
 
     override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80, folderName = 40)
 
-    override val shared = SharedFake()
+    override val shared = Shared()
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -426,6 +426,13 @@ class RoadmapFake(
         return before ?: Opened(roadmap, folders).also { boards[roadmap.id] = it }
     }
 
+    private fun opening(asked: FakeRoadmap?) = when {
+        asked == null -> Opening.Gone
+        asked.awaits != null -> Opening.OnItsWay(asked.awaits)
+        asked.isRead -> Opening.Read(read(asked))
+        else -> Opening.Unread
+    }
+
     private fun listing(roadmap: FakeRoadmap): Listing {
         val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
         val isOnItsWay = roadmap.awaits != null
@@ -450,19 +457,53 @@ class RoadmapFake(
             return standing.find { it.id == seen.id } ?: standing.find { it.name == seen.name }
         }
 
+        override fun root(roadmap: String): String? {
+            val asked = roadmaps.find { it.id == roadmap } ?: return null
+            return asked.under?.let(::root) ?: asked.id
+        }
+
         override fun guide(folder: Folder) = kept.folders.find { it.id == folder.id }?.guide
 
         override suspend fun open(roadmap: String): Opening {
             val asked = roadmaps.find { it.id == roadmap }
-            return when {
-                asked == null -> {
-                    refreshList()
-                    Opening.Gone
-                }
-                asked.awaits != null -> Opening.OnItsWay(asked.awaits)
-                asked.isRead -> Opening.Read(read(asked))
-                else -> Opening.Unread
+            if (asked == null) refreshList()
+            return opening(asked)
+        }
+    }
+
+    // What others show, each at the address that ends with its id.
+    inner class Shared : SharedRoadmaps {
+        val known = mutableStateMapOf<String, FakeRoadmap>()
+
+        // Those that somebody looks at just now.
+        val lookedAt = mutableListOf<String>()
+
+        // The copies that were asked for, and what the next ones come to where they are not made.
+        val asked = mutableListOf<Fork>()
+        var end: ForkEnd? = null
+        var held: CompletableDeferred<Unit>? = null
+
+        override suspend fun addressed(words: String): RoadmapLink? {
+            val named = words.substringAfter("https://windmill.works/t/", "").ifEmpty { return null }
+            return RoadmapLink(named.substringBefore("#"), named.substringAfter("?step=", "").ifEmpty { null })
+        }
+
+        override fun seen(roadmap: String) = flow {
+            lookedAt += roadmap
+            try {
+                emitAll(snapshotFlow { opening(known[roadmap]) })
+            } finally {
+                lookedAt -= roadmap
             }
+        }
+
+        override fun seenWithProgress(roadmap: String) = seen(roadmap)
+
+        override suspend fun fork(roadmap: String, copyId: String): ForkEnd {
+            held?.await()
+            val came = end ?: ForkEnd.Made(copyId)
+            asked += Fork(copyId, came)
+            return came
         }
     }
 
@@ -485,6 +526,7 @@ class RoadmapFake(
         override val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
         override val kinds = Hue.entries.map(::kind)
         override val kindsInUse = kinds.filter { kind -> roadmap.steps.any { it.hue == kind.hue } }
+        override val isSubtree = roadmap.under != null
         override val takesSteps = roadmap.steps.size < 5_000
         override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
 
@@ -664,37 +706,6 @@ class RoadmapFake(
                 return FakeChosen(steps, isEverything = steps.size == all.size, steps.map { it.hue }.distinct().map(::kind))
             }
         }
-    }
-}
-
-// What others show, each at the address that ends with its id.
-class SharedFake : SharedRoadmaps {
-    val known = mutableStateMapOf<String, SharedRoadmap>()
-
-    // Those that somebody looks at just now.
-    val lookedAt = mutableListOf<String>()
-
-    // The copies that were asked for, and what the next ones come to where they are not made.
-    val asked = mutableListOf<Fork>()
-    var end: ForkEnd? = null
-    var held: CompletableDeferred<Unit>? = null
-
-    override suspend fun addressed(words: String) = words.substringAfter("https://windmill.works/t/", "").ifEmpty { null }
-
-    override fun seen(roadmap: String) = flow {
-        lookedAt += roadmap
-        try {
-            emitAll(snapshotFlow { known[roadmap] ?: SharedRoadmap.Missing })
-        } finally {
-            lookedAt -= roadmap
-        }
-    }
-
-    override suspend fun fork(roadmap: String, copyId: String): ForkEnd {
-        held?.await()
-        val came = end ?: ForkEnd.Made(copyId)
-        asked += Fork(copyId, came)
-        return came
     }
 }
 

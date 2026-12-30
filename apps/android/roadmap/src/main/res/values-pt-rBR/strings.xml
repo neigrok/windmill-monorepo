@@ -727,6 +727,9 @@
     <string name="fork_it_first">Roteiro de outra pessoa? Faça uma cópia primeiro — a cópia é sua.</string>
     <string name="no_roadmap_at_address">Não há nenhum roteiro que você possa ver nesse endereço.</string>
     <string name="sign_in_to_open">Entre para abrir este roteiro.</string>
+    <string name="shared_roadmap_and_progress">Roteiro compartilhado · %1$s</string>
+    <string name="cannot_be_opened">Este roteiro não pode ser aberto</string>
+    <string name="private_or_moved">Ele pode ser privado ou ter mudado de lugar.</string>
     <string name="fork_roadmap">Copiar roteiro</string>
     <string name="sign_in_to_fork">Entrar para copiar</string>
     <string name="forking">Copiando…</string>

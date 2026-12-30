@@ -155,8 +155,9 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    private val sharedRoadmaps = SharedRoadmapsKeeper(phone, calls, vault) { account.person?.account }
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
+    private val storedRoadmap = StoredRoadmap(phone)
+    val sharedRoadmaps = SharedRoadmapsKeeper(phone, storedRoadmap, network, vault, events::tell) { account.person?.account }
+    val roadmap: RoadmapKeeper = RoadmapKeeper(storedRoadmap, sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -248,6 +249,7 @@ open class WindmillApplication(
         val first = when (wish) {
             SharingWish.Share -> SignInOffer.ShareRoadmap
             SharingWish.Fork -> SignInOffer.ForkRoadmap
+            SharingWish.Open -> SignInOffer.OpenRoadmap
         }
         val offer = if (account.person == null) first else SignInOffer.Again
 

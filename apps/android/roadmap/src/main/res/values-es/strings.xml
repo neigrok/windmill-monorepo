@@ -727,6 +727,9 @@
     <string name="fork_it_first">¿La hoja de ruta es de otra persona? Cópiala primero: la copia es tuya.</string>
     <string name="no_roadmap_at_address">En esa dirección no hay ninguna hoja de ruta que puedas leer.</string>
     <string name="sign_in_to_open">Inicia sesión para abrir esta hoja de ruta.</string>
+    <string name="shared_roadmap_and_progress">Hoja de ruta compartida · %1$s</string>
+    <string name="cannot_be_opened">Esta hoja de ruta no se puede abrir</string>
+    <string name="private_or_moved">Puede que sea privada o que se haya movido.</string>
     <string name="fork_roadmap">Copiar hoja de ruta</string>
     <string name="sign_in_to_fork">Inicia sesión para copiar</string>
     <string name="forking">Copiando…</string>

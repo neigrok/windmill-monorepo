@@ -583,6 +583,9 @@
     <string name="fork_it_first">Roadmap milik orang lain? Salin dulu — salinannya milikmu.</string>
     <string name="no_roadmap_at_address">Tidak ada roadmap yang bisa kamu baca di alamat itu.</string>
     <string name="sign_in_to_open">Masuk untuk membuka roadmap ini.</string>
+    <string name="shared_roadmap_and_progress">Roadmap yang dibagikan · %1$s</string>
+    <string name="cannot_be_opened">Roadmap ini tidak bisa dibuka</string>
+    <string name="private_or_moved">Mungkin privat, atau mungkin sudah dipindahkan.</string>
     <string name="fork_roadmap">Salin roadmap</string>
     <string name="sign_in_to_fork">Masuk untuk menyalin</string>
     <string name="forking">Menyalin…</string>

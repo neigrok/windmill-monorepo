@@ -4,16 +4,17 @@ import android.app.Activity
 import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
+import android.os.PatternMatcher.PATTERN_LITERAL
+import android.os.PatternMatcher.PATTERN_PREFIX
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -111,11 +112,25 @@ class WindmillApplicationTest {
         Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
 
     @Test
-    fun `of the site's addresses the app opens Apple's way back alone`() {
-        fun opens(address: String) = app.packageManager.queryIntentActivities(link(address).addCategory(Intent.CATEGORY_DEFAULT), 0).size
+    fun `of the site's addresses the app opens Apple's way back and a shared roadmap's, by https alone`() {
+        fun openers(address: String) =
+            app.packageManager.queryIntentActivities(link(address).addCategory(Intent.CATEGORY_DEFAULT), PackageManager.GET_RESOLVED_FILTER)
 
-        val addresses = listOf("https://windmill.works/signin/apple?code=a", "https://windmill.works/", "https://windmill.works/signin/apple/other")
-        assertEquals(listOf(1, 0, 0), addresses.map(::opens))
+        val named = openers("https://windmill.works/signin/apple?code=a").single()
+        val filter = named.filter
+        val paths = (0..<filter.countDataPaths()).map(filter::getDataPath).map { it.path to it.type }
+        assertEquals(MainActivity::class.java.name, named.activityInfo.name)
+        assertEquals(listOf("https"), (0..<filter.countDataSchemes()).map(filter::getDataScheme))
+        assertEquals(listOf("windmill.works"), (0..<filter.countDataAuthorities()).map { filter.getDataAuthority(it).host })
+        assertEquals(listOf("/signin/apple" to PATTERN_LITERAL, "/t/t_" to PATTERN_PREFIX), paths)
+
+        val roadmap = "windmill.works/t/t_0123456789abcdef"
+        val others = listOf(
+            "https://windmill.works/", "https://windmill.works/signin/apple/other", "https://windmill.works/t/big",
+            "https://windmill.works/app/roadmap#/app/t_0123456789abcdef", "https://windmill.works/#/gym/shared/big",
+            "http://$roadmap", "https://www.$roadmap", "https://example.com/t/t_0123456789abcdef",
+        )
+        assertEquals(listOf("https://$roadmap"), (others + "https://$roadmap").filter { openers(it).isNotEmpty() })
     }
 
     // Apple's page over the activity, and what Android calls it by.
@@ -335,13 +350,6 @@ class WindmillApplicationTest {
         phone.close()
     }
 
-    private fun ComposeUiTest.tap(words: String) {
-        val button = hasText(words) and hasClickAction()
-        waitUntilSo { onAllNodes(button).fetchSemanticsNodes().isNotEmpty() }
-        onNode(button).performClick()
-        waitForIdle()
-    }
-
     @Test
     fun `a question asks Android for a job, which holds on through a stop of its own and ends with the turn`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
@@ -392,14 +400,6 @@ class WindmillApplicationTest {
         phone.close()
     }
 
-    private fun ComposeUiTest.shows(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty()
-
-    private fun ComposeUiTest.type(words: String) {
-        waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
-        onNode(hasSetTextAction()).performTextReplacement(words)
-        waitForIdle()
-    }
-
     private fun withStores(test: ComposeUiTest.(Network) -> Unit) = runEmptyComposeUiTest {
         ServicesOnLoopback(emptyList()).use { services ->
             val stores = PlainNetwork(services.origin, lostAnswers = 0)
@@ -421,9 +421,7 @@ class WindmillApplicationTest {
         waitUntilSo { shows("0 of 1 done") }
 
         // The first step has the roadmap's name too, and stands under the title.
-        val named = onAllNodes(hasText("Big plan") and hasClickAction())
-        val title = named.fetchSemanticsNodes().withIndex().minBy { (_, node) -> node.boundsInRoot.top }
-        named[title.index].performClick()
+        tapTopmost("Big plan")
         tap("Share")
         waitUntilSo { shows("Sign in to share a roadmap.") }
     }
