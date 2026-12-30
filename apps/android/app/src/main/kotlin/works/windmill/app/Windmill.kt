@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -46,6 +47,7 @@ fun Windmill(
     signIn: SignInKeeper? = null,
     aiAnswers: AiAnswersKeeper? = null,
     signInMethods: SignInMethodsKeeper? = null,
+    deletion: DeletionKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -56,18 +58,24 @@ fun Windmill(
         remembered.entered(room)
     }
 
-    // Whoever left finds the way in, as on a phone that nobody has signed in to.
+    // Nobody stands in an account that is deleted, though the phone could not let go of it yet. Its person reads that first.
     val account = signIn?.account
+    val isDeleted = account?.closedUntil != null
+    LaunchedEffect(isDeleted) { if (isDeleted) pages.replaceAll(Page.AccountDeleted) }
+
+    // Whoever left finds the way in, as on a phone that nobody has signed in to.
     LaunchedEffect(account?.hasLeft) {
         if (account?.hasLeft != true) return@LaunchedEffect
 
         remembered.left()
         onLeft()
-        pages.replaceAll(Page.WhereToStart)
+        if (!isDeleted) pages.replaceAll(Page.WhereToStart)
         account.followLeaving()
     }
 
-    LaunchedEffect(way) { way?.let { enter(it.room) } }
+    LaunchedEffect(way) { if (!isDeleted) way?.let { enter(it.room) } }
+
+    LaunchedEffect(pages.all.last()) { deletion?.standOn(pages.all.last()) }
 
     WindmillTheme(Palette.Shell, appearance.dark) {
         PageStack(pages.all, onBack = pages::back) { page ->
@@ -103,7 +111,11 @@ fun Windmill(
                                 )
                             }
                         Page.AboutWindmill -> AboutWindmill(onBack = pages::back)
-                        Page.Account -> signIn?.let { KeptAccount(it, pages, signInMethods) }
+                        Page.Account -> signIn?.let { kept ->
+                            KeptAccount(kept, pages, signInMethods, onDelete = deletion?.let { { pages.open(Page.DeleteAccount) } })
+                        }
+                        Page.DeleteAccount -> if (signIn != null && deletion != null) KeptDeletion(signIn, deletion, pages)
+                        Page.AccountDeleted -> account?.let { KeptAccountDeleted(it, pages) }
                         Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
                         Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
                         is Page.EmailCode -> signIn?.let { KeptCodePage(page.address, it, pages) }
@@ -115,7 +127,7 @@ fun Windmill(
         signIn?.let {
             KeptSignIn(it, pages)
             FollowArrival(it, pages, ::enter)
-            val isAnotherAsked = it.asks || signInMethods?.asks == true
+            val isAnotherAsked = it.asks || signInMethods?.asks == true || deletion?.asks == true
             Box(Modifier.fillMaxSize().underButtons()) { KeptUpdate(it.update, it.account.person != null, isAnotherAsked) }
         }
     }
@@ -138,6 +150,8 @@ private val Page.palette: Palette
         Page.AboutWindmill,
         Page.Account,
         Page.AiServices,
+        Page.DeleteAccount,
+        Page.AccountDeleted,
         Page.EmailAddress,
         is Page.EmailCode,
         -> Palette.Shell

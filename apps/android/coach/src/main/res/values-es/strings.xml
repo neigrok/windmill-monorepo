@@ -29,7 +29,6 @@
     <string name="conversation_not_deleted">No se pudo eliminar esta conversación. Vuelve a intentarlo.</string>
     <string name="conversations_listed_on_device">Lo que le preguntes a Coach en este dispositivo aparecerá aquí.</string>
     <string name="conversations_listed_on_phone">Lo que le preguntes a Coach en este teléfono aparecerá aquí.</string>
-    <string name="copied">Copiado</string>
     <string name="copy_answer">Copiar respuesta</string>
     <string name="copy_question">Copiar pregunta</string>
     <string name="delete_conversation">Eliminar conversación</string>

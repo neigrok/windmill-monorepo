@@ -14,7 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.robolectric.util.ReflectionHelpers
+import works.windmill.pictures.onAndroid
 
 @RunWith(RobolectricTestRunner::class)
 @Config(application = Application::class)
@@ -26,16 +26,9 @@ class WorkBehindTest {
 
     private fun behind(scope: TestScope, work: suspend () -> Unit = { }) = WorkBehind(phone, scope.backgroundScope, work)
 
-    // The machines keep one Android for tests, so it is told to give another number for itself.
     @Test
     fun `Android 11 knows no expedited job and is asked for a common one`() = runTest {
-        val version = Build.VERSION.SDK_INT
-        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", Build.VERSION_CODES.R)
-        try {
-            behind(this).ask()
-        } finally {
-            ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", version)
-        }
+        onAndroid(Build.VERSION_CODES.R) { behind(this).ask() }
 
         val asked = checkNotNull(asked())
         assertEquals(listOf(JobInfo.NETWORK_TYPE_ANY, false), listOf(asked.networkType, asked.isExpedited))

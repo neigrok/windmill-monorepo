@@ -32,6 +32,7 @@ import works.windmill.core.AccountWaiting
 import works.windmill.core.ApiFailure
 import works.windmill.core.AppEvent
 import works.windmill.core.ClientOperation
+import works.windmill.core.DeletionStep
 import works.windmill.core.Device
 import works.windmill.core.FirstHello
 import works.windmill.core.HelloAnswer
@@ -125,11 +126,18 @@ class AccountKeeper(
     var couldNotLeave by mutableStateOf(false)
         private set
 
-    // Until when the account that was deleted here can be brought back, in milliseconds since 1970. None once somebody signs in, or where the stores do not say.
+    // Its person deletes the account, and nothing has come of it yet.
+    var isDeleting by mutableStateOf(false)
+        private set
+
+    // Until when the account that was deleted here can be brought back, in milliseconds since 1970, also where the phone could not let go of it yet. None once somebody signs in, or where the stores do not say.
     var closedUntil by mutableStateOf<Long?>(null)
         private set
 
-    // Somebody was signed in, and nobody is now. It stands until the pages have followed.
+    // Something of the account that was deleted is on this phone yet. A store may hold it though nobody is signed in any more.
+    val isStillHere: Boolean get() = closedUntil != null && progress != AccountProgress.Rests
+
+    // Somebody was signed in, and nobody is now, or was deleted here before this process and nobody has read it. It stands until the pages have followed.
     var hasLeft by mutableStateOf(false)
         private set
 
@@ -207,6 +215,13 @@ class AccountKeeper(
     // Its person deletes the account. What follows goes on though nobody looks, and nothing here is touched before the server said that the account is closed.
     fun delete(account: String) {
         carry { device, kept -> device.beginClosing(account, kept) }
+        isDeleting = true
+    }
+
+    // Its person has read until when a sign-in brings it back.
+    fun forgetClosedUntil() {
+        closedUntil = null
+        scope.launch { phone.tell(lane.ask(Device::forgetClosedUntil)) }
     }
 
     // Whatever is shut is tried first, and may be broken for good. A sign-in that a shut store held up is one that no store heard of, so whoever is on their way in begins again.
@@ -244,7 +259,6 @@ class AccountKeeper(
 
         val isUnread = !isSettled.value && !isJoining
         val isUnanswered = (rest as? AccountProgress.NotClosed)?.isUnanswered == true
-        val isStillHere = closedUntil != null && rest != AccountProgress.Rests
         if (isUnread || isUnanswered || isStillHere) goOnAsBefore()
     }
 
@@ -264,6 +278,7 @@ class AccountKeeper(
     private fun carry(isKnown: CompletableDeferred<Unit>? = null, said: (Device, List<String>) -> AccountTurn): Job {
         val carried = carrying
         progress = null
+        isDeleting = false
         isSettled.value = false
 
         return scope.launch {
@@ -272,6 +287,7 @@ class AccountKeeper(
                     carried?.cancelAndJoin()
                     say(said)
                 }
+                if (isKnown != null) closedUntil = closedUntil()
                 isKnown?.complete(Unit)
 
                 val waiting = Patience()
@@ -283,10 +299,10 @@ class AccountKeeper(
                 val found = whose()
 
                 // Nothing is waited for between these, so no page sees that nobody is here before it is told that somebody left.
-                val before = whose
+                val wasHere = whose is Whose.Persons || isKnown != null && until != null
                 whose = found
                 closedUntil = until
-                if (before is Whose.Persons && found == Whose.Phones) hasLeft = true
+                if (wasHere && found == Whose.Phones) hasLeft = true
 
                 val sessions = vault.sessions()
                 if (whose != null) isJoining = whose == Whose.Phones && sessions.orEmpty().isNotEmpty()
@@ -294,6 +310,7 @@ class AccountKeeper(
                 progress = reached
                 lastRest = reached
                 told(reached)
+                isDeleting = false
 
                 val isAsked = reached is AccountProgress.AsksToLeave
                 if (!isAsked) leaving?.isOver?.complete(Unit)
@@ -304,6 +321,7 @@ class AccountKeeper(
         }.also { carrying = it }
     }
 
+    // Whoever is here already goes by the name they had, where their session is gone or cannot be read just now.
     private suspend fun whose(): Whose? {
         val (account, isPaused) = when (val found = signedIn()) {
             null -> return null
@@ -312,8 +330,11 @@ class AccountKeeper(
             is SignedIn.Paused -> found.account to true
         }
         val session = vault.sessions()?.find { it.account == account }
+        val known = (whose as? Whose.Persons)?.person?.takeIf { it.account == account }
+        val name = session?.name ?: known?.name
+        val email = session?.email ?: known?.email
 
-        return Whose.Persons(Person(account, session?.name.orEmpty(), session?.email.orEmpty(), isPaused))
+        return Whose.Persons(Person(account, name.orEmpty(), email.orEmpty(), isPaused))
     }
 
     private suspend fun closedUntil(): Long? {
@@ -342,9 +363,11 @@ class AccountKeeper(
                 couldNotLeave = true
                 tell(AppEvent.AuthSignOutRefused)
             }
+            tellDeletionFailed()
             if (isSigningIn) tell(AppEvent.ClientError(ClientOperation.SIGN_IN))
             isSigningIn = false
         }
+        is AccountProgress.NotClosed -> tellDeletionFailed()
         is AccountProgress.Waits, is AccountProgress.Taken -> {
             if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
             isSigningIn = false
@@ -356,8 +379,12 @@ class AccountKeeper(
         is AccountProgress.Sends,
         is AccountProgress.Clears,
         is AccountProgress.Calls,
-        is AccountProgress.NotClosed,
         -> Unit
+    }
+
+    // Once for each time that its person asked for it, and not for what the phone asks by itself afterwards.
+    private fun tellDeletionFailed() {
+        if (isDeleting) tell(AppEvent.AccountDelete(DeletionStep.FAILED))
     }
 
     private suspend fun restored(): RestoreOutcome = when (signedIn()) {

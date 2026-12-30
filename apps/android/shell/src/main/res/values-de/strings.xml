@@ -4,6 +4,7 @@
     <string name="a_page_a_night_words">Beende den Tag mit einer Zeile oder einer Seite, in deinen eigenen Worten.</string>
     <string name="about_windmill">Über Windmill</string>
     <string name="account">Konto</string>
+    <string name="account_deleted">Dein Konto ist gelöscht</string>
     <string name="account_unread">Das Konto ließ sich nicht lesen. Deine Arbeit bleibt auf diesem Smartphone. Versuch es noch einmal.</string>
     <string name="add_to_your_account">Zu deinem Konto hinzufügen?</string>
     <string name="add_work">Hinzufügen</string>
@@ -35,6 +36,7 @@
     <string name="apple_now_opens">Apple öffnet jetzt %1$s.</string>
     <string name="apple_opens_this_account">Apple öffnet dasselbe Konto.</string>
     <string name="apple_ran_out">Die Anmeldung mit Apple gilt 15 Minuten, und diese ist abgelaufen. Nichts wurde erstellt.</string>
+    <string name="back_until">Melde dich vor dem %1$s an, um es zurückzuholen.</string>
     <string name="backed_up">Gesichert</string>
     <string name="bringing_it_back">Wird zurückgeholt</string>
     <string name="broken_pages">Deine Tagebuchseiten lassen sich nicht öffnen</string>
@@ -43,6 +45,7 @@
     <string name="broken_settings_words">Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit neuen Einstellungen anfangen. Deine Arbeit steckt nicht darin.</string>
     <string name="broken_store_words">Die Datei ist beschädigt. Du kannst sie beiseitelegen und mit einer leeren anfangen. Was in deinem Konto ist, kommt zurück, sobald du angemeldet bist. Gelöscht wird nichts, aber was nie gesendet wurde, bleibt in der alten Datei, und diese App kann es jetzt nicht zeigen.</string>
     <string name="broken_training">Deine Trainingsdaten lassen sich nicht öffnen</string>
+    <string name="cancel_deleting">Abbrechen</string>
     <string name="cancel_discarding">Abbrechen</string>
     <string name="cancel_removing">Abbrechen</string>
     <string name="cancel_sign_in">Anmeldung abbrechen</string>
@@ -62,6 +65,18 @@
     <string name="dark">Dunkel</string>
     <string name="dawn">Ein Athlet hebt im Morgengrauen eine Langhantel vom Boden.</string>
     <string name="deep_night">Jemand sitzt am Tisch und schreibt bei Kerzenlicht unter dem Mond.</string>
+    <string name="delete_account">Konto löschen</string>
+    <string name="delete_account_now">Dein Konto jetzt löschen?</string>
+    <string name="delete_account_question">Dein Konto löschen?</string>
+    <string name="deleted_still_here">Die Daten sind noch auf diesem Smartphone.</string>
+    <string name="deletes_everywhere">Das löscht dein Konto und seine Kopie in der Cloud und meldet jedes Gerät und verbundene Tool sofort ab.</string>
+    <string name="deleting">Wird gelöscht…</string>
+    <string name="deletion_can_be_undone">30 Tage lang holt eine Anmeldung alles zurück, dann nie mehr. Exportiere vorher eine Kopie auf windmill.works.</string>
+    <string name="deletion_no_answer">Dein Konto ließ sich nicht löschen. Prüfe deine Verbindung und versuch es noch einmal.</string>
+    <string name="deletion_not_begun">Dein Konto ließ sich nicht löschen. Versuch es noch einmal.</string>
+    <string name="deletion_not_now">Dein Konto lässt sich gerade nicht löschen. Versuch es gleich noch einmal.</string>
+    <string name="deletion_takes">Du wirst überall abgemeldet, und alles von dir verschwindet von diesem Smartphone.</string>
+    <string name="deletion_unconfirmed">Es ist nicht klar, ob dein Konto gelöscht wurde. Melde dich erneut an, um das zu prüfen. Falls ja, holst du es damit zurück.</string>
     <string name="discard_all_question">Alles verwerfen?</string>
     <string name="discard_question">%1$s verwerfen?</string>
     <string name="discard_work">Verwerfen</string>
@@ -176,6 +191,7 @@
     <string name="roadmap">Roadmap</string>
     <string name="same_account_required">Melde dich beim selben Konto an, um die Sicherung fortzusetzen. Deine Seiten bleiben bei diesem Konto.</string>
     <string name="send_code">Code senden</string>
+    <string name="set_aside_at_deletion">Auf diesem Smartphone liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.</string>
     <string name="set_broken_aside">Beiseitelegen</string>
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_again">Erneut anmelden</string>
@@ -184,10 +200,12 @@
     <string name="sign_in_needs_connection_work">Zur Anmeldung braucht es eine Verbindung. Deine Arbeit bleibt auf diesem Smartphone.</string>
     <string name="sign_in_not_now">Die Anmeldung lässt sich gerade nicht abschließen. Dein Text ist noch auf diesem Smartphone.</string>
     <string name="sign_in_to_add">Melde dich erneut an, um es hinzuzufügen.</string>
+    <string name="sign_in_to_delete">Melde dich erneut an, um dein Konto zu löschen.</string>
     <string name="sign_in_to_remove">Melde dich erneut an, um es zu entfernen.</string>
     <string name="sign_in_with_email">Mit E-Mail anmelden</string>
     <string name="sign_out">Abmelden</string>
     <string name="sign_out_question">Abmelden?</string>
+    <string name="signed_in_as">Angemeldet als %1$s</string>
     <string name="signed_in_with_email">MIT E-MAIL ANGEMELDET</string>
     <string name="signing_in">Wird angemeldet…</string>
     <string name="six_digit_code">6-stelliger Code</string>
@@ -202,6 +220,11 @@
     <string name="turn_on_coach">Coach einschalten?</string>
     <string name="turn_on_echoes">Echos einschalten?</string>
     <string name="turn_on_talk">Talk einschalten?</string>
+    <string name="type_email_to_confirm">Gib zur Bestätigung deine E-Mail-Adresse ein</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s Änderung auf diesem Smartphone wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.</item>
+        <item quantity="other">%1$s Änderungen auf diesem Smartphone wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s Änderung wurde von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
         <item quantity="other">%1$s Änderungen wurden von deinem Konto noch nicht bestätigt. Behalte sie auf diesem Smartphone, bis du dich wieder anmeldest, oder verwirf sie von diesem Smartphone.</item>
@@ -209,6 +232,7 @@
     <string name="update_finishes_sign_in">Deine Anmeldung wird abgeschlossen, sobald Windmill aktualisiert ist.</string>
     <string name="update_not_opened">Das Update ließ sich nicht öffnen. Versuch es noch einmal.</string>
     <string name="update_required">Update erforderlich</string>
+    <string name="update_to_delete">Aktualisiere Windmill, um dein Konto zu löschen.</string>
     <string name="update_to_sign_in">Aktualisiere Windmill, um dich anzumelden. Deine Arbeit ist auf diesem Smartphone gespeichert.</string>
     <string name="update_to_sync">Aktualisiere Windmill, um weiter zu synchronisieren. Deine Arbeit ist auf diesem Smartphone gespeichert.</string>
     <string name="use_my_account">Mein Konto verwenden</string>

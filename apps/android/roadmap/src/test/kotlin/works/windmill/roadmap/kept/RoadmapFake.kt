@@ -203,8 +203,18 @@ class RoadmapFake(
         change(roadmap) { all -> all.map { if (it.id in steps) it.copy(hue = hue) else it } }
     }
 
-    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> {
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): Ended<Unit> {
         if (words.isEmpty) drafts -= step else drafts[step] = words
+        return Ended.Made(Unit)
+    }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep): Ended<Unit> {
+        val words = listOf(step.title, step.description).filter(String::isNotBlank)
+        if (words.isEmpty()) return Ended.Made(Unit)
+
+        val change = AsideChange("draft of ${step.id}", words.first(), AsideDeed.NewStep, words.joinToString("\n\n"))
+        setAside(moment.kept.setAside + AsideGroup(roadmap.title, AsideReason.RoadmapDeleted, listOf(change)))
+        readList()
         return Ended.Made(Unit)
     }
 

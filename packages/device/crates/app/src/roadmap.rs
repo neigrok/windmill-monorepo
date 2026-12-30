@@ -17,6 +17,7 @@ use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::discard_set_aside::DiscardSetAside;
 use device_roadmap::acts::file_roadmap::FileRoadmap;
 use device_roadmap::acts::import_steps::ImportSteps;
+use device_roadmap::acts::keep_draft::KeepDraft;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
 use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
@@ -128,6 +129,12 @@ impl TypedStep {
             .with_followers(step.opens().to_vec())
             .opening(step.roadmap())
             .with_id(step.id().clone()))
+    }
+
+    pub(crate) fn keeping(self, tree: TreeId) -> KeepDraft {
+        let draft = self.step.draft(&self.name, &self.description);
+
+        KeepDraft::new(tree, self.step.id().clone(), draft)
     }
 }
 

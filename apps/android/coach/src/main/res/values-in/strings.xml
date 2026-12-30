@@ -29,7 +29,6 @@
     <string name="conversation_not_deleted">Percakapan ini tidak bisa dihapus. Coba lagi.</string>
     <string name="conversations_listed_on_device">Yang kamu tanyakan ke Coach di perangkat ini akan tercantum di sini.</string>
     <string name="conversations_listed_on_phone">Yang kamu tanyakan ke Coach di ponsel ini akan tercantum di sini.</string>
-    <string name="copied">Disalin</string>
     <string name="copy_answer">Salin jawaban</string>
     <string name="copy_question">Salin pertanyaan</string>
     <string name="delete_conversation">Hapus percakapan</string>

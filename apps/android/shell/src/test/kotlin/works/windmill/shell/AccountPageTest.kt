@@ -22,23 +22,26 @@ import works.windmill.design.theme.WindmillTheme
 @OptIn(ExperimentalTestApi::class)
 class AccountPageTest {
     @Test
-    fun `a second tap signs nobody out while the first is under way`() = runComposeUiTest {
+    fun `nothing else is begun while a sign-out is under way`() = runComposeUiTest {
         var leaving by mutableStateOf(Leaving.Not)
         var taps = 0
+        var deletions = 0
         setContent {
-            WindmillTheme(Palette.Shell) { AccountPage(SignInWays("john@example.com"), leaving, onSignOut = { taps += 1 }, onBack = {}) }
+            WindmillTheme(Palette.Shell) { AccountPage(SignInWays("john@example.com"), leaving, onSignOut = { taps += 1 }, onDelete = { deletions += 1 }, onBack = {}) }
         }
 
         onNodeWithText("Sign out").performClick()
         leaving = Leaving.UnderWay
         waitForIdle()
         onNodeWithText("Sign out").performClick()
-        assertEquals(1, taps)
+        onNodeWithText("Delete account").performClick()
+        assertEquals(1 to 0, taps to deletions)
 
         leaving = Leaving.Refused
         waitForIdle()
         onNodeWithText("Sign out").performClick()
-        assertEquals(2, taps)
+        onNodeWithText("Delete account").performClick()
+        assertEquals(2 to 1, taps to deletions)
     }
 
     @Test
@@ -56,7 +59,7 @@ class AccountPageTest {
                 onRemove = asked::add,
                 onAddGoogle = { added += 1 }.takeIf { google == null },
             )
-            WindmillTheme(Palette.Shell) { AccountPage(ways, Leaving.Not, onSignOut = {}, onBack = {}) }
+            WindmillTheme(Palette.Shell) { AccountPage(ways, Leaving.Not, onSignOut = {}, onDelete = null, onBack = {}) }
         }
 
         onNodeWithText("john@example.org", substring = true).performClick()

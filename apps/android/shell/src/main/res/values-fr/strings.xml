@@ -4,6 +4,7 @@
     <string name="a_page_a_night_words">Termine la journée par une ligne ou une page, avec tes propres mots.</string>
     <string name="about_windmill">À propos de Windmill</string>
     <string name="account">Compte</string>
+    <string name="account_deleted">Ton compte est supprimé</string>
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur ce téléphone. Réessaie.</string>
     <string name="add_to_your_account">Ajouter à ton compte ?</string>
     <string name="add_work">Ajouter</string>
@@ -35,6 +36,7 @@
     <string name="apple_now_opens">Apple ouvre désormais %1$s.</string>
     <string name="apple_opens_this_account">Apple ouvrira ce même compte.</string>
     <string name="apple_ran_out">La connexion avec Apple est valable 15 minutes, et celle-ci a expiré. Rien n’a été créé.</string>
+    <string name="back_until">Connecte-toi avant le %1$s pour le récupérer.</string>
     <string name="backed_up">Sauvegardé</string>
     <string name="bringing_it_back">Récupération</string>
     <string name="broken_pages">Impossible d’ouvrir les pages de ton journal</string>
@@ -43,6 +45,7 @@
     <string name="broken_settings_words">Le fichier est abîmé. Tu peux le mettre de côté et repartir avec de nouveaux réglages. Ton travail n’est pas dedans.</string>
     <string name="broken_store_words">Le fichier est abîmé. Tu peux le mettre de côté et repartir avec un fichier vide. Ce qui est dans ton compte revient dès que tu es connecté. Rien n’est supprimé, mais ce qui n’a jamais été envoyé reste dans l’ancien fichier, et cette app ne peut pas l’afficher pour le moment.</string>
     <string name="broken_training">Impossible d’ouvrir tes données d’entraînement</string>
+    <string name="cancel_deleting">Annuler</string>
     <string name="cancel_discarding">Annuler</string>
     <string name="cancel_removing">Annuler</string>
     <string name="cancel_sign_in">Annuler la connexion</string>
@@ -62,6 +65,18 @@
     <string name="dark">Sombre</string>
     <string name="dawn">Un athlète soulève une barre du sol à l’aube.</string>
     <string name="deep_night">Quelqu’un écrit à une table, à la lueur d’une bougie, sous la lune.</string>
+    <string name="delete_account">Supprimer le compte</string>
+    <string name="delete_account_now">Supprimer ton compte maintenant ?</string>
+    <string name="delete_account_question">Supprimer ton compte ?</string>
+    <string name="deleted_still_here">Ses données sont encore sur ce téléphone.</string>
+    <string name="deletes_everywhere">Cela supprime ton compte et sa copie dans le cloud, et déconnecte aussitôt chaque appareil et outil connecté.</string>
+    <string name="deleting">Suppression…</string>
+    <string name="deletion_can_be_undone">Tout revient si tu te reconnectes sous 30 jours, puis c’est définitif. Exporte d’abord une copie sur windmill.works.</string>
+    <string name="deletion_no_answer">Impossible de supprimer ton compte. Vérifie ta connexion et réessaie.</string>
+    <string name="deletion_not_begun">Impossible de supprimer ton compte. Réessaie.</string>
+    <string name="deletion_not_now">Impossible de supprimer ton compte pour l’instant. Réessaie dans un instant.</string>
+    <string name="deletion_takes">Tes sessions se ferment partout, et tout ce qui est à toi quitte ce téléphone.</string>
+    <string name="deletion_unconfirmed">On ne sait pas si ton compte a été supprimé. Reconnecte-toi pour vérifier. Si c’est le cas, cela le fait revenir.</string>
     <string name="discard_all_question">Tout abandonner ?</string>
     <string name="discard_question">Abandonner %1$s ?</string>
     <string name="discard_work">Abandonner</string>
@@ -187,6 +202,7 @@
     <string name="roadmap">Parcours</string>
     <string name="same_account_required">Connecte-toi au même compte pour reprendre la sauvegarde. Tes pages restent avec ce compte.</string>
     <string name="send_code">Envoyer le code</string>
+    <string name="set_aside_at_deletion">Il reste aussi sur ce téléphone un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.</string>
     <string name="set_broken_aside">Mettre de côté</string>
     <string name="sign_in">Se connecter</string>
     <string name="sign_in_again">Se reconnecter</string>
@@ -195,10 +211,12 @@
     <string name="sign_in_needs_connection_work">La connexion au compte nécessite Internet. Ton travail reste sur ce téléphone.</string>
     <string name="sign_in_not_now">Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur ce téléphone.</string>
     <string name="sign_in_to_add">Reconnecte-toi pour l’ajouter.</string>
+    <string name="sign_in_to_delete">Reconnecte-toi pour supprimer ton compte.</string>
     <string name="sign_in_to_remove">Reconnecte-toi pour le retirer.</string>
     <string name="sign_in_with_email">Se connecter par e-mail</string>
     <string name="sign_out">Se déconnecter</string>
     <string name="sign_out_question">Se déconnecter ?</string>
+    <string name="signed_in_as">Compte : %1$s</string>
     <string name="signed_in_with_email">CONNEXION PAR E-MAIL</string>
     <string name="signing_in">Connexion…</string>
     <string name="six_digit_code">Code à 6 chiffres</string>
@@ -213,6 +231,12 @@
     <string name="turn_on_coach">Activer Coach ?</string>
     <string name="turn_on_echoes">Activer les échos ?</string>
     <string name="turn_on_talk">Activer Talk ?</string>
+    <string name="type_email_to_confirm">Saisis ton e-mail pour confirmer</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s modification sur ce téléphone n’a pas été confirmée par ton compte. Elle est supprimée aussi.</item>
+        <item quantity="many">%1$s de modifications sur ce téléphone n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.</item>
+        <item quantity="other">%1$s modifications sur ce téléphone n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s modification n’a pas encore été confirmée par ton compte. Garde-la sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-la de ce téléphone.</item>
         <item quantity="many">%1$s de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur ce téléphone jusqu’à ta prochaine connexion, ou supprime-les de ce téléphone.</item>
@@ -221,6 +245,7 @@
     <string name="update_finishes_sign_in">Ta connexion se terminera une fois Windmill mis à jour.</string>
     <string name="update_not_opened">Impossible d’ouvrir la mise à jour. Réessaie.</string>
     <string name="update_required">Mise à jour nécessaire</string>
+    <string name="update_to_delete">Mets à jour Windmill pour supprimer ton compte.</string>
     <string name="update_to_sign_in">Mets à jour Windmill pour te connecter. Ton travail est enregistré sur ce téléphone.</string>
     <string name="update_to_sync">Mets à jour Windmill pour continuer à synchroniser. Ton travail est enregistré sur ce téléphone.</string>
     <string name="use_my_account">Utiliser mon compte</string>

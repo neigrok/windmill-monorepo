@@ -82,6 +82,7 @@ import works.windmill.design.bars.fade
 import works.windmill.design.over.SheetHeight
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.over.halfSheet
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
@@ -283,6 +284,7 @@ fun JournalPage(
                 earlier,
                 refusedDays,
                 onWrite = { if (!isWaiting) field.write(window) },
+                onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
                 walk,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
@@ -368,6 +370,7 @@ private fun Pages(
     earlier: EarlierPages,
     refusedDays: Set<LocalDate>,
     onWrite: () -> Unit,
+    onCopy: (words: String) -> Unit,
     onDelete: (LocalDate) -> Unit,
     walk: Walk,
     room: PaddingValues,
@@ -410,6 +413,7 @@ private fun Pages(
                     EarlierPage(
                         page,
                         isBackedUp = page.day !in refusedDays,
+                        onCopy,
                         comesHere = page.day == walk.arrivedAt,
                         lit = walk.lit?.takeIf { it.day == page.day && it.place.last < page.words.length }?.place,
                         onDim = walk::dim,

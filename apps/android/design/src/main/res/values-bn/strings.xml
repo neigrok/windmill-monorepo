@@ -5,6 +5,7 @@
     <string name="cannot_undo_this">এটি আর ফেরানো যাবে না।</string>
     <string name="clear">মুছুন</string>
     <string name="close">বন্ধ করুন</string>
+    <string name="copied">কপি হয়েছে</string>
     <string name="dismiss">সরিয়ে দিন</string>
     <string name="keep_it">রাখুন</string>
     <string name="only_here">শুধু এই ফোনে</string>

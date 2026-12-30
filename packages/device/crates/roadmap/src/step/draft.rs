@@ -112,6 +112,8 @@ impl DraftLine {
 // The parts of a step's page a person has typed in and not saved. One they left alone is none, and shows what stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepDraft {
+    // Of a step that was still to be made.
+    is_new: bool,
     name: Option<Typed>,
     description: Option<Typed>,
     note: Option<Typed>,
@@ -121,6 +123,10 @@ pub struct StepDraft {
 }
 
 impl StepDraft {
+    pub fn with_new(self, is_new: bool) -> StepDraft {
+        StepDraft { is_new, ..self }
+    }
+
     pub fn with_name(self, name: Option<Typed>) -> StepDraft {
         StepDraft { name, ..self }
     }
@@ -144,6 +150,10 @@ impl StepDraft {
         StepDraft { waiting, ..self }
     }
 
+    pub fn is_new(&self) -> bool {
+        self.is_new
+    }
+
     pub fn name(&self) -> Option<&Typed> {
         self.name.as_ref()
     }
@@ -165,7 +175,7 @@ impl StepDraft {
     }
 
     pub fn is_empty(&self) -> bool {
-        *self == StepDraft::default()
+        self.texts() == 0
     }
 
     // What was typed that stands nowhere else, in the order the page has it.
@@ -220,6 +230,7 @@ impl StepDraft {
         }
 
         StepDraft {
+            is_new: self.is_new,
             name,
             description,
             note,
@@ -233,6 +244,7 @@ impl StepDraft {
         let waiting = row.get("waiting").and_then(Json::as_array).unwrap_or_default();
 
         StepDraft {
+            is_new: row.get("isNew").and_then(Json::as_bool).unwrap_or_default(),
             name: typed("name"),
             description: typed("description"),
             note: typed("note"),
@@ -252,6 +264,11 @@ impl StepDraft {
             row.json(member, typed.row().object())
         });
 
+        let row = if self.is_new {
+            row.bool("isNew", true)
+        } else {
+            row
+        };
         let row = match &self.line {
             Some(line) => row.json("line", line.row()),
             None => row,
@@ -398,6 +415,7 @@ mod tests {
         let mut drafts = StepDrafts::default();
         for (place, target) in targets.into_iter().enumerate() {
             let draft = StepDraft::default()
+                .with_new(place == 0)
                 .with_name(Some(typed("Big task")))
                 .with_description(Some(typed("New \"words\"\n")))
                 .with_note(Some(typed("")))

@@ -51,7 +51,7 @@ class StepKeeperTest {
         // An emoji whose second half was deleted, as a keyboard may leave it.
         val note = StepWords(note = Typed("Buy **rope** \uD83D", ""))
         val description = StepWords(description = Typed("Read the big book", ""))
-        assertEquals(done, before.keep(id, step, note.with(description)))
+        assertEquals(done, before.keep(before.open(id), step, note.with(description)))
         assertEquals(listOf("", ""), before.page(id, step).run { listOf(this.description, beside.note) })
 
         val keeper = keeper(shelf(backedUp, leftOut))

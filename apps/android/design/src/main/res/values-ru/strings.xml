@@ -5,6 +5,7 @@
     <string name="cannot_undo_this">Это нельзя отменить.</string>
     <string name="clear">Очистить</string>
     <string name="close">Закрыть</string>
+    <string name="copied">Скопировано</string>
     <string name="dismiss">Скрыть</string>
     <string name="keep_it">Оставить</string>
     <string name="only_here">Только на этом телефоне</string>
