@@ -1,4 +1,3 @@
-use device_coach::changes::Changes;
 use std::convert::Infallible;
 
 use device_account::phone_file::PhoneFile;
@@ -201,8 +200,9 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_coach::changes::Changes;
     use device_coach::picture::ChosenPicture;
-    use device_gym::coach::records::act::{Changes, Decision};
+    use device_gym::coach::records::act::Decision;
     use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
     use device_gym::coach::room::conversation_list::ComesTo;
     use device_gym::errors::ReadError;
