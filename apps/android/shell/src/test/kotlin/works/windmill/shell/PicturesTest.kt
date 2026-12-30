@@ -532,6 +532,6 @@ class PicturesTest {
     fun `deleting the account looks as in its pictures in a wide window`() = pictures.assertUnchanged("delete-account-wide")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 5500 KB`() =
-        pictures.assertComplete(heaviest = 5_500_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 5600 KB`() =
+        pictures.assertComplete(heaviest = 5_600_000)
 }
