@@ -501,8 +501,9 @@ Each function counts in the owner's time zone, where a day runs from one midnigh
 | `one_paying()` | Accounts whose production access holds now |
 | `one_periods_started(day date)` | Paid production periods that started on `day` |
 | `one_periods_refunded(day date)` | Paid production periods refunded on `day` |
+| `feedback_kept(day date)` | Feedback kept on `day`, by what it is: `roadmap-report`, `coach-answer` or `other`, and never another context |
 
-The account and period counts cover whole days, so no difference of two calls narrows an account's moment below a day.
+The account, period and feedback counts cover whole days, so no difference of two calls narrows an account's moment below a day.
 The two event functions together tell, for each event id, its name and, for a client's event, the minute it was
 recorded, and never its account; that much is accepted, and no small count is held back.
 

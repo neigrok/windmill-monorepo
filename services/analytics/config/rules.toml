@@ -43,3 +43,23 @@ metric = "one.periods_refunded"
 window = "1d"
 reaches = 1
 severity = "warning"
+
+# Somebody reported a public roadmap: a person has to look at it, and to close it if it breaks the terms.
+[[rules]]
+id = "feedback.roadmap_report"
+kind = "count"
+metric = "feedback.kept"
+subject = "roadmap-report"
+window = "1d"
+reaches = 1
+severity = "warning"
+
+# Somebody reported an answer of Coach's: a person has to read it.
+[[rules]]
+id = "feedback.coach_answer"
+kind = "count"
+metric = "feedback.kept"
+subject = "coach-answer"
+window = "1d"
+reaches = 1
+severity = "warning"

@@ -513,9 +513,9 @@ mod tests {
 
     use analytics_domain::{
         Accounts, AiMoney, Alert, AlertId, AlertLine, Alerting, Count, DailyReport, Day, Facts,
-        Firing, Message as Kind, Metric, Pool, PoolUse, Product, Provider, REPORT_ALERTS_SHOWN,
-        REPORT_STALE_SHOWN, Read, RuleId, Severity, Source, Stretch, UnixMillis, Verdict, Week,
-        WindmillOne,
+        Feedback, Firing, Message as Kind, Metric, Pool, PoolUse, Product, Provider,
+        REPORT_ALERTS_SHOWN, REPORT_STALE_SHOWN, Read, RuleId, Severity, Source, Stretch,
+        UnixMillis, Verdict, Week, WindmillOne,
     };
     use serde_json::{Value, json};
 
@@ -633,6 +633,12 @@ mod tests {
             Firing::new(Severity::Warning, Facts::Count { counted: 2 }, minute(0)),
             minute(0),
         );
+        let reported = Alert::open(
+            RuleId::new("feedback.roadmap_report").unwrap(),
+            Metric::FeedbackKept(Feedback::RoadmapReport),
+            Firing::new(Severity::Warning, Facts::Count { counted: 1 }, minute(0)),
+            minute(0),
+        );
         let fuse = Alert::open(
             RuleId::new("ai.fuse.open").unwrap(),
             Metric::FusePaused(Provider::Anthropic),
@@ -646,7 +652,7 @@ mod tests {
              Opened: 10:00 UTC\nResolved: 11:30 UTC"
         );
         assert_eq!(
-            [&counted, &fuse].map(|alert| body(&Message::alert(
+            [&counted, &reported, &fuse].map(|alert| body(&Message::alert(
                 AlertId(3),
                 alert,
                 Kind::New { sound: true },
@@ -656,6 +662,8 @@ mod tests {
             [
                 "<b>Warning</b> · <code>one.refund</code>\none.periods_refunded\nCounted: 2\nRead: 10:00 UTC\n\
                  Opened: 10:00 UTC",
+                "<b>Warning</b> · <code>feedback.roadmap_report</code>\nfeedback.kept · roadmap-report\nCounted: 1\n\
+                 Read: 10:00 UTC\nOpened: 10:00 UTC",
                 "<b>Critical</b> · <code>ai.fuse.open</code>\nai.fuse.paused · anthropic\nRead: 10:00 UTC\n\
                  Opened: 10:00 UTC",
             ]

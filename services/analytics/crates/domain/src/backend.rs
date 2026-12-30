@@ -1,4 +1,4 @@
-use crate::{CivilDate, Event, Metric, Product, Sample, UnixMillis};
+use crate::{CivilDate, Event, Feedback, Metric, Product, Sample, UnixMillis};
 use std::fmt;
 use std::time::Duration;
 
@@ -60,7 +60,7 @@ pub struct ClosedDay {
 }
 
 // One closed day, counted whole by one reading (spec §3.2, §7): the accounts created on it, the accounts active on it in
-// each product, and the paid periods started and refunded on it. A day is kept once; a later count of it is not kept.
+// each product, the paid periods started and refunded on it, and the feedback kept on it by what it is. A day is kept once; a later count of it is not kept.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CountedDay {
     pub closed: ClosedDay,
@@ -74,6 +74,7 @@ impl CountedDay {
         active: impl Fn(Product) -> i64,
         started: i64,
         refunded: i64,
+        feedback: impl Fn(Feedback) -> i64,
     ) -> Self {
         let mut samples = vec![Sample::count(Metric::AccountsCreated, created)];
         samples.extend(
@@ -84,6 +85,9 @@ impl CountedDay {
             Sample::count(Metric::OnePeriodsStarted, started),
             Sample::count(Metric::OnePeriodsRefunded, refunded),
         ]);
+        samples.extend(
+            Feedback::ALL.map(|kept| Sample::count(Metric::FeedbackKept(kept), feedback(kept))),
+        );
         Self { closed, samples }
     }
 }
@@ -188,7 +192,7 @@ mod tests {
         BACKEND_READ_EVERY, ClosedDay, Counted, CountedDay, CursorMove, DAY_SETTLE, Day,
         EVENT_STEP_MAX, EventId, EventStep,
     };
-    use crate::{Event, Metric, Product, Sample, UnixMillis};
+    use crate::{Event, Feedback, Metric, Product, Sample, UnixMillis};
     use std::time::Duration;
 
     #[test]
@@ -348,18 +352,24 @@ mod tests {
     }
 
     #[test]
-    fn a_counted_day_holds_accounts_created_active_by_product_and_periods_started_and_refunded() {
+    fn a_counted_day_holds_accounts_created_active_by_product_periods_started_and_refunded_and_feedback()
+     {
         let active = |product: Product| match product {
             Product::Roadmap => 3,
             Product::Journal => 2,
             Product::Gym => 1,
+        };
+        let feedback = |feedback: Feedback| match feedback {
+            Feedback::RoadmapReport => 5,
+            Feedback::CoachAnswer => 6,
+            Feedback::Other => 8,
         };
         let closed = ClosedDay {
             day: Day(20_429),
             closes_at: UnixMillis(1_765_170_000_000),
         };
         assert_eq!(
-            CountedDay::new(closed, 7, active, 4, 1),
+            CountedDay::new(closed, 7, active, 4, 1, feedback),
             CountedDay {
                 closed,
                 samples: vec![
@@ -369,6 +379,9 @@ mod tests {
                     Sample::count(Metric::AccountsActive(Product::Gym), 1),
                     Sample::count(Metric::OnePeriodsStarted, 4),
                     Sample::count(Metric::OnePeriodsRefunded, 1),
+                    Sample::count(Metric::FeedbackKept(Feedback::RoadmapReport), 5),
+                    Sample::count(Metric::FeedbackKept(Feedback::CoachAnswer), 6),
+                    Sample::count(Metric::FeedbackKept(Feedback::Other), 8),
                 ]
             }
         );

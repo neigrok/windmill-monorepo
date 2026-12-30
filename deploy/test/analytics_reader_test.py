@@ -157,6 +157,14 @@ class AnalyticsReaderTest(unittest.TestCase):
                {ms("2026-12-01T05:00:00Z")}, 'e', 3),
               ({account(9)}, {account(4)}, {ms("2026-12-02T05:00:00Z")}, {ms("2027-01-02T05:00:00Z")}, 4,
                {ms("2026-12-02T04:00:00Z")}, 'e', 4);
+            insert into feedback (ts, message, context) values
+              ('2026-12-01T04:59:59.999Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T05:00:00Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T06:00:00Z', 'A test of a report', 'roadmap-report'),
+              ('2026-12-01T07:00:00Z', 'A test of an answer', 'coach-answer'),
+              ('2026-12-01T08:00:00Z', 'A test message', null),
+              ('2026-12-01T09:00:00Z', 'A test message', '/t/t_0000000000000001'),
+              ('2026-12-02T05:00:00Z', 'A test of an answer', 'coach-answer');
         """)
         counts = self.psql("windmill_analytics_reader", "windmill", """
             select analytics_reader.accounts_created('2026-11-30'), analytics_reader.accounts_created('2026-12-01'),
@@ -172,6 +180,7 @@ class AnalyticsReaderTest(unittest.TestCase):
             select * from analytics_reader.events_counted(1, 4, array['session_started']);
             select analytics_reader.one_paying();
             select analytics_reader.one_periods_started('2026-12-01'), analytics_reader.one_periods_refunded('2026-12-01');
+            select * from analytics_reader.feedback_kept('2026-12-01') order by label;
         """, "-v", "ON_ERROR_STOP=1")
         relations = self.backend("""
             select format('%I.%I', namespace.nspname, class.relname)
@@ -240,18 +249,21 @@ class AnalyticsReaderTest(unittest.TestCase):
                         (DEPLOY / "analytics-db/reader.pg_hba.conf").read_text() + "# END windmill_analytics_reader\n")
         self.assertIn("# END windmill_analytics\n" + reader_block + "# BEGIN windmill_subscriptions: ", written)
         self.assertEqual((counts.returncode, counts.stdout, counts.stderr), (0, "1|2|0|1\n3|1\n2|3|0|7\n"
-                         "session_started|5\nworkout_finished|1\nsession_started|2\n2\n2|2\n", ""))
+                         "session_started|5\nworkout_finished|1\nsession_started|2\n2\n2|2\n"
+                         "coach-answer|1\nother|2\nroadmap-report|2\n", ""))
         self.assertEqual((refusals.returncode, dict(line.rsplit(" ", 1) for line in refusals.stdout.splitlines())),
                          (0, {label: "42501" for label in probes}))
         self.assertLessEqual({"public.users", "public.events", "public.events_id_seq", "public.account_entitlements",
-                              "public.period_grants"}, set(relations))
+                              "public.period_grants", "public.feedback"}, set(relations))
         executes = "{windmill_analytics_definer=X/windmill_analytics_definer,windmill_analytics_reader=X/windmill_analytics_definer}"
         functions = (("accounts_active(date,text[])", "bigint"), ("accounts_created(date)", "bigint"),
                      ("events_counted(bigint,bigint,text[])", "record"),
-                     ("events_cursor(timestamp with time zone)", "bigint"), ("one_paying()", "bigint"),
+                     ("events_cursor(timestamp with time zone)", "bigint"), ("feedback_kept(date)", "record"),
+                     ("one_paying()", "bigint"),
                      ("one_periods_refunded(date)", "bigint"), ("one_periods_started(date)", "bigint"))
         columns = (("account_entitlements", "production_access_until"), ("events", "id"), ("events", "name"),
                    ("events", "server_key"), ("events", "ts"), ("events", "user_id"),
+                   ("feedback", "context"), ("feedback", "ts"),
                    ("period_grants", "period_start_ms"), ("period_grants", "refunded_at_ms"), ("users", "created_at"))
         self.assertEqual(catalog.splitlines(), [
             "role|windmill_analytics_definer|f|f|t|f|f|f|f|-1|",
@@ -284,14 +296,16 @@ class AnalyticsReaderTest(unittest.TestCase):
                  "events_counted": "analytics_reader.events_counted(0, 10, array['a'])",
                  "one_paying": "analytics_reader.one_paying()",
                  "one_periods_started": "analytics_reader.one_periods_started(current_date)",
-                 "one_periods_refunded": "analytics_reader.one_periods_refunded(current_date)"}
+                 "one_periods_refunded": "analytics_reader.one_periods_refunded(current_date)",
+                 "feedback_kept": "analytics_reader.feedback_kept(current_date)"}
         reads = {("users", "created_at"): ["accounts_created"], ("events", "id"): ["events_cursor", "events_counted"],
                  ("events", "ts"): ["accounts_active", "events_cursor"],
                  ("events", "name"): ["accounts_active", "events_counted"], ("events", "user_id"): ["accounts_active"],
                  ("events", "server_key"): ["events_cursor"],
                  ("account_entitlements", "production_access_until"): ["one_paying"],
                  ("period_grants", "period_start_ms"): ["one_periods_started"],
-                 ("period_grants", "refunded_at_ms"): ["one_periods_refunded"]}
+                 ("period_grants", "refunded_at_ms"): ["one_periods_refunded"],
+                 ("feedback", "ts"): ["feedback_kept"], ("feedback", "context"): ["feedback_kept"]}
         call_all = "".join(f"select {call};\n\\echo {name} :SQLSTATE\n" for name, call in calls.items())
         answers = lambda result: dict(line.rsplit(" ", 1) for line in result.stdout.splitlines() if " " in line)
         provisioned = [self.provision(one_shot).returncode for one_shot in ("subscriptions-db", "ai-db", "analytics-db")]

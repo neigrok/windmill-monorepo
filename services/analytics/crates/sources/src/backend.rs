@@ -19,7 +19,7 @@ pub struct BackendSource {
 
 impl BackendSource {
     // A whole reading, its session and every call it makes, ends within this; the reader's own statement_timeout ends
-    // each call at 5 s. Counting the DAYS_BACK days after a long outage takes six calls a day.
+    // each call at 5 s. Counting the DAYS_BACK days after a long outage takes seven calls a day.
     pub const READ_DEADLINE: Duration = Duration::from_secs(60);
 
     // `url` names the reader's role, its password and the database `windmill`; it is never printed.
@@ -112,12 +112,21 @@ impl BackendSource {
                 .bind(closed.day.0)
                 .fetch_one(&mut session)
                 .await?;
+                let feedback: HashMap<String, i64> = sqlx::query_as(
+                    "SELECT label, counted FROM analytics_reader.feedback_kept(date '1970-01-01' + $1::int4)",
+                )
+                .bind(closed.day.0)
+                .fetch_all(&mut session)
+                .await?
+                .into_iter()
+                .collect();
                 days.push(CountedDay::new(
                     closed,
                     created,
                     |product| active.get(&product).copied().unwrap_or(0),
                     started,
                     refunded,
+                    |kept| feedback.get(kept.as_str()).copied().unwrap_or(0),
                 ));
             }
             let _ = session.close().await;

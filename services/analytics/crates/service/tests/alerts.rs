@@ -474,8 +474,8 @@ async fn an_alert_opened_by_a_reading_is_sent_acknowledged_from_its_button_edite
     database.finish().await;
 }
 
-// The catalog as the image ships it, judged after each reading of the AI source alone, so `one.refund`, which reads the
-// backend, is never judged here. Every pool it watches goes over its share and both fuses pause; the owner presses each
+// The catalog as the image ships it, judged after each reading of the AI source alone, so the rules that read the backend
+// are never judged here. Every pool it watches goes over its share and both fuses pause; the owner presses each
 // critical; then the pools fall to a few percent and the fuses close.
 #[tokio::test]
 async fn every_ai_alert_of_the_shipped_catalog_reaches_the_bot_as_ruled_is_acknowledged_and_resolves()

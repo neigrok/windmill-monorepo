@@ -243,6 +243,28 @@ impl Event {
     }
 }
 
+// What a feedback kept in the backend's `feedback` table is, by the name `feedback_kept` in the database gives it from its
+// context, the same three as the accounts service's `accounts.feedback` line names (spec §3.2): a report on a public
+// roadmap, a report on an answer of Coach's, and every other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Feedback {
+    RoadmapReport,
+    CoachAnswer,
+    Other,
+}
+
+impl Feedback {
+    pub const ALL: [Self; 3] = [Self::RoadmapReport, Self::CoachAnswer, Self::Other];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::RoadmapReport => "roadmap-report",
+            Self::CoachAnswer => "coach-answer",
+            Self::Other => "other",
+        }
+    }
+}
+
 // A named quantity together with its subject (spec §4), so a metric cannot be named with a subject it does not have.
 // `Unknown` is a metric or subject this build no longer knows, as an alert an earlier build kept is loaded: no rule
 // watches it and no source gives it, so its alert is retired.
@@ -261,6 +283,7 @@ pub enum Metric {
     OnePaying,
     OnePeriodsStarted,
     OnePeriodsRefunded,
+    FeedbackKept(Feedback),
     Unknown,
 }
 
@@ -288,6 +311,7 @@ impl Metric {
             Self::OnePeriodsStarted,
             Self::OnePeriodsRefunded,
         ]);
+        metrics.extend(Feedback::ALL.map(Self::FeedbackKept));
         metrics
     }
 
@@ -313,6 +337,7 @@ impl Metric {
             Self::OnePaying => "one.paying",
             Self::OnePeriodsStarted => "one.periods_started",
             Self::OnePeriodsRefunded => "one.periods_refunded",
+            Self::FeedbackKept(_) => "feedback.kept",
             Self::Unknown => "unknown",
         }
     }
@@ -326,6 +351,7 @@ impl Metric {
             Self::FusePaused(provider) | Self::FuseSpent(provider) => Some(provider.as_str()),
             Self::AccountsActive(product) => Some(product.as_str()),
             Self::EventsCounted(event) => Some(event.as_str()),
+            Self::FeedbackKept(feedback) => Some(feedback.as_str()),
             Self::BackgroundHourUsed
             | Self::AccountsCreated
             | Self::OnePaying
@@ -349,7 +375,8 @@ impl Metric {
             | Self::EventsCounted(_)
             | Self::OnePaying
             | Self::OnePeriodsStarted
-            | Self::OnePeriodsRefunded => Some(Unit::Count),
+            | Self::OnePeriodsRefunded
+            | Self::FeedbackKept(_) => Some(Unit::Count),
             Self::Unknown => None,
         }
     }
@@ -363,6 +390,7 @@ impl Metric {
                 | Self::AccountsActive(_)
                 | Self::OnePeriodsStarted
                 | Self::OnePeriodsRefunded
+                | Self::FeedbackKept(_)
         )
     }
 
@@ -389,7 +417,8 @@ impl Metric {
             | Self::EventsCounted(_)
             | Self::OnePaying
             | Self::OnePeriodsStarted
-            | Self::OnePeriodsRefunded => Some(Source::Backend),
+            | Self::OnePeriodsRefunded
+            | Self::FeedbackKept(_) => Some(Source::Backend),
             Self::Unknown => None,
         }
     }
@@ -683,6 +712,9 @@ mod tests {
                 ("one.paying", None, "count", "backend"),
                 ("one.periods_started", None, "count", "backend"),
                 ("one.periods_refunded", None, "count", "backend"),
+                ("feedback.kept", Some("roadmap-report"), "count", "backend"),
+                ("feedback.kept", Some("coach-answer"), "count", "backend"),
+                ("feedback.kept", Some("other"), "count", "backend"),
             ],
         ]
         .concat();
@@ -877,6 +909,7 @@ mod tests {
             |_| 2,
             3,
             4,
+            |_| 5,
         );
         let counted: Vec<Metric> = day.samples.iter().map(|sample| sample.metric).collect();
         let summed: Vec<Metric> = Metric::every()

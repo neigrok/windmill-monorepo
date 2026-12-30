@@ -254,9 +254,12 @@ secrets.
 ## When a report comes in
 
 Anyone may report a public roadmap, and a person an answer of Coach's, from the app. Each report is a row of `feedback` in
-the accounts service's database, and one `accounts.feedback` line of its log says which of the two it was. Whoever runs
-the service does all of this, on the host in `~/windmill`, within a day of the report. What a report says is somebody's
-words: read it there, and copy no part of it into a ticket, a chat or a log.
+the accounts service's database, and one `accounts.feedback` line of its log says which of the two it was. The morning after
+a day with a report, the owner's chat says how many came, as
+[`feedback.roadmap_report`](../analytics/RUNBOOK.md#feedbackroadmap_report) or
+[`feedback.coach_answer`](../analytics/RUNBOOK.md#feedbackcoach_answer). Whoever runs the service does all of this, on the
+host in `~/windmill`, on the day of that message. What a report says is somebody's words: read it there, and copy no part of
+it into a ticket, a chat or a log.
 
 1. **Read what came.**
 

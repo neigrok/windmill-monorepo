@@ -9,7 +9,7 @@ nodes can cite them.
 **Status:** Approved by the owner on 2026-12-08 and being built. It runs in production while its database's
 password is set, holding its lock and checking in to Sentry. It reads the AI service (§3.1) and, while its reader's
 password and the owner's time zone are set, the backend's database (§3.2). It judges the rules of `config/rules.toml`,
-which ships the five rules of §5.3, and sends their alerts to the owner while its three Telegram values are set, which
+which ships the seven rules of §5.3, and sends their alerts to the owner while its three Telegram values are set, which
 the deploy passes from the repository's secrets (§10.2). While the owner's time zone is set it makes the daily report
 (§7) and sends it the same way. The build order and its
 owner gates are the roadmap tree **Analytics service · business reports and alerts**
@@ -138,8 +138,8 @@ never return a row of a table:
   defaults, so a reader that holds a transaction open can still keep a backend migration waiting on its
   table; only the functions' lock wait holds whatever the session sets.
 
-The functions, each returning a `bigint` count, `events_counted` one row of a name and its count for each name it
-finds:
+The functions, each returning a `bigint` count, `events_counted` and `feedback_kept` one row of a name and its count for
+each name they find:
 
 | Function | Counts |
 |---|---|
@@ -149,6 +149,7 @@ finds:
 | `events_counted(after_id bigint, through_id bigint, event_names text[])` | for each name in `event_names`, the events of that name with an `id` past `after_id` and through `through_id`, in one scan |
 | `one_paying()` | accounts whose production access holds now |
 | `one_periods_started(day date)`, `one_periods_refunded(day date)` | paid periods started, or refunded, on `day` |
+| `feedback_kept(day date)` | feedback kept on `day`, by what its context says it is: `roadmap-report`, `coach-answer` or `other` |
 
 A `day` runs from one midnight to the next in the owner's time zone. The functions are cut no finer
 than they must be, so that no difference of two calls places an account's moment within less than a
@@ -163,9 +164,11 @@ The first columns the definer may read:
 | `events` | `id`, `ts`, `name`, `user_id`, `server_key` | active accounts, counted steps and the cursor |
 | `account_entitlements` | `production_access_until` | accounts paying in production |
 | `period_grants` | `period_start_ms`, `refunded_at_ms` | paid periods started and refunded |
+| `feedback` | `ts`, `context` | reports of roadmaps and of Coach's answers, and other feedback |
 
 `events.user_id` is read only inside a function that counts distinct accounts, so no id ever leaves
-the database.
+the database. A feedback's context may name a person's page, so `feedback_kept` answers with its three names alone,
+the same as the accounts service's `accounts.feedback` line; no other place decides what a report is.
 
 The functions are the analytics service's, kept with its deployment, never in the accounts service's migrations.
 PostgreSQL tracks no dependency from a PL/pgSQL body to a column, so no backend migration fails because
@@ -205,7 +208,7 @@ them in the owner's zone, each with the instant it closed. It counts each day no
 `DAY_SETTLE` has passed since that instant, so a sign-up still committing at midnight and a paid period
 the subscription feed brings late are in the day's count, and the day is counted before `REPORT_AT`. A
 day is counted whole by one reading and kept once: `accounts.created`, `accounts.active` by product,
-`one.periods_started` and `one.periods_refunded`.
+`one.periods_started`, `one.periods_refunded`, and `feedback.kept` by what it is.
 
 **The allowlist.** The service counts only the client event names on its allowlist,
 `analytics_domain::Event`: a name that records a change a person made, or a question they put to a
@@ -278,6 +281,7 @@ The first metrics, each read from one source:
 | `events.counted` | event name from the allowlist | count | `backend` |
 | `one.paying` | none | count | `backend` |
 | `one.periods_started`, `one.periods_refunded` | none | count a day | `backend` |
+| `feedback.kept` | what it is: `roadmap-report`, `coach-answer`, `other` | count a day | `backend` |
 
 Raw samples are kept for `SAMPLE_RETENTION`, counted in whole UTC days. Once a UTC day has ended `DAILY_SETTLE`
 ago, its samples become one daily row for each metric and subject: the sum of the day's `events.counted` steps, and the
@@ -340,8 +344,8 @@ source gave, never a midnight the service computes. The catalog of §5.3 holds n
   that counted it, and a closed day's count at the instant the day closed in the owner's time zone, so
   days a reading counts late never share one window (§12). A closed day's count is first read by the first
   backend reading `DAY_SETTLE` after its day closed, so a `count` of `accounts.created`, `accounts.active`,
-  `one.periods_started` or `one.periods_refunded` takes only a window longer than `DAY_COUNT_LAG`: a window no
-  longer could pass before any reading holds the day.
+  `one.periods_started`, `one.periods_refunded` or `feedback.kept` takes only a window longer than `DAY_COUNT_LAG`: a
+  window no longer could pass before any reading holds the day.
 
 ### §5.2 Stale sources
 
@@ -352,7 +356,8 @@ names each source that was stale and for how long (INV-6). No Telegram alert is 
 
 ### §5.3 The first catalog
 
-The owner chose the catalog (R-4, R-9). Each rule is an entry in `config/rules.toml`:
+The owner chose the first five rules (R-4, R-9); the two on `feedback.kept` came with the closing of a reported roadmap
+([roadmap-service.md](roadmap-service.md) §8.5). Each rule is an entry in `config/rules.toml`:
 
 | Id | Kind | Subject | Severity | Why the owner needs it |
 |---|---|---|---|---|
@@ -361,6 +366,8 @@ The owner chose the catalog (R-4, R-9). Each rule is an entry in `config/rules.t
 | `ai.background_month.level` | `level` | `background_month` | warning 95% | Echoes stops deriving until the month ends; nobody waits on it |
 | `ai.fuse.open` | `flag`, 1 min | each provider | critical | the hourly spending cap is reached: every call to that provider is refused as paused until its hour's spend falls |
 | `one.refund` | `count`, 1 a day | none | warning | money was taken back |
+| `feedback.roadmap_report` | `count`, 1 a day | `roadmap-report` | warning | somebody reported a public roadmap, and a person has to look at it |
+| `feedback.coach_answer` | `count`, 1 a day | `coach-answer` | warning | somebody reported an answer of Coach's, and a person has to read it |
 
 No rule warns that a pool will run out before it reaches a share of its limit: a runway waits until real
 traffic can tune it (R-9). The background day and the background hour refuse work by design and alert

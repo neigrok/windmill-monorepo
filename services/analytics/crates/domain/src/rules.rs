@@ -1872,6 +1872,9 @@ mod tests {
                 ("accounts.active", Some("gym")),
                 ("one.periods_started", None),
                 ("one.periods_refunded", None),
+                ("feedback.kept", Some("roadmap-report")),
+                ("feedback.kept", Some("coach-answer")),
+                ("feedback.kept", Some("other")),
             ]
             .map(|(key, subject)| (
                 key,
