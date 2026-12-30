@@ -3,7 +3,7 @@ package works.windmill.gym.coach
 import androidx.annotation.StringRes
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.foundation.text.input.maxLength
+import androidx.compose.foundation.text.input.maxLengthTrim
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import works.windmill.design.acts.ButtonState
@@ -32,7 +32,7 @@ internal fun ReportDialog(words: TextFieldState, trouble: ReportTrouble?, isSend
             stringResource(R.string.what_is_wrong),
             error = trouble?.takeIf { !isSending }?.let { stringResource(it.words) },
             severalLines = true,
-            inputTransformation = InputTransformation.maxLength(MOST_LETTERS),
+            inputTransformation = InputTransformation.maxLengthTrim(MOST_LETTERS),
         )
     }
 }

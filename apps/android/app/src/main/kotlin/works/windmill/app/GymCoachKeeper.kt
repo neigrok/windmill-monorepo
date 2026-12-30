@@ -79,7 +79,7 @@ class GymCoachKeeper(
             isPaused,
             turns.running?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites) },
             refusal?.let(::shownRefusal),
-            onSend = { conversation -> if (isPaused) refuse(person?.account, CoachAccess.SIGN_IN) else send(person?.account, conversation) },
+            onSend = { conversation -> if (isPaused) refuse(person.account, CoachAccess.SIGN_IN) else send(person?.account, conversation) },
             onStop = turns::stop,
             onSignIn = seat.onSignIn.takeIf { person == null || isPaused },
             onKeepRoutines = seat.onKeepRoutines,
