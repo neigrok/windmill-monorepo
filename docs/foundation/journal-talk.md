@@ -503,7 +503,8 @@ one line for each, as the Coach engine §10 says. It holds no route of Talk's ow
   - `journal_talk_ended`, with `pressed` (`tap`, `hold` or `lock`, D-6; assistive tech's presses are
     taps), `open`, how it ended (or that a change of account forgot it), its code, its length in
     seconds as a bucket where the microphone ever opened, its turns, the commits it sent, its bridges
-    and its failed reads of the page as counts, and what began each bridge;
+    and its failed reads of the page as counts, and what began each bridge. On Android a take that a
+    change of account ends is told of once the change is made, and so as nobody's;
   - `journal_talk_undone`, on the web alone, with what the Undo did: took the take's words off the page, or not, and why,
     `busy` where another tab's take held today's page;
   - `journal_talk_cancelled`, for a press the person lets go before its take opens, with the step it was at: on the
