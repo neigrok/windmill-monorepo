@@ -110,8 +110,26 @@ export function screenAtRest() {
   });
 }
 
+// The one a drive sets where it needs a locked phone, and takes away again.
+export const PIN = '1234';
+
+export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
+
+// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed and nothing open.
+async function bringToRest() {
+  phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
+  if (isLocked()) phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
+  phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
+
+  const isAtRest = () =>
+    phone('dumpsys power').includes('mWakefulness=Awake') && !isLocked() && !/=null|NotificationShade|StatusBar/.test(windowInFront());
+  if (await within(20_000, isAtRest)) return;
+
+  throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : windowInFront()}`);
+}
+
 // Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.
-export function installProbe({ abi, built }) {
+export async function installProbe({ abi, built }) {
   if (!built) {
     const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
     const build = [':app:assembleProbe', `-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
@@ -137,6 +155,7 @@ export function installProbe({ abi, built }) {
   // has started by then. So none stands open.
   phone(`am force-stop ${APP}`);
   adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
+  await bringToRest();
 }
 
 // What a walk stood before, and what Android and the app said until then, while it can still be asked.

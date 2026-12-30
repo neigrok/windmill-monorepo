@@ -72,7 +72,7 @@ class Services {
 const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
 const hasJob = () => new RegExp(`JOB #\\S+/${JOB}:.*${APP}`).test(phone(`dumpsys jobscheduler ${APP}`));
 
-installProbe(asked);
+await installProbe(asked);
 const walk = new Walk('coach');
 const services = new Services();
 await services.listen();
@@ -108,6 +108,8 @@ try {
   const isSame = services.results.length === 1 && services.results[0] === services.sent[0];
   say(isSame, `and one reading of the same answer: ${services.results.length}`);
   await walk.keepPicture('answered');
+} catch (error) {
+  say(false, error.message);
 } finally {
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
   services.close();
