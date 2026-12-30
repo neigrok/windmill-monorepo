@@ -48,6 +48,11 @@ pub struct Decision {
 }
 
 impl Decision {
+    const APPLY_ROUTINE: &'static str = "gym.applyProposal";
+    const DISMISS_ROUTINE: &'static str = "gym.dismissProposal";
+    const APPLY_WORKOUT: &'static str = "gym.applyWorkoutProposal";
+    const DISMISS_WORKOUT: &'static str = "gym.dismissWorkoutProposal";
+
     pub fn new(proposal: ProposalName, verdict: Verdict, at: EpochMillis) -> Decision {
         Decision {
             proposal,
@@ -63,11 +68,6 @@ impl Decision {
     pub fn verdict(&self) -> Verdict {
         self.verdict
     }
-
-    const APPLY_ROUTINE: &'static str = "gym.applyProposal";
-    const DISMISS_ROUTINE: &'static str = "gym.dismissProposal";
-    const APPLY_WORKOUT: &'static str = "gym.applyWorkoutProposal";
-    const DISMISS_WORKOUT: &'static str = "gym.dismissWorkoutProposal";
 
     // What a command that was sent said, and to which proposal. None of any other command of the gym's.
     pub fn called(command: &str, args: &Json) -> Option<(ProposalName, Verdict)> {
