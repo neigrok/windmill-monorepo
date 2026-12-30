@@ -41,8 +41,7 @@ impl Played {
         (played, format!("http://{address}").parse().unwrap())
     }
 
-    // An address where nothing listens. The socket keeps it so until the test's runtime ends: given back, it would be the
-    // next test's to listen at.
+    // An address where nothing listens, kept by a socket until the test ends: given back, another test could listen there.
     pub async fn nowhere() -> Url {
         let kept = TcpSocket::new_v4().unwrap();
         kept.bind("127.0.0.1:0".parse().unwrap()).unwrap();
@@ -55,8 +54,7 @@ impl Played {
         format!("http://{address}").parse().unwrap()
     }
 
-    // An address that lets go of its first request once a byte of it has come, and where nothing listens after it. Two
-    // sockets share it, so the one that never listens keeps it once the other is closed.
+    // Lets go of its first request at a byte; then nothing listens, as a second socket that never does keeps the address.
     pub async fn gone_after_one() -> Url {
         let kept = TcpSocket::new_v4().unwrap();
         kept.set_reuseport(true).unwrap();
