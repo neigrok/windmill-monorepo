@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.Person
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.Reached
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
@@ -47,6 +48,7 @@ import works.windmill.shell.JoinQuestion
 import works.windmill.shell.Leaving
 import works.windmill.shell.Owner
 import works.windmill.shell.Paused
+import works.windmill.shell.PlanDoor
 import works.windmill.shell.ProviderInUse
 import works.windmill.shell.RemoveQuestion
 import works.windmill.shell.SignInDoors
@@ -124,6 +126,7 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
         Page.You,
         Page.AboutWindmill,
         Page.Account,
+        Page.Plan,
         Page.AiServices,
         Page.DeleteAccount,
         Page.AccountDeleted,
@@ -288,6 +291,18 @@ fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
     )
 }
 
+// The stores go on sending while a person looks, and may hear that their session has ended.
+@Composable
+internal fun LookAgain(account: AccountKeeper) = LifecycleStartEffect(account) {
+    val looking = lifecycleScope.launch {
+        while (true) {
+            account.look()
+            delay(1.seconds)
+        }
+    }
+    onStopOrDispose { looking.cancel() }
+}
+
 @Composable
 fun KeptYou(
     signIn: SignInKeeper,
@@ -295,22 +310,21 @@ fun KeptYou(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     aiAnswers: AiAnswersKeeper? = null,
+    plans: PlanKeeper? = null,
 ) {
     val account = signIn.account
+    val payer = account.person?.takeUnless { it.isPaused }
     val stand = account.standsBeforeItsEnd
     val context = LocalContext.current
     Viewed(signIn, AccountScreen.YOU)
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
-    // The stores go on sending while a person looks.
-    LifecycleStartEffect(account) {
-        val looking = lifecycleScope.launch {
-            while (true) {
-                account.look()
-                delay(1.seconds)
-            }
+    LookAgain(account)
+    if (plans != null && payer != null) {
+        LifecycleStartEffect(plans, payer) {
+            val reading = lifecycleScope.launch { plans.read(payer) }
+            onStopOrDispose { reading.cancel() }
         }
-        onStopOrDispose { looking.cancel() }
     }
 
     YouPage(
@@ -358,6 +372,7 @@ fun KeptYou(
             )
         },
         aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
+        plan = if (plans != null && payer != null) PlanDoor(plans.known(payer)) { pages.open(Page.Plan) } else null,
     )
 }
 
