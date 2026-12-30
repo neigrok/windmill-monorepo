@@ -4,9 +4,11 @@ set -euo pipefail
 
 # Every edge allowed between the service's own crates, counting normal and build dependencies.
 ALLOWED_EDGES='app_store -> domain
+play_store -> domain
 storage -> domain
 server -> domain
 server -> app_store
+server -> play_store
 server -> storage'
 
 # Crates domain may depend on outside its tests, one per line. Each addition is a reviewed decision.

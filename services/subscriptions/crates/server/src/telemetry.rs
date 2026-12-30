@@ -26,7 +26,14 @@ use crate::config::Config;
 
 // Every crate of the workspace and the binary: their frames are the service's own in a Sentry
 // stack, and their lines are the ones sent to Sentry Logs.
-pub const SERVICE_CRATES: [&str; 5] = ["app_store", "domain", "server", "storage", "subscriptions"];
+pub const SERVICE_CRATES: [&str; 6] = [
+    "app_store",
+    "domain",
+    "play_store",
+    "server",
+    "storage",
+    "subscriptions",
+];
 
 // Docker kills 10 s after SIGTERM. Sentry's last flush waits 1 s, then the send it is in finishes
 // within its 2 s, so shutdown spends at most 3 s on Sentry, whatever the ingest does.
