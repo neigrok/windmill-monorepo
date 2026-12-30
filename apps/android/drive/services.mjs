@@ -22,6 +22,7 @@ export class Services {
   reports = [];
   #answers;
   #others;
+  #live;
   #open = null;
   #server = createServer((request, response) => {
     const chunks = [];
@@ -31,10 +32,12 @@ export class Services {
 
   // `answers` is asked with all that was said so far, and has one of the three above: none where nobody asks Coach. `others`
   // is asked for whatever Coach has nothing to do with, by its method, its address and its body, and has a status and what
-  // is told: none where nothing is there.
-  constructor(answers, others = () => null) {
+  // is told: none where nothing is there. `live` is the door to live words, for a drive that speaks.
+  constructor(answers, others = () => null, live = null) {
     this.#answers = answers;
     this.#others = others;
+    this.#live = live;
+    this.#server.on('upgrade', (request, socket) => (live === null ? socket.destroy() : live.open(request, socket)));
   }
 
   listen() {
@@ -70,6 +73,9 @@ export class Services {
       const { status, told } = this.#others(request.method, request.url, body) ?? { status: 404, told: { error: 'not-found' } };
       return json(status, told);
     }
+
+    const spoken = kind === 'result' ? this.#live?.result(call) : null;
+    if (spoken) return json(200, spoken);
 
     response.writeHead(200, { 'content-type': 'text/event-stream' });
     const began = event(1, 'started', { callId: call, served: 'small', maxTokens: 100 });

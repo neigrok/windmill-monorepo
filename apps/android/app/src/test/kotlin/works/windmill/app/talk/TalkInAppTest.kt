@@ -44,7 +44,7 @@ import works.windmill.system.StreamingNetwork
 @OptIn(ExperimentalTestApi::class)
 class TalkInAppTest {
     private val app = RuntimeEnvironment.getApplication() as TalkingApplication
-    private val talk = checkNotNull(app.journalTalk)
+    private val talk = app.journalTalk
     private val service get() = app.service
 
     private fun isAskedForBehind() = app.getSystemService(JobScheduler::class.java).getPendingJob(WorkBehind.NUMBER) != null
