@@ -82,6 +82,7 @@ class JournalPageTest {
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val writing = writing("Big task")
     private val deletion = Deletion(pages, scope)
+    private val lookingBack = LookingBack(PlayedEchoes(), scope)
     private var shown by mutableStateOf(listOf(DayPage(yesterday, "Small task")))
 
     private fun writing(words: String, isFirstOpen: Boolean = false) =
@@ -108,7 +109,9 @@ class JournalPageTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window, refusedDays, onKeep) {} }
+            WindmillTheme(Palette.Journal) {
+                JournalPage(writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep) {}
+            }
         }
         waitForIdle()
         steps()
@@ -210,7 +213,7 @@ class JournalPageTest {
         }
         setContent {
             CompositionLocalProvider(LocalWindowInfo provides screen) {
-                WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), activity!!.window) {} }
+                WindmillTheme(Palette.Journal) { JournalPage(writing, deletion, Given(shown), lookingBack, activity!!.window) {} }
             }
         }
         waitForIdle()
@@ -281,7 +284,7 @@ class JournalPageTest {
             val screen = StateRestorationTester(this)
             screen.setContent {
                 WindmillTheme(Palette.Journal) {
-                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), activity!!.window) {} }
+                    Box(Modifier.height(height)) { JournalPage(writing, deletion, Given(earlier), lookingBack, activity!!.window) {} }
                 }
             }
             onNodeWithContentDescription("Write").performClick()
@@ -328,7 +331,7 @@ class JournalPageTest {
         setContent {
             DeviceConfigurationOverride(DeviceConfigurationOverride.WindowInsets(keyboard(300))) {
                 WindmillTheme(Palette.Journal) {
-                    JournalPage(writing, deletion, Given(shown), activity!!.window) {}
+                    JournalPage(writing, deletion, Given(shown), lookingBack, activity!!.window) {}
                 }
             }
         }

@@ -1,19 +1,33 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="answer_not_sent">No se pudo guardar tu elección. Vuelve a intentarlo.</string>
     <string name="copy">Copiar</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">Eliminar página</string>
     <string name="delete_page_question">¿Eliminar la página del %1$s?</string>
+    <string name="echoes_closed">Cerrado</string>
+    <string name="echoes_open">Abierto</string>
+    <string name="from_your_journal">De tu diario</string>
+    <string name="from_your_voice_note">de tu nota de voz</string>
     <string name="just_start_typing">Empieza a escribir</string>
     <string name="just_start_typing_on_two_lines">Empieza a\nescribir</string>
+    <string name="not_useful">No me sirve</string>
+    <string name="older_lines">Líneas antiguas que hacen eco de lo que escribiste hoy.</string>
     <string name="page_full">Esta página está llena. Acórtala para guardar lo que has escrito.</string>
     <string name="page_not_backed_up">Lo que escribiste sigue en este teléfono. No se ha hecho copia de seguridad de esta página.</string>
     <string name="page_not_backed_up_on_device">Lo que escribiste sigue en este dispositivo. No se ha hecho copia de seguridad de esta página.</string>
     <string name="page_not_deleted">No se pudo eliminar la página. Vuelve a intentarlo.</string>
     <string name="page_not_saved">No se pudo guardar esta página. Lo que escribiste sigue en el editor.</string>
+    <plurals name="passages_written_before">
+        <item quantity="one">%1$s pasaje que escribiste antes</item>
+        <item quantity="many">%1$s de pasajes que escribiste antes</item>
+        <item quantity="other">%1$s pasajes que escribiste antes</item>
+    </plurals>
     <string name="read_only">%1$s, solo lectura</string>
+    <string name="something_copied">algo que copiaste</string>
     <string name="start_anywhere">Empieza por donde quieras.</string>
     <string name="too_long_for_a_page">Es demasiado largo para una página, así que no se ha añadido nada.</string>
+    <string name="useful">Me sirve</string>
     <string name="write">Escribir</string>
     <string name="write_tonight">Escribir esta noche</string>
 </resources>

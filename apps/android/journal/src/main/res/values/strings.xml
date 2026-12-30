@@ -1,19 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="answer_not_sent">Your choice couldn’t be saved. Try again.</string>
     <string name="copy">Copy</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">Delete page</string>
     <string name="delete_page_question">Delete %1$s?</string>
+    <string name="echoes_closed">Closed</string>
+    <string name="echoes_open">Open</string>
+    <string name="from_your_journal">From your journal</string>
+    <string name="from_your_voice_note">from your voice note</string>
     <string name="just_start_typing">Just start typing</string>
     <string name="just_start_typing_on_two_lines">Just start\ntyping</string>
+    <string name="not_useful">Not useful</string>
+    <string name="older_lines">Older lines that echo what you wrote today.</string>
     <string name="page_full">This page is full. Shorten it to save what you typed.</string>
     <string name="page_not_backed_up">Your writing is still on this phone. This page hasn’t been backed up.</string>
     <string name="page_not_backed_up_on_device">Your writing is still on this device. This page hasn’t been backed up.</string>
     <string name="page_not_deleted">Couldn’t delete the page. Try again.</string>
     <string name="page_not_saved">This page couldn’t be saved. Your writing stays in the editor.</string>
+    <plurals name="passages_written_before">
+        <item quantity="one">%1$s passage you wrote before</item>
+        <item quantity="other">%1$s passages you wrote before</item>
+    </plurals>
     <string name="read_only">%1$s, read only</string>
+    <string name="something_copied">something you copied down</string>
     <string name="start_anywhere">Start anywhere.</string>
     <string name="too_long_for_a_page">That’s too long for one page, so nothing was added.</string>
+    <string name="useful">Useful</string>
     <string name="write">Write</string>
     <string name="write_tonight">Write tonight</string>
 </resources>

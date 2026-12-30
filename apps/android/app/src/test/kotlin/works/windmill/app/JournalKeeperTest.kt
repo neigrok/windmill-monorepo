@@ -12,8 +12,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.core.HeldEchoes
 import works.windmill.journal.DayPage
 import works.windmill.journal.EarlierPages
+import works.windmill.journal.Echo
 import works.windmill.journal.Tonight
 import works.windmill.journal.Writing
 
@@ -21,6 +23,9 @@ import works.windmill.journal.Writing
 @OptIn(ExperimentalCoroutinesApi::class)
 class JournalKeeperTest {
     private val store = Store()
+
+    // The day on the page, each time that it said something else.
+    private val changed = mutableListOf<LocalDate>()
 
     // Pages in memory, and a write that ends as the test says, whether it wrote or not.
     private class Store : JournalStore {
@@ -55,6 +60,10 @@ class JournalKeeperTest {
 
             override fun words(day: LocalDate) = held[day].orEmpty()
 
+            override fun noEchoes() = null
+
+            override fun echoes(day: LocalDate, known: HeldEchoes) = emptyList<Echo>()
+
             override suspend fun save(day: LocalDate, words: String, over: String): WriteEnd {
                 if (writes) pages[day] = words
                 return end
@@ -71,7 +80,7 @@ class JournalKeeperTest {
         }
     }
 
-    private fun TestScope.keeper() = JournalKeeper(store, backgroundScope) { 100 }.also { look(it) }
+    private fun TestScope.keeper() = JournalKeeper(store, backgroundScope, changed::add) { 100 }.also { look(it) }
 
     private fun TestScope.look(keeper: JournalKeeper) {
         keeper.look()
@@ -113,6 +122,24 @@ class JournalKeeperTest {
     }
 
     @Test
+    fun `new words on the page are told of whoever wrote them, and an emptied page is not`() = runTest {
+        val today = store.today
+        val keeper = keeper()
+        val writing = checkNotNull(keeper.open).writing
+
+        save(writing, "Big task")
+        keeper.readAgain()
+        store.pages[today.minusDays(1)] = "Small task"
+        keeper.readAgain()
+        assertEquals(listOf(today), changed)
+
+        store.pages[today] = "Big task, done"
+        keeper.readAgain()
+        save(writing, "")
+        assertEquals(listOf(today, today), changed)
+    }
+
+    @Test
     fun `an offer that was declined is gone from the page at once`() = runTest {
         val keeper = keeper()
         assertEquals(true, keeper.offersKeep)
@@ -140,7 +167,7 @@ class JournalKeeperTest {
 
     @Test
     fun `a journal nobody has come to is not read as its store changes`() = runTest {
-        val keeper = JournalKeeper(store, backgroundScope) { 100 }
+        val keeper = JournalKeeper(store, backgroundScope, changed::add) { 100 }
 
         keeper.readAgain()
 

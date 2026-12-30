@@ -32,6 +32,7 @@ import works.windmill.core.Cause
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.journal.LookingBack
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -63,7 +64,7 @@ open class WindmillApplication(
     private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
-    val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
+    val journal: JournalKeeper = JournalKeeper(StoredJournal(phone), scope, { echoes.hearWords(it) }) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
 
@@ -76,6 +77,8 @@ open class WindmillApplication(
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
+    private val echoes = EchoKeeper(phone, phoneFile, journal, aiAnswers, network, vault, events::tell)
+    val lookingBack = LookingBack(echoes, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
@@ -114,7 +117,7 @@ open class WindmillApplication(
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
-    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
+    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
     private val watch by lazy { NetworkWatch(this, ::networkIsBack, life::networkIsGone) }
 
     override fun onCreate() {
@@ -188,6 +191,7 @@ open class WindmillApplication(
         if (account.person != null) gym.followSignIn()
         gymCoach.letGoOfOthers()
         aiAnswers.readAgain()
+        scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
         aiPasses.settle()
         aiLine.letGoOfOthers()
         coachTurns.letGoOfOthers()

@@ -261,9 +261,9 @@ readers, and says what changed.
 
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
-  introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
-  and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
-  `sync_replica_sqlite` opens and `account` owns.
+  introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
+  AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
+  over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -734,6 +734,14 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     the phone cuts the answer alone, between two letters, and the text says so; a photo is named and not sent. It goes
     with the session where there is one, and signed out as well. `Account doors CI` sends the longest one to the real
     service both ways.
+  - **Echoes are read from the journal's service while the journal is in front**, and held in memory alone. Their whole list
+    is read as the journal comes to the front, as the network is back, as somebody signs in and as they answer the
+    question. After that only the page written last, on this phone or another, is asked for every 15 seconds, and only
+    while something may come of it: the service leaves a page at rest for an hour at most after a save and then takes
+    seconds to look at it ([journal-service.md](journal-service.md) §7.2), so the phone stops 70 minutes after the save. A
+    service that does not answer is asked less and less often, down to every 4 minutes. With nothing written the phone is
+    still. Where Echoes are off the list is still read, since what was found before stays, and nothing new is waited for.
+    Signed out, or before the question is answered, nothing is asked.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
