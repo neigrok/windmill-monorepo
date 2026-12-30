@@ -8,6 +8,11 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- Lets a workout under way be a Live Update from Android 16 on. The system grants it without a question. -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
+    <!-- For Talk alone, which asks its person at the press that needs it. Whoever has no microphone can still install the app. -->
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-feature
+        android:name="android.hardware.microphone"
+        android:required="false" />
 
     <!-- What the libraries of Google's sheet bring for other uses of them: a finger or a face asked for by the app, which the sheet does itself. -->
     <uses-permission

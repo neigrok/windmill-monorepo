@@ -62,6 +62,7 @@ import works.windmill.system.Microphone
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
+import works.windmill.system.PhoneMicrophone
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
 import works.windmill.system.SheetFault
@@ -125,12 +126,16 @@ open class WindmillApplication(
     val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
-    // None where the app has no way to a microphone. Its sounds do not wait for what is drawn.
-    val talk: TalkKeeper? = microphone()?.let {
-        val line = TalkLine(network, live, aiPasses, calls, vault)
-        val own = scope + Dispatchers.Default.limitedParallelism(1)
-        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { withContext(Dispatchers.Main) { journal.readAgain() } }, events::tellOfTalk, own)
-    }
+    // Its sounds do not wait for what is drawn.
+    val talk: TalkKeeper = TalkKeeper(
+        phone,
+        microphone(),
+        TalkLine(network, live, aiPasses, calls, vault),
+        StaysAtWork(BehindWork.Talk),
+        { withContext(Dispatchers.Main) { journal.readAgain() } },
+        events::tellOfTalk,
+        scope + Dispatchers.Default.limitedParallelism(1),
+    )
 
     // Google's own sheet, over the one activity.
     val google: CredentialManagerSheet? = googleClient().ifEmpty { null }?.let { client ->
@@ -168,7 +173,7 @@ open class WindmillApplication(
         apple,
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
-    val journalTalk = talk?.let { JournalTalk(it, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope) }
+    val journalTalk = JournalTalk(talk, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope)
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
     val deletion = DeletionKeeper(phone, account, events::tell)
@@ -203,7 +208,7 @@ open class WindmillApplication(
                     watch.start()
                 },
                 onBehind = {
-                    journalTalk?.leaveFront()
+                    journalTalk.leaveFront()
                     watch.stop()
                     life.goBehind()
                 },
@@ -217,8 +222,8 @@ open class WindmillApplication(
     // Empty where nobody is offered to continue with Google.
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
-    // None hears a person yet.
-    protected open fun microphone(): Microphone? = null
+    // A test plays one.
+    protected open fun microphone(): Microphone = PhoneMicrophone(this)
 
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedGymCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
@@ -232,7 +237,7 @@ open class WindmillApplication(
     private suspend fun finishBehind() {
         life.untilKnown()
         coachTurns.finish()
-        talk?.finish()
+        talk.finish()
     }
 
     // Whoever was signed in has left, and the pages have followed.
@@ -320,14 +325,14 @@ open class WindmillApplication(
         aiLine.letGoOfOthers()
         coachTurns.letGoOfOthers()
         scope.launch { coachTurns.finish() }
-        talk?.hear(TalkHeard.Woke)
+        talk.hear(TalkHeard.Woke)
     }
 
     private suspend fun readAgain(lane: LaneName) {
         when (lane) {
             LaneName.JOURNAL -> {
                 journal.readAgain()
-                if (journal.open != null) talk?.hear(TalkHeard.RoomOpened)
+                if (journal.open != null) talk.hear(TalkHeard.RoomOpened)
             }
             LaneName.GYM -> gym.readAgain()
             LaneName.ROADMAP -> {

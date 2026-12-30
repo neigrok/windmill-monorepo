@@ -178,7 +178,7 @@ try {
     await board();
     await findStep();
     await otherReaders();
-  });
+  }, () => services.told);
 } finally {
   phone('settings put system font_scale 1.0');
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);

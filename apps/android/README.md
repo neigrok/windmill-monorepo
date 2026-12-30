@@ -18,7 +18,8 @@ module of screens takes `windmill.screens`, and one whose tests draw its screens
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
-pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. A walk that played
+the services and failed ends with what the app told them of itself.
 
 ## What a build needs
 
@@ -54,6 +55,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/roadmap-coach.mjs` | Roadmap's Coach on a phone on the cable: a question asked from the foot of the Board, which tells of its answer, and a change to the roadmap that is reviewed on the Graph and in words, applied, there after the end of the app and found by the Board's search. This machine plays the services. It clears what the app has kept |
 | `node drive/new-phone.mjs --abi x86_64` | a new phone set up from an old one through Android's own copy, on an emulator: a workout under way goes straight from phone to phone and through an encrypted cloud copy, the stores whole and nothing beside them, and stays behind where the copy is not encrypted. Every file the app keeps has to be on its list. With `--release` it looks at the files of the release alone, cut off from every network. It takes the app off the emulator |
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
+| `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it, and that a new phone gets the stores and nothing else |
 | `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
@@ -66,6 +68,13 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
 ([android.md](../../docs/foundation/android.md), §7.1).
+
+## The oldest Android
+
+The app serves Android 11 and is built against the newest, so the compiler takes a call that an older phone does not
+have, and the tests here run on a Java that has it: `list.removeLast()` is Java's own since Android 15, and ends the app
+on any before it. Lint knows since when each call is there (`NewApi`), and no release is built with one that Android 11
+lacks. The probe is, and lint looks at our own code alone.
 
 ## Every file by its sum
 

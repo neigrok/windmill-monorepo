@@ -26,6 +26,7 @@ on:
       - 'deploy/roadmap-db/**'
       - 'deploy/subscriptions-db/provision.sh'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -47,6 +48,7 @@ on:
       - 'deploy/roadmap-db/**'
       - 'deploy/subscriptions-db/provision.sh'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -74,20 +76,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The functional tests create and drop databases beside this one; without it they are ignored.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       ROADMAP_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
+
+      # The functional tests create and drop databases beside this one; without it they are ignored.
+      - uses: ./.github/actions/postgres
 
       # The differential draws its cases and their answers from the JS reference.
       - uses: actions/setup-node@v5
@@ -101,6 +96,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/roadmap
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -130,6 +127,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: ./.github/actions/postgres
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
@@ -145,23 +144,17 @@ jobs:
           tags: windmill-roadmap:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=roadmap
-          cache-to: type=gha,scope=roadmap,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=roadmap,mode=max' || '' }}
 
-      - name: Start the store's database
+      - name: Put its database on the container's network
         run: |
           docker network create ci
-          docker run -d --name store --network ci -e POSTGRES_USER=windmill_roadmap \
-            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_roadmap postgres:16
-          for _ in $(seq 1 30); do
-            docker exec store pg_isready -h 127.0.0.1 -U windmill_roadmap -d windmill_roadmap && break
-            sleep 1
-          done
-          docker exec store pg_isready -h 127.0.0.1 -U windmill_roadmap -d windmill_roadmap
+          docker network connect ci postgres
 
       - name: Drive the container
         run: |
           docker run -d --name roadmap --network ci -p 8086:8086 -p 8087:8087 -e SENTRY_ENVIRONMENT=ci \
-            -e ROADMAP_DATABASE_URL=postgresql://windmill_roadmap:ci@store:5432/windmill_roadmap \
+            -e ROADMAP_DATABASE_URL=postgresql://postgres:ci@postgres:5432/postgres \
             -e WINDMILL_APP_URL=https://windmill.works \
             -e ROADMAP_PLATFORM_URL=http://server:8081 -e ROADMAP_PLATFORM_SECRET=ci \
             -e ROADMAP_INTERNAL_SECRET=ci-internal \

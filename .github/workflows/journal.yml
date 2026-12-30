@@ -28,6 +28,7 @@ on:
       - 'deploy/journal-db/**'
       - 'deploy/subscriptions-db/provision.sh'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -49,6 +50,7 @@ on:
       - 'deploy/journal-db/**'
       - 'deploy/subscriptions-db/provision.sh'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -74,20 +76,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The Postgres tests create and drop databases beside this one; without it they are not built.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       JOURNAL_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
+
+      # The Postgres tests create and drop databases beside this one; without it they are not built.
+      - uses: ./.github/actions/postgres
 
       # The differential draws its histories and their answers from the JS reference.
       - uses: actions/setup-node@v5
@@ -101,6 +96,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/journal
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -133,6 +130,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: ./.github/actions/postgres
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
@@ -148,23 +147,17 @@ jobs:
           tags: windmill-journal:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=journal
-          cache-to: type=gha,scope=journal,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=journal,mode=max' || '' }}
 
-      - name: Start the store's database
+      - name: Put its database on the container's network
         run: |
           docker network create ci
-          docker run -d --name store --network ci -e POSTGRES_USER=windmill_journal \
-            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_journal postgres:16
-          for _ in $(seq 1 30); do
-            docker exec store pg_isready -h 127.0.0.1 -U windmill_journal -d windmill_journal && break
-            sleep 1
-          done
-          docker exec store pg_isready -h 127.0.0.1 -U windmill_journal -d windmill_journal
+          docker network connect ci postgres
 
       - name: Drive the container
         run: |
           docker run -d --name journal --network ci -p 8090:8090 -p 8091:8091 -e SENTRY_ENVIRONMENT=ci \
-            -e JOURNAL_DATABASE_URL=postgresql://windmill_journal:ci@store:5432/windmill_journal \
+            -e JOURNAL_DATABASE_URL=postgresql://postgres:ci@postgres:5432/postgres \
             -e WINDMILL_APP_URL=https://windmill.works \
             -e JOURNAL_PLATFORM_URL=http://server:8081 -e JOURNAL_PLATFORM_SECRET=ci \
             -e JOURNAL_AI_SERVICE_URL=http://ai:8084 -e JOURNAL_EMBEDDER_URL=http://embedder:8081 \

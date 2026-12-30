@@ -16,6 +16,8 @@ class AndroidModule : Plugin<Project> {
         android.compileSdkMinor = 2
         android.buildToolsVersion = "37.0.0"
         android.defaultConfig.minSdk = 30
+        // A call that the oldest does not know ends the app there, so no release is built with one.
+        android.lint.fatal += "NewApi"
 
         val java = project.extensions.getByType(JavaPluginExtension::class.java)
         java.toolchain.languageVersion.set(JavaLanguageVersion.of(21))

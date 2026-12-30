@@ -14,6 +14,7 @@ PERMISSIONS='android.permission.ACCESS_NETWORK_STATE
 android.permission.INTERNET
 android.permission.POST_NOTIFICATIONS
 android.permission.POST_PROMOTED_NOTIFICATIONS
+android.permission.RECORD_AUDIO
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
 # What other apps can start, exactly: the app itself, its tile, which the system alone may bind, and what a library brings for the system.
@@ -153,6 +154,11 @@ expect_probe "the app holds the gallery" grep -aq 'works/windmill/gallery/Galler
 
 asked="$("$build_tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort)"
 [[ "$asked" == "$(sort <<<"$PERMISSIONS")" ]] || fail "the app asks for ${asked//$'\n'/, }, and PERMISSIONS names what it may"
+
+# A permission for the microphone alone would hide the app from whoever has none.
+"$build_tools/aapt2" dump badging "$apk" >"$opened/badging"
+grep -q "uses-feature-not-required: name='android.hardware.microphone'" "$opened/badging" ||
+  fail "Google Play would not offer the app to a device without a microphone"
 
 # The shrinker takes out a sentence that nothing says, and whatever is left of ours has every language.
 "$build_tools/aapt2" dump resources "$apk" >"$opened/resources"

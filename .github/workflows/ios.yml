@@ -35,7 +35,10 @@ on:
       - '.github/workflows/ios-app-tests.yml'
       - '.github/workflows/ios-nightly.yml'
       - '!apps/ios/**/*.md'
+  # GitHub gives up every fourth job for want of a Mac. A request into `android-app` asks for none: what it changes for the iPhone
+  # is tested when that branch goes into main, and before then by hand (workflow_dispatch).
   pull_request:
+    branches-ignore: [android-app]
     paths:
       - 'apps/ios/**'
       - 'packages/api-contract/sync/**'

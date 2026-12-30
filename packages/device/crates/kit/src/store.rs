@@ -36,7 +36,7 @@ use crate::errors::StoreError;
 use crate::own_rows::{OwnRows, StoreHooks};
 use crate::syncing::awaits::Awaits;
 use crate::syncing::orders::{AskId, Heard, Stepped};
-use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
+use crate::syncing::store_sync::{Now, ReadCaughtUp, ReadDue, StoreSync};
 use crate::turn_log::LoggedEngine;
 use crate::watch::{Observed, Watch, Written};
 
@@ -500,6 +500,24 @@ impl ProductStore {
         let due = self.read(ReadDue::new(app_version))?.into_parts().0;
 
         Ok(self.syncing().awaits(&due))
+    }
+
+    // What the rest of a scope waits for, as somebody is told who waits for it before the screen: none once all of it came since the app was opened. A service that left the last request without an answer is out of reach, whatever the phone says of its network.
+    pub fn awaits_scope(
+        &self,
+        scope: &ScopeRef,
+        app_version: &str,
+    ) -> Result<Option<Awaits>, StoreError> {
+        let has_caught_up = self.read(ReadCaughtUp::new(scope.clone()))?.into_parts().0;
+        if has_caught_up {
+            return Ok(None);
+        }
+
+        let awaits = self.awaits(app_version)?;
+        Ok(Some(match awaits {
+            Awaits::Answers if !self.syncing().is_answered() => Awaits::Network,
+            Awaits::Answers | Awaits::Network | Awaits::SignIn | Awaits::Update => awaits,
+        }))
     }
 
     // Whether something keeps here what a person made, longer than a request takes: no network, a service that takes nothing now, a session that ended or an app too old. What is merely on its way is not kept, and with nobody signed in there is no account it could go to.

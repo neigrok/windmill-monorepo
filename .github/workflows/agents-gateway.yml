@@ -62,6 +62,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/agents-gateway
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -99,7 +101,7 @@ jobs:
           tags: windmill-agents-gateway:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=agents-gateway
-          cache-to: type=gha,scope=agents-gateway,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=agents-gateway,mode=max' || '' }}
 
       - name: Drive the container
         run: |
