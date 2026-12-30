@@ -46,6 +46,21 @@ import UIKit
     var writing: UITextField? { fields().first(where: \.isFirstResponder) }
     var height: CGFloat { sequence(first: fields().last as UIView?) { $0?.superview }.lazy.compactMap { $0 as? UIScrollView }.first?.contentSize.height ?? 0 }
 
+    // The tap on what iOS suggests over the keyboard, by the keyboard's own way in: no test can have iOS read an email.
+    func tapSuggestion(_ words: String) throws {
+      func answer(_ owner: AnyObject?, _ name: String, _ given: Any? = nil) throws -> AnyObject {
+        let owner = try #require(owner), selector = NSSelectorFromString(name)
+        try #require(owner.responds(to: selector), "\(name) is gone from this iOS")
+        return try #require(owner.perform(selector, with: given)?.takeUnretainedValue())
+      }
+      let suggestion = try answer(NSClassFromString("UITextSuggestion"), "textSuggestionWithInputText:", words)
+      let candidate = try answer(suggestion, "_keyboardCandidate")
+      let keyboard = try answer(NSClassFromString("UIKeyboardImpl"), "activeInstance")
+      let state = try answer(keyboard, "keyboardStateManager"), insert = NSSelectorFromString("insertTextSuggestionCandidate:")
+      try #require(state.responds(to: insert))
+      _ = state.perform(insert, with: candidate)
+    }
+
     // One step as its button takes it, until the next field alone stands and has the keyboard.
     func step(to field: String, _ act: () -> Void) async throws {
       withAnimation(.easeOut(duration: 0.4)) { press.fading.toggle() }
@@ -92,6 +107,22 @@ import UIKit
       }
     }
     #expect(gone == [])
+  }
+
+  @Test func whatIOSSuggestsOverTheKeyboardIsTaken() async throws {
+    let model = try LineageFlowTests().fixture(ModelBackend())
+    model.sheet = .address
+    let shown = try Shown(SignInSheet(model: model))
+    defer { shown.close() }
+    try await shown.writes("Email address")
+
+    try shown.tapSuggestion("john.doe@example.com")
+    #expect(model.email == "john.doe@example.com")
+
+    try await shown.step(to: "6-digit code") { model.performAuthentication { await model.sendCode() } }
+    try shown.tapSuggestion("482913")
+    for _ in 0..<500 where model.account == nil { try await Task.sleep(for: .milliseconds(10)) }
+    #expect(model.code == "482913" && model.account != nil, "The code signs in as it lands")
   }
 
   @Test func thePageLeftIsNobodysPage() async throws {

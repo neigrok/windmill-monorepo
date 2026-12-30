@@ -229,7 +229,7 @@ struct SignInSheet: View {
       Image(systemName: "envelope").font(.system(size: 25)).foregroundStyle(brand)
       Text(step == .appleAddress ? "Your Windmill email" : "Sign in with email").font(ShellType.title)
       Text(step == .appleAddress ? "We’ll send a code to confirm it’s yours." : "We'll send a six-digit code.").font(ShellType.subheadline).foregroundStyle(dim)
-      TextField("Email address", text: typed($model.email, on: step)).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().modifier(TakesKeyboard(asks: model.sheet == step))
+      SuggestedField(prompt: "Email address", text: typed($model.email, on: step), content: .username, keyboard: .emailAddress).modifier(TakesKeyboard(asks: model.sheet == step))
         .padding(18).background(inputSurface, in: RoundedRectangle(cornerRadius: 18)).overlay(RoundedRectangle(cornerRadius: 18).stroke(brand)).accessibilityIdentifier("email-address")
       Button { model.performAuthentication { await model.sendCode() } } label: {
         Text("Send code").frame(maxWidth: .infinity)
@@ -261,7 +261,7 @@ struct SignInSheet: View {
         Text("Sent to \(model.email)").font(ShellType.subheadline).foregroundStyle(dim)
         Button("Change") { model.cancelAuthentication(); model.choose("change_email", screen: "code"); model.error = nil; model.sheet = model.appleTicket == nil ? .address : .appleAddress }.font(ShellType.secondaryAction).foregroundStyle(brand)
       }
-      TextField("6-digit code", text: typed(Binding(get: { model.code }, set: { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) }), on: .code)).keyboardType(.numberPad).textContentType(.oneTimeCode).modifier(TakesKeyboard(asks: model.sheet == .code))
+      SuggestedField(prompt: "6-digit code", text: typed(Binding(get: { model.code }, set: { model.code = String(TypedNumber.plain($0).filter { $0.isASCII && $0.isNumber }.prefix(6)) }), on: .code), content: .oneTimeCode, keyboard: .numberPad).modifier(TakesKeyboard(asks: model.sheet == .code))
         .padding(18).frame(minHeight: 60).background(inputSurface, in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).stroke(brand, lineWidth: 1.5)).accessibilityIdentifier("email-code")
         .overlay(alignment: .trailing) { if model.signInTry == .slow { ProgressView().tint(brand).padding(.trailing, 18) } }
