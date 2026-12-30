@@ -3,10 +3,10 @@ use std::cmp::Reverse;
 use product_roadmap::coach::{CoachMessage, CoachThread, ProposalState};
 use product_roadmap::ids::{ProposalId, TreeId};
 use product_roadmap::time::EpochMillis;
-use sync_core::json::Json;
 
 use crate::coach::proposals::held_proposal::HeldProposals;
 use crate::coach::proposals::review_rows::ReviewRows;
+use crate::coach::records::recorded::{RecordedAbility, RecordedCall};
 
 // The proposal a conversation made last, with how many things a person would count in it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -47,20 +47,14 @@ pub struct HistoryRow {
 }
 
 impl HistoryRow {
-    // The ability that a turn asked from the form of a new step says it was told of.
-    const DRAFT: &'static str = "draft";
-
     fn new(
         thread: CoachThread,
         messages: &[CoachMessage],
         proposals: &HeldProposals,
     ) -> HistoryRow {
         let of_thread = || messages.iter().filter(|said| said.thread() == Some(thread.id()));
-        let calls = of_thread().filter_map(CoachMessage::calls);
-        let calls = calls.filter_map(|calls| Json::parse(calls.as_str().as_bytes()).ok());
-        let mut calls = calls.flat_map(|calls| calls.as_array().unwrap_or_default().to_vec());
-        let is_of_new_step =
-            calls.any(|call| call.get("ability").and_then(Json::as_str) == Some(HistoryRow::DRAFT));
+        let mut calls = of_thread().flat_map(RecordedCall::listed);
+        let is_of_new_step = calls.any(|call| call.ability() == RecordedAbility::Draft);
 
         let last = proposals.of_thread(thread.id()).last().copied();
         let last = last.map(|held| MadeProposal {

@@ -17,7 +17,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::replica_meta::Binding;
 
-use crate::coach::ability::{ReadAbility, WriteAbility};
+use crate::coach::ability::{ReadAbility, RoadmapAbility, WriteAbility};
 use crate::coach::input::CallInput;
 use crate::coach::profile::RoadmapCoach;
 use crate::coach::proposals::forget_replaced_words::ForgetReplacedWords;
@@ -515,11 +515,12 @@ impl TurnRecords for RoadmapTurn {
 
     fn keep_round(&mut self, round: &RoundMark, text: &Words) -> Result<(), ProductFailure> {
         let message = self.running()?;
-        self.record(KeepRound::new(
-            message,
-            round.clone(),
-            text.as_str().to_owned(),
-        ))?;
+        let latest = match &self.stage {
+            TurnStage::Opened(opened) => opened.calls.latest(),
+            TurnStage::Unopened(_) | TurnStage::Recovered(_) => None,
+        };
+        let round = KeepRound::new(message, round.clone(), text.as_str().to_owned());
+        self.record(round.with_latest(latest))?;
 
         self.keep_shown(text);
         Ok(())
@@ -638,8 +639,10 @@ impl Abilities for RoadmapTurn {
             }
             // A roadmap that is not on the person's list is the ability's to answer.
             ProductRule::Product => {
-                let is_a_write = call.name() == ProposeRoadmapChange::NAME
-                    || WriteAbility::all().iter().any(|write| write.name() == call.name());
+                let is_a_write = match RoadmapAbility::named(call.name()) {
+                    Some(RoadmapAbility::Write(_) | RoadmapAbility::Propose) => true,
+                    Some(RoadmapAbility::Read(_)) | None => false,
+                };
                 let named = input.get("treeId").and_then(Json::as_str);
                 let named = named.and_then(|named| TreeId::new(named).ok()).filter(|_| is_a_write);
                 let TurnStage::Opened(opened) = &self.stage else {
@@ -658,18 +661,13 @@ impl Abilities for RoadmapTurn {
     }
 
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
-        let mut writes = WriteAbility::all().into_iter();
-        if let Some(write) = writes.find(|write| write.name() == call.name()) {
-            return self.write(write, call, asked_in).map(Ran::Answered);
-        }
-        if call.name() == ProposeRoadmapChange::NAME {
-            return self.propose(call, asked_in).map(Ran::Answered);
-        }
-
-        let mut reads = ReadAbility::all().into_iter();
-        match reads.find(|read| read.name() == call.name()) {
-            Some(read) => self.read(read, call).map(Ran::Answered),
+        let answered = match RoadmapAbility::named(call.name()) {
+            Some(RoadmapAbility::Read(read)) => self.read(read, call),
+            Some(RoadmapAbility::Write(write)) => self.write(write, call, asked_in),
+            Some(RoadmapAbility::Propose) => self.propose(call, asked_in),
             None => Err(ProductFailure::Fault),
-        }
+        };
+
+        answered.map(Ran::Answered)
     }
 }

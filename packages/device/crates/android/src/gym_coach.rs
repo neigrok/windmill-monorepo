@@ -2,17 +2,16 @@ use std::sync::Arc;
 
 use device_account::account_call::{AccountCall, Secret};
 use device_app::turn::Turn;
+use device_coach::asked::ChatField;
+use device_coach::end::AnswerStanding;
 use device_coach::picture::{ChosenPicture, PictureBytes, TypedPicture};
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::coach_message::CoachMessage;
 use device_gym::coach::room::answer_reading::{ReadLine, ReadStep, StepDetail};
-use device_gym::coach::room::conversation::{
-    AnswerStanding, RoomAnswer, RoomConversation, RoomMessage,
-};
+use device_gym::coach::room::conversation::{RoomAnswer, RoomConversation, RoomMessage};
 use device_gym::coach::room::conversation_list::{ComesTo, ConversationList, ConversationRow};
 use device_gym::coach::room::room_records::Made;
-use device_gym::coach::room::typed::ChatField;
 use device_kit::acts::Held;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
@@ -302,8 +301,8 @@ pub enum GymAnswerStanding {
     Interrupted,
 }
 
-impl From<AnswerStanding> for GymAnswerStanding {
-    fn from(standing: AnswerStanding) -> Self {
+impl From<AnswerStanding<GymAbility>> for GymAnswerStanding {
+    fn from(standing: AnswerStanding<GymAbility>) -> Self {
         match standing {
             AnswerStanding::Working(latest) => GymAnswerStanding::Working {
                 latest: latest.map(CoachAbility::from),
@@ -606,7 +605,7 @@ pub struct GymQuestionReadOut {
 
 // The field of a chat as it stood when it was opened. What is typed since is kept over it, so it goes to nobody else.
 #[derive(uniffi::Object)]
-pub struct HeldGymQuestion(Held<ChatField>);
+pub struct HeldGymQuestion(Held<ChatField<Chat>>);
 
 #[uniffi::export]
 impl HeldGymQuestion {

@@ -84,6 +84,38 @@ impl TypedQuestion {
     }
 }
 
+// The field a person types to a Coach in, as a chat of the product's keeps it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChatField<C> {
+    chat: C,
+    // None where nothing is typed.
+    typed: Option<TypedQuestion>,
+    // Whether nothing is, and something waits to stand there.
+    is_due: bool,
+}
+
+impl<C> ChatField<C> {
+    pub fn new(chat: C, typed: Option<TypedQuestion>, is_due: bool) -> ChatField<C> {
+        ChatField {
+            chat,
+            typed,
+            is_due,
+        }
+    }
+
+    pub fn chat(&self) -> &C {
+        &self.chat
+    }
+
+    pub fn typed(&self) -> Option<&TypedQuestion> {
+        self.typed.as_ref()
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
+    }
+}
+
 // What a phone keeps of one chat: what stands in its field, and what waits for the field to be free. That came from the phone's other seat, as somebody signed in: two texts are never made one, and a picture stays with its own.
 #[derive(Clone, Default, PartialEq, Eq)]
 pub struct ChatRow {

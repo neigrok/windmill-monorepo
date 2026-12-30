@@ -2,12 +2,13 @@ use std::sync::Arc;
 
 use device_account::event_queue::{Event, EventValue};
 use device_ai::passes::PassSeat;
+use device_coach::asked::ChatField;
 use device_coach::end::EndCode;
 use device_coach::told::{SeatKind, Told};
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::gym_turn::{GymTurn, TurnSubject};
 use device_gym::coach::profile::{CoachWordsFault, GymCoach};
-use device_gym::coach::room::typed::ChatField;
+use device_gym::coach::records::chat::Chat;
 use device_gym::coach::turn_store::{TurnFault, TurnStore};
 use device_gym::gym::Gym;
 use device_kit::acts::Held;
@@ -118,7 +119,7 @@ impl Device {
     // Sends what stands in a field that was opened, for the person it was opened as. None where nothing is sent, which `ask_coach` says when.
     pub fn ask_gym_coach(
         &self,
-        field: &Held<ChatField>,
+        field: &Held<ChatField<Chat>>,
         seat: PassSeat,
     ) -> (Option<Arc<CoachTurn>>, Turn) {
         let subject = TurnSubject::Draft(field.shown().chat().clone());

@@ -1,6 +1,7 @@
 use device_coach::answer_report::AnswerReport;
+use device_coach::end::AnswerStanding;
 use device_kit::acts::Held;
-use product_gym::coach::{CallOutcome, CreatedKind, MessageState, Role, Thread};
+use product_gym::coach::{CallOutcome, CreatedKind, Role, Thread};
 use product_gym::coach_calls::TurnCalls;
 use product_gym::ids::{MessageId, ThreadId};
 use product_gym::movement::Seeds;
@@ -17,58 +18,11 @@ use crate::coach::room::answer_reading::{AnswerReading, ReadLine, ReadStep};
 use crate::coach::room::room_records::{Made, RoomRecords};
 use crate::errors::{ReadError, Unreadable};
 
-// Where an answer stands with the person who waits for it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum AnswerStanding {
-    // This phone runs its turn, though another device may have called it interrupted. What it did last is none until a call has run.
-    Working(Option<GymAbility>),
-    WorkingElsewhere,
-    Whole,
-    // It ended before all was said.
-    CutShort,
-    Declined,
-    Failed,
-    Stopped,
-    Interrupted,
-}
-
-impl AnswerStanding {
-    pub fn new(answer: &CoachMessage, mark: &TurnMark) -> AnswerStanding {
-        let is_run_here = mark.names(answer.message().id());
-
-        match answer.message().state() {
-            MessageState::Running | MessageState::Interrupted if is_run_here => {
-                let calls = answer.calls().unwrap_or_default();
-                AnswerStanding::Working(AnswerReading::new(&calls).latest())
-            }
-            MessageState::Running => AnswerStanding::WorkingElsewhere,
-            MessageState::Interrupted => AnswerStanding::Interrupted,
-            MessageState::Completed if answer.is_truncated() => AnswerStanding::CutShort,
-            MessageState::Completed => AnswerStanding::Whole,
-            MessageState::Declined => AnswerStanding::Declined,
-            MessageState::Failed => AnswerStanding::Failed,
-            MessageState::Stopped => AnswerStanding::Stopped,
-        }
-    }
-
-    pub fn is_working(self) -> bool {
-        match self {
-            AnswerStanding::Working(_) | AnswerStanding::WorkingElsewhere => true,
-            AnswerStanding::Whole
-            | AnswerStanding::CutShort
-            | AnswerStanding::Declined
-            | AnswerStanding::Failed
-            | AnswerStanding::Stopped
-            | AnswerStanding::Interrupted => false,
-        }
-    }
-}
-
 // An answer as the room draws it, with what stands under its words.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RoomAnswer<'c> {
     answer: &'c CoachMessage,
-    standing: AnswerStanding,
+    standing: AnswerStanding<GymAbility>,
     // None while it is being written.
     read: Option<ReadLine>,
     made: Vec<Made>,
@@ -80,7 +34,7 @@ impl RoomAnswer<'_> {
         self.answer
     }
 
-    pub fn standing(&self) -> AnswerStanding {
+    pub fn standing(&self) -> AnswerStanding<GymAbility> {
         self.standing
     }
 
@@ -195,7 +149,7 @@ impl RoomConversation {
         }
 
         let calls = message.calls().unwrap_or_default();
-        let standing = AnswerStanding::new(message, &self.mark);
+        let standing = AnswerReading::standing(message, &self.mark);
         let read = match standing.is_working() {
             true => None,
             false => AnswerReading::new(&calls).line(),

@@ -111,7 +111,8 @@ impl HeldProposal {
         }
     }
 
-    fn listed(payload: Option<&Payload>) -> Vec<Json> {
+    // What a list of a record holds, and nothing of one that cannot be read.
+    pub fn listed(payload: Option<&Payload>) -> Vec<Json> {
         let read = payload.and_then(|payload| Json::parse(payload.as_str().as_bytes()).ok());
 
         read.as_ref().and_then(Json::as_array).unwrap_or_default().to_vec()

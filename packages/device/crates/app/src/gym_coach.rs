@@ -1,7 +1,7 @@
 use std::convert::Infallible;
 
 use device_account::phone_file::PhoneFile;
-use device_coach::asked::ChatDraft;
+use device_coach::asked::{ChatDraft, ChatField};
 use device_coach::picture::{PictureBytes, TypedPicture};
 use device_gym::acts::GymAct;
 use device_gym::coach::records::act::CoachAct;
@@ -11,7 +11,6 @@ use device_gym::coach::records::delete_conversation::DeleteConversation;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::room::conversation::RoomConversation;
 use device_gym::coach::room::conversation_list::ConversationList;
-use device_gym::coach::room::typed::ChatField;
 use device_gym::errors::{Refused, Unreadable};
 use device_gym::gym::Gym;
 use device_gym::proposals::board::ProposalBoard;
@@ -80,7 +79,7 @@ impl Device {
     }
 
     // What stands in the field of a chat, as it is opened. What waits for a field that is free comes to stand there first, and where that cannot be written it waits for the next opening.
-    pub fn gym_question(&self, chat: Chat) -> (Option<Held<ChatField>>, Turn) {
+    pub fn gym_question(&self, chat: Chat) -> (Option<Held<ChatField<Chat>>>, Turn) {
         let read = || {
             self.gym.read(CallName::new("gym.question"), |gym| {
                 Ok(gym.typed(chat.clone())?.into_parts().0.ok())
@@ -105,7 +104,7 @@ impl Device {
     // What is typed and chosen by now, until it is sent. It goes to the person whose field it was opened as, and to nobody else.
     pub fn keep_gym_question(
         &self,
-        field: &Held<ChatField>,
+        field: &Held<ChatField<Chat>>,
         text: String,
         picture: Option<TypedPicture>,
     ) -> Answer<Infallible> {
@@ -201,9 +200,10 @@ mod tests {
     use std::{env, fs, process};
 
     use device_coach::changes::Changes;
+    use device_coach::end::AnswerStanding;
     use device_coach::picture::ChosenPicture;
     use device_gym::coach::records::act::Decision;
-    use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
+    use device_gym::coach::room::conversation::RoomMessage;
     use device_gym::coach::room::conversation_list::ComesTo;
     use device_gym::errors::ReadError;
     use device_kit::draft::{Draft, RecordWrite};
@@ -321,7 +321,7 @@ mod tests {
     }
 
     // The words of a field, its picture's id and the bytes of that.
-    fn typed(field: &Held<ChatField>) -> Option<(String, Option<String>, Option<Vec<u8>>)> {
+    fn typed(field: &Held<ChatField<Chat>>) -> Option<(String, Option<String>, Option<Vec<u8>>)> {
         let typed = field.shown().typed()?;
         let picture = typed.draft().picture().map(str::to_owned);
         let bytes = typed.picture().map(|picture| picture.bytes().to_vec());
@@ -370,7 +370,7 @@ mod tests {
         let row = Some(Json::parse(row).unwrap());
         phone.act(Planted(Draft::new().with_device_row("chatDrafts:new", row)));
 
-        let words = |field: &Held<ChatField>| typed(field).map(|(text, _, _)| text);
+        let words = |field: &Held<ChatField<Chat>>| typed(field).map(|(text, _, _)| text);
         let field = read(phone.device.gym_question(Chat::New));
         assert_eq!(words(&field).as_deref(), Some("Big task?"));
 

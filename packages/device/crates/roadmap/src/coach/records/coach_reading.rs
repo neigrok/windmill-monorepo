@@ -1,5 +1,6 @@
 use std::collections::BTreeSet;
 
+use device_coach::picture::{PictureBytes, PictureRow};
 use product_roadmap::coach::{CoachMessage, CoachThread, CoachWriteFate};
 use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, ThreadId, TreeId};
 use product_roadmap::records::Life;
@@ -228,6 +229,13 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         Ok(drafts.collect())
     }
 
+    // A picture of this phone's as the person chose it.
+    pub fn picture(&mut self, picture: &str) -> Result<Option<PictureBytes>, ReadingError> {
+        let row = self.row(&PictureRow::key(picture))?;
+
+        Ok(row.as_ref().and_then(PictureRow::original))
+    }
+
     // Every picture a message or a draft names.
     pub fn named_pictures(
         &mut self,
@@ -261,6 +269,16 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let rows = self.reading.rows(DeviceRowsPart::Keys(BTreeSet::from([key.into()])))?;
 
         Ok(rows.first().map(|row| row.value().clone()))
+    }
+
+    // The phone's rows of the turns it runs, without any this build cannot read.
+    pub fn marks(&mut self) -> Result<Vec<RunningMark>, ReadingError> {
+        let rows = self.rows(RunningMark::KIND)?;
+
+        let marks = rows.iter().filter_map(|row| {
+            RunningMark::from_row(RunningMark::message_id(row.row_key())?, row.value())
+        });
+        Ok(marks.collect())
     }
 
     // Every row of one kind, in the order of their keys.
