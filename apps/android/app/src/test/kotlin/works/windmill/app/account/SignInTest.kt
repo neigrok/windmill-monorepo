@@ -126,6 +126,8 @@ class SignInTest {
                 request.path == "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 request.path == "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
                 request.path == "/v1/me" -> ServiceAnswer(200, methods.toByteArray())
+                request.path == "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
+                request.path == "/v1/auth/google/native" -> ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
                 request.path == "/v1/me/sign-in-methods/apple" -> ServiceAnswer(204, ByteArray(0)).also { methods = EMAIL_ALONE }
                 request.path != "/v1/auth/verify-code" -> null
                 "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
@@ -154,7 +156,8 @@ class SignInTest {
         val update = UpdateKeeper(phone, training, told::add, scope)
         private val doors = AccountDoors(server, told::add)
         val signIn = SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope)
-        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { GoogleAnswer.Closed }, update::refuseSignIn, told::add, scope)
+        var chosenAtGoogle: GoogleAnswer = GoogleAnswer.Closed
+        val methods = SignInMethodsKeeper(doors, vault, GoogleSheet { chosenAtGoogle }, update::refuseSignIn, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope) { 100 }
         val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
         val remembered = remembersNothing()
@@ -612,6 +615,41 @@ class SignInTest {
             assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
         }
     }
+
+    @Test
+    fun `what the account's page asks waits for the answer about the newer app, and leaves nothing behind that holds it back`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            val inUse = "Google account already in use"
+            val signOut = "Sign out?"
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { count("Update required") == 1 }
+
+            app.chosenAtGoogle = GoogleAnswer.Statement("John Doe")
+            tap("Continue with Google")
+            waitUntilSo { app.methods.isGoogleInUse }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(inUse), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+            runOnIdle { pages.back() }
+            waitUntilSo { count("Update required") == 1 }
+            assertEquals(0, count(inUse))
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(signOut), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(signOut), count("Update required")))
+        }
 
     private fun ComposeUiTest.count(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().size
 
