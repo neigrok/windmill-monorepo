@@ -6,6 +6,7 @@
     <string name="discards_it">Isso é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_them">Tudo é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_these">Isto é excluído deste dispositivo: %1$s. Não dá para desfazer.</string>
+    <string name="google_needs_account">Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.</string>
     <string name="join_it_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
     <string name="join_them_question">Este dispositivo tem %1$s de antes de você entrar. Sua conta já tem %2$s. Adicione à conta ou descarte deste dispositivo.</string>
     <string name="keep_working_here">Continuar trabalhando neste dispositivo</string>

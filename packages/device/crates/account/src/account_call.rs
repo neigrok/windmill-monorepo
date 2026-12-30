@@ -146,7 +146,7 @@ pub enum CallFault {
 pub enum ProviderRefusal {
     // The provider said nothing that the account could use.
     ProviderFailed,
-    // The phone has no way to the provider, as where no browser is on it. Nothing went wrong.
+    // The phone has no way to the provider, as where no browser is on it, or nobody that Google knows. Nothing went wrong.
     NotOnPhone,
     // What the provider knows a person by opens another account.
     OpensAnother,

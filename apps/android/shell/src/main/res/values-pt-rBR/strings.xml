@@ -79,6 +79,7 @@
     <string name="golden_hour">Uma viajante caminha por uma trilha sinuosa em direção a um moinho de vento ao pôr do sol.</string>
     <string name="google_in_use">Conta do Google já em uso</string>
     <string name="google_in_use_words">Ela abre outra conta Windmill, com dados próprios. O Windmill não junta contas. Remova o Google de lá primeiro.</string>
+    <string name="google_needs_account">Para continuar com o Google, é preciso uma conta do Google neste celular. Use o e-mail.</string>
     <string name="google_not_finished">Não foi possível continuar com o Google. Tente de novo ou use o e-mail.</string>
     <string name="google_opens_this_account">O Google vai abrir esta mesma conta.</string>
     <string name="gym">Treino</string>
