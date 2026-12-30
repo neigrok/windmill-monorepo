@@ -712,7 +712,7 @@ mod tests {
     fn a_planned_and_a_built_call_tell_the_projection_the_agent_they_were_made_by() {
         let binding = RoadmapBinding::new().unwrap();
         let codec = binding.codec();
-        let laptop = AgentName::new("Big laptop");
+        let laptop = Some(AgentName::new("Big laptop"));
         let progress = CallProgress::new();
         let edit = EditCall::declined("update_nodes", "{}");
         let owner = AccountId::new("John Doe").unwrap();
@@ -725,7 +725,7 @@ mod tests {
                 CallAdmits::<()>::note(&planned),
                 CallAdmits::<()>::note(&built),
             ];
-            notes.map(|note| note.and_then(|note| codec.agent(note)))
+            notes.map(|note| note.map(|note| codec.agent(note)))
         });
 
         assert_eq!(told, [[laptop.clone(), laptop.clone()], [None, None]]);

@@ -219,7 +219,7 @@ impl<A, F, W> RoadmapProjection<A, F, W> {
         }
 
         let actor = DomainAccount::new(committed.caller().as_str());
-        let agent = committed.note().and_then(|note| self.codec.agent(note));
+        let agent = committed.note().map(|note| self.codec.agent(note));
         let gesture = committed.gesture().map(|gesture| DomainGesture::new(gesture.as_str()));
         let at = EpochMillis::new(committed.server_now().get());
 

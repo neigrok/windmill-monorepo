@@ -171,7 +171,8 @@ impl Deeds {
     }
 
     pub fn merge(self, later: Deeds) -> Deeds {
-        let deeds = self.deeds.into_iter().chain(later.deeds).collect();
+        let mut deeds: Vec<Deed> = self.deeds.into_iter().chain(later.deeds).collect();
+        deeds.sort_by_key(Deed::feed_rank);
 
         Deeds { deeds }
     }
@@ -220,6 +221,13 @@ impl ActivityRow {
         ActivityRow { agent, ..self }
     }
 
+    pub fn without_gesture(self) -> ActivityRow {
+        ActivityRow {
+            gesture: None,
+            ..self
+        }
+    }
+
     pub fn fold(self, later: ActivityRow) -> Result<ActivityRow, ActivityError> {
         if later.tree != self.tree {
             return Err(ActivityError::OtherTree {
@@ -234,6 +242,10 @@ impl ActivityRow {
                 gesture: self.gesture,
                 later: later.gesture,
             });
+        }
+
+        if later.agent != self.agent {
+            return Err(ActivityError::OtherAgent { tree: self.tree });
         }
 
         Ok(ActivityRow {
@@ -426,7 +438,7 @@ mod tests {
     }
 
     #[test]
-    fn a_later_intent_of_a_gesture_folds_into_its_row_which_moves_to_the_later_seq() {
+    fn a_later_intent_of_a_gesture_folds_into_its_row_in_feed_order_which_moves_to_the_later_seq() {
         let tree = TreeId::new("t_0000000000000001").unwrap();
         let gesture = GestureId::new("drag-1");
         let added = Deeds::derived(
@@ -439,7 +451,11 @@ mod tests {
             None,
             &[Touched::new(
                 Some(step("Big task", Hue::Sky)),
-                Some(step("Big task", Hue::Sky).with_label("Bigger task".to_owned())),
+                Some(
+                    step("Big task", Hue::Sky)
+                        .with_label("Bigger task".to_owned())
+                        .with_description("Do it slowly".to_owned()),
+                ),
             )],
             &[],
             &[],
@@ -464,27 +480,41 @@ mod tests {
             renamed.clone(),
             2000,
         ));
-        let other_tree = first.fold(row(
+        let other_tree = first.clone().fold(row(
             TreeId::new("t_0000000000000002").unwrap(),
             6,
             Some(gesture.clone()),
             renamed.clone(),
             2000,
         ));
-        let ungestured =
-            row(tree, 5, None, added.clone(), 1000).fold(row(tree, 6, None, renamed.clone(), 2000));
+        let agents = row(tree, 6, Some(gesture.clone()), renamed.clone(), 2000)
+            .with_agent(Some(AgentName::new("Big laptop")));
+        let other_agent = first.fold(agents);
+        let ungestured = row(tree, 5, None, added, 1000).fold(row(tree, 6, None, renamed, 2000));
 
+        let big_task = StepId::new("Big task").unwrap();
+        let told = Deeds::new(vec![
+            Deed::StepDescribed {
+                step: big_task.clone(),
+            },
+            Deed::StepAdded {
+                step: big_task.clone(),
+                label: "Big task".to_owned(),
+            },
+            Deed::StepRenamed {
+                step: big_task,
+                label: "Bigger task".to_owned(),
+            },
+        ]);
+        assert_eq!(folded, Ok(row(tree, 6, Some(gesture), told, 1000)));
         assert_eq!(
-            folded,
-            Ok(row(tree, 6, Some(gesture), added.merge(renamed), 1000))
-        );
-        assert_eq!(
-            [other_gesture, ungestured, other_tree]
+            [other_gesture, ungestured, other_tree, other_agent]
                 .map(|refused| refused.map_err(|error| error.to_string())),
             [
                 Err(r#"an activity row folds only later intents of its own gesture, and it holds the gesture "drag-1" where the later intent holds the gesture "drag-2""#.to_owned()),
                 Err("an activity row folds only later intents of its own gesture, and it holds no gesture where the later intent holds no gesture".to_owned()),
                 Err("an activity row of t_0000000000000001 folds no intent of t_0000000000000002".to_owned()),
+                Err("an activity row of t_0000000000000001 folds only what the same agent did, or the person as they did themselves".to_owned()),
             ]
         );
     }

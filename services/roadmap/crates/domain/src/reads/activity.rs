@@ -81,7 +81,7 @@ impl Verb {
         }
     }
 
-    // What a row of several deeds counts of the verb; one about the legend or the roadmap itself says its own sentence.
+    // What a row counts of several deeds of the verb; each about the legend or the roadmap itself says its own sentence.
     pub fn counted(self) -> Option<&'static str> {
         match self {
             Verb::Described | Verb::Added | Verb::Removed | Verb::Renamed | Verb::Recolored => {
@@ -90,6 +90,26 @@ impl Verb {
             Verb::Linked | Verb::Unlinked => Some("link"),
             Verb::RenamedRoadmap
             | Verb::ChangedGuide
+            | Verb::AddedKind
+            | Verb::RemovedKind
+            | Verb::RecoloredKind
+            | Verb::RenamedKind
+            | Verb::DescribedKind => None,
+        }
+    }
+
+    // What the verb changes of a step that was there and stays.
+    pub fn changed_part(self) -> Option<&'static str> {
+        match self {
+            Verb::Described => Some("description"),
+            Verb::Renamed => Some("name"),
+            Verb::Recolored => Some("color"),
+            Verb::RenamedRoadmap
+            | Verb::ChangedGuide
+            | Verb::Added
+            | Verb::Removed
+            | Verb::Linked
+            | Verb::Unlinked
             | Verb::AddedKind
             | Verb::RemovedKind
             | Verb::RecoloredKind
@@ -173,7 +193,7 @@ impl Told {
             } => Told {
                 verb: Verb::Renamed,
                 step: Some(step.clone()),
-                sentence: format!("renamed to {}", named(renamed)),
+                sentence: format!("renamed a step to {}", named(renamed)),
                 label: renamed.clone(),
                 kind: kind(step),
             },
@@ -272,7 +292,7 @@ impl ActivityEvent {
     pub const LEGACY_OWNER: &str = "dev";
     pub const LEGACY_GUEST_MARK: char = 'u';
 
-    // One deed says its own sentence, several are summed by verb ("removed 2 nodes"); an agent is named to its account alone.
+    // A deed says its own sentence, several of a verb are counted ("removed 2 nodes"); an agent is named to its account alone.
     pub fn new(roadmap: &Roadmap, row: &ActivityRow, reader: &Reader) -> Option<ActivityEvent> {
         let told: Vec<Told> =
             row.deeds().deeds().iter().map(|deed| Told::new(roadmap, deed)).collect();
@@ -281,7 +301,8 @@ impl ActivityEvent {
         let mut said = Vec::new();
         let mut parts = Vec::new();
         for each in &told {
-            let Some(noun) = each.verb.counted() else {
+            let count = told.iter().filter(|other| other.verb == each.verb).count();
+            let Some(noun) = each.verb.counted().filter(|_| count > 1) else {
                 parts.push(each.sentence.clone());
                 continue;
             };
@@ -290,13 +311,20 @@ impl ActivityEvent {
             }
 
             said.push(each.verb);
-            let count = told.iter().filter(|other| other.verb == each.verb).count();
-            let plural = if count == 1 { "" } else { "s" };
-            parts.push(format!("{} {count} {noun}{plural}", each.verb.name()));
+            parts.push(format!("{} {count} {noun}s", each.verb.name()));
         }
-        let summary = match told.as_slice() {
-            [only] => only.sentence.clone(),
-            _ => parts.join(" and "),
+        let of_one_step = told.len() > 1 && told.iter().all(|each| each.step == first.step);
+        let changed: Option<Vec<&str>> = told.iter().map(|each| each.verb.changed_part()).collect();
+        let summary = match changed.filter(|_| of_one_step) {
+            Some(mut changed) => {
+                changed.dedup();
+                let step = match told.last().map_or("", |last| last.label.as_str()) {
+                    "" => "a step",
+                    label => label,
+                };
+                format!("changed the {} of {step}", changed.join(" and "))
+            }
+            None => parts.join(" and "),
         };
 
         let agent = row.agent().filter(|_| reader.owns(row.actor()));
@@ -505,8 +533,48 @@ mod tests {
                     Some("gone"),
                     "gone",
                     None,
-                    "removed 2 nodes and added a olive kind and renamed a kind to Builder and linked 1 link"
+                    "removed 2 nodes and added a olive kind and renamed a kind to Builder and linked Small task → Big task"
                 ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_row_that_changes_one_step_alone_names_it_once_and_what_changed_of_it() {
+        let roadmap = roadmap();
+        let big = StepId::new("big").unwrap();
+        let small = StepId::new("small").unwrap();
+        let described = Deed::StepDescribed { step: big.clone() };
+        let renamed = |step: &StepId, label: &str| Deed::StepRenamed {
+            step: step.clone(),
+            label: label.to_owned(),
+        };
+        let rows = [
+            vec![described.clone(), renamed(&big, "Big task")],
+            vec![renamed(&big, "Bigger task"), renamed(&big, "Big task")],
+            vec![described.clone(), renamed(&small, "Small task")],
+            vec![
+                described.clone(),
+                renamed(&big, "Big task"),
+                renamed(&small, "Small task"),
+            ],
+        ];
+
+        let told: Vec<String> = rows
+            .into_iter()
+            .filter_map(|deeds| {
+                ActivityEvent::new(&roadmap, &row(1, "John Doe", deeds), &Reader::Anonymous)
+            })
+            .map(|event| event.summary().to_owned())
+            .collect();
+
+        assert_eq!(
+            told,
+            [
+                "changed the description and name of Big task",
+                "changed the name of Big task",
+                "changed the description of Big task and renamed a step to Small task",
+                "changed the description of Big task and renamed 2 nodes",
             ]
         );
     }
@@ -522,8 +590,9 @@ mod tests {
         };
         let rows = [
             row(1, "John Doe", vec![described.clone()]),
-            row(2, "John Doe", vec![described, added]).with_agent(AgentName::new("Big laptop")),
-            row(3, "John Doe", vec![Deed::GuideChanged]).with_agent(AgentName::new(" ")),
+            row(2, "John Doe", vec![described, added])
+                .with_agent(Some(AgentName::new("Big laptop"))),
+            row(3, "John Doe", vec![Deed::GuideChanged]).with_agent(Some(AgentName::new(" "))),
             row(
                 4,
                 "John Doe",
@@ -531,7 +600,7 @@ mod tests {
                     title: "Bigger plan".to_owned(),
                 }],
             )
-            .with_agent(AgentName::new("Big laptop")),
+            .with_agent(Some(AgentName::new("Big laptop"))),
         ];
         let readers = [
             Reader::Account(AccountId::new("John Doe")),
@@ -546,17 +615,27 @@ mod tests {
                 .collect()
         });
 
-        let told_as = |agent: &str| {
+        let told_as = |laptop: &str, unnamed: &str| {
             [
                 ("", "changed the description of Big task"),
-                (agent, "described 1 node and added 1 node"),
-                ("", "changed the guide"),
-                (agent, "renamed the roadmap to Bigger plan"),
+                (
+                    laptop,
+                    "changed the description of Big task and added Small task",
+                ),
+                (unnamed, "changed the guide"),
+                (laptop, "renamed the roadmap to Bigger plan"),
             ]
             .map(|(actor, summary)| (actor.to_owned(), summary.to_owned()))
             .to_vec()
         };
-        assert_eq!(told, [told_as("Big laptop"), told_as(""), told_as("")]);
+        assert_eq!(
+            told,
+            [
+                told_as("Big laptop", "An agent"),
+                told_as("", ""),
+                told_as("", "")
+            ]
+        );
     }
 
     #[test]

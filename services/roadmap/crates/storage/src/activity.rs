@@ -67,7 +67,7 @@ impl PgActivity {
             PgActivity::stored_deeds(&deeds)?,
             EpochMillis::new(at.cast_unsigned()),
         );
-        Ok(row.with_agent(agent.as_deref().and_then(AgentName::new)))
+        Ok(row.with_agent(agent.as_deref().map(AgentName::new)))
     }
 
     // Each deed as an object named by its `deed`, in the order told.

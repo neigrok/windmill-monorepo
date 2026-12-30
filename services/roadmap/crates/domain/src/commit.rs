@@ -160,10 +160,16 @@ impl Commit {
                 batch.put_activity(row);
                 continue;
             };
+            // A gesture has one row in a tree, so what another hand did under the same id stands in a row without it.
+            if stored.agent() != row.agent() {
+                batch.put_activity(row.without_gesture());
+                continue;
+            }
+
             batch.remove_activity(stored.tree(), stored.seq());
             let Ok(folded) = stored.fold(row) else {
                 unreachable!(
-                    "a stored row of the commit's gesture and tree folds the commit's row"
+                    "a stored row of the commit's gesture, tree and agent folds the commit's row"
                 );
             };
             batch.put_activity(folded);
@@ -221,6 +227,56 @@ mod tests {
     }
 
     #[test]
+    fn what_another_hand_did_under_a_stored_gesture_stands_in_a_row_of_its_own() {
+        let tree = id(1);
+        let john = AccountId::new("John Doe");
+        let laptop = Some(AgentName::new("Big laptop"));
+        let phone = Some(AgentName::new("Small phone"));
+        let row = |seq: u64, gesture: Option<GestureId>, agent: &Option<AgentName>| {
+            let added = Deed::StepAdded {
+                step: StepId::new("Big task").unwrap(),
+                label: "Big task".to_owned(),
+            };
+            let deeds = Deeds::new(vec![added]);
+            ActivityRow::new(
+                tree,
+                TreeSeq::new(seq),
+                gesture,
+                john.clone(),
+                deeds,
+                EpochMillis::new(1000),
+            )
+            .with_agent(agent.clone())
+        };
+        let request = Some(GestureId::new("request-1"));
+
+        let hands = [(&laptop, &phone), (&laptop, &None), (&None, &laptop)];
+        let batches = hands.map(|(earlier, later)| {
+            let added = Touched::new(None, Some(step("Big task")));
+            let roadmap =
+                TouchedRoadmap::new(tree, TreeSeq::new(8), None, vec![added], vec![], vec![]);
+            let commit = Commit::new(
+                john.clone(),
+                request.clone(),
+                EpochMillis::new(1000),
+                vec![],
+                vec![roadmap],
+                BTreeSet::new(),
+            )
+            .with_agent(later.clone());
+            commit.batch(vec![row(7, request.clone(), earlier)], vec![])
+        });
+
+        let expected = hands.map(|(_, later)| {
+            let mut batch = Batch::new();
+            batch.put_activity(row(8, None, later));
+            batch.mark_stale(tree, Staleness::Counted);
+            batch
+        });
+        assert_eq!(batches, expected);
+    }
+
+    #[test]
     fn a_commit_folds_its_gesture_s_row_writes_its_forks_and_marks_every_tree_it_touched_stale() {
         let edited = id(1);
         let forked = id(2);
@@ -262,7 +318,7 @@ mod tests {
             vec![edited_roadmap, copy],
             BTreeSet::from([marked]),
         )
-        .with_agent(AgentName::new("Big laptop"));
+        .with_agent(Some(AgentName::new("Big laptop")));
 
         let added = Deed::StepAdded {
             step: big_task.clone(),
@@ -276,7 +332,7 @@ mod tests {
             Deeds::new(vec![added.clone()]),
             EpochMillis::new(1000),
         )
-        .with_agent(AgentName::new("Big laptop"));
+        .with_agent(Some(AgentName::new("Big laptop")));
         let stored_fork = Fork::new(gone, gone_from, john.clone());
 
         let batch = commit.batch(vec![stored_row], vec![stored_fork]);
@@ -293,7 +349,7 @@ mod tests {
             Deeds::new(vec![added, renamed_deed]),
             EpochMillis::new(1000),
         )
-        .with_agent(AgentName::new("Big laptop"));
+        .with_agent(Some(AgentName::new("Big laptop")));
         let copied = ActivityRow::new(
             forked,
             TreeSeq::new(1),
@@ -305,7 +361,7 @@ mod tests {
             }]),
             EpochMillis::new(2000),
         )
-        .with_agent(AgentName::new("Big laptop"));
+        .with_agent(Some(AgentName::new("Big laptop")));
         let mut expected = Batch::new();
         expected.remove_activity(edited, TreeSeq::new(7));
         expected.put_activity(folded);

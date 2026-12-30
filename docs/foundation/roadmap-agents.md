@@ -400,8 +400,9 @@ service.
 
 An agent works in the owner's account, so a row of `roadmap.activity` names the owner as its actor. Beside the actor it
 keeps the name of the connection the edit came through, such as Claude Code's, and none for an edit made in an app. So
-the owner can tell an agent's edits from their own. It does not tell two agents of one name apart. Only the owner sees
-it: anyone else who can read the roadmap reads the row as one the owner made.
+the owner can tell an agent's edits from their own. It does not tell two agents of one name apart, and one whose
+connection has no name reads *An agent*. Only the owner sees it: anyone else who can read the roadmap reads the row as
+one the owner made.
 
 - **How the name gets there.** The `Caller` of packages/service's `crates/mcp` carries it, and roadmap's own `Caller`
   takes it from there. The engine hands a projection the caller's account, the origin and the gesture (`Committed`), and
@@ -411,8 +412,12 @@ it: anyone else who can read the roadmap reads the row as one the owner made.
 - **What an agent could change unseen.** A step's description and a roadmap's title and guide say what the owner asked
   for and what other agents are told. The feed tells of a change of each, and before a row's other deeds, so a step
   added in the same call never hides one.
+- **One row, one hand.** The edits of one gesture share a row, and a call's gesture is the `requestId` its agent chose,
+  which outlives the receipt that keeps it from being used twice. So an edit joins a row only of the same agent, or of
+  the person as the person. Any other stands in a row of its own.
 - **What it leaves out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of them. So the
-  feed never shows who completed a step.
+  feed never shows who completed a step. It tells nothing of a step's web links either, nor of a folder and its guide,
+  which belongs to no roadmap although agents read it before a roadmap's own.
 - **Rows from before.** An edit an agent made before the column was there carries no name, and reads as the owner's.
 
 ## §11 Invariants, and what they leave open
@@ -431,6 +436,7 @@ owner's connection opens, and only its rules hold it back. It can:
 - cut the link to a question, which unlocks its own step without an answer;
 - reword a step, rename a legend's kinds, or rewrite a roadmap's guide, which other agents then follow, though the feed
   tells the owner that it did (§10);
+- rewrite a folder's guide or a step's web links, which no feed tells of;
 - call `take_node` itself, if it learns of it. With 50 ids of its own making it keeps new agents out for a day.
 
 With §8, a key's agent would write only in its folder, and only on a step it holds what makes that step complete. It

@@ -80,9 +80,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Debt` is what it owes), `progress` (with `ShownProgress`, the marks a `Reader` is shown: the owner his own, anyone
   else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
   as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
-  feed's `since` and `limit`, and `ActivityEvent`, a row told to a `Reader` by the roadmap as it stands now: a one-deed row in its
-  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words, and the agent that did it named to the
-  row's actor alone), `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  feed's `since` and `limit`, and `ActivityEvent`, a row told to a `Reader` by the roadmap as it stands now: each deed in its
+  own sentence, several of one verb counted and one step changed in several ways named once, and the agent that did it named to the row's actor alone), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those
   roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s
@@ -147,7 +146,7 @@ I/O, the one crate `check-dependencies.sh` allows it.
     stored and the stages its parts finished, going on only where this read plans that very receipt and no part
     holds the copies' deaths, else killing every copy and ending `SourceMoved`.
 - **Deeds** (`deeds.rs`): the typed `Deed`s one commit tells, declared in feed order and derived from the
-  records it touched, and the `ActivityRow` a later intent of the same gesture folds into. A row is told by its first
+  records it touched, and the `ActivityRow` a later intent of the same gesture and the same agent folds into. A row is told by its first
   deed, so a changed title, guide or description comes before all others.
 - **Gallery** (`gallery.rs`): activity and forks are projected in the admitting transaction, and listings are
   marked stale there and refreshed by a worker. Once it refreshes a tree whose counts moved, the worker marks stale

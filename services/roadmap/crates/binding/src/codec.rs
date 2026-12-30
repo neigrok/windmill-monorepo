@@ -493,7 +493,7 @@ impl RecordCodec {
         CallNote::new(agent.as_str())
     }
 
-    pub fn agent(&self, note: &CallNote) -> Option<AgentName> {
+    pub fn agent(&self, note: &CallNote) -> AgentName {
         AgentName::new(note.as_str())
     }
 

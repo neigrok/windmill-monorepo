@@ -187,7 +187,7 @@ impl<R: Reads, W: Edits> Tools for RoadmapTools<R, W> {
         let grants: Vec<Grant> =
             Grant::all().into_iter().filter(|grant| caller.holds(grant.scope())).collect();
         let agent = AgentName::new(caller.agent().as_str());
-        let caller = Caller::new(account, &grants).with_agent(agent);
+        let caller = Caller::new(account, &grants).with_agent(Some(agent));
 
         let budget = match tool {
             Tool::GetNodes => Some(GetNodes::BYTE_BUDGET),
