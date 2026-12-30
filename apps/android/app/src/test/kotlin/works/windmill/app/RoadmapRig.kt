@@ -49,6 +49,10 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
 
         override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
 
+        override suspend fun createFolder(name: String) = ended { list.createFolder(name) }
+
+        override suspend fun renameFolder(folder: String, name: String) = ended { list.renameFolder(folder, name) }
+
         override suspend fun discard(changes: Set<String>) = ended { list.discard(changes) }
     }
 

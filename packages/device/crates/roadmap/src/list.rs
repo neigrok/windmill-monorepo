@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Standing};
-use product_roadmap::folders::Folder;
+use product_roadmap::folders::{Folder, FolderName};
 use product_roadmap::ids::{FolderId, TreeId};
 use product_roadmap::reads::legend::Legend;
 use product_roadmap::records::{Hue, Life, Step};
@@ -87,7 +87,7 @@ impl Listing {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ListedFolder {
     id: FolderId,
-    name: String,
+    name: FolderName,
     guide: String,
     roadmaps: usize,
 }
@@ -98,7 +98,7 @@ impl ListedFolder {
 
         ListedFolder {
             id: folder.id(),
-            name: folder.name().text().to_owned(),
+            name: folder.name().clone(),
             guide: folder.guide().to_owned(),
             roadmaps: filed.count(),
         }
@@ -109,7 +109,7 @@ impl ListedFolder {
     }
 
     pub fn name(&self) -> &str {
-        &self.name
+        self.name.text()
     }
 
     pub fn guide(&self) -> &str {
@@ -182,6 +182,14 @@ impl RoadmapList {
         &self.folders
     }
 
+    // The folder that one seen earlier is read as now. Of one that was settled into its twin only the name is left to tell.
+    pub fn standing_folder(&self, seen: FolderId, seen_name: &str) -> Option<&ListedFolder> {
+        let seen_name = FolderName::new(seen_name);
+        let mut namesakes = self.folders.iter().filter(|folder| folder.name.collides(&seen_name));
+
+        self.folders.iter().find(|folder| folder.id == seen).or_else(|| namesakes.next())
+    }
+
     // The one to show before a person chooses: the last that was open, or else the last changed.
     pub fn first(&self, last_open: Option<TreeId>) -> Option<TreeId> {
         let mut listed = self.listings.iter().map(Listing::tree);
@@ -220,7 +228,7 @@ impl RoadmapList {
 
 #[cfg(test)]
 mod tests {
-    use product_roadmap::folders::{FolderName, Folders};
+    use product_roadmap::folders::Folders;
     use product_roadmap::ids::AccountId;
     use product_roadmap::records::Tree;
     use product_roadmap::time::{RecordStamp, Stamp};
@@ -339,6 +347,32 @@ mod tests {
         let work = Some(FolderId::derived(1));
         let expected = [("Big", work), ("Loose", None), ("On its way", work)];
         assert_eq!(filed, BTreeMap::from(expected));
+    }
+
+    #[test]
+    fn a_folder_seen_earlier_is_the_same_one_or_else_the_one_that_has_its_name() {
+        let folder = |digits: u64, name: &str| {
+            let born = RecordStamp::Minted(Stamp::new(digits, 0, "r_aaaaaaaaaaaa"));
+            Folder::new(FolderId::derived(digits), born, FolderName::new(name))
+        };
+        let folders = vec![
+            folder(1, "Work"),
+            folder(2, " work"),
+            folder(3, "Old, renamed"),
+        ];
+        let account = Account::new(AccountId::new("John Doe"), vec![], vec![]).unwrap();
+        let account = account.with_folders(Folders::new(folders).unwrap());
+        let list = RoadmapList::new(&account, &BTreeMap::new());
+
+        let standing = |seen: u64, seen_name: &str| {
+            let folder = list.standing_folder(FolderId::derived(seen), seen_name);
+            folder.map(ListedFolder::name)
+        };
+        assert_eq!(standing(1, "Work"), Some("Work"));
+        assert_eq!(standing(3, "Work"), Some("Old, renamed"));
+        assert_eq!(standing(2, " work"), Some("Work"));
+        assert_eq!(standing(4, "WORK "), Some("Work"));
+        assert_eq!(standing(4, "Old"), None);
     }
 
     #[test]

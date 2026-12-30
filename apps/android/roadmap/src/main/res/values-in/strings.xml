@@ -381,4 +381,13 @@
     <string name="set_aside_title">Disisihkan</string>
     <string name="step_edited">Langkah diedit</string>
     <string name="subtask_edited">Subtugas diedit</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="other">%1$s roadmap</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">Folder ini dihapus di tempat lain.</string>
+    <string name="folder_name_taken">Kamu sudah punya folder bernama %1$s.</string>
+    <string name="full_of_folders">Sudah tidak bisa menambah folder. Hapus satu dulu.</string>
+    <string name="new_folder">Folder baru</string>
+    <string name="no_roadmaps_here_yet">Belum ada roadmap di sini</string>
+    <string name="rename_folder">Ganti nama folder</string>
 </resources>

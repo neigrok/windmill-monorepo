@@ -45,6 +45,10 @@ impl<'s> Owner<'s> {
         self.phone.plants_roadmap(&format!("# {title}\n\n- Big task\n"));
     }
 
+    fn plant_in(&mut self, folder: FolderId, title: &str) {
+        self.phone.plants_roadmap_in(Some(folder), &format!("# {title}\n\n- Big task\n"));
+    }
+
     fn roadmap(&self, title: &str) -> TreeId {
         let list = self.list();
         let listed = list.shown().listings().iter();
@@ -192,6 +196,40 @@ fn what_two_phones_did_with_their_folders_at_once_ends_the_same_on_both() {
     second.phone.comes_to_the_front();
 
     let expected = ["Job [Weekdays only.]: ", "Reading []: Big roadmap", ""];
+    assert_eq!(first.shown(), expected);
+    assert_eq!(second.shown(), expected);
+}
+
+// The page of a folder is open here while the folder is renamed, or deleted, on the other phone.
+#[test]
+fn a_roadmap_made_in_a_folder_is_in_it_on_both_phones_and_in_none_where_the_folder_was_deleted_meanwhile()
+ {
+    let services = Services::new();
+    let first_folder = Folder::new("made_in_first");
+    let second_folder = Folder::new("made_in_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    first.make("Work", None);
+    first.make("Reading", None);
+    let work = first.folder("Work");
+    let reading = first.folder("Reading");
+    second.phone.comes_to_the_front();
+
+    first.goes_offline();
+    second.goes_offline();
+    first.plant_in(work, "Big roadmap");
+    first.plant_in(reading, "Small roadmap");
+    second.rename(work, "Job");
+    second.delete(reading, BTreeSet::new());
+    second.leave();
+
+    first.comes_back();
+    second.comes_back();
+    first.phone.comes_to_the_front();
+
+    let expected = ["Job []: Big roadmap", "Small roadmap"];
     assert_eq!(first.shown(), expected);
     assert_eq!(second.shown(), expected);
 }

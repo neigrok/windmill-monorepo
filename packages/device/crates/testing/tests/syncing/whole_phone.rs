@@ -31,6 +31,7 @@ use device_testing::service::{self, Service};
 use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
+use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -532,11 +533,15 @@ impl<'s> WholePhone<'s> {
     }
 
     pub fn plants_roadmap(&mut self, plan: &str) {
+        self.plants_roadmap_in(None, plan);
+    }
+
+    pub fn plants_roadmap_in(&mut self, folder: Option<FolderId>, plan: &str) {
         let list = self.device.roadmaps().0.unwrap().into_parts().0;
         let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
             panic!("no id was minted");
         };
-        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "", None);
+        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "", folder);
         assert!(matches!(answer.end(), End::Done(_)));
         self.follow(answer.turn().clone());
 

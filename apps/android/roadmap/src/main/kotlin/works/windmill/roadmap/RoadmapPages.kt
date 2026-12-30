@@ -9,13 +9,16 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
+import works.windmill.roadmap.folders.FolderNaming
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Camera
 import works.windmill.roadmap.kept.Choice
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.HELD_BY_WORK
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.KindKey
+import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.steps.PastedText
@@ -50,6 +53,14 @@ data class OpenAbout(
 
 enum class AboutPage { Guide, Kinds }
 
+// All roadmaps: the words that one is looked for by, the folder whose page stands over them, and a folder's name while it
+// is typed. A folder is held as it was last seen.
+@Serializable
+data class OpenList(val words: String = "", val folder: Folder? = null, val naming: FolderNaming? = null) {
+    fun following(roadmaps: Roadmaps) =
+        copy(folder = folder?.let(roadmaps::standing), naming = naming?.following(roadmaps))
+}
+
 // What a person has open of one roadmap, and all that was typed there. Beneath it lies the roadmap that one of whose steps
 // led here, just as it was left. Android keeps it for an app it has ended, by these names.
 @Serializable
@@ -74,8 +85,7 @@ data class OpenPages(
     val details: OpenDetails? = null,
     val step: StepDraft? = null,
     val pasted: PastedText? = null,
-    val isListOpen: Boolean = false,
-    val listWords: String = "",
+    val list: OpenList? = null,
     val isSetAsideOpen: Boolean = false,
     val roadmap: RoadmapDraft? = null,
     val about: OpenAbout? = null,
@@ -151,7 +161,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
         val seen = open
         goOutTo(roadmap)
-        open = open.left().copy(isListOpen = seen.isListOpen, listWords = seen.listWords, isSetAsideOpen = seen.isSetAsideOpen, roadmap = seen.roadmap)
+        open = open.left().copy(list = seen.list, isSetAsideOpen = seen.isSetAsideOpen, roadmap = seen.roadmap)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.
@@ -335,15 +345,44 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
     }
 
     fun openList() {
-        open = open.copy(isListOpen = true, listWords = "")
+        open = open.copy(list = OpenList())
     }
 
     fun findInList(words: String) {
-        open = open.copy(listWords = words)
+        open = open.copy(list = open.list?.copy(words = words))
     }
 
     fun closeList() {
-        open = open.copy(isListOpen = false, listWords = "")
+        open = open.copy(list = null)
+    }
+
+    fun openFolder(folder: Folder) {
+        open = open.copy(list = open.list?.copy(folder = folder))
+    }
+
+    fun closeFolder() {
+        open = open.copy(list = open.list?.copy(folder = null))
+    }
+
+    fun nameFolder(naming: FolderNaming) {
+        open = open.copy(list = open.list?.copy(naming = naming))
+    }
+
+    fun typeFolderName(words: String) {
+        open.list?.naming?.let { nameFolder(it.with(words)) }
+    }
+
+    fun closeFolderNaming() {
+        open = open.copy(list = open.list?.copy(naming = null))
+    }
+
+    // The folders that something is open of, as they stand now. A roadmap for one that is deleted is made in none.
+    fun follow(roadmaps: Roadmaps) {
+        val draft = open.roadmap
+        open = open.copy(
+            list = open.list?.following(roadmaps),
+            roadmap = draft?.copy(folder = draft.folder?.let(roadmaps::standing)),
+        )
     }
 
     fun openSetAside() {

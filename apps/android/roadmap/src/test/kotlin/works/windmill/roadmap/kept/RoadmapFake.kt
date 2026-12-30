@@ -35,7 +35,11 @@ data class FakeRoadmap(
     val about: RoadmapAbout = RoadmapAbout(),
     // The roadmap that it stands in, which stands before it among all of them.
     val under: String? = null,
+    // The id of the folder that it is in.
+    val folder: String? = null,
 )
+
+data class FakeFolder(val id: String, val name: String)
 
 data class FakePlan(
     override val title: String?,
@@ -59,12 +63,22 @@ class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}
 }
 
 // All that stands at one time.
-class FakeKept(val roadmaps: List<FakeRoadmap>, val setAside: List<AsideGroup>, val awaits: Awaits?)
+data class FakeKept(
+    val roadmaps: List<FakeRoadmap>,
+    val folders: List<FakeFolder>,
+    val setAside: List<AsideGroup>,
+    val awaits: Awaits?,
+)
 
 // Roadmaps in memory. Whatever changes them gives the room a new moment, whose list tells of that only once it is asked for, as
 // on a phone.
-class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = emptyList(), awaits: Awaits? = null) : RoadmapStore {
-    var moment by mutableStateOf(FakeKept(roadmaps, setAside, awaits).let { Moment(it, listedFrom = it) })
+class RoadmapFake(
+    roadmaps: List<FakeRoadmap>,
+    setAside: List<AsideGroup> = emptyList(),
+    awaits: Awaits? = null,
+    folders: List<FakeFolder> = emptyList(),
+) : RoadmapStore {
+    var moment by mutableStateOf(FakeKept(roadmaps, folders, setAside, awaits).let { Moment(it, listedFrom = it) })
         private set
 
     // How many windows of rows the room has asked for.
@@ -90,7 +104,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     private var made = 0
     private val now = Instant.parse("2030-01-31T12:00:00Z")
 
-    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80)
+    override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80, folderName = 40)
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -119,17 +133,24 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     }
 
     fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
-        move(FakeKept(change(moment.roadmaps), moment.kept.setAside, moment.kept.awaits))
+        move(moment.kept.copy(roadmaps = change(moment.roadmaps)))
     }
 
     // What the rest of the list waits for now.
     fun wait(awaits: Awaits?) {
-        move(FakeKept(moment.roadmaps, moment.kept.setAside, awaits))
+        move(moment.kept.copy(awaits = awaits))
     }
 
     // What a sync has set aside since.
     fun setAside(groups: List<AsideGroup>) {
-        move(FakeKept(moment.roadmaps, groups, moment.kept.awaits))
+        move(moment.kept.copy(setAside = groups))
+    }
+
+    // Roadmaps in a folder that is not among them any more are in none.
+    fun changeFolders(change: (List<FakeFolder>) -> List<FakeFolder>) {
+        val folders = change(moment.kept.folders)
+        val roadmaps = moment.roadmaps.map { roadmap -> roadmap.copy(folder = roadmap.folder?.takeIf { id -> folders.any { it.id == id } }) }
+        move(moment.kept.copy(roadmaps = roadmaps, folders = folders))
     }
 
     // What was discarded, by the changes that the list it was discarded from showed.
@@ -287,9 +308,24 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
         val steps = planned?.mapIndexed { at, step -> FakeStep("${roadmap.id}, $at", step.title, hue = step.hue) }
 
         change { roadmaps ->
-            listOf(FakeRoadmap(roadmap.id, roadmap.title, steps ?: listOf(FakeStep("${roadmap.id}, 0", roadmap.title)))) + roadmaps
+            val begun = steps ?: listOf(FakeStep("${roadmap.id}, 0", roadmap.title))
+            listOf(FakeRoadmap(roadmap.id, roadmap.title, begun, folder = roadmap.folder)) + roadmaps
         }
         readList()
+    }
+
+    override suspend fun createFolder(name: String) = nameFolder("folder ${++made}", name)
+
+    override suspend fun renameFolder(folder: String, name: String) = nameFolder(folder, name)
+
+    private suspend fun nameFolder(folder: String, name: String): Ended<Unit> {
+        val holder = moment.kept.folders.find { it.id != folder && it.name.equals(name.trim(), ignoreCase = true) }
+        if (holder != null) return Ended.Refused(Refusal.FolderNameTaken(holder.name))
+
+        return act {
+            changeFolders { folders -> folders.filter { it.id != folder } + FakeFolder(folder, name.trim()) }
+            readList()
+        }
     }
 
     override suspend fun change(roadmap: String, change: RoadmapChange) = act {
@@ -331,18 +367,23 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     private fun listing(roadmap: FakeRoadmap): Listing {
         val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
         val isOnItsWay = roadmap.awaits != null
-        return Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay)
+        return Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay, roadmap.folder)
     }
 
     inner class Moment(val kept: FakeKept, val listedFrom: FakeKept) : Roadmaps {
         val roadmaps get() = kept.roadmaps
 
         override val listed = listedFrom.roadmaps.map(::listing)
+        override val folders = listedFrom.folders.sortedBy(FakeFolder::name).map { folder ->
+            Folder(folder.id, folder.name, roadmaps = listed.count { it.folder == folder.id })
+        }
         override val first = listedFrom.roadmaps.firstOrNull()?.id
         override val awaits get() = listedFrom.awaits
         override val setAside get() = listedFrom.setAside
 
         override fun find(words: String) = listed.filter { it.title.orEmpty().contains(words, ignoreCase = true) }
+
+        override fun standing(seen: Folder) = folders.find { it.id == seen.id } ?: folders.find { it.name == seen.name }
 
         override suspend fun open(roadmap: String): Opening {
             val asked = roadmaps.find { it.id == roadmap }

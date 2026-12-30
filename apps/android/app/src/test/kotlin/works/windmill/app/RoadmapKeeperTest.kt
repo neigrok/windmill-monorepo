@@ -40,6 +40,7 @@ import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Landing
@@ -395,6 +396,38 @@ class RoadmapKeeperTest {
     }
 
     @Test
+    fun `folders hold what was made in them, and go on under a new name`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        assertEquals(listOf(done, done), listOf(" Work ", "Health").map { keeper.createFolder(it) })
+        val (health, work) = keeper.roadmaps.folders
+        val id = checkNotNull(keeper.newRoadmapId())
+        assertEquals(done, keeper.create(NewRoadmap(id, "Big roadmap", plan = null, folder = work.id)))
+        keeper.plant("Small roadmap", "")
+
+        assertEquals(done, keeper.renameFolder(work.id, "Office"))
+        val renamed = Folder(work.id, "Office", roadmaps = 1)
+        assertEquals(listOf(health, renamed), keeper.roadmaps.folders)
+        assertEquals(mapOf("Big roadmap" to work.id, "Small roadmap" to null), keeper.roadmaps.listed.associate { it.title to it.folder })
+        assertEquals(listOf("Big roadmap" to work.id), keeper.roadmaps.find("big").map { it.title to it.folder })
+        assertEquals(renamed, keeper.roadmaps.standing(work))
+        assertEquals(health, keeper.roadmaps.standing(Folder("f_00000000000000aa", "health", roadmaps = 0)))
+        assertNull(keeper.roadmaps.standing(Folder("f_00000000000000aa", "Work", roadmaps = 1)))
+
+        assertEquals(refused(Refusal.FolderNameTaken("Office")), keeper.createFolder("office"))
+        assertEquals(refused(Refusal.FolderNameTaken("Health")), keeper.renameFolder(work.id, "HEALTH"))
+
+        shelf.isKnown = false
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.createFolder("Reading"))
+        assertEquals(Ended.NotWritten, keeper.renameFolder(work.id, "Health"))
+        shelf.writes = true
+        assertEquals(done, keeper.createFolder(" Reading "))
+        assertEquals(done, keeper.renameFolder(work.id, " Work "))
+        assertEquals(listOf("Health", "Reading", "Work"), keeper.roadmaps.folders.map { it.name })
+    }
+
+    @Test
     fun `roadmaps that could not be read are opened when a person asks again`() = runBlocking {
         val shelf = phone.shelf()
         shelf.opens = false
@@ -452,6 +485,7 @@ class RoadmapKeeperTest {
             guide = 5000,
             kindName = 24,
             kindDescription = 80,
+            folderName = 200,
         )
         assertEquals(limits, shelf.limits)
         val id = keeper.plant("Original roadmap", "")
@@ -489,10 +523,10 @@ class RoadmapKeeperTest {
             RoadmapRefusal.LinksFull to Refusal.ChangedElsewhere,
             RoadmapRefusal.ClosesLoop("big") to Refusal.ChangedElsewhere,
             RoadmapRefusal.RoadmapGone("big") to Refusal.ChangedElsewhere,
-            RoadmapRefusal.FolderGone("work") to Refusal.ChangedElsewhere,
-            RoadmapRefusal.FoldersFull to Refusal.Full,
-            RoadmapRefusal.FolderName(blank) to Refusal.Unfit,
-            RoadmapRefusal.FolderNameTaken("Work") to Refusal.Unfit,
+            RoadmapRefusal.FolderGone("work") to Refusal.FolderGone,
+            RoadmapRefusal.FoldersFull to Refusal.FullOfFolders,
+            RoadmapRefusal.FolderName(blank) to Refusal.Other,
+            RoadmapRefusal.FolderNameTaken("Work") to Refusal.FolderNameTaken("Work"),
             RoadmapRefusal.LeadsBack("big", LeadsBack.THIS) to Refusal.IsThisRoadmap,
             RoadmapRefusal.LeadsBack("big", LeadsBack.HOLDS) to Refusal.HoldsThisRoadmap,
             RoadmapRefusal.LeadsBack("big", LeadsBack.OPENS) to Refusal.OpensThisRoadmap,

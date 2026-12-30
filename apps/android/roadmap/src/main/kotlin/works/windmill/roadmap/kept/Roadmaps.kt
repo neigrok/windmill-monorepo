@@ -9,6 +9,9 @@ interface Roadmaps {
     // The last changed first, as they stood when the list was last read: `RoadmapStore.refreshList` brings it up to date.
     val listed: List<Listing>
 
+    // By name.
+    val folders: List<Folder>
+
     // The one to show before a person has chosen: the last that was open, or else the last changed. None where there is none.
     val first: String?
 
@@ -21,6 +24,10 @@ interface Roadmaps {
     // Those that go by these words, in the same order.
     fun find(words: String): List<Listing>
 
+    // The folder that one seen earlier is now, which may have another name since, or have become one with its twin. None once
+    // it is deleted.
+    fun standing(seen: Folder): Folder?
+
     suspend fun open(roadmap: String): Opening
 }
 
@@ -29,8 +36,21 @@ internal val Roadmaps.areComing get() = awaits != null || listed.any(Listing::is
 
 internal val Roadmaps.asideCount get() = setAside.sumOf { it.changes.size }
 
-// Without a title it is yet to be named, unless it is still on its way here.
-data class Listing(val id: String, val title: String?, val counts: Counts?, val isOnItsWay: Boolean = false)
+// Those in one folder, or those in none.
+internal fun Roadmaps.filed(folder: Folder?) = listed.filter { it.folder == folder?.id }
+
+// Without a title it is yet to be named, unless it is still on its way here. `folder` is the id of the one it is in.
+data class Listing(
+    val id: String,
+    val title: String?,
+    val counts: Counts?,
+    val isOnItsWay: Boolean = false,
+    val folder: String? = null,
+)
+
+// `roadmaps` counts all that are listed in it.
+@Serializable
+data class Folder(val id: String, val name: String, val roadmaps: Int)
 
 // What a roadmap waits for that is not all here.
 enum class Awaits {

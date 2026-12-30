@@ -57,6 +57,7 @@ import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Emphasis
 import works.windmill.roadmap.kept.FakePlan
+import works.windmill.roadmap.kept.FakeFolder
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.GuideAbove
@@ -208,6 +209,17 @@ class PicturesTest {
 
     private val many = List(12) { at -> FakeRoadmap("$at", "Roadmap $at", List(at) { FakeStep("$at, $it") }) }
 
+    private val folders = listOf(
+        FakeFolder("empty", "Autumn"),
+        FakeFolder("home", "Home and garden"),
+        FakeFolder("long", "Everything that I want to learn before the summer after next"),
+        FakeFolder("work", "Work"),
+    )
+
+    // One folder is empty, one holds 200 roadmaps, and one has a long name.
+    private val filed = listOf(house, garden.copy(folder = "long"), spanish, unnamed.copy(folder = "home")) +
+        List(200) { at -> FakeRoadmap("$at", "Roadmap $at", listOf(FakeStep("$at")), folder = "work") }
+
     private val plan = FakePlan(
         "Learn to sail",
         List(9) { at ->
@@ -237,6 +249,9 @@ class PicturesTest {
         "Select" to "Auswählen",
         "Find a step" to "Schritt finden",
         "All roadmaps…" to "Alle Roadmaps…",
+        "New folder" to "Neuer Ordner",
+        "Rename" to "Umbenennen",
+        "Create" to "Erstellen",
         "New roadmap" to "Neue Roadmap",
         "A copied plan" to "Ein kopierter Plan",
         "Paste steps" to "Schritte einfügen",
@@ -250,6 +265,7 @@ class PicturesTest {
         "Opens" to "Schaltet frei",
     )
     private val inBengali = mapOf(
+        "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
     )
@@ -260,6 +276,7 @@ class PicturesTest {
     private val german = Phone(360, 724, language = "de")
     private val bengali = Phone(360, 724, language = "bn", night = true)
     private val largeText = Phone(412, 839, textScale = 2f)
+    private val germanAndLarge = Phone(360, 724, textScale = 2f, language = "de")
     private val onItsSide = Phone(839, 412)
     private val wide = Phone(840, 852)
 
@@ -346,6 +363,29 @@ class PicturesTest {
             everywhere("list") { openList() } +
             picture("list", "many", day, many) { openList() } +
             picture("list", "none-found", day, many) { openList(); type("Sailing") } +
+
+            everywhere("folders", filed) { openList() } +
+            picture("folders", "bengali", bengali, filed) { openList() } +
+            picture("folders", "found", day, filed) { openList(); type("roadmap 1") } +
+            picture("folders", "found-german", german, filed) { openList(); type("garden") } +
+            picture("folders", "found-text-200", largeText, filed) { openList(); type("garden") } +
+            picture("folders", "german-text-200", germanAndLarge, filed) { openList() } +
+
+            everywhere("folder", filed) { openFolder("Work") } +
+            picture("folder", "bengali", bengali, filed) { openFolder("Work") } +
+            picture("folder", "long-name", day, filed) { openFolder("Everything") } +
+            picture("folder", "long-name-german-text-200", germanAndLarge, filed) { openFolder("Everything") } +
+            picture("folder", "empty", day, filed) { openFolder("Autumn") } +
+            picture("folder", "empty-night", night, filed) { openFolder("Autumn") } +
+            picture("folder", "empty-german-text-200", germanAndLarge, filed) { openFolder("Autumn") } +
+            overlaid("folder", "menu", day, filed) { openList(); holdFolder("Work") } +
+
+            overlaidEverywhere("folder-name", filed) { nameFolder() } +
+            overlaid("folder-name", "bengali", bengali, filed) { nameFolder() } +
+            overlaid("folder-name", "taken", day, filed) { nameFolderAsAnother() } +
+            overlaid("folder-name", "taken-night", night, filed) { nameFolderAsAnother() } +
+            overlaid("folder-name", "taken-german-text-200", germanAndLarge, filed) { nameFolderAsAnother() } +
+            overlaid("folder-name", "rename", day, filed) { openList(); holdFolder("Everything"); tap("Rename") } +
 
             everywhere("new-roadmap", emptyList()) { newRoadmap() } +
             picture("new-roadmap", "plan", day, emptyList()) { newRoadmap(); paste() } +
@@ -591,6 +631,29 @@ class PicturesTest {
         tap("All roadmaps…")
     }
 
+    // The words of a folder's row stand in what TalkBack says of it.
+    private fun folder(name: String) = hasContentDescription(name, substring = true)
+
+    private fun ComposeUiTest.openFolder(name: String) {
+        openList()
+        act(folder(name), SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.holdFolder(name: String) = act(folder(name), SemanticsActions.OnLongClick)
+
+    private fun ComposeUiTest.nameFolder() {
+        openList()
+        val newFolder = hasContentDescription("New folder") or hasContentDescription("Neuer Ordner") or hasContentDescription("নতুন ফোল্ডার")
+        act(newFolder, SemanticsActions.OnClick)
+    }
+
+    private fun ComposeUiTest.nameFolderAsAnother() {
+        nameFolder()
+        // The search under it is a field too.
+        type("home and garden", field = 1)
+        tap("Create")
+    }
+
     private fun ComposeUiTest.openSetAside() {
         tap(house.title)
         act(hasText("4", substring = true) and (hasText("set aside", substring = true) or hasText("zurückgestellt", substring = true) or hasText("সরিয়ে", substring = true)), SemanticsActions.OnClick)
@@ -719,7 +782,7 @@ class PicturesTest {
     private fun Room(shown: List<FakeRoadmap>, aside: List<AsideGroup> = setAside) {
         val scope = rememberCoroutineScope()
         val roadmap = remember {
-            store = RoadmapFake(shown, aside)
+            store = RoadmapFake(shown, aside, folders = if (shown === filed) folders else emptyList())
             store.plans[copied] = plan
             store.deletions["garden"] = Deletion.OfStep(
                 "house",
@@ -764,6 +827,15 @@ class PicturesTest {
     fun `all roadmaps`() = pictures.assertUnchanged("list")
 
     @Test
+    fun `all roadmaps by folder`() = pictures.assertUnchanged("folders")
+
+    @Test
+    fun `a folder`() = pictures.assertUnchanged("folder")
+
+    @Test
+    fun `the name of a folder`() = pictures.assertUnchanged("folder-name")
+
+    @Test
     fun `a new roadmap`() = pictures.assertUnchanged("new-roadmap")
 
     @Test
@@ -803,5 +875,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 6_800_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 7_600_000)
 }

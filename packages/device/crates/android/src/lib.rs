@@ -21,6 +21,7 @@ pub mod probe;
 pub mod probe_coach;
 pub mod roadmap;
 pub mod roadmap_details;
+mod roadmap_folders;
 mod roadmap_openable;
 mod roadmap_set_aside;
 mod roadmap_step;

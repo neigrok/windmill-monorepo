@@ -16,6 +16,7 @@ import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.Listing
@@ -54,11 +55,14 @@ interface RoadmapShelf {
 // The list of the roadmaps as it stood when it was read.
 interface ListMoment {
     val listed: List<Listing>
+    val folders: List<Folder>
     val first: String?
     val awaits: Awaits?
     val setAside: List<AsideGroup>
 
     fun find(words: String): List<Listing>
+
+    fun standing(seen: Folder): Folder?
 
     // Whether the store may tell of them otherwise by now. Any doubt says that it may.
     suspend fun isOutdated(): Boolean
@@ -70,6 +74,10 @@ interface ListMoment {
     suspend fun deletion(roadmap: String): Ended<Deletion.OfRoadmap>
 
     suspend fun delete(roadmap: String): RoadmapEnd<Unit>
+
+    suspend fun createFolder(name: String): RoadmapEnd<Unit>
+
+    suspend fun renameFolder(folder: String, name: String): RoadmapEnd<Unit>
 
     suspend fun discard(changes: Set<String>): RoadmapEnd<Unit>
 }
@@ -270,6 +278,12 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     override suspend fun create(roadmap: NewRoadmap) =
         changeList({ it.create(roadmap) }) { now -> now.listed.any { it.id == roadmap.id } }
 
+    override suspend fun createFolder(name: String) =
+        changeList({ it.createFolder(name) }) { now -> now.folders.any { it.name == name.trim() } }
+
+    override suspend fun renameFolder(folder: String, name: String) =
+        changeList({ it.renameFolder(folder, name) }) { now -> now.folders.any { it.id == folder && it.name == name.trim() } }
+
     // Of the list that the person was shown, whatever was read since.
     override suspend fun discard(from: Roadmaps, changes: Set<String>) =
         changeList({ (from as Moment).list.discard(changes) }) { now -> now.setAside.flatMap { it.changes }.none { it.id in changes } }
@@ -366,11 +380,14 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         var lacks = false
 
         override val listed get() = list.listed
+        override val folders get() = list.folders
         override val first get() = list.first
         override val awaits get() = list.awaits
         override val setAside get() = list.setAside
 
         override fun find(words: String) = list.find(words)
+
+        override fun standing(seen: Folder) = list.standing(seen)
 
         override suspend fun open(roadmap: String): Opening = when (val asked = asked(roadmap)) {
             is Asked.Read -> Opening.Read(asked.moment.roadmap)
