@@ -10,7 +10,7 @@ use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use crate::held::RoadmapDates;
 use crate::list::{ListedFolder, RoadmapList};
 
-// The steps elsewhere that open a roadmap which goes, or one under it. They stay, and have nothing to open.
+// The steps elsewhere that open a roadmap which goes, or one under it. They go too, as soon as the service hears of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Openers {
     steps: usize,

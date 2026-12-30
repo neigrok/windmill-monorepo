@@ -2113,5 +2113,19 @@
       "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.",
       "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом устройстве. Используй почту."
     }
+  },
+  {
+    "android": "The roadmap was deleted elsewhere. Copy your words to keep them.",
+    "iphone": "The folder was deleted elsewhere. Copy your words to keep them.",
+    "why": "A roadmap’s guide keeps its words as a folder’s does. The iPhone says each half of it, and closes the page.",
+    "words": {
+      "bn": "রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।",
+      "de": "Die Roadmap wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.",
+      "es": "La hoja de ruta se eliminó en otro lugar. Copia tu texto para no perderlo.",
+      "fr": "Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.",
+      "id": "Roadmap ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.",
+      "pt-BR": "O roteiro foi excluído em outro lugar. Copie seu texto para não perder.",
+      "ru": "Карту удалили в другом месте. Скопируй текст, чтобы он не пропал."
+    }
   }
 ]

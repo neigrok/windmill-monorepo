@@ -139,7 +139,7 @@ class RoadmapsInsideKeeperTest {
             line = line("Buy paint", LineTarget.NewSubtask),
             waiting = listOf(line("Buy nails", LineTarget.NewSubtask), line("https://example.com/wood", LineTarget.NewLink)),
         )
-        before.keep(id, step, words)
+        before.keep(before.open(id), step, words)
 
         val keeper = keeper(shelf(backedUp, leftOut))
         assertEquals(words, keeper.page(id, step).unsaved)
