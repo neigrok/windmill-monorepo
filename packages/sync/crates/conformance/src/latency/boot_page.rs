@@ -167,6 +167,7 @@ impl Scenario for BootPage {
             self.engine.store(),
             &self.credentials,
             &self.engine,
+            &NothingElsewhere,
             PullLimits::new(),
         );
         let Some(served_at) = EpochMs::new(Self::SERVED_AT) else {

@@ -257,7 +257,13 @@ impl Process {
             let headers = [("Authorization", b"Bearer phone".as_slice())];
             let version = engine.binding().registry().version().to_string();
             let received = Received::new(Some(&version), &headers, body.as_bytes());
-            let pull = Pull::new(engine.store(), &credentials, engine, PullLimits::new());
+            let pull = Pull::new(
+                engine.store(),
+                &credentials,
+                engine,
+                &NothingElsewhere,
+                PullLimits::new(),
+            );
             let answer = pull.run(&received, server_now).await.unwrap();
 
             let body = Json::parse(answer.body().as_str().as_bytes()).unwrap();

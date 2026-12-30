@@ -14,7 +14,7 @@ use sync_memory::credentials::MemoryCredentials;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::Received;
 use sync_server::ports::principal::{Session, SessionId};
-use sync_server::ports::product::Origin;
+use sync_server::ports::product::{NothingElsewhere, Origin};
 
 use crate::log::Log;
 use crate::postgres::{tables, with_postgres};
@@ -100,7 +100,7 @@ async fn a_pull_with_no_open_workout_has_a_fixed_cost() {
                 let version = engine.engine().binding().registry().version().to_string();
                 let received = Received::new(Some(&version), &headers, body.as_bytes());
                 let store = engine.engine().store();
-                let pull = Pull::new(store, &credentials, engine.engine(), PullLimits::new());
+                let pull = Pull::new(store, &credentials, engine.engine(), &NothingElsewhere, PullLimits::new());
                 let answer = pull.run(&received, now).await.unwrap();
                 let sent = stores.relay().take();
 

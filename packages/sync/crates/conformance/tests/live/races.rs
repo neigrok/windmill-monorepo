@@ -11,6 +11,7 @@ use sync_probe::tables::ProbeTables;
 use sync_server::live::hub::LiveLimits;
 use sync_server::live::outbox::CloseReason;
 use sync_server::ports::principal::SessionId;
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::Store;
 
 use crate::database::with_database;
@@ -237,7 +238,7 @@ where
         heard.insert(reader.await.unwrap());
 
         inbox.receive(br#"{"op":"sub","scopes":["self/absent"]}"#);
-        let running = subscriber.unwrap().carry_out_next(server.store()).await;
+        let running = subscriber.unwrap().carry_out_next(server.store(), &NothingElsewhere).await;
         assert!(running.is_none(), "a revoked socket carries out a request");
         let metrics = server.hub().metrics();
         assert_eq!((metrics.sockets(), metrics.subscriptions()), (0, 0));

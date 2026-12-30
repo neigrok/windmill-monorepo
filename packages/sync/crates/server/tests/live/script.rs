@@ -18,6 +18,7 @@ use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::inbox::Inbox;
 use sync_server::live::outbox::Outbox;
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::store::{Epoch, ScopeHead};
 
@@ -648,7 +649,9 @@ impl Script {
                 assert!(opened, "a socket opens once its sessions are proven again");
                 let store = Arc::clone(&self.store);
                 client.inbox = Some(inbox);
-                client.subscriber = Some(Paused::new(async move { subscriber.run(&*store).await }));
+                client.subscriber = Some(Paused::new(async move {
+                    subscriber.run(&*store, &NothingElsewhere).await
+                }));
                 client.outbox = Some(outbox);
             }
             Some(Upgrade::Refused(_)) => panic!("a proven upgrade is refused"),

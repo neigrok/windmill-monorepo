@@ -68,9 +68,10 @@ impl Ending {
                 | CloseReason::TooManySubscriptions { .. }
                 | CloseReason::TooMuchFollowed { .. }
                 | CloseReason::Unavailable => CloseCode::Again,
-                CloseReason::Silent { .. } | CloseReason::Stopping | CloseReason::Departed => {
-                    CloseCode::Away
-                }
+                CloseReason::AccessChanged
+                | CloseReason::Silent { .. }
+                | CloseReason::Stopping
+                | CloseReason::Departed => CloseCode::Away,
                 CloseReason::TooLong => CloseCode::Size,
                 CloseReason::NotUtf8 => CloseCode::Invalid,
                 CloseReason::Broken => CloseCode::Protocol,
@@ -263,6 +264,7 @@ mod tests {
                 max: 4_194_304,
             }),
             Ending::Closed(CloseReason::Unavailable),
+            Ending::Closed(CloseReason::AccessChanged),
             Ending::Closed(CloseReason::Silent { after }),
             Ending::Closed(CloseReason::Departed),
             Ending::Closing(CloseReason::Stopping),
@@ -300,6 +302,7 @@ mod tests {
                 ("too-many-subscriptions", Some(1013)),
                 ("too-much-followed", Some(1013)),
                 ("unavailable", Some(1013)),
+                ("access-changed", Some(1001)),
                 ("silent", Some(1001)),
                 ("departed", Some(1001)),
                 ("stopping", Some(1001)),

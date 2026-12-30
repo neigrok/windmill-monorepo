@@ -12,6 +12,7 @@ use crate::errors::{ActionFault, StoreFault};
 use crate::pages::{PullRequest, Resume, RowsPage, ScopePage, Target, WantedScope};
 use crate::ports::before_pull::BeforePull;
 use crate::ports::principal::Credentials;
+use crate::ports::product::{Elsewhere, HiddenOwners};
 use crate::ports::store::{Epoch, ReadTransaction, Store};
 
 // The bounds on a pull, each its constant unless a corpus vector shrinks it.
@@ -59,19 +60,27 @@ impl Default for PullLimits {
 }
 
 // `POST /v1/sync/pull`: each scope's page from stored wire, read in a snapshot of its own.
-pub struct Pull<'a, S, C, B> {
+pub struct Pull<'a, S, C, B, E> {
     store: &'a S,
     credentials: &'a C,
     before_pull: &'a B,
+    elsewhere: &'a E,
     limits: PullLimits,
 }
 
-impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
-    pub fn new(store: &'a S, credentials: &'a C, before_pull: &'a B, limits: PullLimits) -> Self {
+impl<'a, S: Store, C: Credentials, B: BeforePull, E: Elsewhere<S::Read>> Pull<'a, S, C, B, E> {
+    pub fn new(
+        store: &'a S,
+        credentials: &'a C,
+        before_pull: &'a B,
+        elsewhere: &'a E,
+        limits: PullLimits,
+    ) -> Self {
         Self {
             store,
             credentials,
             before_pull,
+            elsewhere,
             limits,
         }
     }
@@ -139,8 +148,13 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
 
         let commands = self.store.registry().before_pull(target.kind());
         if !commands.is_empty() {
-            let heads = self.store.read().await?.find_scopes(&target.head_keys()).await?;
-            if let Access::Readable(Some(head)) = target.access(reader, &heads) {
+            let mut snapshot = self.store.read().await?;
+            let heads = snapshot.find_scopes(&target.head_keys()).await?;
+            let hidden = HiddenOwners::find(self.elsewhere, reader, &heads, &mut snapshot).await?;
+            drop(snapshot);
+
+            let access = target.access(reader.with_hidden(&hidden), &heads);
+            if let Access::Readable(Some(head)) = access {
                 for &command in commands {
                     let scope = target.reference();
                     let name = self.store.registry().command(command).name();
@@ -162,7 +176,8 @@ impl<'a, S: Store, C: Credentials, B: BeforePull> Pull<'a, S, C, B> {
 
         let mut snapshot = self.store.read().await?;
         let heads = snapshot.find_scopes(&target.head_keys()).await?;
-        let head = match target.access(reader, &heads) {
+        let hidden = HiddenOwners::find(self.elsewhere, reader, &heads, &mut snapshot).await?;
+        let head = match target.access(reader.with_hidden(&hidden), &heads) {
             Access::Readable(head) => head,
             Access::Gone => return Ok(ScopePage::Gone),
             Access::NotFound => return Ok(ScopePage::NotFound),

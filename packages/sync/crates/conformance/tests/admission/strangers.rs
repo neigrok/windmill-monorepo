@@ -14,20 +14,51 @@ use sync_core::seq::IntentNumber;
 use sync_probe::binding::ProbeBinding;
 use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::projection::ProbeProjection;
+use sync_probe::rules::ProbeRules;
 use sync_server::admission::result::Admitted;
-use sync_server::errors::RuleError;
+use sync_server::errors::{RuleError, StoreFault};
 use sync_server::ports::product::{
-    self, Binding, Declared, Discovery, Effects, IntentView, Locked, NothingElsewhere, Origin,
-    ResolvedPart, Rules, ServerDelta,
+    self, Binding, Declared, Discovery, Effects, Elsewhere, HiddenOwners, IntentView, Locked,
+    NothingElsewhere, Origin, ResolvedPart, RevisionsKept, Rules, ServerDelta,
 };
-use sync_server::runtimes::TokioRuntime;
+use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 use tokio::sync::Mutex;
 
-use crate::ProbeEngine;
 use crate::commands::let_go_at_a_lock_wait;
 use crate::database::with_database;
 use crate::reads::four_trees;
 use crate::watched::Watch;
+use crate::{ProbeEngine, finished};
+
+// A product that hides Jane from John, and nobody from anybody else.
+struct HidingJane;
+
+impl ResolvedPart for HidingJane {
+    fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
+        None
+    }
+}
+
+impl<T: Send> Elsewhere<T> for HidingJane {
+    async fn held<L: Locked<T>>(
+        &self,
+        _keys: &[RecordKey],
+        _locked: &mut L,
+    ) -> Result<Vec<RecordKey>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        account: &AccountId,
+        owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        let is_john = account.as_str() == "John Doe";
+        let hidden = owners.iter().filter(|owner| is_john && owner.as_str() == "Jane Doe");
+        Ok(HiddenOwners::new(hidden.cloned().collect()))
+    }
+}
 
 fn json(text: &str) -> Json {
     Json::parse(text.as_bytes()).unwrap()
@@ -118,6 +149,63 @@ pub(crate) fn answered(admitted: &Admitted) -> String {
         )
     });
     format!("{stored}ok{}", codes.collect::<String>())
+}
+
+#[test]
+fn a_hidden_owners_open_tree_answers_each_way_to_name_it_as_no_tree_does_and_another_reader_as_before()
+ {
+    let probe = ProbeBinding::new().unwrap();
+    let registry = Arc::clone(probe.registry());
+    let binding = Binding::new(
+        Arc::clone(&registry),
+        ProbeRules::new(&registry).unwrap(),
+        ProbeCommands::new(&registry).unwrap(),
+        ProbeInverses::new(&registry).unwrap(),
+        HidingJane,
+        ProbeProjection::new(&registry).unwrap(),
+        RevisionsKept::Latest(1),
+    );
+    let engine = ProbeEngine::new(
+        &four_trees(),
+        EpochMs::new(1_000_000).unwrap(),
+        &Arc::new(Watch::default()),
+        binding.unwrap(),
+        InlineRuntime::new(),
+    );
+    let engine = engine.unwrap();
+
+    let mut k = 0;
+    let [of_no_tree, of_a_hidden_owners, to_another_reader] = [
+        ("John Doe", "a", "b_00000009"),
+        ("John Doe", "b", "b_00000003"),
+        ("Jim Doe", "c", "b_00000003"),
+    ]
+    .map(|(caller, phone, tree)| {
+        let caller = AccountId::new(caller).unwrap();
+        let replica = ReplicaId::new(&format!("rp_{}", phone.repeat(32))).unwrap();
+        let answers = (0..6).map(|kind| {
+            k += 1;
+            let n = IntentNumber::new(kind + 1).unwrap();
+            let origin = Origin::Replica { replica, n };
+            let (name, call) = &johns_calls(tree, k)[kind as usize];
+            let answer = finished(engine.admit(&caller, &origin, call));
+            format!("{name}: {}", answered(&answer.unwrap()))
+        });
+        answers.collect::<Vec<String>>()
+    });
+
+    assert_eq!(of_a_hidden_owners, of_no_tree);
+    assert_eq!(
+        to_another_reader,
+        [
+            "a push: forbidden",
+            "a push to his overlay: ok",
+            "a copy: ok",
+            "a branch: forbidden",
+            "an undo into it: forbidden",
+            "an undo that read it: ok record-changed",
+        ]
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]

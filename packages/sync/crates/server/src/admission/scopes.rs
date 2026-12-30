@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use sync_core::id::{AccountId, ScopeKey, ScopePlace, TreeId};
 
 use crate::access::{Readable, Reader, Writable};
+use crate::ports::product::HiddenOwners;
 use crate::ports::store::{FoundRows, HeldScope, ScopeHead, ScopeLocks, ScopeState};
 use crate::refusal::Refusal;
 
@@ -10,6 +11,7 @@ use crate::refusal::Refusal;
 #[derive(Debug)]
 pub struct KnownScopes {
     caller: AccountId,
+    hidden: HiddenOwners,
     scopes: BTreeMap<ScopeKey, KnownScope>,
     created: BTreeSet<ScopeKey>,
 }
@@ -27,8 +29,17 @@ impl KnownScopes {
     pub fn new(caller: &AccountId) -> Self {
         Self {
             caller: caller.clone(),
+            hidden: HiddenOwners::default(),
             scopes: BTreeMap::new(),
             created: BTreeSet::new(),
+        }
+    }
+
+    // Learned before the heads they own, which are judged as they are seen.
+    pub fn with_hidden(self, hidden: HiddenOwners) -> Self {
+        Self {
+            hidden: self.hidden.with(hidden),
+            ..self
         }
     }
 
@@ -109,7 +120,7 @@ impl KnownScopes {
     }
 
     pub fn reader(&self) -> Reader<'_> {
-        Reader::new(Some(&self.caller))
+        Reader::new(Some(&self.caller)).with_hidden(&self.hidden)
     }
 
     // Whether the admission asked for it: found, hidden or absent.

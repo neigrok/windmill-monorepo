@@ -21,8 +21,8 @@ use crate::admission::scopes::KnownScopes;
 use crate::admission::shape::Intent;
 use crate::errors::StoreFault;
 use crate::ports::product::{
-    Change, CommandDelta, CommandOutcome, Effects, IdState, IntentDelta, IntentView, Origin,
-    ServerDelta, Source, TextReplacement,
+    Change, CommandDelta, CommandOutcome, Effects, HiddenOwners, IdState, IntentDelta, IntentView,
+    Origin, ServerDelta, Source, TextReplacement,
 };
 use crate::ports::store::{
     Epoch, FoundRows, HeldScope, Revision, RevisionKey, RowAddress, RowWrite, ScopeHead,
@@ -84,6 +84,11 @@ impl Working {
             built_detail,
             ..self
         }
+    }
+
+    pub fn with_hidden(self, hidden: HiddenOwners) -> Self {
+        let scopes = self.scopes.with_hidden(hidden);
+        Self { scopes, ..self }
     }
 
     pub fn with_seen(self, asked: &[ScopeKey], seen: Vec<ScopeHead>) -> Self {

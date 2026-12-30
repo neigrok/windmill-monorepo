@@ -1,5 +1,6 @@
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 
+use crate::ports::product::HiddenOwners;
 use crate::ports::store::{RowAddress, ScopeHead, ScopeState};
 use crate::refusal::{Refusal, RefusalCode};
 
@@ -7,6 +8,7 @@ use crate::refusal::{Refusal, RefusalCode};
 #[derive(Clone, Copy, Debug)]
 pub struct Reader<'p> {
     principal: Option<&'p AccountId>,
+    hidden: Option<&'p HiddenOwners>,
 }
 
 // What of a tree's head says who reads it: its owner while it is alive, and everyone once it is open.
@@ -120,17 +122,28 @@ impl Writable {
 
 impl<'p> Reader<'p> {
     pub fn new(principal: Option<&'p AccountId>) -> Self {
-        Self { principal }
+        Self {
+            principal,
+            hidden: None,
+        }
     }
 
-    // Its owner reads an alive tree, and so does everyone, anonymous included, once the tree is open.
+    pub fn with_hidden(self, hidden: &'p HiddenOwners) -> Self {
+        Self {
+            hidden: Some(hidden),
+            ..self
+        }
+    }
+
+    // Its owner reads an alive tree, and so does everyone, anonymous included, once it is open and its owner not hidden.
     pub fn access(&self, tree: Option<&Readership>) -> Access<()> {
         let Some(tree) = tree else {
             return Access::NotFound;
         };
 
         let is_own = self.principal == Some(tree.owner());
-        if tree.is_alive() && (is_own || tree.open()) {
+        let is_hidden = self.hidden.is_some_and(|hidden| hidden.contains(tree.owner()));
+        if tree.is_alive() && (is_own || (tree.open() && !is_hidden)) {
             return Access::Readable(());
         }
         if is_own {

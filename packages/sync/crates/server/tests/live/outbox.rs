@@ -24,6 +24,7 @@ use sync_server::live::outbox::{CloseReason, Outbox};
 use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::principal::{Principal, Session, SessionId, Sessions};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::{Frame, Publisher};
 use sync_server::ports::store::{Epoch, ScopeHead};
 use tokio::runtime::Handle;
@@ -126,7 +127,11 @@ async fn an_outbox_gives_each_frame_as_it_comes_and_closes_the_moment_its_sessio
             }
         }
     };
-    tokio::join!(phone.subscriber.run(&*phone.store), publishes, reads);
+    tokio::join!(
+        phone.subscriber.run(&*phone.store, &NothingElsewhere),
+        publishes,
+        reads
+    );
 
     let expired = CloseReason::SessionExpired {
         at: EpochMs::new(60_000).unwrap(),
@@ -172,7 +177,7 @@ async fn a_subscriber_ends_the_moment_its_socket_does_whatever_it_waits_for() {
 
         let begun = Instant::now();
         let runs = async {
-            let running = phone.subscriber.run(&*phone.store);
+            let running = phone.subscriber.run(&*phone.store, &NothingElsewhere);
             let ended = time::timeout(Duration::from_secs(10), running).await;
             (begun.elapsed().as_secs(), ended)
         };
@@ -205,7 +210,7 @@ async fn a_write_its_client_does_not_read_ends_the_moment_its_session_expires() 
 async fn a_revocation_waits_out_the_poll_of_a_write_and_the_publication_that_closes_it_does_not() {
     let mut phone = Phone::new().await;
     phone.inbox.receive(br#"{"op":"sub","scopes":["self/probe"]}"#);
-    let mut running = pin!(phone.subscriber.run(&*phone.store));
+    let mut running = pin!(phone.subscriber.run(&*phone.store, &NothingElsewhere));
     tokio::select! {
         biased;
         () = &mut running => panic!("the socket is open"),
@@ -268,7 +273,7 @@ async fn a_sub_with_more_answers_than_the_queue_holds_waits_for_them_to_be_read(
         }
     };
     tokio::select! {
-        () = phone.subscriber.run(&*phone.store) => panic!("the socket is open"),
+        () = phone.subscriber.run(&*phone.store, &NothingElsewhere) => panic!("the socket is open"),
         () = reads => {}
     }
 
@@ -287,7 +292,7 @@ async fn a_subscriber_its_door_lets_go_of_ends_the_socket_wherever_it_is() {
         let mut phone = Phone::new().await;
         phone.inbox.receive(Phone::sub(0..asked).as_bytes());
 
-        let mut running = Box::pin(phone.subscriber.run(&*phone.store));
+        let mut running = Box::pin(phone.subscriber.run(&*phone.store, &NothingElsewhere));
         for _ in 0..polls {
             tokio::select! {
                 biased;
@@ -358,7 +363,7 @@ async fn a_sub_and_an_unsub_take_their_turns_and_a_change_between_is_heard_by_wh
     let mut john = Phone::of("John Doe", Arc::clone(&hub), Arc::clone(&store)).await;
     let mut jane = Phone::of("Jane Doe", Arc::clone(&hub), Arc::clone(&store)).await;
     jane.inbox.receive(br#"{"op":"sub","scopes":["self/probe"]}"#);
-    let janes = jane.subscriber.carry_out_next(&*store).await.unwrap();
+    let janes = jane.subscriber.carry_out_next(&*store, &NothingElsewhere).await.unwrap();
 
     let mut heard = Vec::new();
     let mut subscriber = john.subscriber;
@@ -368,9 +373,9 @@ async fn a_sub_and_an_unsub_take_their_turns_and_a_change_between_is_heard_by_wh
             john.inbox.receive(request.as_bytes());
         }
 
-        subscriber = subscriber.carry_out_next(&*store).await.unwrap();
+        subscriber = subscriber.carry_out_next(&*store, &NothingElsewhere).await.unwrap();
         hub.publish(&[Phone::change(seq), Phone::change_of("Jane Doe", seq)]);
-        subscriber = subscriber.carry_out_next(&*store).await.unwrap();
+        subscriber = subscriber.carry_out_next(&*store, &NothingElsewhere).await.unwrap();
         hub.publish(&[
             Phone::change(seq + 1),
             Phone::change_of("Jane Doe", seq + 1),
@@ -407,7 +412,7 @@ async fn subs_read_one_after_another_and_the_one_that_waits_misses_no_change() {
         inboxes.push(phone.inbox);
         outboxes.push(phone.outbox);
         subscribers.push(Paused::new(async move {
-            phone.subscriber.run(&*phone.store).await;
+            phone.subscriber.run(&*phone.store, &NothingElsewhere).await;
         }));
     }
 

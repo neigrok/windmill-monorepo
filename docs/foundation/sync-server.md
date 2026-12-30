@@ -812,7 +812,8 @@ pub trait Store: Send + Sync + 'static {
   cannot read back. The memory store's lost race is `Serialization`, and its poisoned mutex a fault.
 - **Static dispatch.** The engine is generic over `S: Store`, and over a binding whose parts implement
   `Rules<S::ProductStorage>`, `Commands<S::ProductStorage>`, `Inverses<S::ProductStorage>`,
-  `Elsewhere<S::ProductStorage>` and `Projection<S::ProductStorage>`.
+  `Elsewhere<S::ProductStorage>` and `Projection<S::ProductStorage>`. A pull and a `sub` ask `Elsewhere<S::Read>`
+  too, in the snapshot they read.
   `sync_postgres` and `sync_memory` are its two implementations.
 
 ### §6.2 Clock, ids and publication
@@ -853,7 +854,7 @@ pub struct Binding<R, C, I, E, P> {
     rules: R,                                       // engine.md §6.1 steps 8 and 10, Appendix A
     commands: C,                                    // every product command but its inverses, one dispatching trait
     inverses: I,                                    // the commands that undo its acts, K-3
-    elsewhere: E,                                   // ids the product holds outside every scope (§4.2)
+    elsewhere: E,                                   // what the product holds outside every scope: ids (§4.2), hidden owners
     projection: P,                                  // product read models in the admitting transaction
 }
 
@@ -913,6 +914,7 @@ pub trait Inverses<T>: Send + Sync {
 
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(&self, keys: &[RecordKey], locked: &mut L) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
+    fn find_hidden_owners(&self, account: &AccountId, owners: &BTreeSet<AccountId>, storage: &mut T) -> impl Future<Output = Result<HiddenOwners, StoreFault>> + Send;
 }
 
 pub trait Projection<T>: Send + Sync {
@@ -977,6 +979,12 @@ pub trait Projection<T>: Send + Sync {
   - A global id that a command's arguments or `check` reveal goes through `find_id_states`, which locks it
     where the scope does not hold it (§4.2). `Elsewhere::held` reads under that lock, inside the
     admitting transaction.
+- **An owner hidden from an account.** Engine.md INV-7 (f) lets a product hide an owner's open trees from an account.
+  A tree is judged by the head read of it, so each place that reads heads for a principal, a pull's page, a `sub` and
+  an admission's `see`, asks the product beside them (`HiddenOwners::find`) and hands the answer to the `Reader` that
+  judges. It asks about the owners of open trees of others alone: a principal who reads his own pays nothing for it,
+  and a private tree answers as soon as an absent one (INV-7 (e)). An admission locks no tree of another it has not
+  seen first, so what `see` learned stands for its locks.
 - **Discovery reads the caller's own scopes.** Step 8 declares what an intent's consequences reach before
   any of it is locked, so a `declare`, of the rules, a command or an inverse, is handed a `Discovery`: a
   `Locked` that also reads, unlocked, the scopes only the caller writes. Engine.md Appendix A's roadmap
@@ -1080,7 +1088,7 @@ pub trait Projection<T>: Send + Sync {
   - **A product says it has no inverse.** The binding takes the inverses as a part of their own, with no
     default, so a product that forgets them does not compile. `NoInverses` stands for none, and
     `NoInverses::new(&Registry)` refuses a registry that declares one. `NoCommands` does the same for commands,
-    and `NothingElsewhere` stands for a product that holds no global id outside its scopes.
+    and `NothingElsewhere` stands for a product that holds no global id outside its scopes and hides nobody.
   - **Two readings of the arguments.** `CommandCall::args` are engine.md §6.1 step 2's, a time past the
     clock's bound clamped to it, and are what a command writes. `sent_args` are the ones sent, for a product
     whose replay rule compares a call with the one its receipt keeps: a clamped time differs at every send.
@@ -1652,8 +1660,8 @@ frame is written.
   - the owner of a dying tree alone gets its final change, then `gone`;
   - a former reader gets only `not-found`, also when that final change made the tree private.
 - **Closing.** A socket closes once, for one `CloseReason`: a slow reader, no room for what waits in it or for what it
-  follows, too many requests or subscriptions, a session revoked or expired, an account erased, silence, a store that
-  did not answer its `sub`, the doors' stop, its client's fault (a message too long, a text that is not UTF-8, a
+  follows, too many requests or subscriptions, a session revoked or expired, an account erased, an account's access
+  changed, silence, a store that did not answer its `sub`, the doors' stop, its client's fault (a message too long, a text that is not UTF-8, a
   broken protocol), or a door that let go of it with no reason of its own. It frees all that waits in it and is open
   no more from that step on, and its `Outbox` gives the reason in place of any later frame, for the door to choose the
   close code. The door lets go of its `Subscriber`, and so of all it follows, before it waits for its client's reply.
@@ -1666,6 +1674,12 @@ frame is written.
   account's sockets are closed before anyone hears its trees go. The deaths of a tree's overlays come
   before the tree's own, as an admission publishes them: with a tree's death the hub forgets every
   follower of its overlays without a frame, so one whose overlay died after it would never hear of it.
+
+- **A changed access.** Whom a `sub` hides is read with its trees and not kept: a follower stays one while its tree
+  stays open. So once a product hides an owner from an account, or shows him again, it calls
+  `LiveHub::change_access(account)`, which closes the account's sockets as `revoke` closes a session's,
+  `access-changed`. Each client opens again and asks for all it follows. The product commits first: a socket that
+  opens after the call reads what was committed, and one that was open before it is closed.
 
 ### §8.3 Publication
 
@@ -1750,7 +1764,7 @@ a socket that opens and closes.
   |---|---|
   | `Closed`: the hub closed it while no text was written: `session-revoked`, `session-expired`, `account-erased` | `1008`, through no gate, then the client's reply waited for |
   | the same: `slow-reader`, `no-room`, `too-much-followed`, `too-many-requests`, `too-many-subscriptions`, `unavailable` | `1013`, the same |
-  | the same: `silent`, `departed` | `1001`, the same |
+  | the same: `silent`, `departed`, `access-changed` | `1001`, the same |
   | `Closing`: its client sent a message past `LIVE_FRAME_BYTES` (`too-long`), a text that is not UTF-8 (`not-utf8`), or broke the protocol (`broken`) | `1009`, `1007`, `1002`, through the gate behind the rest of a text under way, so a revocation still wins |
   | the same: the doors stop (`stopping`) | `1001`, the same |
   | `GivenUp`: the hub, a failed connection or a client that read nothing for `CLOSE` ended it in the middle of a text or of the door's close frame | none: the connection is dropped, as part of either may have left |

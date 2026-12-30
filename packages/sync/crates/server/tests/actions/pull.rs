@@ -4,15 +4,16 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::cursor::{Cursor, CursorKey, CursorMode};
 use sync_core::declarations::registry::Registry;
-use sync_core::id::RecordId;
+use sync_core::id::{AccountId, RecordId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::Seq;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::Received;
+use sync_server::ports::product::NothingElsewhere;
 
-use crate::recorded::{Log, RecordedBeforePull};
+use crate::recorded::{HidingOne, Log, RecordedBeforePull};
 use crate::{body, johns_phone, recorded_store};
 
 #[test]
@@ -36,7 +37,13 @@ fn a_pull_runs_before_pull_between_the_access_snapshot_and_a_fresh_page_snapshot
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
     let received = Received::new(Some("6"), &headers, request);
-    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        PullLimits::new(),
+    );
     let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     assert_eq!(
@@ -87,7 +94,13 @@ fn a_before_pull_run_that_fails_is_logged_with_its_cause_and_its_page_is_served(
 
     let credentials = johns_phone().unwrap();
     let before_pull = RecordedBeforePull::new(registry, Arc::clone(&log)).with_lost_runs();
-    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        PullLimits::new(),
+    );
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
@@ -160,7 +173,13 @@ fn a_before_pull_runs_as_the_owner_for_each_scope_its_principal_reads_and_for_no
 
     let credentials = johns_phone().unwrap();
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
-    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        PullLimits::new(),
+    );
 
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
     let request = br#"{"scopes":[{"cursor":null,"scope":"tree/b_00000001"},{"cursor":null,"scope":"tree/b_00000002"},
@@ -181,6 +200,105 @@ fn a_before_pull_runs_as_the_owner_for_each_scope_its_principal_reads_and_for_no
         ]
     );
     assert_eq!(kinds, ["rows", "not-found", "rows", "not-found"]);
+}
+
+#[test]
+fn a_pull_answers_a_hidden_owners_open_tree_as_no_tree_and_asks_about_open_trees_of_others_alone() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let tree = |tree: &str, owner: &str| {
+        format!(
+            r#""tree:{tree}": {{"kind": "tree", "owner": "{owner}", "state": "alive", "seq": 1, "counters": {{}},
+                "digest": "00000000000000000000000000000000000000000000000000000000000000cc",
+                "governedBy": "acct:{owner}/probe#board#{tree}"}}"#
+        )
+    };
+    let visibility = |tree: &str, visibility: &str| {
+        format!(
+            r#""tree:{tree}": [{{"t": "meta", "id": "meta", "f": {{"visibility": ["{visibility}", "1000:0:srv"]}},
+                "seq": 1, "rc": 1000, "ru": 1000}}]"#
+        )
+    };
+    let trees = [
+        tree("b_00000001", "John Doe"),
+        tree("b_00000002", "Jane Doe"),
+        tree("b_00000003", "Jane Doe"),
+        tree("b_00000004", "Jim Doe"),
+    ];
+    let rows = [
+        visibility("b_00000001", "public"),
+        visibility("b_00000002", "private"),
+        visibility("b_00000003", "public"),
+        visibility("b_00000004", "public"),
+    ];
+    let state = format!(
+        r#"{{"epoch": "Epoch one", "clock": {{"ms": 0, "counter": 0}},
+            "accounts": {{"Jane Doe": {{"name": ""}}, "Jim Doe": {{"name": ""}}, "John Doe": {{"name": ""}}}},
+            "scopes": {{{}}}, "rows": {{{}}}}}"#,
+        trees.join(", "),
+        rows.join(", ")
+    );
+    let store = recorded_store(&state, &registry, &log).unwrap();
+
+    let credentials = johns_phone().unwrap();
+    let before_pull = RecordedBeforePull::new(registry, Arc::clone(&log));
+    let john = AccountId::new("John Doe").unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
+    let hiding = HidingOne::new(john, jane, Arc::clone(&log));
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &hiding,
+        PullLimits::new(),
+    );
+
+    let phone = [("Authorization", b"Bearer john-phone".as_slice())];
+    let request = br#"{"scopes":[{"cursor":null,"scope":"tree/b_00000001"},{"cursor":null,"scope":"tree/b_00000002"},
+        {"cursor":null,"scope":"tree/b_00000003"},{"cursor":null,"scope":"self/overlay/b_00000003"},
+        {"cursor":null,"scope":"tree/b_00000004"},{"cursor":null,"scope":"tree/b_00000009"}]}"#;
+    let mut answered = Vec::new();
+    for headers in [&phone[..], &[]] {
+        let received = Received::new(Some("6"), headers, request);
+        let answer = log.record_run(pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
+
+        let pages = body(&answer).unwrap().get("pages").unwrap().as_array().unwrap().to_vec();
+        let kinds: Vec<String> =
+            pages.iter().map(|page| page.get("kind").unwrap().as_str().unwrap().into()).collect();
+        answered.push(kinds);
+    }
+
+    let asked: Vec<String> =
+        log.events().into_iter().filter(|event| event.contains("asks of")).collect();
+    assert_eq!(
+        answered,
+        [
+            [
+                "rows",
+                "not-found",
+                "not-found",
+                "not-found",
+                "rows",
+                "not-found"
+            ],
+            [
+                "rows",
+                "not-found",
+                "rows",
+                "not-found",
+                "rows",
+                "not-found"
+            ],
+        ]
+    );
+    assert_eq!(
+        asked,
+        [
+            "John Doe asks of Jane Doe",
+            "John Doe asks of Jane Doe",
+            "John Doe asks of Jim Doe",
+        ]
+    );
 }
 
 #[test]
@@ -219,14 +337,26 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
     let small_log = Arc::new(Log::default());
     let small = recorded_store(&tree_of(1), &registry, &small_log).unwrap();
     let small_runs = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&small_log));
-    let small_pull = Pull::new(&small, &credentials, &small_runs, PullLimits::new());
+    let small_pull = Pull::new(
+        &small,
+        &credentials,
+        &small_runs,
+        &NothingElsewhere,
+        PullLimits::new(),
+    );
     let small_answer =
         small_log.record_run(small_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
     let large_log = Arc::new(Log::default());
     let large = recorded_store(&tree_of(12), &registry, &large_log).unwrap();
     let large_runs = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&large_log));
-    let large_pull = Pull::new(&large, &credentials, &large_runs, PullLimits::new());
+    let large_pull = Pull::new(
+        &large,
+        &credentials,
+        &large_runs,
+        &NothingElsewhere,
+        PullLimits::new(),
+    );
     let large_answer =
         large_log.record_run(large_pull.run(&received, EpochMs::new(1_000_000).unwrap())).unwrap();
 
@@ -285,7 +415,13 @@ fn a_boot_cuts_at_the_byte_budget_resumes_inside_a_seq_and_counts_every_row_on_e
     let budget = ByteCount::new(big_task.len() + small_task.len());
     let limits = PullLimits::new().with_page_bytes(budget);
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
-    let pull = Pull::new(&store, &credentials, &before_pull, limits);
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        limits,
+    );
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 
     let first_request = br#"{"scopes":[{"cursor":null,"scope":"self/probe"}]}"#;
@@ -336,7 +472,13 @@ fn a_pull_checks_its_envelope_in_order_and_answers_each_refusal_with_its_closed_
     let credentials = johns_phone().unwrap();
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(60));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
-    let pull = Pull::new(&store, &credentials, &before_pull, limits);
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        limits,
+    );
     let john = [("Authorization", b"Bearer john-phone".as_slice())];
     let stranger = [("Authorization", b"Bearer jane-phone".as_slice())];
     let fits = br#"{"scopes":[]}"#;
@@ -393,7 +535,13 @@ fn no_body_reference_or_cursor_a_client_sends_panics_a_pull() {
     let credentials = johns_phone().unwrap();
     let limits = PullLimits::new().with_max_bytes(ByteCount::new(1_000_000));
     let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
-    let pull = Pull::new(&store, &credentials, &before_pull, limits);
+    let pull = Pull::new(
+        &store,
+        &credentials,
+        &before_pull,
+        &NothingElsewhere,
+        limits,
+    );
     let headers = [("Authorization", b"Bearer john-phone".as_slice())];
 
     let deep_id = format!(r#"{}"x"{}"#, "[".repeat(990), "]".repeat(990));
