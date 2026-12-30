@@ -23,6 +23,7 @@ import works.windmill.coach.ComesTo
 import works.windmill.coach.Conversation
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.Conversations
+import works.windmill.coach.FieldKey
 import works.windmill.coach.Message
 import works.windmill.coach.ReadStep
 import works.windmill.coach.SentPicture
@@ -115,7 +116,7 @@ class CoachActivity : ComponentActivity() {
 
         override suspend fun delete(conversation: String) = false
 
-        override suspend fun question(conversation: String?) = object : QuestionField {
+        override suspend fun question(field: FieldKey) = object : QuestionField {
             override val text = ""
             override val picture = null
 

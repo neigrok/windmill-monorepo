@@ -580,4 +580,99 @@
         <item quantity="many">Оставь %1$s карт или удали вместе с папкой.</item>
         <item quantity="other">Оставь %1$s карты или удали вместе с папкой.</item>
     </plurals>
+    <string name="about_step">О шаге «%1$s»</string>
+    <string name="add_a_subtask">Добавить подзадачу</string>
+    <string name="adding_a_step">Добавляю шаг…</string>
+    <string name="answer_ready">Ответ готов</string>
+    <string name="ask_about_step">Спроси о шаге «%1$s»…</string>
+    <string name="ask_or_change">Спроси или внеси изменение…</string>
+    <string name="changing_a_step">Меняю шаг…</string>
+    <string name="checking_roadmap">Проверяю твою карту…</string>
+    <string name="coach_could_not_finish">Ответ не завершён</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="one">Готов %1$s шаг</item>
+        <item quantity="few">Готово %1$s шага</item>
+        <item quantity="many">Готово %1$s шагов</item>
+        <item quantity="other">Готово %1$s шага</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="one">Найден %1$s шаг</item>
+        <item quantity="few">Найдено %1$s шага</item>
+        <item quantity="many">Найдено %1$s шагов</item>
+        <item quantity="other">Найдено %1$s шага</item>
+    </plurals>
+    <string name="description_changed">Описание изменено · %1$s</string>
+    <string name="draft_updated">Черновик обновлён · %1$s</string>
+    <string name="every_roadmap">Все карты</string>
+    <string name="how_do_i_start">С чего начать?</string>
+    <string name="is_this_realistic">Это реалистично?</string>
+    <string name="its_guides_and_kinds">Её инструкции и типы</string>
+    <string name="its_line_on_the_board">Его строка на доске</string>
+    <string name="link_added">Связь добавлена · «%1$s» требует «%2$s»</string>
+    <string name="linking_two_steps">Связываю два шага…</string>
+    <string name="links_changed">Ссылки изменены · %1$s</string>
+    <string name="loops_missing_links_smells">Циклы, пропущенные связи и подозрительные места</string>
+    <string name="marked_done">Отмечено как готово · %1$s</string>
+    <string name="marked_not_done">Отметка снята · %1$s</string>
+    <string name="marking_a_step">Отмечаю шаг…</string>
+    <string name="new_step_of">%1$s · Новый шаг</string>
+    <string name="problems_in_roadmap">Проблемы в твоей карте</string>
+    <string name="read_photo_and_roadmap">Прочитано фото · твоя карта</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="one">Прочитано фото · твоя карта · %1$s шаг</item>
+        <item quantity="few">Прочитано фото · твоя карта · %1$s шага</item>
+        <item quantity="many">Прочитано фото · твоя карта · %1$s шагов</item>
+        <item quantity="other">Прочитано фото · твоя карта · %1$s шага</item>
+    </plurals>
+    <string name="read_roadmap">Прочитана твоя карта</string>
+    <string name="read_roadmaps">Прочитаны твои карты · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="one">Прочитана твоя карта · %1$s шаг</item>
+        <item quantity="few">Прочитана твоя карта · %1$s шага</item>
+        <item quantity="many">Прочитана твоя карта · %1$s шагов</item>
+        <item quantity="other">Прочитана твоя карта · %1$s шага</item>
+    </plurals>
+    <string name="reading_progress">Читаю твой прогресс…</string>
+    <string name="reading_roadmap">Читаю твою карту…</string>
+    <string name="reading_roadmaps">Читаю твои карты…</string>
+    <string name="reading_some_steps">Читаю несколько шагов…</string>
+    <string name="review_links">Проверить связи</string>
+    <string name="roadmap_coach_needs_sign_in">Этот телефон привязан к аккаунту. Войди, чтобы спросить Coach.</string>
+    <string name="roadmap_still_readable">Свою карту ты по-прежнему можешь читать.</string>
+    <string name="search_of_roadmap">Поиск по твоей карте</string>
+    <string name="searching_roadmap">Ищу в твоей карте…</string>
+    <string name="step_added">Шаг добавлен · %1$s</string>
+    <string name="step_added_needs">Шаг добавлен · %1$s · требует «%2$s»</string>
+    <string name="step_added_needs_more">Шаг добавлен · %1$s · требует «%2$s» +%3$s</string>
+    <string name="step_changed">Шаг изменён · %1$s</string>
+    <string name="step_read_twice_counts_once">Шаг, прочитанный дважды, считается один раз.</string>
+    <string name="step_renamed">Переименовано · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="one">%1$s шаг</item>
+        <item quantity="few">%1$s шага</item>
+        <item quantity="many">%1$s шагов</item>
+        <item quantity="other">%1$s шага</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="one">готово %1$s</item>
+        <item quantity="few">готово %1$s</item>
+        <item quantity="many">готово %1$s</item>
+        <item quantity="other">готово %1$s</item>
+    </plurals>
+    <string name="subtask_added">Подзадача добавлена · %1$s</string>
+    <string name="subtasks">Подзадачи</string>
+    <plurals name="subtasks_added">
+        <item quantity="one">Добавлена %1$s подзадача · %2$s</item>
+        <item quantity="few">Добавлено %1$s подзадачи · %2$s</item>
+        <item quantity="many">Добавлено %1$s подзадач · %2$s</item>
+        <item quantity="other">Добавлено %1$s подзадачи · %2$s</item>
+    </plurals>
+    <string name="undone">Отменено</string>
+    <string name="what_does_it_open">Что он открывает?</string>
+    <string name="what_it_needs">Что ему нужно</string>
+    <string name="what_it_opens">Что он открывает</string>
+    <string name="whats_next">Что дальше?</string>
+    <string name="writing_a_proposal">Пишу предложение…</string>
+    <string name="your_progress">Твой прогресс</string>
 </resources>

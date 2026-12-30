@@ -46,6 +46,9 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
 
     override fun show(conversation: String?) = turn { OpenTalk(conversation) }
 
+    // Of all new chats there is one field.
+    override fun begun(field: FieldKey, conversation: String) = turn { begun(conversation) }
+
     fun openOverWorkout() {
         open = open.copy(isOverWorkout = true)
     }

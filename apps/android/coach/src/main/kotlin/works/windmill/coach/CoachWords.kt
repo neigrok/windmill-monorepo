@@ -12,10 +12,15 @@ class CoachWords(
     @param:StringRes val notRead: Int,
     @param:StringRes val notAllHere: Int,
     @param:StringRes val needsSignIn: Int,
-    @param:StringRes val stillArriving: Int,
 
     // In a Windmill without Coach.
     @param:StringRes val stillReadable: Int,
+
+    // Under what an answer has read.
+    @param:StringRes val readTwiceCountsOnce: Int,
+
+    // Where a product asks nothing before all of it is here.
+    @param:StringRes val stillArriving: Int = R.string.coach_did_not_answer,
 )
 
 @Composable

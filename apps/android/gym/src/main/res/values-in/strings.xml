@@ -40,16 +40,12 @@
     <string name="choose_first_movement">Pilih gerakan pertamamu</string>
     <string name="choose_today_or_earlier">Pilih hari ini atau hari sebelumnya.</string>
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
-    <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — program dari tangkapan layar atau kata-katamu sendiri.</string>
     <string name="coach_hello">Hai, aku Coach. Aku bisa membantumu dengan:</string>
     <string name="coach_needs_sign_in">Coach memerlukan log latihanmu. Silakan masuk.</string>
     <string name="coach_plans">%1$s — ceritakan tujuanmu, dan aku akan merencanakannya.</string>
     <string name="coach_remembers">%1$s — aku menyimpan fakta penting, seperti cedera lama.</string>
     <string name="coach_suggests">%1$s — tanya aku, dan aku menyarankan perubahan untuk rutinitasmu.</string>
-    <plurals name="count_of_changes">
-        <item quantity="other">%1$s perubahan</item>
-    </plurals>
     <plurals name="count_of_characters">
         <item quantity="other">Gunakan maksimal %1$s karakter.</item>
     </plurals>
@@ -264,7 +260,6 @@
     <string name="open_target">target bebas</string>
     <string name="open_workout">Buka latihan</string>
     <string name="other_equipment">Lainnya</string>
-    <string name="out_of_date">Usang</string>
     <string name="out_of_date_not_applied">Saran ini sudah usang. Tidak diterapkan.</string>
     <string name="outside_workout">di luar latihan</string>
     <string name="over_most_sets">Lebih dari 200 set — hapus sebagian, lalu coba lagi.</string>
@@ -280,11 +275,9 @@
     <string name="planned_as">Rencana %1$s</string>
     <string name="proposal">Usulan</string>
     <string name="proposal_already_answered">Usulan ini sudah dijawab.</string>
-    <string name="proposal_applied">Diterapkan</string>
     <string name="proposal_gone">Usulan itu sudah tidak ada</string>
     <string name="proposal_is_gone">Usulan itu sudah tidak ada.</string>
     <string name="proposal_out_of_date">Saran ini sudah usang. Tidak ada yang diterapkan.</string>
-    <string name="proposal_rejected">Ditolak</string>
     <string name="proposal_was_replaced">Saran yang lebih baru menggantikan saran ini. Tidak ada yang diterapkan.</string>
     <string name="proposed_routine_change">Menulis usulan untuk salah satu rutinitasmu</string>
     <string name="proposed_routine_removal">Menulis usulan untuk menghapus rutinitas</string>
@@ -396,9 +389,6 @@
     <string name="start">Mulai</string>
     <string name="start_named">Mulai %1$s</string>
     <string name="start_workout">Mulai latihan</string>
-    <plurals name="suggested_changes">
-        <item quantity="other">%1$s saran perubahan</item>
-    </plurals>
     <string name="suggested_this">%1$s menyarankan ini. Latihan %2$s sebelumnya tetap ada di log.</string>
     <string name="swap_movement">Tukar gerakan</string>
     <string name="swap_named">Tukar %1$s</string>
@@ -451,6 +441,7 @@
     <string name="workout_not_on_account">Di ponsel ini, belum di akunmu.</string>
     <string name="workout_not_on_account_on_device">Di perangkat ini, belum di akunmu.</string>
     <string name="workout_not_read">Latihanmu tidak bisa dibaca.</string>
+    <string name="workout_read_twice_counts_once">Latihan yang dibaca dua kali dihitung sekali.</string>
     <string name="workout_overlaps">Latihan ini bertabrakan dengan latihan lain.</string>
     <string name="workout_started">Dimulai</string>
     <string name="workout_time">Waktu latihan</string>

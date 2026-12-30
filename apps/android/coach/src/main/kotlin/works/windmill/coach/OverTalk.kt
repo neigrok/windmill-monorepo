@@ -30,8 +30,7 @@ fun OverTalk(place: TalkPlace<*>) {
 
     LaunchedEffect(outcome) {
         when (outcome) {
-            // Whoever went on to another field stays there.
-            is TalkWork.Outcome.Begun -> if (outcome.field == place.field) pages.turn { begun(outcome.conversation) }
+            is TalkWork.Outcome.Begun -> pages.begun(outcome.field, outcome.conversation)
             is TalkWork.Outcome.Reported -> pages.turn { reported(outcome.report.answer, outcome.trouble) }
             is TalkWork.Outcome.Deleted -> Unit
             null -> return@LaunchedEffect

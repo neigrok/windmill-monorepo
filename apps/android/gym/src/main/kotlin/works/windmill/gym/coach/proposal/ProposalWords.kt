@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.gym.R
 import works.windmill.gym.coach.Author
@@ -59,7 +60,7 @@ private val Author.Agent.oneLine: String?
 
 @Composable
 internal fun Author.words(): String = when (this) {
-    Author.Coach -> stringResource(R.string.coach)
+    Author.Coach -> stringResource(OfCoach.string.coach)
     is Author.Agent -> oneLine ?: stringResource(R.string.a_connected_tool)
 }
 
@@ -81,7 +82,7 @@ internal fun Proposal.title(): String {
         is ProposalTarget.OfRoutine -> target.name
         is ProposalTarget.OfWorkout -> stringResource(R.string.this_workout)
     }
-    val asks = if (isRemoval) stringResource(R.string.a_removal) else countOfChanges?.let { counted(R.plurals.count_of_changes, it) }
+    val asks = if (isRemoval) stringResource(R.string.a_removal) else countOfChanges?.let { counted(OfCoach.plurals.count_of_changes, it) }
 
     return listOfNotNull(about, asks).joinToString(DOT)
 }
@@ -90,10 +91,10 @@ internal fun Proposal.title(): String {
 @Composable
 internal fun Proposal.outcome(): String? = when (standing) {
     ProposalStanding.Waiting -> null
-    is ProposalStanding.Outdated -> stringResource(R.string.out_of_date)
+    is ProposalStanding.Outdated -> stringResource(OfCoach.string.out_of_date)
     is ProposalStanding.Decided -> when (standing.verdict) {
-        Verdict.Apply -> stringResource(if (isRemoval) R.string.routine_removed else R.string.proposal_applied)
-        Verdict.Dismiss -> stringResource(R.string.proposal_rejected)
+        Verdict.Apply -> stringResource(if (isRemoval) R.string.routine_removed else OfCoach.string.proposal_applied)
+        Verdict.Dismiss -> stringResource(OfCoach.string.proposal_rejected)
     }
 }
 

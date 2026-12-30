@@ -406,4 +406,78 @@
     <plurals name="keep_roadmaps_or_not">
         <item quantity="other">Simpan %1$s roadmap di dalamnya, atau hapus sekalian.</item>
     </plurals>
+    <string name="about_step">Tentang %1$s</string>
+    <string name="add_a_subtask">Tambah subtugas</string>
+    <string name="adding_a_step">Menambahkan langkah…</string>
+    <string name="answer_ready">Jawaban siap</string>
+    <string name="ask_about_step">Tanya soal %1$s…</string>
+    <string name="ask_or_change">Tanya atau buat perubahan…</string>
+    <string name="changing_a_step">Mengubah langkah…</string>
+    <string name="checking_roadmap">Memeriksa roadmap kamu…</string>
+    <string name="coach_could_not_finish">Coach tidak bisa menyelesaikan jawabannya</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="other">%1$s langkah selesai</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="other">%1$s langkah ditemukan</item>
+    </plurals>
+    <string name="description_changed">Deskripsi diubah · %1$s</string>
+    <string name="draft_updated">Draf diperbarui · %1$s</string>
+    <string name="every_roadmap">Semua roadmap</string>
+    <string name="how_do_i_start">Mulai dari mana?</string>
+    <string name="is_this_realistic">Apakah ini realistis?</string>
+    <string name="its_guides_and_kinds">Panduan dan jenisnya</string>
+    <string name="its_line_on_the_board">Barisnya di Papan</string>
+    <string name="link_added">Hubungan ditambahkan · %1$s perlu %2$s</string>
+    <string name="linking_two_steps">Menghubungkan dua langkah…</string>
+    <string name="links_changed">Tautan diubah · %1$s</string>
+    <string name="loops_missing_links_smells">Lingkaran, hubungan yang hilang, dan kejanggalan</string>
+    <string name="marked_done">Ditandai selesai · %1$s</string>
+    <string name="marked_not_done">Ditandai belum selesai · %1$s</string>
+    <string name="marking_a_step">Menandai langkah…</string>
+    <string name="new_step_of">%1$s · Langkah baru</string>
+    <string name="problems_in_roadmap">Masalah di roadmap kamu</string>
+    <string name="read_photo_and_roadmap">Membaca foto · roadmap kamu</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="other">Membaca foto · roadmap kamu · %1$s langkah</item>
+    </plurals>
+    <string name="read_roadmap">Membaca roadmap kamu</string>
+    <string name="read_roadmaps">Membaca roadmap kamu · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="other">Membaca roadmap kamu · %1$s langkah</item>
+    </plurals>
+    <string name="reading_progress">Membaca progresmu…</string>
+    <string name="reading_roadmap">Membaca roadmap kamu…</string>
+    <string name="reading_roadmaps">Membaca semua roadmap kamu…</string>
+    <string name="reading_some_steps">Membaca beberapa langkah…</string>
+    <string name="review_links">Tinjau tautan</string>
+    <string name="roadmap_coach_needs_sign_in">Ponsel ini terhubung ke sebuah akun. Masuk untuk bertanya ke Coach.</string>
+    <string name="roadmap_still_readable">Kamu tetap bisa membaca roadmap kamu.</string>
+    <string name="search_of_roadmap">Pencarian di roadmap kamu</string>
+    <string name="searching_roadmap">Mencari di roadmap kamu…</string>
+    <string name="step_added">Langkah ditambahkan · %1$s</string>
+    <string name="step_added_needs">Langkah ditambahkan · %1$s · perlu %2$s</string>
+    <string name="step_added_needs_more">Langkah ditambahkan · %1$s · perlu %2$s +%3$s</string>
+    <string name="step_changed">Langkah diubah · %1$s</string>
+    <string name="step_read_twice_counts_once">Langkah yang dibaca dua kali dihitung sekali.</string>
+    <string name="step_renamed">Nama diganti · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="other">%1$s langkah</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="other">%1$s selesai</item>
+    </plurals>
+    <string name="subtask_added">Subtugas ditambahkan · %1$s</string>
+    <string name="subtasks">Subtugas</string>
+    <plurals name="subtasks_added">
+        <item quantity="other">%1$s subtugas ditambahkan · %2$s</item>
+    </plurals>
+    <string name="undone">Diurungkan</string>
+    <string name="what_does_it_open">Apa yang dibukanya?</string>
+    <string name="what_it_needs">Yang diperlukannya</string>
+    <string name="what_it_opens">Yang dibukanya</string>
+    <string name="whats_next">Apa berikutnya?</string>
+    <string name="writing_a_proposal">Menulis usulan…</string>
+    <string name="your_progress">Progresmu</string>
 </resources>

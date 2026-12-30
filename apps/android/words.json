@@ -1517,6 +1517,20 @@
     }
   },
   {
+    "android": "You can still read your roadmap.",
+    "iphone": "This Windmill does not have Coach. You can still read your roadmap.",
+    "why": "The second half stands under the title of a page here.",
+    "words": {
+      "bn": "তবে আপনি আপনার রোডম্যাপ দেখতে পারবেন।",
+      "de": "Deine Roadmap kannst du weiterhin lesen.",
+      "es": "Puedes seguir leyendo tu hoja de ruta.",
+      "fr": "Tu peux toujours lire ton parcours.",
+      "id": "Kamu tetap bisa membaca roadmap kamu.",
+      "pt-BR": "Você ainda pode ver seu roteiro.",
+      "ru": "Свою карту ты по-прежнему можешь читать."
+    }
+  },
+  {
     "android": "There is no app for that here.",
     "iphone": "Couldn’t open the file.",
     "why": "A phone may have no camera or no app to choose a file with, which no iPhone lacks.",
@@ -2112,6 +2126,28 @@
       "id": "Melanjutkan dengan Google memerlukan akun Google di perangkat ini. Pakai email saja.",
       "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.",
       "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом устройстве. Используй почту."
+    }
+  },
+  {
+    "android": "This phone is linked to an account. Sign in to ask Coach.",
+    "iphone": "This phone is linked to an account. Sign in to ask Coach.",
+    "why": "The German one names an iPhone.",
+    "words": {
+      "de": "Dieses Smartphone ist mit einem Konto verknüpft. Melde dich an, um Coach zu fragen."
+    }
+  },
+  {
+    "android": "This device is linked to an account. Sign in to ask Coach.",
+    "iphone": "This phone is linked to an account. Sign in to ask Coach.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইস একটি অ্যাকাউন্টের সঙ্গে যুক্ত। Coach-কে জিজ্ঞেস করতে সাইন ইন করুন।",
+      "de": "Dieses Gerät ist mit einem Konto verknüpft. Melde dich an, um Coach zu fragen.",
+      "es": "Este dispositivo está vinculado a una cuenta. Inicia sesión para preguntar a Coach.",
+      "fr": "Cet appareil est lié à un compte. Connecte-toi pour interroger Coach.",
+      "id": "Perangkat ini terhubung ke sebuah akun. Masuk untuk bertanya ke Coach.",
+      "pt-BR": "Este dispositivo está vinculado a uma conta. Entre para perguntar ao Coach.",
+      "ru": "Это устройство привязано к аккаунту. Войди, чтобы спросить Coach."
     }
   }
 ]

@@ -40,17 +40,12 @@
     <string name="choose_first_movement">Wähle deine erste Übung</string>
     <string name="choose_today_or_earlier">Wähle heute oder einen früheren Tag.</string>
     <string name="closed_after_four_hours">Nach vier Stunden ohne Satz beendet</string>
-    <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — ein Programm aus einem Screenshot oder deinen eigenen Worten.</string>
     <string name="coach_hello">Hallo, ich bin Coach. Dabei kann ich dir helfen:</string>
     <string name="coach_needs_sign_in">Coach braucht dein Trainingsprotokoll. Bitte melde dich an.</string>
     <string name="coach_plans">%1$s — erzähl mir deine Ziele, und ich plane dafür.</string>
     <string name="coach_remembers">%1$s — ich speichere wichtige Fakten, etwa eine alte Verletzung.</string>
     <string name="coach_suggests">%1$s — frag mich, und ich schlage Änderungen an deinen Routinen vor.</string>
-    <plurals name="count_of_changes">
-        <item quantity="one">%1$s Änderung</item>
-        <item quantity="other">%1$s Änderungen</item>
-    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">Höchstens %1$s Zeichen.</item>
         <item quantity="other">Höchstens %1$s Zeichen.</item>
@@ -282,7 +277,6 @@
     <string name="open_target">offene Vorgabe</string>
     <string name="open_workout">Training öffnen</string>
     <string name="other_equipment">Andere</string>
-    <string name="out_of_date">Veraltet</string>
     <string name="out_of_date_not_applied">Dieser Vorschlag ist veraltet. Nicht übernommen.</string>
     <string name="outside_workout">außerhalb des Trainings</string>
     <string name="over_most_sets">Über 200 Sätze — entferne einige und versuch es dann erneut.</string>
@@ -298,11 +292,9 @@
     <string name="planned_as">Geplant %1$s</string>
     <string name="proposal">Vorschlag</string>
     <string name="proposal_already_answered">Dieser Vorschlag wurde bereits beantwortet.</string>
-    <string name="proposal_applied">Übernommen</string>
     <string name="proposal_gone">Dieser Vorschlag ist nicht mehr da</string>
     <string name="proposal_is_gone">Dieser Vorschlag ist nicht mehr da.</string>
     <string name="proposal_out_of_date">Dieser Vorschlag ist veraltet. Nichts wurde übernommen.</string>
-    <string name="proposal_rejected">Abgelehnt</string>
     <string name="proposal_was_replaced">Ein neuerer Vorschlag hat diesen ersetzt. Nichts wurde übernommen.</string>
     <string name="proposed_routine_change">Vorschlag für eine deiner Routinen geschrieben</string>
     <string name="proposed_routine_removal">Vorschlag geschrieben, eine Routine zu entfernen</string>
@@ -422,10 +414,6 @@
     <string name="start">Starten</string>
     <string name="start_named">%1$s starten</string>
     <string name="start_workout">Training starten</string>
-    <plurals name="suggested_changes">
-        <item quantity="one">%1$s vorgeschlagene Änderung</item>
-        <item quantity="other">%1$s vorgeschlagene Änderungen</item>
-    </plurals>
     <string name="suggested_this">%1$s hat das vorgeschlagen. Deine bisherigen Trainings (%2$s) bleiben im Protokoll.</string>
     <string name="swap_movement">Übung tauschen</string>
     <string name="swap_named">%1$s tauschen</string>
@@ -478,6 +466,7 @@
     <string name="workout_not_on_account">Auf diesem Smartphone, noch nicht in deinem Konto.</string>
     <string name="workout_not_on_account_on_device">Auf diesem Gerät, noch nicht in deinem Konto.</string>
     <string name="workout_not_read">Dein Training ließ sich nicht lesen.</string>
+    <string name="workout_read_twice_counts_once">Ein zweimal gelesenes Training zählt einmal.</string>
     <string name="workout_overlaps">Dieses Training überschneidet sich mit einem anderen.</string>
     <string name="workout_started">Begonnen</string>
     <string name="workout_time">Trainingszeit</string>

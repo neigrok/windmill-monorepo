@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="roadmap_coach_needs_sign_in">This device is linked to an account. Sign in to ask Coach.</string>
+</resources>

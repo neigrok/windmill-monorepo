@@ -17,6 +17,7 @@
     <string name="ask_again_later">পরে আবার জিজ্ঞেস করতে পারবেন।</string>
     <string name="choose_file">ফাইল বেছে নিন</string>
     <string name="choose_supported_photo">সমর্থিত ছবি বেছে নিন।</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
     <string name="coach_answers_in_roadmap">Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
     <string name="coach_capacity_used">Coach-এর AI বরাদ্দ এখন পাওয়া যাচ্ছে না।</string>
@@ -32,6 +33,10 @@
     <string name="copied">কপি হয়েছে</string>
     <string name="copy_answer">উত্তর কপি করুন</string>
     <string name="copy_question">প্রশ্ন কপি করুন</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$sটি পরিবর্তন</item>
+        <item quantity="other">%1$sটি পরিবর্তন</item>
+    </plurals>
     <string name="delete_conversation">কথোপকথন মুছুন</string>
     <string name="delete_conversation_question">এই কথোপকথন মুছবেন?</string>
     <string name="draft">খসড়া</string>
@@ -47,15 +52,18 @@
     <string name="no_connection_question_kept">ইন্টারনেট সংযোগ নেই। আপনার প্রশ্নটি এখানে রাখা আছে।</string>
     <string name="no_conversations_yet">এখনো কোনো কথোপকথন নেই</string>
     <string name="other_conversations">অন্য কথোপকথন</string>
+    <string name="out_of_date">পুরোনো হয়ে গেছে</string>
     <string name="photo">ছবি</string>
     <string name="photo_library">ফটো লাইব্রেরি</string>
     <string name="photo_unavailable">ছবি পাওয়া যাচ্ছে না</string>
     <string name="preparing_photo">ছবি তৈরি হচ্ছে</string>
+    <string name="proposal_applied">প্রয়োগ হয়েছে</string>
+    <string name="proposal_rejected">নাকচ হয়েছে</string>
+    <string name="proposal_replaced">বদলে গেছে</string>
     <string name="question_is_kept">আপনার প্রশ্নটি এখানে রাখা আছে।</string>
     <string name="question_not_kept">আপনার খসড়া সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="question_not_read">আপনার খসড়া পড়া যায়নি।</string>
     <string name="question_too_long">%1$s অক্ষর বেশি লম্বা। সীমা %2$s।</string>
-    <string name="read_twice_counts_once">একটি ওয়ার্কআউট দুবার পড়লেও একবার গোনা হয়।</string>
     <string name="remove_photo">ছবি সরান</string>
     <string name="report_answer">উত্তরটা রিপোর্ট করুন</string>
     <string name="report_needs_a_connection">রিপোর্ট করতে ইন্টারনেট লাগবে।</string>
@@ -67,6 +75,10 @@
     <string name="send_to_coach">Coach-কে জিজ্ঞেস করুন</string>
     <string name="stop_response">উত্তর থামান</string>
     <string name="stopped">থামানো হয়েছে</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$sটি প্রস্তাবিত পরিবর্তন</item>
+        <item quantity="other">%1$sটি প্রস্তাবিত পরিবর্তন</item>
+    </plurals>
     <string name="take_photo">ছবি তুলুন</string>
     <string name="update_to_ask">এই ভার্সন থেকে আর Coach-কে জিজ্ঞেস করা যায় না। চালিয়ে যেতে Windmill আপডেট করুন।</string>
     <string name="used_in_order">Coach যা ব্যবহার করেছে, ক্রম অনুযায়ী</string>

@@ -79,26 +79,6 @@ fun Button(
     }
 }
 
-// The wide way at the foot into something larger, a chat or a search. It invites, so its words are quiet and stand at the
-// start, as those of an empty field do.
-@Composable
-fun DoorButton(words: String, @DrawableRes symbol: Int, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
-
-    androidx.compose.material3.Button(
-        onClick = onClick,
-        shapes = ButtonDefaults.shapesFor(ButtonSize.Large.height),
-        modifier = modifier.heightIn(min = ButtonSize.Large.height),
-        colors = ButtonDefaults.buttonColors(MaterialTheme.colorScheme.secondaryContainer, quiet),
-        elevation = null,
-        contentPadding = PaddingValues(horizontal = Space.group, vertical = 16.dp),
-    ) {
-        Icon(painterResource(symbol), contentDescription = null)
-        Spacer(Modifier.width(Space.close))
-        Text(words, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-    }
-}
-
 private val ButtonStyle.ground: Color
     @Composable get() = when (this) {
         ButtonStyle.Filled -> MaterialTheme.colorScheme.primary

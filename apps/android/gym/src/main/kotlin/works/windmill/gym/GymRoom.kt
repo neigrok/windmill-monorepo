@@ -42,6 +42,7 @@ import kotlinx.coroutines.launch
 import works.windmill.coach.FieldKey
 import works.windmill.coach.PartsInSight
 import works.windmill.coach.PhotoPage
+import works.windmill.coach.R as OfCoach
 import works.windmill.coach.TalkPlace
 import works.windmill.coach.field.rememberPhotoSources
 import works.windmill.coach.openTalk
@@ -139,7 +140,7 @@ class Gym(
 private enum class GymTab(@StringRes val title: Int, @DrawableRes val symbol: Int, @DrawableRes val filledSymbol: Int) {
     Routines(R.string.routines, Design.drawable.list_alt, Design.drawable.list_alt_filled),
     Log(R.string.the_log, Design.drawable.calendar_month, Design.drawable.calendar_month_filled),
-    Coach(R.string.coach, Design.drawable.forum, Design.drawable.forum_filled),
+    Coach(OfCoach.string.coach, Design.drawable.forum, Design.drawable.forum_filled),
 }
 
 private enum class GymPage {

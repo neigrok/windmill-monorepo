@@ -17,6 +17,7 @@
     <string name="ask_again_later">Você pode perguntar de novo mais tarde.</string>
     <string name="choose_file">Escolher arquivo</string>
     <string name="choose_supported_photo">Escolha uma foto compatível.</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">O Coach ainda está respondendo no Treino. Mande isso quando ele terminar.</string>
     <string name="coach_answers_in_roadmap">O Coach ainda está respondendo no Roteiro. Mande isso quando ele terminar.</string>
     <string name="coach_capacity_used">A cota de IA do Coach não está disponível agora.</string>
@@ -32,6 +33,11 @@
     <string name="copied">Copiado</string>
     <string name="copy_answer">Copiar resposta</string>
     <string name="copy_question">Copiar pergunta</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$s alteração</item>
+        <item quantity="many">%1$s de alterações</item>
+        <item quantity="other">%1$s alterações</item>
+    </plurals>
     <string name="delete_conversation">Excluir conversa</string>
     <string name="delete_conversation_question">Excluir esta conversa?</string>
     <string name="draft">Rascunho</string>
@@ -47,15 +53,18 @@
     <string name="no_connection_question_kept">Sem conexão. Sua pergunta fica guardada aqui.</string>
     <string name="no_conversations_yet">Nenhuma conversa ainda</string>
     <string name="other_conversations">Outras conversas</string>
+    <string name="out_of_date">Desatualizada</string>
     <string name="photo">Foto</string>
     <string name="photo_library">Fototeca</string>
     <string name="photo_unavailable">Foto indisponível</string>
     <string name="preparing_photo">Preparando a foto</string>
+    <string name="proposal_applied">Aplicada</string>
+    <string name="proposal_rejected">Recusada</string>
+    <string name="proposal_replaced">Substituída</string>
     <string name="question_is_kept">Sua pergunta fica guardada aqui.</string>
     <string name="question_not_kept">Não foi possível salvar seu rascunho. Tente de novo.</string>
     <string name="question_not_read">Não foi possível ler seu rascunho.</string>
     <string name="question_too_long">Passou %1$s caracteres do limite. O limite é %2$s.</string>
-    <string name="read_twice_counts_once">Um treino lido duas vezes conta uma vez.</string>
     <string name="remove_photo">Remover foto</string>
     <string name="report_answer">Denunciar resposta</string>
     <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
@@ -67,6 +76,11 @@
     <string name="send_to_coach">Perguntar ao Coach</string>
     <string name="stop_response">Parar resposta</string>
     <string name="stopped">Parada</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$s alteração sugerida</item>
+        <item quantity="many">%1$s de alterações sugeridas</item>
+        <item quantity="other">%1$s alterações sugeridas</item>
+    </plurals>
     <string name="take_photo">Tirar foto</string>
     <string name="update_to_ask">Esta versão não pode mais perguntar ao Coach. Atualize o Windmill para continuar.</string>
     <string name="used_in_order">O que o Coach usou, em ordem</string>

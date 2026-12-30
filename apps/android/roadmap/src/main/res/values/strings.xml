@@ -464,4 +464,85 @@
         <item quantity="one">Keep its %1$s roadmap, or delete it too.</item>
         <item quantity="other">Keep its %1$s roadmaps, or delete them too.</item>
     </plurals>
+    <string name="about_step">About %1$s</string>
+    <string name="add_a_subtask">Add a subtask</string>
+    <string name="adding_a_step">Adding a step…</string>
+    <string name="answer_ready">Answer ready</string>
+    <string name="ask_about_step">Ask about %1$s…</string>
+    <string name="ask_or_change">Ask or make a change…</string>
+    <string name="changing_a_step">Changing a step…</string>
+    <string name="checking_roadmap">Checking your roadmap…</string>
+    <string name="coach_could_not_finish">Coach couldn’t finish</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="one">%1$s step done</item>
+        <item quantity="other">%1$s steps done</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="one">%1$s step found</item>
+        <item quantity="other">%1$s steps found</item>
+    </plurals>
+    <string name="description_changed">Description changed · %1$s</string>
+    <string name="draft_updated">Draft updated · %1$s</string>
+    <string name="every_roadmap">Every roadmap</string>
+    <string name="how_do_i_start">How do I start?</string>
+    <string name="is_this_realistic">Is this realistic?</string>
+    <string name="its_guides_and_kinds">Its guides and kinds</string>
+    <string name="its_line_on_the_board">Its line on the Board</string>
+    <string name="link_added">Link added · %1$s needs %2$s</string>
+    <string name="linking_two_steps">Linking two steps…</string>
+    <string name="links_changed">Links changed · %1$s</string>
+    <string name="loops_missing_links_smells">Loops, missing links and smells</string>
+    <string name="marked_done">Marked done · %1$s</string>
+    <string name="marked_not_done">Marked not done · %1$s</string>
+    <string name="marking_a_step">Marking a step…</string>
+    <string name="new_step_of">%1$s · New Step</string>
+    <string name="problems_in_roadmap">Problems in your roadmap</string>
+    <string name="read_photo_and_roadmap">Read the photo · your roadmap</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="one">Read the photo · your roadmap · %1$s step</item>
+        <item quantity="other">Read the photo · your roadmap · %1$s steps</item>
+    </plurals>
+    <string name="read_roadmap">Read your roadmap</string>
+    <string name="read_roadmaps">Read your roadmaps · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="one">Read your roadmap · %1$s step</item>
+        <item quantity="other">Read your roadmap · %1$s steps</item>
+    </plurals>
+    <string name="reading_progress">Reading your progress…</string>
+    <string name="reading_roadmap">Reading your roadmap…</string>
+    <string name="reading_roadmaps">Reading your roadmaps…</string>
+    <string name="reading_some_steps">Reading some steps…</string>
+    <string name="review_links">Review links</string>
+    <string name="roadmap_coach_needs_sign_in">This phone is linked to an account. Sign in to ask Coach.</string>
+    <string name="roadmap_still_readable">You can still read your roadmap.</string>
+    <string name="search_of_roadmap">A search of your roadmap</string>
+    <string name="searching_roadmap">Searching your roadmap…</string>
+    <string name="step_added">Step added · %1$s</string>
+    <string name="step_added_needs">Step added · %1$s · needs %2$s</string>
+    <string name="step_added_needs_more">Step added · %1$s · needs %2$s +%3$s</string>
+    <string name="step_changed">Step changed · %1$s</string>
+    <string name="step_read_twice_counts_once">A step read twice counts once.</string>
+    <string name="step_renamed">Renamed · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="one">%1$s step</item>
+        <item quantity="other">%1$s steps</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="one">%1$s done</item>
+        <item quantity="other">%1$s done</item>
+    </plurals>
+    <string name="subtask_added">Subtask added · %1$s</string>
+    <string name="subtasks">Subtasks</string>
+    <plurals name="subtasks_added">
+        <item quantity="one">%1$s subtask added · %2$s</item>
+        <item quantity="other">%1$s subtasks added · %2$s</item>
+    </plurals>
+    <string name="undone">Undone</string>
+    <string name="what_does_it_open">What does it open?</string>
+    <string name="what_it_needs">What it needs</string>
+    <string name="what_it_opens">What it opens</string>
+    <string name="whats_next">What’s next?</string>
+    <string name="writing_a_proposal">Writing a proposal…</string>
+    <string name="your_progress">Your progress</string>
 </resources>

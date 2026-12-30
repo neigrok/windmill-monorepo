@@ -521,6 +521,13 @@ impl HeldRoadmap {
         })
     }
 
+    // Every step by its name, in the roadmap's order, for a text that speaks of them.
+    pub fn names(&self) -> Result<Vec<NamedStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.names", || {
+            self.held().shown().rows().iter().map(|row| NamedStepOut::from(row.as_ref())).collect()
+        })
+    }
+
     pub fn board(&self, query: BoardQueryIn) -> Result<Arc<HeldBoard>, FailureOut> {
         FailureOut::or_read("roadmap.query", || {
             Arc::new(HeldBoard(self.held().shown().board(&query.query())))
@@ -542,6 +549,22 @@ impl HeldRoadmap {
         FailureOut::or_read("roadmap.read_pasted", || {
             self.held().shown().pasted(&text).map(|pasted| Arc::new(HeldPaste(pasted)))
         })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NamedStep")]
+pub struct NamedStepOut {
+    pub id: String,
+    pub name: String,
+}
+
+impl From<&BoardRow> for NamedStepOut {
+    fn from(row: &BoardRow) -> Self {
+        NamedStepOut {
+            id: row.step().as_str().to_owned(),
+            name: row.label().to_owned(),
+        }
     }
 }
 

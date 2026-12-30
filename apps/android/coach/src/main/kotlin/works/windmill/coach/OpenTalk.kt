@@ -56,4 +56,7 @@ interface TalkPages {
 
     // Another conversation in the place of the one in sight, or a new one where none is named.
     fun show(conversation: String?)
+
+    // The question that was typed in a field of a new chat has begun a conversation. Whoever went on elsewhere stays there.
+    fun begun(field: FieldKey, conversation: String)
 }

@@ -40,18 +40,12 @@
     <string name="choose_first_movement">Choisis ton premier exercice</string>
     <string name="choose_today_or_earlier">Choisis aujourd’hui ou un jour précédent.</string>
     <string name="closed_after_four_hours">Fermée après quatre heures sans série</string>
-    <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — un programme à partir d’une capture d’écran ou de tes propres mots.</string>
     <string name="coach_hello">Salut, je suis Coach. Je peux t’aider pour :</string>
     <string name="coach_needs_sign_in">Coach a besoin de ton carnet d’entraînement. Connecte-toi, s’il te plaît.</string>
     <string name="coach_plans">%1$s — dis-moi tes objectifs, et je planifierai en fonction.</string>
     <string name="coach_remembers">%1$s — j’enregistre les faits importants, comme une ancienne blessure.</string>
     <string name="coach_suggests">%1$s — demande-moi, et je suggère des modifications à tes routines.</string>
-    <plurals name="count_of_changes">
-        <item quantity="one">%1$s modification</item>
-        <item quantity="many">%1$s de modifications</item>
-        <item quantity="other">%1$s modifications</item>
-    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">Utilise %1$s caractère au maximum.</item>
         <item quantity="many">Utilise %1$s de caractères au maximum.</item>
@@ -300,7 +294,6 @@
     <string name="open_target">objectif libre</string>
     <string name="open_workout">Ouvrir la séance</string>
     <string name="other_equipment">Autre</string>
-    <string name="out_of_date">Obsolète</string>
     <string name="out_of_date_not_applied">Cette suggestion est obsolète. Non appliquée.</string>
     <string name="outside_workout">hors de la séance</string>
     <string name="over_most_sets">Plus de 200 séries — retires-en quelques-unes, puis réessaie.</string>
@@ -316,11 +309,9 @@
     <string name="planned_as">Prévu %1$s</string>
     <string name="proposal">Proposition</string>
     <string name="proposal_already_answered">Cette proposition a déjà reçu une réponse.</string>
-    <string name="proposal_applied">Appliquée</string>
     <string name="proposal_gone">Cette proposition n’existe plus</string>
     <string name="proposal_is_gone">Cette proposition n’existe plus.</string>
     <string name="proposal_out_of_date">Cette suggestion est obsolète. Rien n’a été appliqué.</string>
-    <string name="proposal_rejected">Refusée</string>
     <string name="proposal_was_replaced">Une suggestion plus récente a remplacé celle-ci. Rien n’a été appliqué.</string>
     <string name="proposed_routine_change">A rédigé une proposition pour une de tes routines</string>
     <string name="proposed_routine_removal">A rédigé une proposition pour supprimer une routine</string>
@@ -448,11 +439,6 @@
     <string name="start">Commencer</string>
     <string name="start_named">Commencer %1$s</string>
     <string name="start_workout">Commencer la séance</string>
-    <plurals name="suggested_changes">
-        <item quantity="one">%1$s modification suggérée</item>
-        <item quantity="many">%1$s de modifications suggérées</item>
-        <item quantity="other">%1$s modifications suggérées</item>
-    </plurals>
     <string name="suggested_this">%1$s l’a suggéré. Tes séances %2$s passées restent dans le carnet.</string>
     <string name="swap_movement">Remplacer l’exercice</string>
     <string name="swap_named">Remplacer %1$s</string>
@@ -505,6 +491,7 @@
     <string name="workout_not_on_account">Sur ce téléphone, pas encore dans ton compte.</string>
     <string name="workout_not_on_account_on_device">Sur cet appareil, pas encore dans ton compte.</string>
     <string name="workout_not_read">Ta séance n’a pas pu être lue.</string>
+    <string name="workout_read_twice_counts_once">Une séance lue deux fois ne compte qu’une fois.</string>
     <string name="workout_overlaps">Cette séance en chevauche une autre.</string>
     <string name="workout_started">Début</string>
     <string name="workout_time">Durée de la séance</string>

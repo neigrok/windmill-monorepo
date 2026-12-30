@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -39,18 +39,18 @@ class OverField(
 )
 
 // The field of the conversation in sight, with what stands in its way over it. A Windmill without Coach has none. The keyboard
-// comes with it once where the person came to write.
+// comes by itself once for each time that the person `asks` to write.
 @Composable
 fun <P : AnswerPart> CoachFoot(
     place: TalkPlace<P>,
     talk: Read<Conversation<P>>?,
-    isAsking: Boolean = false,
+    asks: Int = 0,
     over: (@Composable (OverField) -> Unit)? = null,
 ) {
     if (place.calls.stands == CoachStands.Absent) return
 
     val field = place.field ?: return
-    key(field) { FootOf(field, talk?.told?.newestAnswer?.standing, place, isAsking, over) }
+    key(field) { FootOf(field, talk?.told?.newestAnswer?.standing, place, asks, over) }
 }
 
 @Composable
@@ -58,7 +58,7 @@ private fun FootOf(
     field: FieldKey,
     newest: Standing?,
     place: TalkPlace<*>,
-    isAsking: Boolean,
+    asks: Int,
     over: (@Composable (OverField) -> Unit)?,
 ) {
     val conversation = place.open.conversation
@@ -81,7 +81,7 @@ private fun FootOf(
     val isFree = !isAnswering && calls.awaited == null && calls.stands == CoachStands.Open
     val isReady = question.stands == TypedQuestion.Stands.Here && !question.isEmpty && question.photo !is TypedPhoto.Preparing
     val isOpen = question.stands == TypedQuestion.Stands.Here && newest !is Standing.Working
-    val focus = rememberFocus(isOpen && isAsking, isAsking)
+    val focus = rememberFocus(isOpen, asks)
     val send = calls.onSend?.let { sent -> { work.send(field, conversation, sent) } }
     val maySend = isReady && tooLongBy == 0 && isFree
 
@@ -121,16 +121,16 @@ private fun FootOf(
     }
 }
 
-// Where the keyboard goes, which comes by itself once, as soon as something can be typed.
+// Where the keyboard goes, which comes as soon as something can be typed.
 @Composable
-private fun rememberFocus(mayType: Boolean, isAsking: Boolean): FocusRequester {
+private fun rememberFocus(mayType: Boolean, asks: Int): FocusRequester {
     val focus = remember { FocusRequester() }
-    var isTaken by rememberSaveable(isAsking) { mutableStateOf(false) }
+    var answered by rememberSaveable { mutableIntStateOf(0) }
 
-    LaunchedEffect(mayType) {
-        if (!mayType || isTaken) return@LaunchedEffect
+    LaunchedEffect(mayType, asks) {
+        if (!mayType || asks == answered) return@LaunchedEffect
 
-        isTaken = true
+        answered = asks
         focus.requestFocus()
     }
     return focus

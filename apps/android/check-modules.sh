@@ -12,7 +12,7 @@ gallery design
 gym coach core design
 journal core design
 pictures
-roadmap core design
+roadmap coach core design
 shell core design
 system'
 

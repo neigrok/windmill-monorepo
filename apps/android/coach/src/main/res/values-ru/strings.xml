@@ -17,6 +17,7 @@
     <string name="ask_again_later">Спросить снова можно будет позже.</string>
     <string name="choose_file">Выбрать файл</string>
     <string name="choose_supported_photo">Выбери фото в поддерживаемом формате.</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach ещё отвечает в «Тренировках». Отправь, когда закончит.</string>
     <string name="coach_answers_in_roadmap">Coach ещё отвечает в «Карте». Отправь, когда закончит.</string>
     <string name="coach_capacity_used">Лимит ИИ для Coach сейчас недоступен.</string>
@@ -32,6 +33,12 @@
     <string name="copied">Скопировано</string>
     <string name="copy_answer">Копировать ответ</string>
     <string name="copy_question">Копировать вопрос</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$s изменение</item>
+        <item quantity="few">%1$s изменения</item>
+        <item quantity="many">%1$s изменений</item>
+        <item quantity="other">%1$s изменения</item>
+    </plurals>
     <string name="delete_conversation">Удалить разговор</string>
     <string name="delete_conversation_question">Удалить этот разговор?</string>
     <string name="draft">Черновик</string>
@@ -47,15 +54,18 @@
     <string name="no_connection_question_kept">Нет связи. Твой вопрос сохранён здесь.</string>
     <string name="no_conversations_yet">Разговоров пока нет</string>
     <string name="other_conversations">Другие разговоры</string>
+    <string name="out_of_date">Устарело</string>
     <string name="photo">Фото</string>
     <string name="photo_library">Медиатека</string>
     <string name="photo_unavailable">Фото недоступно</string>
     <string name="preparing_photo">Готовим фото</string>
+    <string name="proposal_applied">Применено</string>
+    <string name="proposal_rejected">Отклонено</string>
+    <string name="proposal_replaced">Заменено</string>
     <string name="question_is_kept">Твой вопрос сохранён здесь.</string>
     <string name="question_not_kept">Черновик не сохранился. Попробуй ещё раз.</string>
     <string name="question_not_read">Не удалось прочитать черновик.</string>
     <string name="question_too_long">Длиннее лимита на %1$s симв. Лимит — %2$s.</string>
-    <string name="read_twice_counts_once">Тренировка, прочитанная дважды, считается один раз.</string>
     <string name="remove_photo">Убрать фото</string>
     <string name="report_answer">Пожаловаться на ответ</string>
     <string name="report_needs_a_connection">Чтобы пожаловаться, нужен интернет.</string>
@@ -67,6 +77,12 @@
     <string name="send_to_coach">Спросить Coach</string>
     <string name="stop_response">Остановить ответ</string>
     <string name="stopped">Остановлено</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$s предложенное изменение</item>
+        <item quantity="few">%1$s предложенных изменения</item>
+        <item quantity="many">%1$s предложенных изменений</item>
+        <item quantity="other">%1$s предложенного изменения</item>
+    </plurals>
     <string name="take_photo">Снять фото</string>
     <string name="update_to_ask">Эта версия больше не может обращаться к Coach. Обнови Windmill, чтобы продолжить.</string>
     <string name="used_in_order">Что Coach использует, по порядку</string>

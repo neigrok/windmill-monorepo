@@ -40,19 +40,12 @@
     <string name="choose_first_movement">Выбери первое упражнение</string>
     <string name="choose_today_or_earlier">Выбери сегодня или более ранний день.</string>
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
-    <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
     <string name="coach_hello">Привет, я Coach. Чем могу помочь:</string>
     <string name="coach_needs_sign_in">Coach нужен твой журнал тренировок. Войди, пожалуйста.</string>
     <string name="coach_plans">%1$s — расскажи о своих целях, и я спланирую тренировки под них.</string>
     <string name="coach_remembers">%1$s — я сохраняю важное, например старую травму.</string>
     <string name="coach_suggests">%1$s — спроси, и я предложу изменения в твоих комплексах.</string>
-    <plurals name="count_of_changes">
-        <item quantity="one">%1$s изменение</item>
-        <item quantity="few">%1$s изменения</item>
-        <item quantity="many">%1$s изменений</item>
-        <item quantity="other">%1$s изменения</item>
-    </plurals>
     <plurals name="count_of_characters">
         <item quantity="one">Не больше %1$s символа.</item>
         <item quantity="few">Не больше %1$s символов.</item>
@@ -318,7 +311,6 @@
     <string name="open_target">свободная цель</string>
     <string name="open_workout">Открыть тренировку</string>
     <string name="other_equipment">Другое</string>
-    <string name="out_of_date">Устарело</string>
     <string name="out_of_date_not_applied">Это предложение устарело. Не применено.</string>
     <string name="outside_workout">вне тренировки</string>
     <string name="over_most_sets">Больше 200 подходов — удали часть и повтори.</string>
@@ -334,11 +326,9 @@
     <string name="planned_as">По плану %1$s</string>
     <string name="proposal">Предложение</string>
     <string name="proposal_already_answered">На это предложение уже есть ответ.</string>
-    <string name="proposal_applied">Применено</string>
     <string name="proposal_gone">Этого предложения больше нет</string>
     <string name="proposal_is_gone">Этого предложения больше нет.</string>
     <string name="proposal_out_of_date">Это предложение устарело. Ничего не применено.</string>
-    <string name="proposal_rejected">Отклонено</string>
     <string name="proposal_was_replaced">Это предложение заменено более новым. Ничего не применено.</string>
     <string name="proposed_routine_change">Написано предложение для одного из комплексов</string>
     <string name="proposed_routine_removal">Написано предложение удалить комплекс</string>
@@ -474,12 +464,6 @@
     <string name="start">Начать</string>
     <string name="start_named">Начать «%1$s»</string>
     <string name="start_workout">Начать тренировку</string>
-    <plurals name="suggested_changes">
-        <item quantity="one">%1$s предложенное изменение</item>
-        <item quantity="few">%1$s предложенных изменения</item>
-        <item quantity="many">%1$s предложенных изменений</item>
-        <item quantity="other">%1$s предложенного изменения</item>
-    </plurals>
     <string name="suggested_this">Предлагает %1$s. Твои прошлые тренировки «%2$s» остаются в журнале.</string>
     <string name="swap_movement">Заменить упражнение</string>
     <string name="swap_named">Заменить «%1$s»</string>
@@ -532,6 +516,7 @@
     <string name="workout_not_on_account">На этом телефоне, но ещё не в аккаунте.</string>
     <string name="workout_not_on_account_on_device">На этом устройстве, но ещё не в аккаунте.</string>
     <string name="workout_not_read">Не удалось загрузить тренировку.</string>
+    <string name="workout_read_twice_counts_once">Тренировка, прочитанная дважды, считается один раз.</string>
     <string name="workout_overlaps">Эта тренировка пересекается с другой.</string>
     <string name="workout_started">Начало</string>
     <string name="workout_time">Время тренировки</string>

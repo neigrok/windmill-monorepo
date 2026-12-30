@@ -17,6 +17,7 @@
     <string name="ask_again_later">You can ask again later.</string>
     <string name="choose_file">Choose file</string>
     <string name="choose_supported_photo">Choose a supported photo.</string>
+    <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach is still answering in Gym. Send this once it’s done.</string>
     <string name="coach_answers_in_roadmap">Coach is still answering in Roadmap. Send this once it’s done.</string>
     <string name="coach_capacity_used">Coach’s AI allowance is unavailable right now.</string>
@@ -32,6 +33,10 @@
     <string name="copied">Copied</string>
     <string name="copy_answer">Copy answer</string>
     <string name="copy_question">Copy question</string>
+    <plurals name="count_of_changes">
+        <item quantity="one">%1$s change</item>
+        <item quantity="other">%1$s changes</item>
+    </plurals>
     <string name="delete_conversation">Delete conversation</string>
     <string name="delete_conversation_question">Delete this conversation?</string>
     <string name="draft">Draft</string>
@@ -47,15 +52,18 @@
     <string name="no_connection_question_kept">No connection. Your question is kept here.</string>
     <string name="no_conversations_yet">No conversations yet</string>
     <string name="other_conversations">Other conversations</string>
+    <string name="out_of_date">Out of date</string>
     <string name="photo">Photo</string>
     <string name="photo_library">Photo library</string>
     <string name="photo_unavailable">Photo unavailable</string>
     <string name="preparing_photo">Preparing photo</string>
+    <string name="proposal_applied">Applied</string>
+    <string name="proposal_rejected">Rejected</string>
+    <string name="proposal_replaced">Replaced</string>
     <string name="question_is_kept">Your question is kept here.</string>
     <string name="question_not_kept">Your draft couldn’t be saved. Try again.</string>
     <string name="question_not_read">Your draft couldn’t be read.</string>
     <string name="question_too_long">Too long by %1$s characters. The limit is %2$s.</string>
-    <string name="read_twice_counts_once">A workout read twice counts once.</string>
     <string name="remove_photo">Remove photo</string>
     <string name="report_answer">Report answer</string>
     <string name="report_needs_a_connection">Reporting needs a connection.</string>
@@ -67,6 +75,10 @@
     <string name="send_to_coach">Ask Coach</string>
     <string name="stop_response">Stop response</string>
     <string name="stopped">Stopped</string>
+    <plurals name="suggested_changes">
+        <item quantity="one">%1$s suggested change</item>
+        <item quantity="other">%1$s suggested changes</item>
+    </plurals>
     <string name="take_photo">Take photo</string>
     <string name="update_to_ask">This version can’t ask Coach any more. Update Windmill to continue.</string>
     <string name="used_in_order">What Coach used, in order</string>

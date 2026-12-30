@@ -428,8 +428,8 @@ class CoachFieldTest {
             tapSymbol("History")
             tapSymbol("New chat")
             runOnUiThread { shadowOf(activity!!).receiveResult(asked, Activity.RESULT_OK, null) }
-            waitUntil(timeoutMillis = 10_000) { rig.talks.typed["big"]?.picture != null }
-            assertEquals(null, rig.talks.typed[null]?.picture)
+            waitUntil(timeoutMillis = 10_000) { rig.talks.typed[FieldKey("big")]?.picture != null }
+            assertEquals(null, rig.talks.typed[FieldKey()]?.picture)
             assertEquals(emptyList<String>(), app.cacheDir.resolve("taken-photos").list().orEmpty().toList())
 
             openTalk()
