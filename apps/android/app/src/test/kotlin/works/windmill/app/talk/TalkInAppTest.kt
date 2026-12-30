@@ -44,7 +44,7 @@ import works.windmill.system.StreamingNetwork
 @OptIn(ExperimentalTestApi::class)
 class TalkInAppTest {
     private val app = RuntimeEnvironment.getApplication() as TalkingApplication
-    private val talk = checkNotNull(app.journalTalk)
+    private val talk = app.journalTalk
     private val service get() = app.service
 
     private fun isAskedForBehind() = app.getSystemService(JobScheduler::class.java).getPendingJob(WorkBehind.NUMBER) != null
@@ -100,7 +100,7 @@ class TalkInAppTest {
 
         first.completes("Big task")
         waitUntilSo { !isAskedForBehind() }
-        phone.restart().start().resume()
+        phone.restart().resume()
         waitUntilSo { app.journal.open?.writing?.given?.words == "Small task\n\nBig task" }
         waitUntilSo { "journal_talk_ended" in phoneFile() }
         val printed = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" } + phoneFile()
@@ -145,7 +145,7 @@ class TalkInAppTest {
         phone.pause().stop()
         service.slows(false)
         waitUntilSo { app.aiAnswers.answers?.isTalkOn == true }
-        phone.restart().start().resume()
+        phone.restart().resume()
         waitUntilSo { app.account.progress == AccountProgress.Rests && !app.aiAnswers.isReading }
         assertEquals(Triple(false, 0, false), Triple(talk.goesOn, service.doors.size, app.heard.isOpen.value))
         waitForIdle()

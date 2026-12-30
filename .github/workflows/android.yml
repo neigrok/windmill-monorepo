@@ -43,6 +43,7 @@ on:
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
+      - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/domain-kit/time/day.json'
       - 'packages/api-contract/subscriptions/subscription.json'
       - '.github/workflows/android.yml'
@@ -224,6 +225,11 @@ jobs:
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/echoes.mjs --built --abi x86_64
+
+      - name: Talk to the journal
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/talk.mjs --built --abi x86_64
 
       - name: Set up a new phone
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
