@@ -1,16 +1,20 @@
-use std::path::Path;
+use std::io;
 
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
+use device_kit::store::{DataPlace, GuardFile};
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
+use sync_replica::identity::{IdKind, Minted};
+use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
 use crate::ai_answers::AiPhoneCopy;
 use crate::closing::KeptClosing;
 use crate::event_queue::EventQueue;
+use crate::person::Person;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
@@ -30,6 +34,11 @@ pub struct PhoneFile {
 }
 
 impl PhoneFile {
+    // The name it lies under among the stores.
+    pub const FILES: &'static str = "phone";
+
+    const GUARD: &'static [u8] = b"guard";
+
     // Every key of the shell begins so, and one reading takes them all.
     const SHELL: &'static [u8] = b"shell/";
     const INTRODUCTION: &'static [u8] = b"shell/introduction";
@@ -55,13 +64,46 @@ impl PhoneFile {
     const ANSWERED_SIGN_OUT: &'static [u8] = b"account/answered_sign_out";
     const CLOSING: &'static [u8] = b"account/closing";
     const CLOSED_UNTIL: &'static [u8] = b"account/closed_until";
+    const PERSON: &'static [u8] = b"account/person";
 
     const SEEN: &'static [u8] = b"seen";
 
-    pub fn new(path: &Path) -> Result<PhoneFile, StoreError> {
-        let table = KeyedTable::new(path)?;
+    pub fn new(place: &DataPlace) -> Result<PhoneFile, StoreError> {
+        let table = KeyedTable::new(&place.made_store(PhoneFile::FILES)?)?;
+        let phone = PhoneFile { table };
 
-        Ok(PhoneFile { table })
+        phone.keep_guard(&GuardFile::new(place.guard(PhoneFile::FILES)))?;
+        Ok(phone)
+    }
+
+    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, and what was said of its notifications. The guard outside is written first, so a process that dies between the two finds a copy again.
+    fn keep_guard(&self, outside: &GuardFile) -> Result<(), StoreError> {
+        let kept = self.table.value(PhoneFile::GUARD)?;
+        let here = outside.read()?;
+        let is_at_home = here.is_some_and(|here| kept.as_deref() == Some(here.as_str().as_bytes()));
+        if is_at_home {
+            return Ok(());
+        }
+
+        let mut writes = Vec::new();
+        if kept.is_some() {
+            let of_that_phone = [
+                PhoneFile::NOTICE_ASKED_IN,
+                PhoneFile::NOTICE_ANSWERED,
+                PhoneFile::NOTICE_OFF_IN,
+                PhoneFile::SHUT_DOOR,
+            ];
+            writes = self.events().forgotten_phone()?;
+            writes.extend(of_that_phone.map(|key| EntryWrite::Delete { key: key.to_vec() }));
+        }
+
+        let Some(Minted::ForkGuard(guard)) = SystemEntropy.mint(IdKind::ForkGuard) else {
+            return Err(StoreError::Guard(io::ErrorKind::Other));
+        };
+        outside.write(&guard)?;
+        let guard = Entry::new(PhoneFile::GUARD, guard.as_str().as_bytes());
+        writes.push(EntryWrite::Put(guard));
+        Ok(self.table.write(&writes)?)
     }
 
     // A value of a newer build's is read as none, and stays in the file until a person chooses again.
@@ -321,6 +363,31 @@ impl PhoneFile {
         Ok(self.table.write(&[EntryWrite::Delete { key }])?)
     }
 
+    // By what name and address the account that signed in last is shown. None where another build wrote it in a form of its own.
+    pub fn person(&self) -> Result<Option<Person>, StoreError> {
+        let kept = self.table.value(PhoneFile::PERSON)?;
+
+        Ok(kept.and_then(|text| Person::parse(&Json::parse(&text).ok()?)))
+    }
+
+    pub fn keep_person(&self, person: &Person) -> Result<(), StoreError> {
+        let text = Canonical::new(&person.to_json()).into_string();
+        let person = Entry::new(PhoneFile::PERSON, text.as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(person)])?)
+    }
+
+    // A sign-in that came to nothing leaves no name behind, and whoever is signed in keeps theirs.
+    pub fn show_only(&self, signed_in: Option<&AccountId>) -> Result<(), StoreError> {
+        if self.person()?.is_none_or(|person| Some(person.account()) == signed_in) {
+            return Ok(());
+        }
+
+        let key = PhoneFile::PERSON.to_vec();
+        self.table.write(&[EntryWrite::Delete { key }])?;
+        Ok(self.table.empty_log()?)
+    }
+
     pub fn events(&self) -> EventQueue<'_> {
         EventQueue::new(&self.table)
     }
@@ -335,9 +402,10 @@ impl PhoneFile {
         Ok(self.table.write(&answered)?)
     }
 
-    // What names a person's own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    // What names a person and their own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
     pub fn forget_person(&self) -> Result<(), StoreError> {
         let theirs = [
+            PhoneFile::PERSON,
             PhoneFile::LAST_ROOM,
             PhoneFile::LAST_ROADMAP,
             PhoneFile::NOTICE_ASKED_IN,
@@ -358,9 +426,11 @@ mod tests {
     use std::{env, fs, process};
 
     use device_kit::day::EpochMillis;
+    use sync_replica::clock::ClockReading;
     use sync_replica_sqlite::errors::{FileFault, OpenError};
 
     use super::*;
+    use crate::event_queue::{Event, EventSource};
     use crate::shell::Opening;
 
     // A folder of the test's own, which goes with it.
@@ -373,12 +443,17 @@ mod tests {
             Folder(folder)
         }
 
-        fn file(&self) -> PathBuf {
-            self.0.join("phone.db")
+        fn opened(&self) -> PhoneFile {
+            PhoneFile::new(&DataPlace::new(&self.0, &self.0)).unwrap()
+        }
+
+        fn table(&self) -> KeyedTable {
+            let place = DataPlace::new(&self.0, &self.0);
+            KeyedTable::new(&place.made_store("phone").unwrap()).unwrap()
         }
 
         fn shell(&self) -> Shell {
-            PhoneFile::new(&self.file()).unwrap().shell().unwrap()
+            self.opened().shell().unwrap()
         }
     }
 
@@ -388,30 +463,82 @@ mod tests {
         }
     }
 
+    // What a person chose comes with the copy, and what the old phone alone goes on with does not.
+    #[test]
+    fn a_file_copied_from_another_phone_keeps_what_its_person_chose_and_drops_what_was_that_phones()
+    {
+        let folder = Folder::new("copied");
+        let source = EventSource::new("1.0.0", "7", "android-1.0.0", "test");
+        let now = ClockReading::new(1_800_000_000_000, 0, "first boot");
+        let opened = |phone: &PhoneFile| {
+            let event = Event::new("app_opened", vec![]);
+            phone.events().add(&event, &source, &now, &SystemEntropy).unwrap()
+        };
+        let keys = |phone: &PhoneFile| {
+            let entries = phone.table.entries(b"", usize::MAX).unwrap().into_iter();
+            let keys = entries.map(|entry| String::from_utf8(entry.key().to_vec()).unwrap());
+            let mut beginnings: Vec<String> =
+                keys.map(|key| key.split('/').take(2).collect::<Vec<&str>>().join("/")).collect();
+            beginnings.dedup();
+            beginnings
+        };
+
+        let old = folder.opened();
+        assert_eq!(keys(&old), ["guard"]);
+        let person = AccountId::new("first-account").unwrap();
+        old.keep_person(&Person::new(person, "John Doe", "john.doe@example.com")).unwrap();
+        old.keep_appearance(Appearance::Dark).unwrap();
+        let notice = WorkoutNotice::default().asking_in("first-workout").answered();
+        old.keep_workout_notice(&notice.switched_off_in("first-workout")).unwrap();
+        old.keep_shut_door(&ShutDoor::new(EpochMillis::new(1_000), "1.0.0")).unwrap();
+        assert!(opened(&old));
+        let before = keys(&old);
+        assert_eq!(keys(&folder.opened()), before);
+        drop(old);
+
+        // The process that opens the copy first dies before the file is written, and the next one finds a copy again.
+        let guard = DataPlace::new(&folder.0, &folder.0).guard("phone");
+        fs::write(&guard, "the guard that the first process wrote").unwrap();
+        let new = folder.opened();
+        assert_eq!(keys(&new), ["account/person", "guard", "shell/appearance"]);
+        let kept = new.table.value(b"guard").unwrap().unwrap();
+        assert_eq!(fs::read(&guard).unwrap(), kept);
+        assert_eq!(new.workout_notice(), Ok(WorkoutNotice::default()));
+
+        fs::remove_file(&guard).unwrap();
+        assert!(opened(&new));
+        let newer = folder.opened();
+        assert_eq!(
+            keys(&newer),
+            ["account/person", "guard", "shell/appearance"]
+        );
+        assert_ne!(newer.table.value(b"guard").unwrap().unwrap(), kept);
+    }
+
     #[test]
     fn the_app_opens_as_it_was_left_each_time_it_is_opened_anew() {
         let folder = Folder::new("left");
         assert_eq!(folder.shell().opening(), Opening::Introduction);
         assert_eq!(folder.shell().appearance(), Appearance::System);
 
-        PhoneFile::new(&folder.file()).unwrap().keep_introduction_seen().unwrap();
+        folder.opened().keep_introduction_seen().unwrap();
         assert_eq!(folder.shell().opening(), Opening::WhereToStart);
 
         for room in Room::all() {
-            PhoneFile::new(&folder.file()).unwrap().keep_last_room(room).unwrap();
+            folder.opened().keep_last_room(room).unwrap();
             assert_eq!(folder.shell().opening(), Opening::InRoom(room));
         }
 
         for appearance in Appearance::all() {
-            PhoneFile::new(&folder.file()).unwrap().keep_appearance(appearance).unwrap();
+            folder.opened().keep_appearance(appearance).unwrap();
             assert_eq!(folder.shell().appearance(), appearance);
         }
         assert_eq!(folder.shell().opening(), Opening::InRoom(Room::Roadmap));
 
-        let last_roadmap = || PhoneFile::new(&folder.file()).unwrap().last_roadmap();
+        let last_roadmap = || folder.opened().last_roadmap();
         assert_eq!(last_roadmap(), Ok(None));
         for id in ["Original roadmap", "Second roadmap"] {
-            PhoneFile::new(&folder.file()).unwrap().keep_last_roadmap(id).unwrap();
+            folder.opened().keep_last_roadmap(id).unwrap();
             assert_eq!(last_roadmap(), Ok(Some(id.to_owned())));
         }
     }
@@ -419,7 +546,7 @@ mod tests {
     #[test]
     fn what_a_person_said_of_the_notification_of_a_workout_is_there_when_the_file_is_opened_anew() {
         let folder = Folder::new("notice");
-        let kept = || PhoneFile::new(&folder.file()).unwrap().workout_notice().unwrap();
+        let kept = || folder.opened().workout_notice().unwrap();
         assert_eq!(kept(), WorkoutNotice::default());
 
         let asked = WorkoutNotice::default().asking_in("first-workout");
@@ -427,7 +554,7 @@ mod tests {
         let off = answered.clone().switched_off_in("first-workout");
         let on = off.clone().switched_on();
         for notice in [asked, answered, off, on] {
-            PhoneFile::new(&folder.file()).unwrap().keep_workout_notice(&notice).unwrap();
+            folder.opened().keep_workout_notice(&notice).unwrap();
             assert_eq!(kept(), notice);
         }
     }
@@ -435,7 +562,7 @@ mod tests {
     #[test]
     fn what_a_newer_build_wrote_is_read_as_none_and_stays_until_it_is_chosen_again() {
         let folder = Folder::new("newer");
-        let table = KeyedTable::new(&folder.file()).unwrap();
+        let table = folder.table();
         let newer = [
             Entry::new(b"shell/introduction", b"seen"),
             Entry::new(b"shell/appearance", b"sepia"),
@@ -444,7 +571,7 @@ mod tests {
         ];
         table.write(&newer.map(EntryWrite::Put)).unwrap();
 
-        let phone_file = PhoneFile::new(&folder.file()).unwrap();
+        let phone_file = folder.opened();
         assert_eq!(
             phone_file.shell(),
             Ok(Shell::new(true, Appearance::System, None))
@@ -463,16 +590,16 @@ mod tests {
     #[test]
     fn a_shut_door_outlives_the_process_and_only_the_last_answer_stands() {
         let folder = Folder::new("shut");
-        let door = || PhoneFile::new(&folder.file()).unwrap().shut_door();
+        let door = || folder.opened().shut_door();
         assert_eq!(door(), Ok(None));
 
         for answered_at in [0, 86_400_000] {
             let shut = ShutDoor::new(EpochMillis::new(answered_at), "1.0.0");
-            PhoneFile::new(&folder.file()).unwrap().keep_shut_door(&shut).unwrap();
+            folder.opened().keep_shut_door(&shut).unwrap();
             assert_eq!(door(), Ok(Some(shut)));
         }
 
-        let table = KeyedTable::new(&folder.file()).unwrap();
+        let table = folder.table();
         for unread in ["", "1", "/1.0.0", "tomorrow/1.0.0"] {
             let written = Entry::new(b"ai/shut_door", unread.as_bytes());
             table.write(&[EntryWrite::Put(written)]).unwrap();
@@ -483,23 +610,21 @@ mod tests {
     #[test]
     fn echoes_are_the_first_ones_once_on_a_phone_and_not_again_for_the_next_person() {
         let folder = Folder::new("echoes");
-        let introduced = || PhoneFile::new(&folder.file()).unwrap().introduce_echoes();
+        let introduced = || folder.opened().introduce_echoes();
         assert_eq!(introduced(), Ok(true));
         assert_eq!(introduced(), Ok(false));
 
-        PhoneFile::new(&folder.file()).unwrap().forget_person().unwrap();
+        folder.opened().forget_person().unwrap();
         assert_eq!(introduced(), Ok(false));
     }
 
     #[test]
     fn the_setup_is_answered_for_one_seat_and_stays_so() {
         let folder = Folder::new("setup");
-        let answered = |seat: &str| {
-            PhoneFile::new(&folder.file()).unwrap().is_coach_setup_answered(seat).unwrap()
-        };
+        let answered = |seat: &str| folder.opened().is_coach_setup_answered(seat).unwrap();
         assert!(!answered("john"));
 
-        PhoneFile::new(&folder.file()).unwrap().keep_coach_setup_answered("john").unwrap();
+        folder.opened().keep_coach_setup_answered("john").unwrap();
 
         let seats = ["john", "joh", "jane"];
         assert_eq!(seats.map(answered), [true, false, false]);
@@ -508,12 +633,14 @@ mod tests {
     #[test]
     fn a_damaged_file_is_told_and_left_as_it_was() {
         let folder = Folder::new("damaged");
+        let place = DataPlace::new(&folder.0, &folder.0);
+        let file = place.made_store("phone").unwrap();
         let damaged = "Original entity ".repeat(100);
-        fs::write(folder.file(), &damaged).unwrap();
+        fs::write(&file, &damaged).unwrap();
 
-        let told = PhoneFile::new(&folder.file()).err();
+        let told = PhoneFile::new(&place).err();
         let damaged_file = OpenError::File(FileFault::Damaged { code: 26 });
         assert_eq!(told, Some(StoreError::from(damaged_file)));
-        assert_eq!(fs::read_to_string(folder.file()).unwrap(), damaged);
+        assert_eq!(fs::read_to_string(file).unwrap(), damaged);
     }
 }

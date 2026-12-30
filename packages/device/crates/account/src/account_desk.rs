@@ -19,6 +19,7 @@ use sync_replica::sender::server_answer::ServerAnswer;
 use crate::account_call::{AccountAnswer, AccountCall, CallFault};
 use crate::arrival::{Arrival, ArrivalStep, Arriving};
 use crate::closing::{Closing, ClosingStep, KeptClosing, NotClosed};
+use crate::person::Person;
 use crate::phone_file::KeptSignOut;
 use crate::phone_stores::{Joining, PhoneStores, SignedIn};
 use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
@@ -69,7 +70,7 @@ pub enum Standstill {
     Waits(Waiting),
     // Somebody else is signed in, who signs out first by their own word.
     Taken(AccountId),
-    // The phone makes the call with the session of the account, and says what came of it by `closing_answered`. Nothing takes such a call back, so its answer is waited for.
+    // The phone makes the call with the session of the account, or with none where it keeps none, and says what came of it by `closing_answered`. Nothing takes such a call back, so its answer is waited for.
     Calls {
         account: AccountId,
         call: AccountCall,
@@ -82,6 +83,8 @@ pub enum Standstill {
 #[derive(Clone, Debug)]
 struct SigningIn {
     account: AccountId,
+    // None where an earlier process began it, which kept who it is.
+    person: Option<Person>,
     welcomes: BTreeMap<ProductName, Welcome>,
     // The work of each store the question was put for, as it was counted then.
     asked: Vec<(StoreName, SignedOutWork)>,
@@ -90,9 +93,10 @@ struct SigningIn {
 }
 
 impl SigningIn {
-    fn new(account: AccountId) -> SigningIn {
+    fn new(account: AccountId, person: Option<Person>) -> SigningIn {
         SigningIn {
             account,
+            person,
             welcomes: BTreeMap::new(),
             asked: vec![],
             choice: None,
@@ -269,6 +273,8 @@ pub struct AccountDesk {
     arrival: Option<Arrival>,
     // The product whose showings the phone took down.
     cleared: Option<ProductName>,
+    // Whose deletion its service was asked of without a session, and did not confirm. It is not asked so again.
+    unconfirmed: Option<AccountId>,
     // What went wrong and held up nothing.
     told: Vec<&'static str>,
 }
@@ -279,8 +285,10 @@ impl AccountDesk {
     }
 
     // A person signs in, whose credential the phone has just saved.
-    pub fn begin(&mut self, account: AccountId) {
-        self.wish = Wish::SignIn(SigningIn::new(account));
+    pub fn begin(&mut self, person: Person) {
+        let account = person.account().clone();
+
+        self.wish = Wish::SignIn(SigningIn::new(account, Some(person)));
         self.arrival = None;
     }
 
@@ -312,12 +320,15 @@ impl AccountDesk {
             return Ok(signed_in);
         };
 
-        let account = closing.account();
         let is_unconfirmed = closing.step() == ClosingStep::Unknown(NotClosed::Unconfirmed);
-        match is_unconfirmed && signed_in.account() == Some(account) {
-            true => Ok(SignedIn::Paused(account.clone())),
-            false => Ok(signed_in),
-        }
+        Ok(match signed_in {
+            SignedIn::Account(person)
+                if is_unconfirmed && person.account() == closing.account() =>
+            {
+                SignedIn::Paused(person)
+            }
+            SignedIn::Nobody | SignedIn::Account(_) | SignedIn::Paused(_) => signed_in,
+        })
     }
 
     // What came of the hellos to the services, none of one that brought no answer. A word to an account that no longer signs in is let go of.
@@ -392,10 +403,16 @@ impl AccountDesk {
 
     // What came of the call that a deletion waits for, and what there is to report of it. Where nothing waits it is let go of.
     pub fn closing_answered(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
-        match &mut self.wish {
-            Wish::Close(closing) => closing.hear(answer),
-            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => None,
+        let Wish::Close(closing) = &mut self.wish else {
+            return None;
+        };
+
+        let fault = closing.hear(answer);
+        let is_unconfirmed = closing.step() == ClosingStep::Unknown(NotClosed::Unconfirmed);
+        if is_unconfirmed && !closing.has_session() {
+            self.unconfirmed = Some(closing.account().clone());
         }
+        fault
     }
 
     pub fn cleared(&mut self, product: ProductName) {
@@ -501,7 +518,7 @@ impl AccountDesk {
             stores.phone().forget_closed_until()?;
         }
 
-        let Some(kept) = self.kept(stores)? else {
+        let Some(kept) = self.kept(stores, credentials)? else {
             if let Wish::Close(closing) = &self.wish {
                 let closing = closing.clone();
                 return self.close(&closing, stores, credentials);
@@ -529,10 +546,14 @@ impl AccountDesk {
     }
 
     // What goes before the wish. What cannot be read is told once and gone by no more.
-    fn kept(&mut self, stores: &PhoneStores<'_>) -> Result<Option<Kept>, StoreError> {
+    fn kept(
+        &mut self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<Option<Kept>, StoreError> {
         match stores.phone().closing()? {
             KeptClosing::Nothing => {}
-            KeptClosing::Asked(account) => self.look_for(account, stores)?,
+            KeptClosing::Asked(account) => self.look_for(account, stores, credentials)?,
             KeptClosing::Closed(account) => return Ok(Some(Kept::Closed(account))),
             KeptClosing::Unreadable => {
                 stores.phone().forget_closing()?;
@@ -552,7 +573,12 @@ impl AccountDesk {
     }
 
     // A deletion that was asked for, of which nobody knows what came, is looked into where nothing else is wished. It is over where its account left the phone, and where its person signs in again, which brings the account back.
-    fn look_for(&mut self, account: AccountId, stores: &PhoneStores<'_>) -> Result<(), StoreError> {
+    fn look_for(
+        &mut self,
+        account: AccountId,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<(), StoreError> {
         let is_back = match &self.wish {
             Wish::SignIn(signing_in) => signing_in.account == account,
             Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => false,
@@ -562,7 +588,13 @@ impl AccountDesk {
         }
 
         if let Wish::Resume = &self.wish {
-            self.wish = Wish::Close(Closing::found(account));
+            let has_session = credentials.contains(&account);
+            let is_unconfirmed = self.unconfirmed.as_ref() == Some(&account);
+            self.wish = Wish::Close(match has_session {
+                true => Closing::found(account),
+                false if is_unconfirmed => Closing::unconfirmed(account),
+                false => Closing::found_without_session(account),
+            });
         }
         Ok(())
     }
@@ -582,8 +614,8 @@ impl AccountDesk {
 
         stores.let_ask(false);
         if let Some(call) = closing.call() {
-            if !credentials.contains(account) {
-                self.wish = Wish::Close(Closing::without_session(account.clone()));
+            if closing.has_session() && !credentials.contains(account) {
+                self.wish = Wish::Close(Closing::unconfirmed(account.clone()));
                 return Ok(None);
             }
             if stores.phone().closing()? != KeptClosing::Asked(account.clone()) {
@@ -643,7 +675,11 @@ impl AccountDesk {
         kept: Option<&Kept>,
     ) -> Result<Option<Standstill>, StoreError> {
         match step {
+            // How they are shown stands before any store knows them, so nobody is ever signed in and shown by no name.
             AccountStep::BeginSignIn { store, account } => {
+                if let Some(person) = &self.signing_in(account.clone()).person {
+                    stores.phone().keep_person(person)?;
+                }
                 stores.begin_sign_in(&store, &account)?;
                 Ok(None)
             }
@@ -772,6 +808,7 @@ impl AccountDesk {
                         }
                         Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => {}
                     }
+                    stores.phone().show_only(stores.signed_in()?.account())?;
                     self.resume();
                     Ok(Some(Standstill::Rests))
                 }
@@ -841,7 +878,8 @@ impl AccountDesk {
             Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => false,
         };
         if !is_under_way {
-            self.begin(account);
+            self.wish = Wish::SignIn(SigningIn::new(account, None));
+            self.arrival = None;
         }
 
         match &mut self.wish {

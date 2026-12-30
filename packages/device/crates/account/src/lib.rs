@@ -8,6 +8,7 @@ pub mod closing;
 pub mod event_post;
 pub mod event_queue;
 pub mod google_door;
+pub mod person;
 pub mod phone_file;
 pub mod phone_stores;
 pub mod plan_charge;

@@ -124,6 +124,7 @@ mod tests {
     use std::sync::atomic::{AtomicU8, Ordering};
     use std::{env, fs, process};
 
+    use device_kit::store::DataPlace;
     use sync_core::id::AccountId;
 
     use super::*;
@@ -154,7 +155,7 @@ mod tests {
             fs::create_dir_all(&folder).unwrap();
 
             App {
-                phone: PhoneFile::new(&folder.join("phone.db")).unwrap(),
+                phone: PhoneFile::new(&DataPlace::new(&folder, &folder)).unwrap(),
                 folder,
                 post: EventPost::new(),
                 entropy: Counting(AtomicU8::new(1)),

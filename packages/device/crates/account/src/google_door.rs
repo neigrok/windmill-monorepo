@@ -209,7 +209,7 @@ mod tests {
             "/v1/auth/google/nonce ",
             "sheet first-nonce",
             r#"/v1/auth/google/native {"identityToken":"\"John Doe\" by first-nonce"}"#,
-            r#"SignedIn(OpenedSession { account: AccountId("John Doe"), credential: Secret, name: "John", email: "john@example.com" })"#,
+            r#"SignedIn(OpenedSession { person: Person, credential: Secret })"#,
         ];
         assert_eq!(walked, expected.join("\n"));
     }
