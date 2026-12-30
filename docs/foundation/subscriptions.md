@@ -774,7 +774,8 @@ force, never with every one it has held.
 - The backend's two reads on the internal listener are reads, not writes, and each logs one line with
   its outcome too: `feed.read` for a page of the feed, `account.read` for an account. A read the
   ledger does not answer reports to Sentry under its name; a refused read is its request's line alone.
-- Unexpected failures report to Sentry under those names. The sweep's and `store.hint`'s failures in one
+- Unexpected failures report to Sentry under those names, and under `store.open` settings of Google Play's that the
+  start could not read: its door stays shut, and the App Store's half goes on. The sweep's and `store.hint`'s failures in one
   store environment's work are that environment's own Issues. A signature that does not verify is a logged
   refusal, not an Issue, and so is production's 401 before the app's release (§7). `drift` reports as a
   warning.

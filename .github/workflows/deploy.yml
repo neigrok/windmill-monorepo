@@ -314,8 +314,8 @@ jobs:
             exit 1
           fi
 
-          # The subscription service starts on no key it cannot read, and then serves neither store, so one that is not a
-          # service account's key file is refused here.
+          # With a key it cannot read the subscription service starts and leaves Google Play's door shut. What is plainly no
+          # service account's key file is refused here, while the last deploy still serves with the key it has.
           if [ -n "${SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY:-}" ] \
              && ! jq -e '.client_email and .private_key_id and .private_key' \
                   <<< "$SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY" > /dev/null 2>&1; then

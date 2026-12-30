@@ -842,7 +842,7 @@ Two operator CLI subcommands run against the configured database (see [RUNBOOK.m
 
 Read once at start. An empty value counts as unset. A missing required value, a malformed value, an
 address naming a host that does not resolve or a refused combination stops the start with exit code 1 and
-one log line naming the variable, never its value.
+one log line naming the variable, never its value. Google Play's key alone does not: it only shuts that store's door.
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -860,7 +860,7 @@ one log line naming the variable, never its value.
 | `SUBSCRIPTIONS_APP_STORE_API_KEY_ID` | no | That key's id |
 | `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` | no | That key's `.p8` file as it is: a P-256 private key in PKCS#8 PEM, `-----BEGIN PRIVATE KEY-----` to `-----END PRIVATE KEY-----`, its line breaks kept or left out. Anything else stops the start with `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY is malformed` |
 | `SUBSCRIPTIONS_APP_STORE_API_TEST_URL` | no | An `http` or `https` address answering the App Store Server API for both environments, such as an Apple a local run serves itself; refused unless `SENTRY_ENVIRONMENT` is one of the four test deployments. Unset, the client calls Apple's hosts |
-| `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY` | no | The JSON key file of the Google service account that calls the Google Play Developer API, as it is, on one line or more. Anything else stops the start with `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY is malformed` |
+| `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY` | no | The JSON key file of the Google service account that calls the Google Play Developer API, as it is, on one line or more. Anything else leaves Google Play's door shut, as an unset one does, and reports it |
 | `SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE` | no | The audience the push subscription signs its tokens for, as it is written there |
 | `SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT` | no | The address of the service account the push subscription signs in as |
 | `SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION` | no | That push subscription's full name, `projects/<project>/subscriptions/<name>` |
@@ -875,7 +875,9 @@ is set.
 The four variables of Google Play are set together too. With any of them unset its notification door does not
 exist and answers 404, a claim of one of its purchases and a refresh of one of its subscriptions answer 503
 `store_api_unavailable`, and the service starts, warning `<variable> is not set, so Google Play's door is not opened`
-for each one unset beside one that is set.
+for each one unset beside one that is set. A key file that is none, such as one cut off, does the same: the service
+starts, and `store.open` is reported with the code `play_settings_refused`, its line naming the variable. What Google
+Play lacks never stops the App Store's half.
 
 ### Start
 

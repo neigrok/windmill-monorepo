@@ -351,10 +351,6 @@ fn a_malformed_value_is_refused_by_its_name_and_never_repeated() {
             "mailto:secret@example.com",
         ),
         ("SUBSCRIPTIONS_APP_STORE_API_TEST_URL", "secret host"),
-        (
-            "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY",
-            r#"{"client_email":"reader@project.example","private_key_id":"1","private_key":"secret"}"#,
-        ),
         ("SUBSCRIPTIONS_PLAY_STORE_TEST_URL", "ftp://secret-host/"),
     ] {
         let environment = [

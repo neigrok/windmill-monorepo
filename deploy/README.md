@@ -1173,8 +1173,8 @@ and the hints owed to Apple wait; the service still starts (`services/subscripti
 Google Play's four settings are the secrets `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY`,
 `SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE`, `SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT` and
 `SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION`. The deploy renders the key file onto one `.env` line and refuses one that
-is no service account's key. With any of the four empty Google Play's door does not exist and a claim of one of its
-purchases answers 503; the App Store's half is not touched.
+is no service account's key. With any of the four empty, or a key the service cannot read, Google Play's door does not
+exist and a claim of one of its purchases answers 503; the App Store's half is not touched.
 
 **A page the backend cannot apply stops the copy for every account, by design.** A page applies whole
 or not at all, and the follower skips no entry, since a skipped entry would leave someone's paid state

@@ -55,12 +55,13 @@ impl AppStoreApiKey {
 }
 
 // What Google Play's door needs, from its four variables: the key of the service account that reads purchases, and who
-// brings Google's messages. One left unset leaves the door out, and the service starts without it, naming what is missing
-// when another is set.
+// brings Google's messages. One left unset, or a key file that is none, leaves the door out, and the service starts without
+// it: what Google Play lacks never stops the App Store's half.
 #[derive(Debug, PartialEq)]
 pub enum PlayStoreSettings {
     Unset,
     Lacking(Vec<&'static str>),
+    Refused(ConfigError),
     Set(PlayStoreAccess),
 }
 
@@ -74,7 +75,9 @@ impl PlayStoreSettings {
     pub fn access(&self) -> Option<&PlayStoreAccess> {
         match self {
             PlayStoreSettings::Set(access) => Some(access),
-            PlayStoreSettings::Unset | PlayStoreSettings::Lacking(_) => None,
+            PlayStoreSettings::Unset
+            | PlayStoreSettings::Lacking(_)
+            | PlayStoreSettings::Refused(_) => None,
         }
     }
 }
@@ -192,7 +195,9 @@ impl Config {
             app_store_test_root: variables.optional("SUBSCRIPTIONS_APP_STORE_TEST_ROOT")?,
             app_store_api: variables.app_store_api_key()?,
             app_store_api_test_url: variables.base_url("SUBSCRIPTIONS_APP_STORE_API_TEST_URL")?,
-            play_store: variables.play_store()?,
+            play_store: variables
+                .play_store()
+                .unwrap_or_else(PlayStoreSettings::Refused),
             play_store_test_url: variables.base_url("SUBSCRIPTIONS_PLAY_STORE_TEST_URL")?,
             internal_token: variables.optional("SUBSCRIPTIONS_INTERNAL_TOKEN")?,
         };

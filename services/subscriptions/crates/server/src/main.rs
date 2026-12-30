@@ -376,11 +376,26 @@ fn run_server() -> ExitCode {
             );
         }
     }
-    if let PlayStoreSettings::Lacking(unset) = &config.play_store {
-        for variable in unset {
-            tracing::warn!(
-                variable,
-                "{variable} is not set, so Google Play's door is not opened"
+    match &config.play_store {
+        PlayStoreSettings::Unset | PlayStoreSettings::Set(_) => {}
+        PlayStoreSettings::Lacking(unset) => {
+            for variable in unset {
+                tracing::warn!(
+                    variable,
+                    "{variable} is not set, so Google Play's door is not opened"
+                );
+            }
+        }
+        PlayStoreSettings::Refused(refusal) => {
+            let operation = "store.open";
+            let code = "play_settings_refused";
+            let sentry_event_id = telemetry::report(sentry::Level::Error, operation, code, None);
+            tracing::error!(
+                operation,
+                code,
+                variable = refusal.variable,
+                sentry_event_id,
+                "{refusal}, so Google Play's door is not opened"
             );
         }
     }
