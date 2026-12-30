@@ -19,7 +19,7 @@ object SealTrial {
         fun vault() = SessionVault({ file }, KeystoreSeal(KEY)) { faults += it.word }
 
         file.delete()
-        vault().keep(Session("John Doe", Credential("trial token"), name = "John", email = "john@example.com"))
+        vault().keep(Session("John Doe", Credential("trial token")))
         val isPlain = "trial token" in file.readBytes().toString(Charsets.ISO_8859_1)
         val kept = vault().sessions()?.map { "${it.account} by ${it.credential.token}" }
 

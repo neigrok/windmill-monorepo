@@ -481,7 +481,7 @@ class AccountKeeperTest {
         val app = App(server, this)
         app.starts()
         app.writes("Big task")
-        val refused = Session("John Doe", Credential("nobody's"), name = "John", email = "john@example.com")
+        val refused = OpenedSession("John Doe", Credential("nobody's"), name = "John", email = "john@example.com")
         assertTrue(app.account.signIn(refused))
         assertEquals(AccountProgress.Waits(AccountWaiting.CREDENTIAL), app.rests())
         assertEquals(emptyList<Session>(), app.vault.sessions())
@@ -607,6 +607,10 @@ class AccountKeeperTest {
         val app = App(server, this, seal)
         app.starts()
         app.signsIn("John Doe")
+
+        // Whose account it is stands on their pages, and in nothing that is printed.
+        assertEquals("john@example.com", app.account.person?.email)
+        assertFalse("john@example.com" in "${app.told} ${app.account.whose}")
 
         val sheet = app.leaves("John Doe")
         app.rests()
@@ -842,6 +846,6 @@ class AccountKeeperTest {
         val NOTHING_WAITS = listOf(LaneName.ROADMAP, LaneName.JOURNAL, LaneName.GYM)
             .map { UnsentCount(it, changes = 0uL, refused = 0uL, drafts = 0uL) }
 
-        fun session(account: String) = Session(account, Credential("session of $account"), name = "John", email = "john@example.com")
+        fun session(account: String) = OpenedSession(account, Credential("session of $account"), name = "John", email = "john@example.com")
     }
 }

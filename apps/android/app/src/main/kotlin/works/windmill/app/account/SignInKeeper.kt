@@ -29,7 +29,6 @@ import works.windmill.shell.CODE_DIGITS
 import works.windmill.shell.CodeUse
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
-import works.windmill.system.Session
 
 // Where the way in has led, for the pages to follow.
 sealed interface Reached {
@@ -177,12 +176,12 @@ class SignInKeeper(
     }
 
     // Google's door opened the account of the session.
-    suspend fun signInByGoogle(session: Session) {
+    suspend fun signInByGoogle(session: OpenedSession) {
         unkept = signIn(session, SignInDoor.GOOGLE)
     }
 
     // Apple's door opened the account of the session, for whoever made it or proved it by a code.
-    suspend fun signInByApple(session: Session) {
+    suspend fun signInByApple(session: OpenedSession) {
         receipt = proving
         unkept = signIn(session, SignInDoor.APPLE)
         if (unkept != null) receipt = null
@@ -322,7 +321,7 @@ class SignInKeeper(
         return why.told
     }
 
-    private suspend fun signIn(session: Session, door: SignInDoor): SignInRefusal? {
+    private suspend fun signIn(session: OpenedSession, door: SignInDoor): SignInRefusal? {
         if (!account.signIn(session, door)) return SignInRefusal.NotKept
 
         // Whoever is paused holds the phone's work, so another account ends here again.

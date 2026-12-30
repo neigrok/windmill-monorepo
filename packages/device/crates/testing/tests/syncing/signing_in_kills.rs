@@ -1,6 +1,6 @@
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::phone_file::PhoneFile;
-use device_account::phone_stores::PhoneStores;
+use device_account::phone_stores::{PhoneStores, SignedIn};
 use device_app::account::Progress;
 use device_app::turn::Lane;
 use device_gym::gym::Gym;
@@ -14,6 +14,7 @@ use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::function::WritePlan;
 
+use crate::closing_kills::files_with;
 use crate::pages::{Folder, WhoseItIs, WritePage};
 use crate::whole_phone::{Services, WholePhone};
 
@@ -44,7 +45,7 @@ impl Process {
         let roadmap = Roadmaps::new(&place, presence).unwrap();
         let journal = Journal::new(&place, presence).unwrap();
         let gym = Gym::new(&place, presence).unwrap();
-        let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+        let phone = PhoneFile::new(&place).unwrap();
         let beside = vec![journal.store(), gym.store()];
         let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
@@ -52,7 +53,7 @@ impl Process {
         let mut credentials = vec![account.clone()];
         let mut desk = AccountDesk::new();
         match self.begins {
-            true => desk.begin(account.clone()),
+            true => desk.begin(WholePhone::person(account.clone())),
             false => desk.resume(),
         }
 
@@ -171,12 +172,82 @@ fn a_sign_in_that_dies_after_any_step_goes_on_and_loses_nothing_that_is_added() 
             [true, true],
             "after {deaths} steps"
         );
+        // The process that began it kept who it is, and the one after it was told of an account alone.
+        let john = WholePhone::person(AccountId::new("John Doe").unwrap());
+        assert_eq!(
+            WholePhone::new(&folder, &services).device.signed_in().0,
+            Some(SignedIn::Account(john)),
+            "after {deaths} steps"
+        );
         if first.is_at_rest {
             break;
         }
         deaths += 1;
     }
     assert!(deaths > 6, "it died after {deaths} steps alone");
+}
+
+// The new phone has no credential, so the sign-in ends there, and its person begins it anew. What of it was joined to the account already is the account's, and waits for them.
+#[test]
+fn a_phone_copied_after_any_step_of_a_sign_in_loses_nothing_and_names_nobody_who_is_not_signed_in()
+{
+    let mut deaths = 0;
+    let mut paused = 0;
+
+    loop {
+        let test = format!("copied_{deaths}");
+        let folder = Folder::new(&test);
+        let services = Services::new();
+        phone_with_work(&folder, &services, &test);
+        let first = Process {
+            choice: SignInChoice::Add,
+            begins: true,
+            steps: deaths,
+            writes_after: None,
+        };
+        let first = first.run(&folder, &services);
+        let copy = folder.copied(&format!("{test}_new"));
+
+        let mut new = WholePhone::new(&copy, &services);
+        new.is_let_in = false;
+        let rests = Progress::Stands(Standstill::Rests);
+        assert_eq!(new.resumes(), rests, "after {deaths} steps");
+        let john = WholePhone::person(AccountId::new("John Doe").unwrap());
+        let address = "john.doe@example.com";
+        match new.device.signed_in().0.unwrap() {
+            SignedIn::Paused(person) => {
+                assert_eq!(person, john, "after {deaths} steps");
+                paused += 1;
+            }
+            signed_in @ (SignedIn::Nobody | SignedIn::Account(_)) => {
+                assert_eq!(signed_in, SignedIn::Nobody, "after {deaths} steps");
+                let named = files_with(copy.path(), &[address]);
+                assert_eq!(named, [""; 0], "after {deaths} steps");
+            }
+        }
+
+        new.is_let_in = true;
+        let mut signed_in = new.signs_in("John Doe");
+        if let Progress::Stands(Standstill::Asks(_)) = signed_in {
+            signed_in = new.answers(SignInChoice::Add);
+        }
+        assert_eq!(signed_in, rests, "after {deaths} steps");
+        new.comes_to_the_front();
+        assert_eq!(
+            page_and_routine_counts(&services),
+            [true, true],
+            "after {deaths} steps"
+        );
+        let [days, routines, _] = new.shown();
+        assert_eq!(days, ["2026-01-01", "2026-01-02"], "after {deaths} steps");
+        assert_eq!(routines.len(), 2, "after {deaths} steps");
+        if first.is_at_rest {
+            break;
+        }
+        deaths += 1;
+    }
+    assert!(deaths > 6, "it was copied after {deaths} steps alone");
+    assert!(paused > 1, "it was signed in {paused} times alone");
 }
 
 // The answer is given to the process that asked. The one after it asks again of every store that is not joined yet, and nothing there goes by the old answer.

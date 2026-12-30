@@ -26,6 +26,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.syncing.Driver
@@ -45,7 +46,6 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // The keeper over the library's own stores, and a journal's service that a test speaks for. The time is the test's, and
@@ -151,7 +151,7 @@ class EchoKeeperTest {
         }
 
         fun signIn(name: String = "John Doe") {
-            test.done { account.signIn(Session(name, Credential(name), name = "", email = "somebody@example.com")) }
+            test.done { account.signIn(OpenedSession(name, Credential(name), name = "", email = "somebody@example.com")) }
             test.until { account.progress == AccountProgress.Rests && account.whose is Whose.Persons }
             hearsAnswer()
         }

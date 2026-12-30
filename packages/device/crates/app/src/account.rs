@@ -3,6 +3,7 @@ use std::sync::PoisonError;
 use device_account::account_call::{AccountAnswer, CallFault};
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
+use device_account::person::Person;
 use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::{PhoneStores, SignedIn};
 use device_account::questions::DeletionQuestion;
@@ -32,9 +33,9 @@ pub enum Progress {
 
 impl Device {
     // A person signs in, whose credential the phone has just saved. The credentials are the accounts whose own the phone keeps.
-    pub fn begin_sign_in(&self, account: AccountId, credentials: &[AccountId]) -> (Progress, Turn) {
+    pub fn begin_sign_in(&self, person: Person, credentials: &[AccountId]) -> (Progress, Turn) {
         let call = CallName::new("account.begin_sign_in");
-        self.change_account(call, credentials, |desk, _| desk.begin(account))
+        self.change_account(call, credentials, |desk, _| desk.begin(person))
     }
 
     // What a process before this one, or a service out of reach, left undone. Whatever waits for an answer is asked again.

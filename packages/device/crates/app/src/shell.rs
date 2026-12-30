@@ -12,10 +12,10 @@ use crate::turn::Turn;
 impl Opened for PhoneFile {
     const OPENING: CallName = CallName::new("phone.open");
     const SETTING_ASIDE: CallName = CallName::new("phone.set_aside");
-    const FILES: &'static str = "phone";
+    const FILES: &'static str = PhoneFile::FILES;
 
     fn open(place: &DataPlace, _: Presence) -> Result<PhoneFile, StoreError> {
-        PhoneFile::new(&place.made_store(PhoneFile::FILES)?)
+        PhoneFile::new(place)
     }
 }
 
