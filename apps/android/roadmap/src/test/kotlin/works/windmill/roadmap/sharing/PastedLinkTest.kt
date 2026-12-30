@@ -202,7 +202,7 @@ class PastedLinkTest {
     }
 
     @Test
-    fun `after no answer the same copy is asked for again, and after a refusal another one`() = inList {
+    fun `after no answer the same copy is asked for again, after a refusal another one, and nobody is told to try what cannot work`() = inList {
         paste("https://windmill.works/t/original")
         val failed = "Couldn’t fork this roadmap. Try again."
 
@@ -218,10 +218,15 @@ class PastedLinkTest {
         store.shared.end = ForkEnd.Refused
         tap("Fork roadmap")
         stands(failed)
-        store.shared.end = null
+        store.shared.end = ForkEnd.NoSource
         tap("Fork roadmap")
         isGone(failed)
-        assertEquals(listOf("roadmap 1", "roadmap 1", "roadmap 2"), store.shared.asked.map(Fork::copyId))
+        stands("This roadmap can’t be opened")
+
+        store.shared.end = null
+        tap("Fork roadmap")
+        isGone("This roadmap can’t be opened")
+        assertEquals(listOf("roadmap 1", "roadmap 1", "roadmap 2", "roadmap 2"), store.shared.asked.map(Fork::copyId))
     }
 
     @Test

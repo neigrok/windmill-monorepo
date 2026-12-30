@@ -1289,11 +1289,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 3 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.15 MB.
+The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with the sale in, the
+library is forecast at about 8.12 MB.
 
 ## §12 The build order
 
@@ -1514,6 +1513,8 @@ Where it does not answer, the steps stand as they were planted. A mark that the 
 
 **Where a roadmap can't be opened the page does not say why,** since whoever has its address is not told that a private one is
 there. Signed out it offers *Sign in*, for it may be their own. An app that is too old says that it has to be updated.
+A fork of such a roadmap, asked for before the page has heard, says the same. The iPhone and the web still say *Couldn't fork
+this roadmap. Try again.* there, which never helps, and can follow once 1.0 is out.
 
 **Nobody is asked before a link is followed,** since nothing is lost by it: the page lies on those that were open, and what
 was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this
