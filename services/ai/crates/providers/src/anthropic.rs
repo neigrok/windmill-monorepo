@@ -20,8 +20,8 @@ use zeroize::Zeroize;
 use crate::{
     AnswerBound, AssistantMessage, Certainty, Effort, FailureCode, FailureKind, JsonShape,
     MAX_PROVIDER_FRAME, MAX_REFUSAL_BODY, MAX_TEXT_BODY, Message, Part, ProviderFailure, Secret,
-    Stop, TextEvent, TextOutcome, TextRequest, ToolCall, ToolFault, Usage, ValidationError,
-    request_id,
+    Stop, StreamFault, TextEvent, TextOutcome, TextRequest, ToolCall, ToolFault, Usage,
+    ValidationError, request_id,
 };
 
 pub struct CarryKey([u8; 32]);
@@ -690,11 +690,12 @@ impl Anthropic {
                                     message.refuse(if tool_input {
                                         ProviderFailure::tool(ToolFault::Depth)
                                     } else {
-                                        ProviderFailure::protocol()
+                                        ProviderFailure::protocol().at(StreamFault::Frame)
                                     });
                                     continue;
                                 }
                             };
+                            let read = StreamFault::reading(&event);
                             match message.accept(event, &mut emit) {
                                 Ok(true) => return message.finish(&self.carry_key),
                                 Ok(false) => {}
@@ -702,20 +703,24 @@ impl Anthropic {
                                     message.refuse(error)
                                 }
                                 Err(error) => {
-                                    failure = Some(message.first_failure(error));
+                                    failure = Some(message.first_failure(error.at(read)));
                                     break;
                                 }
                             }
                         }
                     }
-                    Err(error) => failure = Some(message.first_failure(error)),
+                    Err(error) => {
+                        failure = Some(message.first_failure(error.at(StreamFault::Frame)))
+                    }
                 }
                 if failure.is_some() {
                     parser = EventStream::default();
                     message = AnthropicMessage::new(bound.content);
                 }
             }
-            Err(failure.unwrap_or_else(|| message.first_failure(ProviderFailure::protocol())))
+            Err(failure.unwrap_or_else(|| {
+                message.first_failure(ProviderFailure::protocol().at(StreamFault::CutOff))
+            }))
         };
         let mut outcome = match tokio::time::timeout_at(deadline, result).await {
             Ok(Ok(outcome)) => outcome,
@@ -859,6 +864,17 @@ struct Block {
     json: String,
     complete: bool,
     invalid_tool: bool,
+}
+
+impl Block {
+    fn is_whole(&self) -> bool {
+        self.complete && !self.invalid_tool
+    }
+
+    // The provider leaves the block of a tool call it cut short open; every other block it closes.
+    fn is_left_open(&self) -> bool {
+        !self.complete && self.value["type"] != "tool_use"
+    }
 }
 
 struct AnthropicMessage {
@@ -1087,7 +1103,7 @@ impl AnthropicMessage {
                 }
             }
             "message_delta" => {
-                if !self.started || self.blocks.values().any(|block| !block.complete) {
+                if !self.started || self.blocks.values().any(Block::is_left_open) {
                     return Err(ProviderFailure::protocol());
                 }
                 self.delta = true;
@@ -1110,11 +1126,7 @@ impl AnthropicMessage {
                 }
             }
             "message_stop" => {
-                if !self.started
-                    || !self.delta
-                    || (self.stop.is_none() && !self.unknown_stop)
-                    || self.blocks.values().any(|block| !block.complete)
-                {
+                if !self.started || !self.delta || (self.stop.is_none() && !self.unknown_stop) {
                     return Err(ProviderFailure::protocol());
                 }
                 return Ok(true);
@@ -1135,11 +1147,11 @@ impl AnthropicMessage {
                 http_status: None,
             });
         }
-        let invalid_tool = self.blocks.values().any(|block| block.invalid_tool);
+        let has_unfinished_call = self.blocks.values().any(|block| !block.is_whole());
         let content: Vec<Value> = self
             .blocks
             .into_values()
-            .filter(|block| block.complete && !block.invalid_tool)
+            .filter(Block::is_whole)
             .map(|block| block.value)
             .collect();
         let carry = key.seal(&content)?;
@@ -1162,8 +1174,10 @@ impl AnthropicMessage {
                 _ => {}
             }
         }
-        let failure = if self.unknown_stop || (invalid_tool && self.stop != Some(Stop::Truncated)) {
-            Some(ProviderFailure::protocol())
+        let fault = if self.unknown_stop {
+            Some(StreamFault::StopReason)
+        } else if has_unfinished_call && !self.stop.is_some_and(Stop::is_early) {
+            Some(StreamFault::UnfinishedCall)
         } else {
             None
         };
@@ -1175,7 +1189,7 @@ impl AnthropicMessage {
                 carry,
             }),
             stop: self.stop,
-            failure,
+            failure: fault.map(|fault| ProviderFailure::protocol().at(fault)),
             request_id: None,
             http_status: None,
         })

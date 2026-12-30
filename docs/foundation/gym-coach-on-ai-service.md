@@ -68,7 +68,7 @@ What gym gives the engine, for each seat. Its name is `gym.coach` and its versio
 |---|---|---|
 | Model class asked | `large` | `large`, which the AI service serves an installation as `medium` |
 | Effort | `medium` | `low` |
-| Output cap and floor | 2,000 and 1,024 tokens | 2,000 and 1,024 tokens |
+| Output cap and floor | 8,000 and 1,024 tokens | 8,000 and 1,024 tokens, which the AI service holds to its ceiling of 2,000 for an installation |
 | Label | `coach` | `coach` |
 | Tools | every ability of the catalog whose `agent` is `runs` or `proposes` and which the server declares | the same, less those whose `seats` is `bound`; the iPhone offers `save_note`, `edit_note` and `delete_note` too ([gym Coach](mobile/gym_coach.md) Appendix C) |
 
@@ -173,7 +173,11 @@ says, and writes the records of its step 2. Then:
   turn reads again what matters to it.
 - **The setting.** While a workout is open, one line says so and gives its id, since the model would
   not know to look. It reads the workout with `get_session`.
-- **History.** The newest completed turns, at most `CONTEXT_TURNS` and `CONTEXT_BYTES`.
+- **History.** The newest turns that ended, at most `CONTEXT_TURNS` and `CONTEXT_BYTES`: the question
+  and whatever Coach answered, whether it finished, failed, was stopped or was interrupted. An answer
+  that broke off says so, in the words of `earlierConversation.unfinished`, so the next question can
+  go on from there. A declined turn is left out: a conversation that still holds one is usually
+  declined again (Anthropic's documentation, *Refusal responses*, read 2026-12-30). (R-13)
 - **Pictures.** The model copies of this message's picture and the previous lifter message's, at
   most `CONTEXT_PICTURES`. The device uploads each to the AI service once, and every round of the
   turn names it (Coach engine §4.2). (R-12)
@@ -461,6 +465,7 @@ text. Both run in the sync corpus (`gym/admit.json`).
 | R-7 | Whether the web's Coach takes the phones' rules | Yes, as §5's table lists. A new routine is created at once, Coach edits no movement, and the question ration ends. (2026-11-15) |
 | R-8 | Where the prompt lives | In each app's bundle, from shared files. A change to it reaches a phone with a release, and a person can read it. A build whose Coach is found broken is retired by its profile's version (Coach engine §4.1). (2026-11-15) |
 | R-9 | Coach's shares | The two share abilities call the Share door, the one exception to R-3 gym has. (2026-11-15) |
-| R-10 | Effort and output cap | As §3's table sets them. (2026-11-15) |
+| R-10 | Effort and output cap | As §3's table sets them. (2026-11-15) The cap was 2,000 until 2026-12-30: thinking and a proposal's whole document count toward it, and turns that worked had come within 220 tokens of it |
 | R-11 | Tool schemas the provider's strict mode refuses | The catalog is rewritten as `catalog/3` to strict mode's limits, for every door, MCP included. The AI service sends a tool in strict mode unless the caller says otherwise, and each `catalog/3` ability says whether it is declared strict (2026-11-15; per-tool `strict` 2026-11-23) |
 | R-12 | A picture in a turn of several rounds | The device uploads it once to the AI service, which holds it in memory for a short time; each round names it ([AI service §6.7](ai-service.md#67-pictures-a-caller-uploads)). It is not sent again with every round. (2026-11-15) |
+| R-13 | Which turns the next question is told | Every turn that ended but a declined one, an answer that broke off saying so. Until 2026-12-30 only completed turns were told, so after a failed one Coach answered as if nothing had been asked. (2026-12-30) |
