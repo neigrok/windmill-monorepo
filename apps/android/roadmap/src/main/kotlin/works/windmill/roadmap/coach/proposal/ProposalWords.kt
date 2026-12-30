@@ -146,7 +146,8 @@ internal fun ProposedDetails.facts(isRecord: Boolean): List<Fact> = buildList {
         val removes = stringResource(if (isRecord) R.string.removed else R.string.removes)
         add(Fact(removes, stringResource(R.string.link_from, stepTitle(drop.name))))
     }
-    was?.let { add(Fact(stringResource(R.string.was), it)) }
+    // A kind's is in the line of its card, as on the iPhone.
+    if (headline !is Headline.RenamesKind) was?.let { add(Fact(stringResource(R.string.was), it)) }
     if (isRecoloured && !isNew && headline != Headline.RecolorsKind) add(Fact(stringResource(R.string.kind_recolored)))
     if (hasNewLinks && headline != Headline.ChangesLinks) add(Fact(stringResource(R.string.links_were_changed)))
     if (merged.isNotEmpty()) add(Fact(stringResource(R.string.takes_in), names(merged.map { it.name })))

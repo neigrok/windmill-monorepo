@@ -1281,10 +1281,8 @@ refuse the phone's camera to it until a person allowed that.
 
 ### Step 28: its screens
 
-They come in two pull requests: the room, with the chat, History, what Coach read and the way there from the foot; then the
-proposals with their review, which opens the door. Until then the app gives the room no Coach
-(`RoadmapKeeper.coach` is none), and nothing leads there. What stands in `coach` is used as it is; what only Roadmap has
-stands in `roadmap/coach`.
+What stands in `coach` is used as it is; what only Roadmap has stands in `roadmap/coach`, and its proposals in
+`roadmap/coach/proposal`.
 
 **The foot says what Coach does.** On the Board and the Graph the way to Coach is wide, *Ask Coach*, and beside the act of a
 step it is round, with no words but TalkBack's. While an answer comes it shows the line of its conversation; once that has
@@ -1305,6 +1303,23 @@ while the answer still grows.
 
 **History begins with this roadmap.** Its own conversations stand first and the others under *Other conversations*, and the
 title's menu narrows it to one roadmap. A tag says what a conversation is about and what came of it.
+
+**A proposal is applied only from its review.** Its card under the answer names the first three changes and has *Reject* and
+*Review*. The review shows all of them, on the Graph or in words, and *Apply* stands under it. `ProposalWork` takes the
+person's word and outlives the screen. One that is applied leaves the review, and whoever goes back to the roadmap finds
+the first new step there. An end that nobody knows is not guessed: how the proposal stands is read again.
+
+**The review's Graph is the room's own, with marks.** `MapGround` is what both share, the camera and the gestures. What comes
+is dashed in the accent, what goes lies behind a veil until the proposal is applied, and the legend names only the marks
+that are there. TalkBack hears the Graph as one thing, for the list beside it says more of each change.
+
+**A record keeps the words that are gone.** An applied proposal opens on *Changes*, with each description, note, subtask and
+link that it took the place of, to be read and copied. There is no Undo here, as on the iPhone; what was taken back on the
+web reads *Undone*.
+
+**Its words are the shared cases'** (`packages/api-contract/roadmap/coach/changes.json`), which its test reads, but for three
+that it names: a delete is final at once on Android, so nothing waits for one, and a record's title says by itself that its
+changes are applied.
 
 ### Step 27: what its screens still need from Rust
 

@@ -202,7 +202,7 @@ class RoadmapGraphTest {
         val opened = (checkNotNull(keeper.roadmap).roadmaps.open(id) as Opening.Read).roadmap
         val graph = timed("the map, seated anew") { checkNotNull(opened.graph(null)) } as StoredGraph
         timed("the map after another, with its seats") { opened.graph(graph) }
-        timed("its seats across the binding, flat") { graph.held.seats() }
+        timed("its seats across the binding, flat") { graph.held.picture().seats() }
         timed("its steps across the binding, a record each") { graph.held.steps(List(graph.seats.count) { it.toUInt() }) }
         timed("a window of 50 rows") { graph.steps(List(50) { it }) }
 

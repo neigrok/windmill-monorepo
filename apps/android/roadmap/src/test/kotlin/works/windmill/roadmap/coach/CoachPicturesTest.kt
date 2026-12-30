@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -34,11 +35,25 @@ import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.coach.proposal.Follower
+import works.windmill.roadmap.coach.proposal.Headline
+import works.windmill.roadmap.coach.proposal.NamedStep
+import works.windmill.roadmap.coach.proposal.Proposal
+import works.windmill.roadmap.coach.proposal.ProposalRefusal
+import works.windmill.roadmap.coach.proposal.ProposalStanding
+import works.windmill.roadmap.coach.proposal.ProposedChange
+import works.windmill.roadmap.coach.proposal.ProposedDetails
+import works.windmill.roadmap.coach.proposal.RemovalCost
+import works.windmill.roadmap.coach.proposal.Rewritten
+import works.windmill.roadmap.coach.proposal.WordsBefore
+import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.Mark
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.proposedGraph
 
 // What Roadmap says with Coach of its own. The rest of a conversation is drawn in the gym's pictures.
 @RunWith(RobolectricTestRunner::class)
@@ -104,6 +119,51 @@ class CoachPicturesTest {
         FakeChat("all-talk", ChatSubject.EveryRoadmap, chat.messages, "Where did I stop?", comesTo = ComesTo.Made(Proposed(3, ProposalStanding.Outdated))),
     )
 
+    // Two steps go, one comes in their place, and the last follows that.
+    private val changes = listOf(
+        ProposedDetails(
+            ProposedChange("Sail with a coach", Headline.Adds),
+            "coach",
+            kind = "Practice",
+            requires = listOf(NamedStep("Read the wind")),
+        ),
+        ProposedDetails(
+            ProposedChange("Sail solo", Headline.Follows(NamedStep("Sail with a coach", isNew = true))),
+            "solo",
+            requires = listOf(NamedStep("Sail with a coach", isNew = true)),
+            drops = listOf(NamedStep("Read the wind")),
+            unlocks = 0,
+        ),
+        ProposedDetails(
+            ProposedChange("Read the wind", Headline.Describes),
+            "read",
+            described = Rewritten("Learn to spot shifts in wind direction from the water.", "Name the wind before every start."),
+        ),
+        ProposedDetails(
+            ProposedChange("Tie a bowline", Headline.Removes),
+            "tie",
+            isRemoved = true,
+            cost = RemovalCost(isDone = false, listOf(Follower("Sail solo", listOf("Sail with a coach")))),
+            before = WordsBefore(note = "Ask Jane Roe for a rope", subtasks = listOf("Buy a rope", "Tie it blind")),
+        ),
+    )
+    private val drawn = runBlocking {
+        val coach = FakeStep("coach", "Sail with a coach", hue = Hue.Gold, after = setOf("read"))
+        val steps = sail.steps.map { if (it.id == "solo") it.copy(after = it.after + "coach") else it } + coach
+        val marks = mapOf("coach" to Mark.Comes, "solo" to Mark.Changes, "read" to Mark.Changes, "tie" to Mark.Goes)
+        val links = mapOf(
+            ("read" to "coach") to Mark.Comes,
+            ("coach" to "solo") to Mark.Comes,
+            ("read" to "solo") to Mark.Goes,
+            ("tie" to "solo") to Mark.Goes,
+        )
+        proposedGraph(sail.copy(steps = steps), marks, links)
+    }
+    private val read = Proposal("sail", ProposalStanding.Waiting, changes, after = Counts(done = 1, total = 4))
+    private val proposal = FakeProposal("p1", read, drawn)
+    private val refused = proposal.copy(read = read.copy(refusal = ProposalRefusal.RoadmapArriving))
+    private val applied = proposal.standing(ProposalStanding.Applied)
+
     internal val all = listOf(
         talk("day", day),
         talk("night", night),
@@ -126,6 +186,21 @@ class CoachPicturesTest {
             works()
             act(hasText("Read the wind"))
         },
+
+        proposed("card", day, proposal),
+        proposed("card-decided", night, applied, proposal.copy(id = "p2").standing(ProposalStanding.Outdated)),
+        proposed("graph", day, proposal) { act(hasText("Review")) },
+        proposed("graph-night", night, proposal) { act(hasText("Review")) },
+        proposed("graph-german-text-200", germanLargeText, proposal) { act(hasText("Prüfen")) },
+        proposed("changes", day, proposal) {
+            act(hasText("Review"))
+            act(hasText("Changes"))
+        },
+        proposed("refused-german-text-200", germanLargeText, refused) {
+            act(hasText("Prüfen"))
+            act(hasText("Änderungen"))
+        },
+        proposed("record", night, applied) { act(hasText("Applied")) },
     )
     private val pictures = Pictures(all)
 
@@ -156,17 +231,30 @@ class CoachPicturesTest {
             lead()
         }
 
+    private fun proposed(name: String, phone: Phone, vararg proposals: FakeProposal, lead: ComposeUiTest.() -> Unit = {}): Picture {
+        val parts = proposals.map { RoadmapPart.Proposed(it.inShort) }
+        val answer = answered("a1", "Here is a gentler way to sail solo.", "2030-01-31T10:00:10", parts = parts)
+        val shown = chat.copy(messages = listOf(asked, answer))
+
+        return room(name, phone, folder = "coach-review", listOf(shown), proposals.toList()) {
+            openHistory()
+            act(hasText(shown.title))
+            lead()
+        }
+    }
+
     private fun room(
         name: String,
         phone: Phone,
         folder: String = "coach",
         shown: List<FakeChat> = chats,
+        proposals: List<FakeProposal> = emptyList(),
         lead: ComposeUiTest.() -> Unit,
     ) = Picture(folder, name, phone, sameEverywhere = false, lead = lead) {
         val scope = rememberCoroutineScope()
         val store = remember { RoadmapFake(listOf(sail, bread)) }
         val work = remember { RoadmapWork(store, scope) }
-        remember { CoachFake(scope, shown).also { coach = it } }
+        remember { CoachFake(scope, shown, proposals).also { coach = it } }
 
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
@@ -189,4 +277,7 @@ class CoachPicturesTest {
 
     @Test
     fun `the way to Coach, and what goes on behind it`() = pictures.assertUnchanged("coach-door")
+
+    @Test
+    fun `what Coach proposes, on its card and in its review`() = pictures.assertUnchanged("coach-review")
 }

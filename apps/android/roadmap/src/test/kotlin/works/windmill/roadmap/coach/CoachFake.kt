@@ -21,6 +21,15 @@ import works.windmill.coach.TalkStore
 import works.windmill.coach.TalkWork
 import works.windmill.coach.Worded
 import works.windmill.coach.field.QuestionField
+import works.windmill.roadmap.coach.proposal.FoundProposal
+import works.windmill.roadmap.coach.proposal.OpenProposal
+import works.windmill.roadmap.coach.proposal.Proposal
+import works.windmill.roadmap.coach.proposal.ProposalEnd
+import works.windmill.roadmap.coach.proposal.ProposalInShort
+import works.windmill.roadmap.coach.proposal.ProposalStanding
+import works.windmill.roadmap.coach.proposal.ProposalStore
+import works.windmill.roadmap.coach.proposal.ProposalWork
+import works.windmill.roadmap.kept.ProposedGraph
 
 // One conversation about roadmaps, with what each of its answers read.
 data class FakeChat(
@@ -33,23 +42,41 @@ data class FakeChat(
     val goesWithIt: Worded? = null,
 )
 
+// A proposal as it stands, with what it does to the map of its roadmap.
+data class FakeProposal(override val id: String, override val read: Proposal, val graph: ProposedGraph? = null) : OpenProposal {
+    override suspend fun graph() = graph
+
+    val inShort get() = ProposalInShort(id, read.roadmap, read.standing, read.changes.size, read.changes.take(3).map { it.change })
+
+    fun standing(standing: ProposalStanding) = copy(read = read.copy(standing = standing))
+}
+
 // Conversations in memory, the one last spoken in first, and what goes on with Coach.
-class CoachFake(scope: CoroutineScope, chats: List<FakeChat> = emptyList()) : Coach, TalkStore {
+class CoachFake(scope: CoroutineScope, chats: List<FakeChat> = emptyList(), proposed: List<FakeProposal> = emptyList()) :
+    Coach, TalkStore, ProposalStore {
     private var chats = chats
         set(value) {
             field = value
-            talks = Shown(value, isWhole)
+            talks = Shown(value, isWhole, proposed)
+        }
+
+    // An answer that made one shows it as it stands here.
+    var proposed = proposed
+        set(value) {
+            field = value
+            talks = Shown(chats, isWhole, value)
         }
 
     var isWhole = true
         set(value) {
             field = value
-            talks = Shown(chats, value)
+            talks = Shown(chats, value, proposed)
         }
 
-    override var talks by mutableStateOf<RoadmapTalks>(Shown(chats, isWhole = true))
+    override var talks by mutableStateOf<RoadmapTalks>(Shown(chats, isWhole = true, proposed))
         private set
     override val work = TalkWork(this, scope)
+    override val proposals = ProposalWork(this, scope)
     override var calls by mutableStateOf(CoachCalls())
     override var unseen by mutableStateOf<EndedAnswer?>(null)
 
@@ -79,15 +106,50 @@ class CoachFake(scope: CoroutineScope, chats: List<FakeChat> = emptyList()) : Co
 
     override suspend fun readAgain() = Unit
 
-    private class Shown(private val chats: List<FakeChat>, private val isWhole: Boolean) : RoadmapTalks {
+    // What was asked of it, in turn, and what comes of that where it is not done.
+    val decided = mutableListOf<Pair<String, ProposalStanding>>()
+    var comesTo: ProposalEnd? = null
+
+    override suspend fun apply(conversation: String, proposal: OpenProposal) = decide(proposal.id, ProposalStanding.Applied)
+
+    override suspend fun reject(conversation: String, proposal: String) = decide(proposal, ProposalStanding.Rejected)
+
+    private fun decide(id: String, standing: ProposalStanding): ProposalEnd {
+        decided += id to standing
+        val end = comesTo ?: ProposalEnd.Stands(standing)
+        if (end is ProposalEnd.Stands) proposed = proposed.map { if (it.id == id) it.standing(end.standing) else it }
+
+        return end
+    }
+
+    private class Shown(
+        private val chats: List<FakeChat>,
+        private val isWhole: Boolean,
+        private val proposed: List<FakeProposal>,
+    ) : RoadmapTalks {
         override val today: LocalDate = LocalDate.parse("2030-01-31")
 
         private fun find(id: String) = chats.find { it.id == id }
 
         override suspend fun conversation(id: String): Conversation<RoadmapPart> {
             val chat = find(id) ?: return TalkFake(title = null, emptyList(), isWhole)
-            return TalkFake(chat.title, chat.messages, isWhole, chat.steps)
+            return TalkFake(chat.title, chat.messages.map(::asItStands), isWhole, chat.steps)
         }
+
+        private fun asItStands(message: Message<RoadmapPart>): Message<RoadmapPart> {
+            if (message !is Message.Answer) return message
+
+            val parts = message.parts.map { part ->
+                when (part) {
+                    is RoadmapPart.Wrote -> part
+                    is RoadmapPart.Proposed -> RoadmapPart.Proposed(proposed.find { it.id == part.proposal.id }?.inShort ?: part.proposal)
+                }
+            }
+            return message.copy(parts = parts)
+        }
+
+        override suspend fun proposal(conversation: String, id: String): FoundProposal? =
+            if (isWhole) proposed.find { it.id == id }?.let(FoundProposal::Open) ?: FoundProposal.Gone else null
 
         override suspend fun conversations(current: String, only: String?): Conversations {
             val (first, others) = chats.filter { only == null || it.subject.field.of == only }.partition { it.subject.field.of == current }

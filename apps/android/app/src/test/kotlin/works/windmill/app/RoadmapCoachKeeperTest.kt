@@ -25,6 +25,7 @@ import works.windmill.app.ai.AiPasses
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.PlayedAiService
 import works.windmill.app.ai.ProductCoach
+import works.windmill.app.ai.Said
 import works.windmill.app.ai.Staying
 import works.windmill.app.ai.ended
 import works.windmill.app.ai.events
@@ -43,6 +44,20 @@ import works.windmill.roadmap.coach.ChatSubject
 import works.windmill.roadmap.coach.EndedAnswer
 import works.windmill.roadmap.coach.Receipt
 import works.windmill.roadmap.coach.RoadmapPart
+import works.windmill.roadmap.coach.proposal.FoundProposal
+import works.windmill.roadmap.coach.proposal.Headline
+import works.windmill.roadmap.coach.proposal.NamedStep
+import works.windmill.roadmap.coach.proposal.OpenProposal
+import works.windmill.roadmap.coach.proposal.Proposal
+import works.windmill.roadmap.coach.proposal.ProposalEnd
+import works.windmill.roadmap.coach.proposal.ProposalInShort
+import works.windmill.roadmap.coach.proposal.ProposalRefusal
+import works.windmill.roadmap.coach.proposal.ProposalStanding
+import works.windmill.roadmap.coach.proposal.ProposedChange
+import works.windmill.roadmap.coach.proposal.ProposedDetails
+import works.windmill.roadmap.kept.Counts
+import works.windmill.roadmap.kept.Mark
+import works.windmill.roadmap.kept.StepState
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
 
@@ -113,17 +128,22 @@ class RoadmapCoachKeeperTest {
         suspend fun dies() = own.coroutineContext.job.cancelAndJoin()
     }
 
-    // A deletion may be done, or not, with nobody knowing which.
+    // What is asked may be done, or not, with nobody knowing which.
     private class Unsure(private val store: RoadmapCoachStore) : RoadmapCoachStore by store {
-        var deletes = true
+        var writes = true
         var isKnown = true
+
+        override suspend fun apply(proposal: OpenProposal): ProposalEnd? {
+            val end = if (writes) store.apply(proposal) else ProposalEnd.NotWritten
+            return end.takeIf { isKnown }
+        }
 
         override suspend fun conversations(current: String?, only: String?): RoadmapConversations? {
             val conversations = store.conversations(current, only) ?: return null
 
             return object : RoadmapConversations by conversations {
                 override suspend fun delete(conversation: String): RoadmapEnd<Unit> {
-                    val end = if (deletes) conversations.delete(conversation) else RoadmapEnd.NotWritten
+                    val end = if (writes) conversations.delete(conversation) else RoadmapEnd.NotWritten
                     return if (isKnown) end else RoadmapEnd.NotKnown
                 }
             }
@@ -140,9 +160,18 @@ class RoadmapCoachKeeperTest {
         while (!isSo()) delay(10)
     }
 
-    private fun marks(roadmap: String, step: String) = events { call ->
-        val input = """{"treeId":"$roadmap","nodeId":"$step","status":"complete"}"""
-        val message = """{"role":"assistant","parts":[{"toolCall":{"id":"one","name":"set_progress","input":$input}}],"carry":"wm-carry.v1.one"}"""
+    private fun marks(roadmap: String, step: String) =
+        calls("set_progress", """{"treeId":"$roadmap","nodeId":"$step","status":"complete"}""")
+
+    // Another name for a step, and one more after it.
+    private fun proposes(roadmap: String, step: String): Said {
+        val renames = """{"op":"rename","nodeId":"$step","label":"Bigger roadmap"}"""
+        val adds = """{"op":"add_step","ref":"new:small","label":"Small task","prerequisites":["$step"]}"""
+        return calls("propose_roadmap_change", """{"treeId":"$roadmap","changes":[$renames,$adds]}""")
+    }
+
+    private fun calls(ability: String, input: String) = events { call ->
+        val message = """{"role":"assistant","parts":[{"toolCall":{"id":"one","name":"$ability","input":$input}}],"carry":"wm-carry.v1.one"}"""
         val data = """{"stop":"tool_calls","message":$message,"charged":"0.01","allowance":null}"""
         started(call) + "id: 2\nevent: ended\ndata: $data\n\n"
     }
@@ -179,6 +208,93 @@ class RoadmapCoachKeeperTest {
             assertEquals(EndedAnswer(field, conversation, hasAnswer = true), coach.unseen)
             coach.saw(field, conversation)
             assertNull(coach.unseen)
+        }
+    }
+
+    private suspend fun Process.shown(conversation: String): ProposalInShort {
+        val answer = coach.talks.conversation(conversation)?.window(1, 1)?.single() as Message.Answer<RoadmapPart>
+        return (answer.parts.single() as RoadmapPart.Proposed).proposal
+    }
+
+    private suspend fun Process.read(conversation: String): OpenProposal {
+        val found = coach.talks.proposal(conversation, shown(conversation).id)
+        return (found as FoundProposal.Open).proposal
+    }
+
+    private suspend fun Process.told(): ProposalEnd {
+        until { coach.proposals.outcome != null }
+        return checkNotNull(coach.proposals.outcome).also(coach.proposals::take).end
+    }
+
+    @Test
+    fun `what Coach proposes is read in words and on the map, and is made by the person's word alone`() {
+        val server = PlayedAiService()
+
+        inApp(server) {
+            val roadmap = opens()
+            val step = this.roadmap.idOf(roadmap, "Big roadmap")
+            server.says += proposes(roadmap, step)
+            server.says += whole()
+            val conversation = checkNotNull(asks("Big question", FieldKey(roadmap)))
+            turns.finish()
+
+            val renames = ProposedChange("Bigger roadmap", Headline.Renames("Big roadmap"))
+            val adds = ProposedChange("Small task", Headline.Adds)
+            val card = shown(conversation)
+            assertEquals(ProposalInShort(card.id, roadmap, ProposalStanding.Waiting, 2, listOf(renames, adds)), card)
+
+            val open = read(conversation)
+            val added = checkNotNull(open.read.added)
+            val changes = listOf(
+                ProposedDetails(renames, step, was = "Big roadmap"),
+                ProposedDetails(adds, added, requires = listOf(NamedStep("Bigger roadmap"))),
+            )
+            assertEquals(Proposal(roadmap, ProposalStanding.Waiting, changes, after = Counts(done = 0, total = 2)), open.read)
+            assertEquals(listOf("Big roadmap"), this.roadmap.board(roadmap).upNext.titles)
+
+            val graph = checkNotNull(open.graph())
+            assertEquals(listOf(StepState.UpNext, StepState.Locked), List(graph.map.seats.count, graph.map::state))
+            assertEquals(listOf(Mark.Changes, Mark.Comes) to listOf(Mark.Comes), graph.marks.steps to graph.marks.links)
+
+            coach.proposals.apply(conversation, open)
+            assertEquals(ProposalEnd.Stands(ProposalStanding.Applied), told())
+            assertEquals(ProposalStanding.Applied, shown(conversation).standing)
+            assertEquals(ProposalStanding.Applied, read(conversation).read.standing)
+            withTimeout(30_000) { while (this@inApp.roadmap.board(roadmap).upNext.titles != listOf("Bigger roadmap")) delay(10) }
+            assertEquals(listOf("Small task"), this.roadmap.board(roadmap).locked.titles)
+
+            coach.proposals.reject(conversation, card.id)
+            assertEquals(ProposalEnd.Stands(ProposalStanding.Applied), told())
+        }
+    }
+
+    @Test
+    fun `where nobody knows whether a proposal was applied, how it stands says so`() {
+        val server = PlayedAiService()
+
+        inApp(server) {
+            val roadmap = opens()
+            val step = this.roadmap.idOf(roadmap, "Big roadmap")
+            server.says += proposes(roadmap, step)
+            server.says += whole()
+            val conversation = checkNotNull(asks("Big question", FieldKey(roadmap)))
+            turns.finish()
+            val open = read(conversation)
+
+            store.isKnown = false
+            store.writes = false
+            coach.proposals.apply(conversation, open)
+            assertEquals(ProposalEnd.NotWritten, told())
+
+            store.writes = true
+            coach.proposals.apply(conversation, open)
+            assertEquals(ProposalEnd.Stands(ProposalStanding.Applied), told())
+
+            store.isKnown = true
+            assertEquals(true, coach.delete(conversation))
+            assertEquals(FoundProposal.Gone, coach.talks.proposal(conversation, open.id))
+            coach.proposals.reject(conversation, open.id)
+            assertEquals(ProposalEnd.Refused(ProposalRefusal.Gone), told())
         }
     }
 
@@ -237,13 +353,13 @@ class RoadmapCoachKeeperTest {
             val third = talk()
             val before = coach.talks
 
-            store.deletes = false
+            store.writes = false
             assertEquals(false, coach.delete(first))
             store.isKnown = false
             assertEquals(false, coach.delete(first))
             assertEquals(listOf(third, second, first), titles())
 
-            store.deletes = true
+            store.writes = true
             assertEquals(true, coach.delete(first))
             store.isKnown = true
             assertEquals(true, coach.delete(third))
