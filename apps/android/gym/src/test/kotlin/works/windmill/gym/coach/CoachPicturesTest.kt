@@ -161,19 +161,20 @@ class CoachPicturesTest {
             waitFor(photo and hasNoClickAction())
         },
         alone("report", day) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState(), trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
         alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
         alone("report-sending", night) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, reportNumbers(), onSend = {}, onNo = {})
         },
         alone("report-not-sent", german) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
         alone("report-german-text-200", germanLargeText) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
+            val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
+            ReportDialog(words, trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
 
         history("night", night),
@@ -318,6 +319,9 @@ class CoachPicturesTest {
                 Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
             }
         }
+
+    @Composable
+    private fun reportNumbers() = numbers(ProgramFake(emptyList()).limits)
 
     @Composable
     private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {

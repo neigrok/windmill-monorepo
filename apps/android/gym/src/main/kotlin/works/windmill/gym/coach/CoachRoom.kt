@@ -437,6 +437,7 @@ private fun ReportQuestion(place: CoachPlace) {
             words,
             report.trouble,
             place.coach.work.isReporting,
+            place.numbers,
             onSend = { place.coach.work.report(AnswerReport(conversation, report.answer, words.text.toString()), onReport) },
             onNo = place.pages::closeReport,
         )

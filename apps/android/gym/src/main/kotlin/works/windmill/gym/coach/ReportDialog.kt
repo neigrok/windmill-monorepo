@@ -10,15 +10,44 @@ import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.theme.largeText
 import works.windmill.gym.R
+import works.windmill.gym.routines.Numbers
 
-// So much that a long question and these words leave room for the answer.
+// So much that a long question and these words leave room for the answer, and how many times over it is still taken, for a
+// person to shorten it.
 private const val MOST_LETTERS = 2_000
+private const val TAKEN_TIMES = 4
+
+// What is said under the words stays in sight, however many there are.
+private const val MOST_LINES = 5
+private const val MOST_LARGE_LINES = 3
 
 // Tells Windmill about an answer. It says what is sent before anything is, and the words stay where that did not come through.
 @Composable
-internal fun ReportDialog(words: TextFieldState, trouble: ReportTrouble?, isSending: Boolean, onSend: () -> Unit, onNo: () -> Unit) {
-    val state = if (isSending) ButtonState.Working else ButtonState.Enabled
+internal fun ReportDialog(
+    words: TextFieldState,
+    trouble: ReportTrouble?,
+    isSending: Boolean,
+    numbers: Numbers,
+    onSend: () -> Unit,
+    onNo: () -> Unit,
+) {
+    val tooLongBy = words.text.length - MOST_LETTERS
+    val state = when {
+        isSending -> ButtonState.Working
+        tooLongBy > 0 -> ButtonState.Disabled
+        else -> ButtonState.Enabled
+    }
+    val fault = when {
+        isSending -> null
+        tooLongBy > 0 -> stringResource(
+            R.string.question_too_long,
+            numbers.volume(tooLongBy.toDouble()),
+            numbers.volume(MOST_LETTERS.toDouble()),
+        )
+        else -> trouble?.let { stringResource(it.words) }
+    }
 
     Dialog(
         stringResource(R.string.report_this_answer),
@@ -30,9 +59,10 @@ internal fun ReportDialog(words: TextFieldState, trouble: ReportTrouble?, isSend
         Field(
             words,
             stringResource(R.string.what_is_wrong),
-            error = trouble?.takeIf { !isSending }?.let { stringResource(it.words) },
+            error = fault,
             severalLines = true,
-            inputTransformation = InputTransformation.maxLengthTrim(MOST_LETTERS),
+            mostLines = if (largeText) MOST_LARGE_LINES else MOST_LINES,
+            inputTransformation = InputTransformation.maxLengthTrim(MOST_LETTERS * TAKEN_TIMES),
         )
     }
 }

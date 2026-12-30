@@ -35,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -364,6 +365,12 @@ class CoachTest {
 
         openReport()
         assertGone("It adds up wrong.")
+        val field = onNode(hasSetTextAction() and hasText("What’s wrong? (optional)"))
+        field.performTextInput("Wrong. ".repeat(300))
+        assertShows("Too long by 100 characters. The limit is 2,000.")
+        onNodeWithText("Send").assertIsNotEnabled()
+        field.performTextReplacement("Wrong. ".repeat(200))
+        assertGone("Too long by 100 characters. The limit is 2,000.")
         tap("Send")
         tap("Cancel")
         end(ReportTrouble.NotTaken)
