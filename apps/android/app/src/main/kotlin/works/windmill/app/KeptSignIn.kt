@@ -197,6 +197,8 @@ val SignInKeeper.asks: Boolean
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> false
     }
@@ -484,6 +486,8 @@ private val AccountKeeper.standsBeforeItsEnd: SignInStand?
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> null
     }

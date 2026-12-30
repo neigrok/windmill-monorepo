@@ -79,7 +79,7 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
 | `first_run_screen_viewed` | screen | a screen of the account is shown |
 | `first_run_choice` | screen; action | something is chosen there; on `24c`, the question before a provider goes: remove_google, remove_apple, cancel. `24d` says that whoever was chosen at Google or Apple opens another account, and has nothing to choose. Apple’s questions: `23a` whose account it is, `apple_no_account` and `apple_expired`: use_account, create_account, change_email, email, close; `23b` the address that proves an account: back; `23c` that Apple was added has nothing to choose |
-| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, those for how the account is opened, for Google, for the answers about AI, for the installation and for the pass included |
+| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, those for how the account is opened, for Google, for deleting it, for the answers about AI, for the installation and for the pass included. A `401` to a deletion that is sent again is an answer and is not told |
 | `client_error` | operation, failure_kind | the phone could not keep what an account needs |
 | `ai_consent_shown` | feature: coach, talk, echoes | a question about an AI service is shown |
 | `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |

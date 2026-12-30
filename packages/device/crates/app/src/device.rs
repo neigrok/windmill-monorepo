@@ -55,6 +55,7 @@ impl DeviceStart {
 
 // A phone's app below its screens. Each product stands behind a door of its own, and so does what belongs to the phone, so one that is shut shuts no other.
 pub struct Device {
+    pub(crate) place: DataPlace,
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
     pub(crate) roadmap: Door<Roadmaps>,
@@ -91,6 +92,7 @@ impl Device {
         };
 
         Device {
+            place: place.clone(),
             journal: Door::new(place, start.presence),
             gym: Door::new(place, start.presence),
             roadmap: Door::new(place, start.presence),

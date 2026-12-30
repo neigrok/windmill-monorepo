@@ -283,6 +283,12 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
   - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
     only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
+  - A deletion goes before anything else likewise, and is told apart by what `phone.db` holds of it. *Asked*: its service may
+    have closed the account and may not, so nothing of it is touched, nothing is asked for it but this, and `Resume` looks
+    into it. *Closed*: the service said so, and the account leaves every store whole, whoever goes on with it and whatever
+    else is wished. The files that were set aside go once every store is done, then the logs, and the note last.
+- **Closing** (`closing.rs`): a deletion until its service answered, a call at a time, and what each answer proves. It
+  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`).
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that

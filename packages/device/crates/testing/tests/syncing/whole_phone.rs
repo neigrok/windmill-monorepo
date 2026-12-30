@@ -1,3 +1,4 @@
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -5,6 +6,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
+use device_account::account_call::{AccountAnswer, AccountCall, CallMethod};
 use device_account::account_desk::{FirstHello, Standstill};
 use device_app::account::Progress;
 use device_app::device::{Device, DeviceStart};
@@ -40,8 +42,68 @@ use sync_replica_sqlite::asked::AskedRequest;
 
 use crate::pages::Folder;
 
-// The three services one account's phones speak with.
+// The accounts' own service, as far as the deletion of an account asks it.
+#[derive(Default)]
+pub struct Accounts {
+    closed: RefCell<BTreeSet<String>>,
+    // The accounts whose last session has ended. A sign-in opens another, and brings a closed account back.
+    ended: RefCell<BTreeSet<String>>,
+    // It knows a session that closed its account, and tells it so again.
+    pub remembers: Cell<bool>,
+    // What it was asked, by its doors.
+    pub asked: RefCell<Vec<&'static str>>,
+}
+
+impl Accounts {
+    // What it answers to a call with the session that the phone has of the account.
+    pub fn answer(&self, account: &AccountId, call: &AccountCall) -> (u16, Vec<u8>) {
+        let account = account.as_str();
+        let is_ended = self.ended.borrow().contains(account);
+        let is_closed = self.closed.borrow().contains(account);
+        let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
+
+        let is_deletion = call.method() == CallMethod::Delete;
+        self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
+        if is_ended && !(is_deletion && is_closed && self.remembers.get()) {
+            return (401, br#"{"error":"unauthenticated"}"#.to_vec());
+        }
+        if !is_deletion {
+            let me = r#"{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"#;
+            return (200, me.into());
+        }
+
+        assert_eq!(call.body(), Some(format!(r#"{{"account":"{account}"}}"#)));
+        self.closed.borrow_mut().insert(account.to_owned());
+        self.ended.borrow_mut().insert(account.to_owned());
+        (200, closed.to_vec())
+    }
+
+    pub fn is_closed(&self, account: &str) -> bool {
+        self.closed.borrow().contains(account)
+    }
+
+    // The account signed out elsewhere, or everywhere.
+    pub fn ends_session(&self, account: &str) {
+        self.ended.borrow_mut().insert(account.to_owned());
+    }
+
+    pub fn lets_in(&self, account: &str) {
+        self.closed.borrow_mut().remove(account);
+        self.ended.borrow_mut().remove(account);
+    }
+}
+
+// How far a call to the accounts' service comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Answers,
+    Unreached,
+    AnswerLost,
+}
+
+// The services one account's phones speak with.
 pub struct Services {
+    pub accounts: Accounts,
     journal: Rc<dyn Service>,
     gym: Rc<dyn Service>,
     roadmap: Rc<dyn Service>,
@@ -50,6 +112,7 @@ pub struct Services {
 impl Services {
     pub fn new() -> Services {
         Services {
+            accounts: Accounts::default(),
             journal: Rc::from(service::journal()),
             gym: Rc::from(service::gym()),
             roadmap: Rc::from(service::roadmap()),
@@ -101,6 +164,8 @@ pub struct WholePhone<'s> {
     pub cleared: Vec<String>,
     // Whether the services take the credential of the account.
     pub is_let_in: bool,
+    // How far the next calls to the accounts' service come.
+    pub reach: Reach,
     // The service that takes only a newer app.
     pub outgrown_by: Option<Lane>,
     // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
@@ -147,6 +212,7 @@ impl<'s> WholePhone<'s> {
             waiting: vec![],
             cleared: vec![],
             is_let_in: true,
+            reach: Reach::Answers,
             outgrown_by: None,
             seen: vec![],
             is_watched: false,
@@ -173,6 +239,8 @@ impl<'s> WholePhone<'s> {
     // Signs in, and does all of it that asks nothing of the person.
     pub fn signs_in(&mut self, account: &str) -> Progress {
         let account = AccountId::new(account).unwrap();
+        self.services.accounts.lets_in(account.as_str());
+        self.credentials.retain(|kept| *kept != account);
         self.credentials.push(account.clone());
 
         let begun = self.device.begin_sign_in(account, &self.credentials);
@@ -207,6 +275,13 @@ impl<'s> WholePhone<'s> {
         self.settle(answered)
     }
 
+    // Deletes the account, and does all of it that asks nothing of the person.
+    pub fn deletes(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        let begun = self.device.begin_closing(account, &self.credentials);
+        self.settle(begun)
+    }
+
     fn settle(&mut self, (mut progress, mut turn): (Progress, Turn)) -> Progress {
         let mut has_waited = false;
         let mut taken = 0;
@@ -236,12 +311,22 @@ impl<'s> WholePhone<'s> {
                     self.cleared.push(product.as_str().to_owned());
                     self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
+                Progress::Stands(Standstill::Calls { account, call }) => {
+                    let answer = (self.reach != Reach::Unreached)
+                        .then(|| self.services.accounts.answer(&account, &call));
+                    let answer = answer.filter(|_| self.reach == Reach::Answers);
+                    let answer = answer.as_ref().map(|(status, body)| (*status, body.as_slice()));
+                    let (progress, turn, _) =
+                        self.device.hear_closing(AccountAnswer::new(answer), &self.credentials);
+                    (progress, turn)
+                }
                 Progress::Stands(
                     Standstill::Rests
                     | Standstill::Asks(_)
                     | Standstill::AsksToLeave(_)
                     | Standstill::Waits(_)
-                    | Standstill::Taken(_),
+                    | Standstill::Taken(_)
+                    | Standstill::NotClosed(_),
                 )
                 | Progress::Shut(_)
                 | Progress::Failed => return progress,
