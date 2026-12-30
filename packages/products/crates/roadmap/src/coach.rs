@@ -129,6 +129,17 @@ impl MessageState {
             MessageState::Stopped => "stopped",
         }
     }
+
+    // Whether the next question tells the model of a turn that stands so. A declined one it does not: the provider usually declines a conversation that still holds it.
+    pub fn is_remembered(self) -> bool {
+        match self {
+            MessageState::Completed
+            | MessageState::Failed
+            | MessageState::Stopped
+            | MessageState::Interrupted => true,
+            MessageState::Running | MessageState::Declined => false,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -313,6 +324,12 @@ impl CoachMessage {
 
     pub fn state(&self) -> MessageState {
         self.state
+    }
+
+    // An answer that stopped before Coach was done.
+    pub fn is_unfinished(&self) -> bool {
+        self.role == Some(MessageRole::Coach)
+            && (self.truncated || self.state != MessageState::Completed)
     }
 
     pub fn turn_ended(&self) -> bool {

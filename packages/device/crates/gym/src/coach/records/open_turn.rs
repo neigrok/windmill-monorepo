@@ -2,7 +2,7 @@ use device_coach::asked::{ChatDraft, SentPicture};
 use device_coach::changes::Changes;
 use device_coach::picture::PictureRow;
 use device_kit::draft::Draft;
-use product_gym::coach::{Message, MessageState};
+use product_gym::coach::MessageState;
 use product_gym::ids::{MessageId, ThreadId, WorkoutId};
 use product_gym::reads::conversation::Conversation;
 use product_gym::time::EpochMillis;
@@ -49,7 +49,7 @@ pub struct OpenedRecords {
     earlier: Vec<CoachMessage>,
     open_workout: Option<WorkoutId>,
     asked: ChatDraft,
-    // This question's own and that of the question before it, newest first, so two at most: a question has one.
+    // This question's own and that of the newest one it is told of, in this order, so two at most: a question has one.
     pictures: Vec<CarriedPicture>,
 }
 
@@ -176,10 +176,10 @@ impl CoachAct for OpenTurn {
         let earlier = recent.iter().filter_map(|recent| {
             messages.iter().find(|message| message.message().id() == recent.id())
         });
-        let earlier = earlier.cloned().collect();
+        let earlier: Vec<CoachMessage> = earlier.cloned().collect();
 
-        let last = conversation.last_question().map(Message::id);
-        let last = messages.iter().find(|message| Some(message.message().id()) == last);
+        // The model reads the words of the newest question again, so its picture goes along once more.
+        let last = earlier.iter().rfind(|message| !message.is_answer());
         for picture in last.map(CoachMessage::pictures).unwrap_or_default() {
             pictures.push(OpenTurn::carried(&mut reading, picture.id())?);
         }

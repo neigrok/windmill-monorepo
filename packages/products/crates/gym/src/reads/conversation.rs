@@ -42,10 +42,6 @@ impl Conversation {
 
         turns.into_iter().rev().flatten().cloned().collect()
     }
-
-    pub fn last_question(&self) -> Option<&Message> {
-        self.0.iter().rfind(|message| message.role() == Role::Lifter)
-    }
 }
 
 #[cfg(test)]
@@ -85,11 +81,9 @@ mod tests {
             turn(5000, "Declined task?", "No.", MessageState::Declined),
             turn(6000, "Small task?", "So far", MessageState::Running),
         ];
-        let messages = messages.concat();
-        let last = Conversation::new(messages.clone());
 
         assert_eq!(
-            told(messages),
+            told(messages.concat()),
             [
                 "Big task?",
                 "Do it.",
@@ -101,7 +95,6 @@ mod tests {
                 "Lost"
             ]
         );
-        assert_eq!(last.last_question().map(Message::text), Some("Small task?"));
     }
 
     #[test]
