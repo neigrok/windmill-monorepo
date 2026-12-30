@@ -636,7 +636,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(self.trees(&Records::Of(BTreeSet::from([tree])))?.pop())
     }
 
-    // Whether its person has deleted the step on this phone, or its roadmap, and no server is known to have done it yet. What went elsewhere is gone there first.
+    // Whether its person has deleted the step on this phone, or its roadmap. What a server says is deleted has no record here any more.
     pub fn has_deleted(&mut self, tree: TreeId, step: &StepId) -> Result<bool, ReadingError> {
         let step = RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
         if self.is_deleted_here(RoadmapScope::Tree(tree), step)? {
@@ -652,11 +652,9 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         name: RecordName,
     ) -> Result<bool, ReadingError> {
         let named = ScopeNames::new(scope.reference()?, BTreeSet::from([name.clone()]));
-        let (view, received) = self.scope(ScopePart::Named(named), Drawing::Once)?;
+        let view = self.store.read(&ViewQuery::new(ScopePart::Named(named), ViewKind::Drawn))?;
 
-        let is_gone = view.record(&name).is_some_and(|record| !record.is_alive());
-        let received = received.as_ref().and_then(|received| received.row(&name));
-        Ok(is_gone && received.is_none_or(|row| row.record().is_alive()))
+        Ok(view.record(&name).is_some_and(|record| !record.is_alive()))
     }
 
     pub fn meta(&mut self, tree: TreeId) -> Result<Option<Meta>, ReadingError> {
