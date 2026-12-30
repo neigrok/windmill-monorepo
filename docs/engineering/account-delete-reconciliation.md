@@ -1,6 +1,6 @@
 # Account deletion reconciliation
 
-The backend prerequisite for [Android task 48](../../androidgym_tasks/48-delete-account.md) is the
+The backend prerequisite for [Android task 48](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/48-delete-account.md) is the
 recoverable deletion contract in AUTH (`git show 1adff34d1c:backend/AUTH.md`).
 `DELETE /v1/me` accepts the confirmed account, operation UUID, private proof and original request
 instant. `POST /v1/account-deletion/result` reads that operation after session revocation. Legacy

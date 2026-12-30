@@ -672,11 +672,10 @@ and Android disagree.
   nodes use the prefix `ios-gym-ui-oct23-`.
 
   The combined editor's Daylight board is `1367:10387`; references to removed `1181:4611` must use
-  it. The original checkout's untracked `iosgym_tasks/done-30-targets.md` still points to the removed
-  board and describes the separate Targets destination; its owner must reconcile that local task.
+  it.
 - **10z · The workout in flight (✅ Ready for dev, owner approved 2026-10-30).** Boards 03.20–03.32,
   04.6, 04.7, 08.54, 08.56P and 08.57 with a READ ME in section 03 (`1717:15737`); the written half is
-  [workout-in-flight.md](ios/workout-in-flight.md) and the build tasks are `iosgym_tasks/60`–`69`.
+  [workout-in-flight.md](ios/workout-in-flight.md).
   Owner ruling 2026-10-30: a movement with a logged set keeps its plan. The build draws the rest
   target (03.20–03.22), the typed load and the one reps wheel (03.23–03.25), Coach during a workout
   (08.54), both proposal cards (08.56P, 08.57: a change to this workout applies to the running plan, a
@@ -1878,13 +1877,13 @@ independent for every set, including extra or skipped sets and substituted movem
 The Gym file's [Android page](https://www.figma.com/design/vdmdiKWrmZoS1FtcvJRf6O?node-id=56-2) is
 the target, numbered in the iOS page's journeys and indexed in [the flow index](../index.md). Paths below are
 under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start with `platform/` or
-`app/`. Build tasks: `androidgym_tasks/`.
+`app/`.
 
 - **11a · The page is the target.** Journeys 00–09 follow the iOS page, and no number names two
   different screens across the phone pages: a board drawn for both phones carries the iOS number,
   and an Android-only board takes a number free on both pages. The six revised Coach, Log, Weigh-in, Workout, Finish
   and Routine editor flows were human-approved on 2026-10-25: 92 frames and 46 captions are
-  **✅ Ready for dev**. Their current links and task scope are in `androidgym_tasks/README.md`.
+  **✅ Ready for dev**. Their links and task scope are in [the Android backlog](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/README.md), in git's history.
   Other Gym and Shell boards retain their individual delivery status. Sign-in, email code and You
   live in the Shell file's Android page (section `33:1568`). A visual state absent from an approved
   flow still needs its own design handoff; completing the drawings does not complete app delivery.
@@ -2183,8 +2182,8 @@ under `apps/android/gym/src/main/kotlin/works/windmill/gym/` unless they start w
   the update state belongs to the You row and the screen it opens, never to the workout.
 - **11z · Review wave D1–D7 (owner rulings 2026-11-03).** The 2026-11-02 external review of the
   Android app raised seven visible items. Boards, links and rulings are in
-  `androidgym_tasks/design-brief-review-wave.md`; the iOS mirror's tasks are in
-  `iosgym_tasks/review-wave.md`.
+  [the design brief](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/design-brief-review-wave.md) and the iOS mirror's tasks in
+  [review-wave.md](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/iosgym_tasks/review-wave.md), both in git's history.
   - *Row labels lose "set" (owner ruling).* A row is labelled by its number alone: *Set 1* reads
     *1*, at every width. Counts (*5 sets*), the routine editor's *Sets* field, *Vary by set* and
     the notification's *set 3 of 3* keep the word. The Fix set subtitle reads *Bench Press · 1*

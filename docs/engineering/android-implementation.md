@@ -1,6 +1,6 @@
 # Android implementation
 
-The [Android task backlog](../../androidgym_tasks/README.md) ships one commit per task, in dependency
+The [Android task backlog](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/README.md) ships one commit per task, in dependency
 order. Visual work requires the task’s human-approved Figma state. A batch reaches main after
 adversarial review, simplification, targeted checks and native/local-stack acceptance.
 
@@ -1127,7 +1127,7 @@ The existing shape, drag handle and vertical sizing remain in place.
 
 F2's Target-summary layout remains deferred until board 02.26's spacing and reading-order
 values are available. All set wording remains unchanged pending S1. Task
-[115](../../androidgym_tasks/115-faint-ink-and-sheet-width.md) holds the remaining cross-surface
+[115](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/115-faint-ink-and-sheet-width.md) holds the remaining cross-surface
 faint-ink drift and sheet-handle observations.
 
 ## The phone Coach under a long history
