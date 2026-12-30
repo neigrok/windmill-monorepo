@@ -412,7 +412,7 @@ internal fun OverCoach(place: CoachPlace) {
         val isSilent = answer is CoachWork.Answer.Deleted && answer.isGone
         if (!isSilent) place.snacks.currentSnackbarData?.dismiss()
 
-        // What a card in sight says itself is told to TalkBack alone, which reads no card again as it changes.
+        // What a card in sight says itself is told to TalkBack alone. A live region on the card would speak for every decided card in sight, as the conversation opens and as a page over it goes.
         val isOnItsCard = answer is CoachWork.Answer.Decided && answer.outcome == Ended.Done && place.cards.has(answer.act.proposal.id)
         when {
             told == null -> Unit

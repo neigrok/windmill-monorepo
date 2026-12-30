@@ -20,7 +20,7 @@ import works.windmill.gym.coach.TalkItem
 // A card says in its head what became of it, which is so high.
 private val HEAD = 64.dp
 
-// A conversation is drawn again as the page over it goes, and by then its cards are there.
+// A conversation is drawn again as the page over it goes, and by then its cards are there. On a slow phone they may come later: the foot then says it as well, which does no harm.
 private val COMES_BACK = 300.milliseconds
 
 // The proposals whose cards one sees, so that nothing says again what a card in sight says itself.
