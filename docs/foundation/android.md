@@ -970,9 +970,9 @@ by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of i
   1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
   to 0.92.
 
-With all of this the library is 6,361,592 bytes. On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a
-panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the
-ordered maps 0.4 MB. What is added costs so much:
+With all of this the library is 6,361,592 bytes, and 6,688,432 with Coach in the gym (step 27). On 2026-12-29 it was 7.0
+MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB,
+sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
