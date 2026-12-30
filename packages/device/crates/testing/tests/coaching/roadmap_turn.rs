@@ -346,3 +346,40 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let gone = End::Refused(ProposalRefusal::Gone(id));
     assert_eq!(device.apply_proposal(&open).end(), &gone);
 }
+
+// Nobody is signed in, so no other device ever ends the turn that came with the copy. The phone it was copied from goes on with it.
+#[test]
+fn a_turn_that_ran_as_the_phone_was_copied_is_interrupted_on_the_copy_alone() {
+    let folder = Folder::new("roadmap_copied");
+    let planner = Planner::new(&folder);
+    go_on(&planner.take_up().unwrap());
+    planner.types("Big task?");
+    let turn = planner.ask(None).unwrap();
+    let left = sent(&turn);
+    let thread = turn.conversation().unwrap();
+    let mut events = answer(&left, &["Three"], "completed", r#"{"text":"Three"}"#);
+    let unheard = events.split_off(1);
+    turn.begin_answer(200, "text/event-stream");
+    wire::hear(&turn, &events[0]);
+
+    let new_folder = folder.copied("roadmap_copied_new");
+    let new = Planner::new(&new_folder);
+    assert!(matches!(
+        go_on(&new.take_up().unwrap()),
+        TurnNext::Over(TurnOver::Gone)
+    ));
+    assert_eq!(new.said(&thread), ["Big task?", "Interrupted: "]);
+    new.types("Small task?");
+    let asked = new.ask(None).unwrap();
+    assert_ne!(call(&sent(&asked)), call(&left));
+    drop((asked, new));
+
+    wire::hear(&turn, &unheard.concat());
+    go_on(&turn);
+    assert_eq!(planner.said(&thread), ["Big task?", "Whole: Three"]);
+
+    // The next process has nothing left to find.
+    let new = Planner::new(&new_folder);
+    go_on(&new.take_up().unwrap());
+    assert_eq!(new.said(&thread), ["Big task?", "Interrupted: "]);
+}
