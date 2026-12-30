@@ -47,7 +47,9 @@ impl LogRow {
         movements: &Movements,
     ) -> Vec<LogRow> {
         let mut oldest_first: Vec<&LoggedWorkout> = page.iter().collect();
-        oldest_first.sort_by(|left, right| left.workout().compare_start(right.workout()));
+        order::sort_by(&mut oldest_first, |left, right| {
+            left.workout().compare_start(right.workout())
+        });
 
         let earlier: Vec<&LoggedWorkout> = earlier.iter().collect();
         let mut standing = Standing::new(&Progress::new(&earlier));

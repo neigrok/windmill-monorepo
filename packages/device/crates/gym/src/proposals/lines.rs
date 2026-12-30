@@ -266,7 +266,7 @@ impl<'p> ProposedLines<'p> {
             ));
         }
 
-        blocks.sort_by_key(ChangeBlock::kind);
+        order::sort_by_key(&mut blocks, ChangeBlock::kind);
         (blocks, unchanged)
     }
 }

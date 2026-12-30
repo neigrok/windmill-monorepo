@@ -65,13 +65,17 @@ impl MovementRecord {
     ) -> MovementRecord {
         let mut routines_with_it: Vec<&Routine> =
             routines.iter().filter(|routine| routine.asks_for(movement.id())).collect();
-        routines_with_it.sort_by_key(|routine| (routine.position(), routine.id()));
+        order::sort_by_key(&mut routines_with_it, |routine| {
+            (routine.position(), routine.id())
+        });
 
         let mut trained: Vec<&LoggedWorkout> = workouts
             .iter()
             .filter(|workout| !workout.workout().is_open() && workout.has_logged(movement.id()))
             .collect();
-        trained.sort_by_key(|workout| (workout.workout().started_at(), workout.id()));
+        order::sort_by_key(&mut trained, |workout| {
+            (workout.workout().started_at(), workout.id())
+        });
 
         let progress = Progress::new(&trained);
         let series = progress.series(movement.id());

@@ -120,7 +120,9 @@ impl Logbook {
     fn finished_newest_first(&self) -> Vec<&NotedWorkout> {
         let finished = self.workouts.iter().filter(|noted| !noted.workout().is_open());
         let mut newest_first: Vec<&NotedWorkout> = finished.collect();
-        newest_first.sort_by(|left, right| right.workout().compare_start(left.workout()));
+        order::sort_by(&mut newest_first, |left, right| {
+            right.workout().compare_start(left.workout())
+        });
         newest_first
     }
 
@@ -142,7 +144,9 @@ impl Logbook {
         let mut trained: Vec<(&Movement, usize)> = trained
             .filter_map(|movement| Some((movement, *workout_counts.get(movement.id())?)))
             .collect();
-        trained.sort_by_key(|(_, workout_count)| std::cmp::Reverse(*workout_count));
+        order::sort_by_key(&mut trained, |(_, workout_count)| {
+            std::cmp::Reverse(*workout_count)
+        });
 
         let mut foremost: Vec<&Movement> =
             trained.into_iter().map(|(movement, _)| movement).collect();

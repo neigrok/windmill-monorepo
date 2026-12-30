@@ -698,7 +698,7 @@ so the deploy decides what to replace from what each image is built from. Eight 
 | AI service | `ai-<sha>` | `services/ai/` |
 | analytics service, while `ANALYTICS_DB_PASSWORD` is set | `analytics-<sha>` | `services/analytics/` |
 | roadmap service | `roadmap-<sha>` | `services/roadmap/`; the sync-server library, `packages/sync/`; what every product's service shares, `packages/service/`; its own rules, `packages/products/crates/roadmap/` and the workspace's `Cargo.toml`; the two registries of `packages/api-contract/` it compiles in |
-| gym service | `gym-<sha>` | `services/gym/`, `packages/sync/`, `packages/service/`, `packages/products/crates/gym/` and its workspace's `Cargo.toml`; gym's registry, catalog and movements of `packages/api-contract/`, which it compiles in |
+| gym service | `gym-<sha>` | `services/gym/`, `packages/sync/`, `packages/service/`, `packages/products/crates/gym/`, `packages/products/crates/order/` and their workspace's `Cargo.toml`; gym's registry, catalog and movements of `packages/api-contract/`, which it compiles in |
 | journal service | `journal-<sha>` | `services/journal/`, `packages/sync/`, `packages/service/`, `packages/products/crates/journal/` and its workspace's `Cargo.toml`; the journal's registry of `packages/api-contract/`, which it compiles in |
 | agents' gateway | `agents-gateway-<sha>` | `services/agents-gateway/`, `packages/sync/`, `packages/service/` |
 

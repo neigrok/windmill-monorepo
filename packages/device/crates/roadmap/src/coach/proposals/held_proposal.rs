@@ -128,7 +128,7 @@ pub struct HeldProposals {
 impl HeldProposals {
     pub fn new(held: Vec<HeldProposal>, applying: BTreeSet<ProposalId>) -> HeldProposals {
         let mut held = held;
-        held.sort_by(HeldProposals::in_order);
+        order::sort_by(&mut held, HeldProposals::in_order);
         held.dedup_by(|one, other| one.id() == other.id());
 
         HeldProposals { held, applying }

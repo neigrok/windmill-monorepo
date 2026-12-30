@@ -232,7 +232,7 @@ impl Progress {
             .filter(|workout| !workout.workout().is_open() && !workout.sets().is_empty())
             .map(|workout| WorkoutProgress::new(workout))
             .collect();
-        finished.sort_by(|left, right| {
+        order::sort_by(&mut finished, |left, right| {
             left.started_at.cmp(&right.started_at).then_with(|| left.workout.cmp(&right.workout))
         });
 

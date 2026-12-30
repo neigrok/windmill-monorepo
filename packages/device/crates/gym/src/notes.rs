@@ -25,7 +25,7 @@ pub struct Notes {
 
 impl Notes {
     pub fn new(mut all: Vec<Note>, is_whole: bool) -> Notes {
-        all.sort_by(Note::compare_place);
+        order::sort_by(&mut all, Note::compare_place);
 
         Notes { all, is_whole }
     }

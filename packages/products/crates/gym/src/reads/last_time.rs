@@ -49,7 +49,9 @@ impl LastSet {
     pub fn all(workouts: &[LoggedWorkout]) -> Vec<LastSet> {
         let mut oldest_first: Vec<&LoggedWorkout> =
             workouts.iter().filter(|workout| !workout.workout().is_open()).collect();
-        oldest_first.sort_by_key(|workout| (workout.workout().started_at(), workout.id()));
+        order::sort_by_key(&mut oldest_first, |workout| {
+            (workout.workout().started_at(), workout.id())
+        });
 
         let mut last_sets: BTreeMap<&MovementId, LastSet> = BTreeMap::new();
         for workout in oldest_first {

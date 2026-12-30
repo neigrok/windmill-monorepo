@@ -313,7 +313,9 @@ impl NotTakenWorkouts {
         let not_taken = copies.iter().filter_map(|copy| NotTakenWorkout::new(copy, gym));
 
         let mut workouts: Vec<NotTakenWorkout> = not_taken.collect();
-        workouts.sort_by(|left, right| right.held.workout().compare_start(left.held.workout()));
+        order::sort_by(&mut workouts, |left, right| {
+            right.held.workout().compare_start(left.held.workout())
+        });
         NotTakenWorkouts(workouts)
     }
 

@@ -53,7 +53,7 @@ impl SetVolume {
 
     // Summed in the order of the sets' ids, so every reader of the same sets comes to the same float.
     pub fn total_kg(mut parts: Vec<SetVolume>) -> Option<f64> {
-        parts.sort_by(|left, right| left.set.cmp(&right.set));
+        order::sort_by(&mut parts, |left, right| left.set.cmp(&right.set));
 
         let total = parts.iter().try_fold(0.0, |total, part| part.kg.map(|kg| total + kg.get()))?;
         Some(total).filter(|total| total.is_finite())

@@ -194,7 +194,9 @@ impl Workspaces {
                 listed.push((ord, drawn.id(type_name)?, step, *drawn));
             }
         }
-        listed.sort_by(|one, other| (one.0, &one.1).cmp(&(other.0, &other.1)));
+        order::sort_by(&mut listed, |one, other| {
+            (one.0, &one.1).cmp(&(other.0, &other.1))
+        });
 
         Ok(listed.into_iter().map(|(_, _, step, drawn)| (step, drawn)).collect())
     }

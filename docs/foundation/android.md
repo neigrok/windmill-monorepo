@@ -891,6 +891,11 @@ Coach's reads and a year of the gym take 0.98 to 1.01 of the processor's cycles 
 1.5 to 3 times the cycles, up to 100 for each value of 5,000 in no order, so a list that is long and sorted often is
 measured first.
 
+The gym's log, records and routines, the journal's earlier pages and the other lists of Roadmap followed on 2026-12-30:
+92,800 bytes less, and the same programs take 1.00 of the instructions. Two sorts of the gym stay the standard
+library's: the sets of a workout, logged and noted. A year of the gym sorts them 740,000 times, twenty at a time, and
+took 1.055 of the instructions with them in `order`.
+
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The

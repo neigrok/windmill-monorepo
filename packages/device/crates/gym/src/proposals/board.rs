@@ -210,7 +210,7 @@ impl ProposalBoard {
             (held.born(card.name()), card.with_made_at(made_at))
         });
         let mut dated: Vec<(Option<Stamp>, ProposalCard)> = dated.collect();
-        dated.sort_by_key(|(born, _)| std::cmp::Reverse(*born));
+        order::sort_by_key(&mut dated, |(born, _)| std::cmp::Reverse(*born));
         Ok(ProposalBoard {
             cards: dated.into_iter().map(|(_, card)| card).collect(),
             is_whole,

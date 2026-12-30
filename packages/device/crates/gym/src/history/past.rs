@@ -108,7 +108,9 @@ impl History {
                 is_unsent: false,
             });
         }
-        workouts.sort_by(|left, right| right.noted.workout().compare_start(left.noted.workout()));
+        order::sort_by(&mut workouts, |left, right| {
+            right.noted.workout().compare_start(left.noted.workout())
+        });
 
         let mut weights = Vec::new();
         for weigh_in in logbook.weigh_ins() {
@@ -123,7 +125,7 @@ impl History {
                 time: (zone.day(recorded_at)? == day).then_some(recorded_at),
             });
         }
-        weights.sort_by_key(DayWeight::day);
+        order::sort_by_key(&mut weights, DayWeight::day);
 
         let logged: Vec<LoggedWorkout> = workouts.iter().map(|past| past.noted.logged()).collect();
         let progress = Progress::new(&logged.iter().collect::<Vec<_>>());

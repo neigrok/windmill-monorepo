@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 device_kit = { path = "../kit" }
+order = { path = "../../../products/crates/order" }
 product_journal = { path = "../../../products/crates/journal" }
 sync_core = { path = "../../../sync/crates/core" }
 sync_replica = { path = "../../../sync/crates/replica" }

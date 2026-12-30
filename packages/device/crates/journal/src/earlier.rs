@@ -8,7 +8,7 @@ pub struct EarlierPages(Vec<Page>);
 impl EarlierPages {
     pub fn new(mut pages: Vec<Page>, today: Day) -> EarlierPages {
         pages.retain(|page| page.day() < today && page.document().has_writing());
-        pages.sort_by_key(Page::day);
+        order::sort_by_key(&mut pages, Page::day);
 
         EarlierPages(pages)
     }

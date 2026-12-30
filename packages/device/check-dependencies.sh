@@ -58,6 +58,7 @@ device_gym -> sync_core
 device_gym -> sync_replica
 device_gym -> sync_replica_sqlite
 device_journal -> device_kit
+device_journal -> order
 device_journal -> product_journal
 device_journal -> sync_core
 device_journal -> sync_replica

@@ -51,7 +51,7 @@ impl RoadmapDetails {
         let above = guides.farthest_first().iter().enumerate();
         let above = above.filter(|(_, guide)| guide.source() != GuideSource::Roadmap(tree));
         let mut above: Vec<(usize, &Guide<'_>)> = above.collect();
-        above.sort_by_key(|&(place, _)| Reverse(place));
+        order::sort_by_key(&mut above, |&(place, _)| Reverse(place));
 
         let legend = Legend::new(roadmap);
         let kinds = legend.shown().into_iter();

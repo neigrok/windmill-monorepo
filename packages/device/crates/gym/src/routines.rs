@@ -21,7 +21,7 @@ pub struct Routines(Vec<Routine>);
 
 impl Routines {
     pub fn new(mut routines: Vec<Routine>) -> Routines {
-        routines.sort_by(|left, right| {
+        order::sort_by(&mut routines, |left, right| {
             (left.position(), left.id()).cmp(&(right.position(), right.id()))
         });
 
@@ -60,7 +60,9 @@ impl Routines {
         };
 
         let mut routines: Vec<&Routine> = self.0.iter().collect();
-        routines.sort_by(|left, right| last_trainings.compare(left, right));
+        order::sort_by(&mut routines, |left, right| {
+            last_trainings.compare(left, right)
+        });
         routines
             .into_iter()
             .map(|routine| {

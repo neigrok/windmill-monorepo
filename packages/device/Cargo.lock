@@ -334,6 +334,7 @@ name = "device_journal"
 version = "0.0.0"
 dependencies = [
  "device_kit",
+ "order",
  "product_journal",
  "serde_json",
  "sync_core",

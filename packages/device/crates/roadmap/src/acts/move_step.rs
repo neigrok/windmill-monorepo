@@ -52,7 +52,9 @@ impl MoveStep {
         let members: Vec<ListMember> = members.collect();
 
         placed.extend(held.step().filter(|step| key(step).is_some()));
-        placed.sort_by(|one, other| one.authored_order().cmp(&other.authored_order()));
+        order::sort_by(&mut placed, |one, other| {
+            one.authored_order().cmp(&other.authored_order())
+        });
         if let Some(place) = placed.iter().position(|step| *step.id() == self.step) {
             let above = place.checked_sub(1).and_then(|above| placed.get(above));
             if above.map(|above| above.id()) == self.below.as_ref() {

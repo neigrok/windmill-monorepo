@@ -96,7 +96,7 @@ impl RoadmapList {
             })
             .collect();
         // One without any time comes last.
-        roots.sort_by_key(|&(tree, dates)| (Reverse(dates.latest()), tree));
+        order::sort_by_key(&mut roots, |&(tree, dates)| (Reverse(dates.latest()), tree));
 
         let listings =
             roots.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
