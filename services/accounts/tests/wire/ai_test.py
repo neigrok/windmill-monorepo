@@ -19,7 +19,11 @@ class AiTest(WireTest):
     settings = {"AI_PASS_PRIVATE_SEED": VECTORS["privateSeed"], "AI_PASS_KID": VECTORS["kid"],
                 "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"coach": 2}',
                 "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
-                "AI_INSTALLATION_ISSUES_PER_DAY": "1000"}
+                "AI_INSTALLATION_ISSUES_PER_DAY": "1000", "AI_INSTALLATION_PROXY_MODE": "cloudflare"}
+
+    # Every call comes through the edge, which alone says where a device is.
+    def ask(self, method, path, body=None, headers=None, **asked):
+        return super().ask(method, path, body, headers={"CF-Connecting-IP": "192.0.2.10", **(headers or {})}, **asked)
 
     # What a pass says, once its signature holds under the key the AI service is given.
     def claims(self, issued):

@@ -44,13 +44,18 @@ impl Action for VerifyCode {
         };
 
         let found = database.accounts().find_by_email(spent.email()).await?;
+        let fork_source = spent.fork_source().cloned();
         let arrival = self.workbench.arrival(&typed.user_agent, spent.fork_source());
         let token = arrival.token.clone();
         match arrival.open(spent.email().clone(), found, now) {
             Opening::SignedIn { account, mut batch } => {
                 batch.save_mail(spent);
                 database.commit(&batch, now).await?;
-                Ok(SignInOutcome::SignedIn { account, token })
+                Ok(SignInOutcome::SignedIn {
+                    account,
+                    token,
+                    fork_source,
+                })
             }
             Opening::Erasing { batch } => {
                 database.commit(&batch, now).await?;

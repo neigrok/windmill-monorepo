@@ -17,6 +17,11 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
+    // Asked of a candidate by a deploy, before anything that serves is replaced.
+    if env::args().nth(1).as_deref() == Some("--check-settings") {
+        return ExitCode::SUCCESS;
+    }
+
     let telemetry = match Telemetry::start(&settings.telemetry) {
         Ok(telemetry) => telemetry,
         Err(error) => {

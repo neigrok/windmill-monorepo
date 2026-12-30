@@ -1286,10 +1286,8 @@ designed when the service is built, one integration at a time.
   and an erasure closes the account's grants here. A grant stored before migration `0004` can hold
   a later start than its paid period's, and a period refused then as an overlap holds no grant here;
   the paid hours before such a start, and the refused period, are not in force until the backend's
-  Fund of that period arrives (§5.5). The backend owes every running period's grant to this service
-  once more, at the first backend deploy that carries the step: a schema step records that it ran,
-  and the migrate log says `period_grants: N grants of running periods owed to the AI service
-  again`. Its daily re-check of each running period's grant sends it again within 24 h as well. The
+  Fund of that period arrives (§5.5). The backend's daily re-check of each running period's grant
+  sends it again within 24 h. The
   amount a period funds has one home, this service's tier table; the iPhone's Windmill One screen quotes the backend's
   copy of the `one` row's amount, which `backend/test/deploy/ai_infrastructure_test.py` holds equal to
   it (§3).
