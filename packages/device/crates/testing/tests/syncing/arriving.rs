@@ -1,4 +1,3 @@
-use device_coach::changes::Changes;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -6,6 +5,7 @@ use std::sync::Arc;
 
 use device_ai::ids::CallId;
 use device_coach::asked::ChatDraft;
+use device_coach::changes::Changes;
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::coach::records::chat::Chat;

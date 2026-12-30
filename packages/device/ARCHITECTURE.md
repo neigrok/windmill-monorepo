@@ -275,10 +275,18 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   The report of an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
-- **PlanCharge** (`plan_charge.rs`): what becomes of a person's payments for Windmill One once their account is deleted,
-  read from what the account says of its plan: nothing, the shops that go on charging, or the one that charges no more
-  since the person has cancelled. A plan that cannot be read whole, as one from a shop that this build does not know, is
-  not guessed at. It is held to every example of `packages/api-contract/subscriptions/subscription.json`.
+- **Plan** (`plan.rs`): what the account holds of Windmill One, from whichever shop, read from its service's one answer. It
+  is held to every example of `packages/api-contract/subscriptions/subscription.json`, and is asked three things:
+  - `has_windmill_one`: whether what Windmill One gives is on. Talk asks it anew at each press.
+  - `standing`: what the person reads of it, at a moment that the caller passes. `others` says the same of each further
+    purchase, `is_paid_twice` whether two of them take money, and `waits_for_payment` whether a period has begun that no
+    shop has said is paid. AI then runs on the free allowance, where the AI service says so too.
+  - `charge`: what becomes of the payments once the account is deleted: nothing, the shops that go on charging, or the one
+    that charges no more since the person has cancelled.
+
+  A shop or a state that this build does not know is no fault of the answer's. Whether Windmill One is on is known all the
+  same, the standing is `NewerAppAlone`, and an unknown shop leaves the charge open, since it may charge too. An answer in
+  a wrong form is no plan, and `AccountAnswer::needs_newer_app` tells it apart from one that may come yet.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
   Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
   once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
@@ -350,7 +358,9 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
   what breaks the wire's rules is `Unreadable`. What came before stands. One event holds 2,000,000 bytes at most and a
   refusal 64 KB, so a line that never ends is given up there. The shared cases are
   `packages/api-contract/ai/wire/fixtures.json`, and a test names each part of them that is not claimed.
-- **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
+- **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left, or the service's answer to whoever asks for
+  that alone (`heard`): how much of how much, and whether Windmill One pays for it. An `Amount` counts in billionths of a
+  dollar, as the wire writes it.
 - **LiveMessage, LiveResult and LiveCode** (`live.rs`): what the live door says while it listens, what asking for the words of
   a call that was cut off is answered with, and why one ended. A code outside the list has no name here.
 - **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at

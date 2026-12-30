@@ -1,6 +1,6 @@
-use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use std::mem;
 
+use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use sync_core::json::Json;
 
 use crate::account_call::{OpenedSession, ProviderRefusal};

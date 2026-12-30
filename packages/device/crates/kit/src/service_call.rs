@@ -116,4 +116,9 @@ impl<'a> ServiceAnswer<'a> {
             Some(_) => CallFault::Refused,
         }
     }
+
+    // Whether only a newer build can do or read it, for an answer that did not do what was asked.
+    pub fn needs_newer_app(self) -> bool {
+        self.fault() == CallFault::Unreadable || self.status() == Some(426)
+    }
 }

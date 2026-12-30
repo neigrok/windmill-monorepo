@@ -1,4 +1,3 @@
-use device_kit::service_call::{CallMethod, Secret, ServiceAnswer};
 use std::io::{self, Lines, StdinLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, process};
@@ -7,9 +6,11 @@ use device_account::account_call::{AccountCall, OpenedSession, hear_report};
 use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
 use device_account::closing::Closing;
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
-use device_account::plan_charge::PlanCharge;
+use device_account::plan::Plan;
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use device_coach::answer_report::AnswerReport;
+use device_kit::day::EpochMillis;
+use device_kit::service_call::{CallMethod, Secret, ServiceAnswer};
 use sync_core::id::AccountId;
 use sync_replica_sqlite::entropy::SystemEntropy;
 
@@ -39,8 +40,9 @@ fn main() {
         }
         ["subscription"] => {
             let (status, body) = carry(&AccountCall::ReadSubscription, &mut heard);
-            let charge = PlanCharge::heard(ServiceAnswer::new(Some((status, &body))));
-            format!("{charge:?}")
+            let plan = Plan::heard(ServiceAnswer::new(Some((status, &body))));
+            let read = plan.map(|plan| (plan.standing(EpochMillis::new(0)), plan.charge()));
+            format!("{read:?}")
         }
         ["google-remove"] => remove(Provider::Google, &mut heard),
         ["apple-remove"] => remove(Provider::Apple, &mut heard),

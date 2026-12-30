@@ -1,8 +1,8 @@
-use device_kit::service_call::ServiceAnswer;
 use std::sync::Arc;
 
 use device_journal::echo_call::EchoCall;
 use device_journal::echoes::{EchoOrigin, Echoes, ShownEcho};
+use device_kit::service_call::ServiceAnswer;
 use product_journal::day::Day;
 use product_journal::errors::DayError;
 

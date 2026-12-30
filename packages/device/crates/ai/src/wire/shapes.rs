@@ -13,15 +13,15 @@ pub(crate) fn is_class(value: &Json) -> bool {
     matches!(value.as_str(), Some("large" | "medium" | "small"))
 }
 
-// A sum of US dollars as the wire writes it, of which only one thing is ever asked.
+// A sum of US dollars, counted in billionths of one as the wire writes it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Amount {
-    is_nothing: bool,
-}
+pub struct Amount(u64);
 
 impl Amount {
+    const PLACES: usize = 9;
+
     // Whole digits without a leading zero, and up to nine more after a point.
-    pub fn parse(value: &Json) -> Option<Amount> {
+    pub(crate) fn parse(value: &Json) -> Option<Amount> {
         let text = value.as_str()?;
         let (whole, fraction) = match text.split_once('.') {
             Some((whole, fraction)) => (whole, Some(fraction)),
@@ -30,14 +30,29 @@ impl Amount {
 
         let is_digits = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
         let is_plain = whole == "0" || !whole.starts_with('0');
-        let is_fraction = fraction.is_none_or(|text| is_digits(text) && text.len() <= 9);
-        (is_digits(whole) && is_plain && is_fraction).then(|| Amount {
-            is_nothing: text.bytes().all(|byte| matches!(byte, b'0' | b'.')),
-        })
+        let is_fraction =
+            fraction.is_none_or(|text| is_digits(text) && text.len() <= Amount::PLACES);
+        if !(is_digits(whole) && is_plain && is_fraction) {
+            return None;
+        }
+
+        let billionths = format!(
+            "{whole}{:0<1$}",
+            fraction.unwrap_or_default(),
+            Amount::PLACES
+        );
+        billionths.parse().ok().map(Amount)
     }
 
     pub fn is_nothing(self) -> bool {
-        self.is_nothing
+        self.0 == 0
+    }
+
+    // As a decimal number of dollars.
+    pub fn decimal(self) -> String {
+        let billion = 10_u64.pow(9);
+
+        format!("{}.{:09}", self.0 / billion, self.0 % billion)
     }
 }
 

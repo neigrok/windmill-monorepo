@@ -1,6 +1,6 @@
-use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use std::collections::VecDeque;
 
+use device_kit::service_call::{CallFault, Secret, ServiceAnswer};
 use sync_core::digest::RowHash;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;

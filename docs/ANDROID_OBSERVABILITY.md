@@ -68,7 +68,7 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 
 | Event | Properties | When |
 |---|---|---|
-| `auth_restore` | outcome: anonymous, signed_in, paused, failed | the app starts |
+| `auth_restore` | outcome: anonymous, signed_in, paused, failed; phone: same, new | the app starts; `new` once, at the first start on a phone that was set up from another one. A process that dies before the event is kept takes the word along, and the next start says `same`: so `new` counts at least, and not exactly |
 | `auth_code_requested` | method | a code is asked for |
 | `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
 | `auth_sign_in_started` | method: email, google, apple | a code was typed, or Google's or Apple's door was tapped |

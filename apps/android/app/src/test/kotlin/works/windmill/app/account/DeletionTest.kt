@@ -319,7 +319,7 @@ class DeletionTest {
     @Test
     fun `whoever's session ends on the page signs in again before they delete the account`() = played { app, _ ->
         app.writes("Big task")
-        app.server.plan = { session -> plan("""{"store":"paddle","state":"active","autoRenew":true}""").takeIf { session?.token == "another session" } }
+        app.server.plan = { session -> plan("paddle", renews = true).takeIf { session?.token == "another session" } }
         openPage()
         tap("Delete account")
         runOnIdle {
@@ -344,12 +344,12 @@ class DeletionTest {
         openPage()
         waitFor(hasText("Loading…"))
         waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
-        answer.complete(plan("""{"store":"app_store","state":"active","autoRenew":true}"""))
+        answer.complete(plan("app_store", renews = true))
         waitFor(hasText("Apple keeps charging until you cancel. Cancel it on your iPhone."))
         waitFor(hasText("Delete account") and hasClickAction() and isEnabled())
 
         app.activity.pause().stop()
-        app.server.plan = { plan("""{"store":"app_store","state":"active","autoRenew":false}""") }
+        app.server.plan = { plan("app_store", renews = false) }
         app.activity.restart().resume()
         waitFor(hasText("Windmill One won’t renew, so Apple won’t charge again."))
 
@@ -396,7 +396,7 @@ class DeletionTest {
 
         val shown = CompletableDeferred<ServiceAnswer?>()
         startsAnew(app, Page.DeleteAccount, shown = shown) { next, _ ->
-            next.server.plan = { plan("""{"store":"app_store","state":"active","autoRenew":true}""") }
+            next.server.plan = { plan("app_store", renews = true) }
             waitFor(SemanticsMatcher.keyIsDefined(SemanticsProperties.ProgressBarRangeInfo))
             assertEquals(0, count(hasText("Loading…")))
 
@@ -469,12 +469,17 @@ class DeletionTest {
         assertEquals(listOf(Method.DELETE), app.server.asked)
     }
 
-    private fun plan(governing: String) = ServiceAnswer(200, """{"governing":$governing,"others":[]}""".toByteArray())
+    private fun plan(shop: String, renews: Boolean): ServiceAnswer {
+        val days = """"currentPeriod":{"start":1000,"end":2000},"accessUntil":null,"nextChargeAt":null,"nextCharge":null,"endedAt":null,"endReason":null"""
+        val held = """{"store":"$shop","state":"active","autoRenew":$renews,$days}"""
+
+        return ServiceAnswer(200, """{"windmillOne":true,"environment":"production","governing":$held,"others":[]}""".toByteArray())
+    }
 
     private companion object {
         val TODAY: LocalDate = LocalDate.parse("2026-01-01")
         val CLOSED = ServiceAnswer(200, """{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}""".toByteArray())
-        val NO_PLAN = ServiceAnswer(200, """{"governing":null,"others":[]}""".toByteArray())
+        val NO_PLAN = ServiceAnswer(200, """{"windmillOne":false,"environment":"production","governing":null,"others":[]}""".toByteArray())
         val OPEN = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}""".toByteArray()
     }
 }
