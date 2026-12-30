@@ -289,7 +289,6 @@ struct CreateMovementSheet: View {
     .reachBand {
       GymTransient(gym: gym, message: draft.refusal, dismiss: { draft.refusal = nil }, errorIdentifier: "gym-movement-creation-refusal")
     }
-    .interactiveDismissDisabled(busy)
     .holdsWords(!NameField.movement.trimmed(draft.name).isEmpty, discard: { if let onCancel { onCancel() } else { dismiss() } })
     .onAppear { gym.telemetry.event("gym_screen_viewed", properties: ["screen": purpose.screen]) }
     .onChange(of: draft.name) { _, value in draft.name = NameField.movement.capped(value); draft.refusal = nil }

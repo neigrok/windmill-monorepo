@@ -75,7 +75,7 @@ impl ConsentRepository {
         Ok(dropped.rows_affected())
     }
 
-    // The C++ server refuses a code whose account was closed since, by its generation.
+    // A rollback's server refuses a code whose account was closed since, by its generation.
     pub async fn insert(connection: &mut PgConnection, consent: &Consent) -> Result<(), SaveError> {
         sqlx::query(
             "insert into oauth_codes (code_hash, client_id, user_id, session_hash, redirect_uri, code_challenge, resource,

@@ -13,7 +13,7 @@ const MODEL_CACHE = `${MODEL_CACHE_PREFIX}v1`;
 const LIBRARY_MODEL_CACHE = 'transformers-cache';
 const GENERATION_PREFIX = 'windmill-generation-';
 const POINTER = '/offline-generation';
-// The servers' API paths, the C++ backend's and each product's service (test/sw.test.mjs holds them to the registry's), which
+// The servers' API paths, the accounts service's and each product's (test/sw.test.mjs holds them to the registry's), which
 // the worker never handles.
 const API_PATHS = ['/v1/', '/roadmap/v1/', '/journal/v1/', '/gym/v1/'];
 const ICON_PATHS = [

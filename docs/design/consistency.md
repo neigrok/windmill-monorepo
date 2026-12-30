@@ -45,7 +45,7 @@ matching the container does not establish that its inherited text is current.
 - **F5 / 1w · Unused glow.** Audit the Gym library's Daylight `glow/set-done` values and remove
   unused bindings. Daylight web has no set-done glow.
 - **Planned-maintenance page.** While `ops-maintenance.yml` pauses the site,
-  `backend/deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
+  `deploy/Caddyfile` answers every page and API path with a 503 and one plain-text sentence,
   "Windmill is down for a planned update and will be back shortly." No board draws it. Draw the page a
   person lands on during a pause, in the brand's voice and both themes, and say what an open tab shows.
 - **Corners off the radius scale.** The scale (`brand-foundations.md`, Corner radii) is drawn by web outside the gym room
@@ -300,7 +300,7 @@ finding; native sign-in behavior has not been exercised in the web journal gate.
 
 ### Sign-in doors
 
-Canon: `backend/AUTH.md` "Identities" and the Figma section
+Canon: `services/accounts/AUTH.md` "Identities" and the Figma section
 [4b · Apple sign-in · one account](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2878).
 Apple sign-in is off in every build, so no surface draws it yet.
 
@@ -604,11 +604,10 @@ disagree.
   nodes use the prefix `ios-gym-ui-oct23-`.
 
   The combined editor's Daylight board is `1367:10387`; references to removed `1181:4611` must use
-  it. The original checkout's untracked `iosgym_tasks/done-30-targets.md` still points to the removed
-  board and describes the separate Targets destination; its owner must reconcile that local task.
+  it.
 - **10z · The workout in flight (✅ Ready for dev, owner approved 2026-10-30).** Boards 03.20–03.32,
   04.6, 04.7, 08.54, 08.56P and 08.57 with a READ ME in section 03 (`1717:15737`); the written half is
-  [workout-in-flight.md](ios/workout-in-flight.md) and the build tasks are `iosgym_tasks/60`–`69`.
+  [workout-in-flight.md](ios/workout-in-flight.md).
   Owner ruling 2026-10-30: a movement with a logged set keeps its plan. The build draws the rest
   target (03.20–03.22), the typed load and the one reps wheel (03.23–03.25), Coach during a workout
   (08.54), both proposal cards (08.56P, 08.57: a change to this workout applies to the running plan, a
@@ -663,6 +662,9 @@ disagree.
   unit at the numeral's baseline right beside it. The build leaves about 75 pt between a two-digit load (16, 18) and
   *kg each* on 402 × 874 pt, at rest and with the pad up (iOS 26.5 and 27.0 captures, 2026-11-10), while *12.5*
   stands beside *kg added*. Why the field keeps that width is unchecked.
+- **A set's note on the ledger (undrawn; owner, 2026-12-30).** No board draws a logged set with a note, and the build
+  showed one only in Fix set. A note belongs to its one set, so the build draws it under that set's numbers in
+  `gym/ink-dim`, two lines at most (`WorkoutLedgerRow`). The boards wait for the row.
 - **Planned rows read the plan, never today's set (owner ruling 2026-11-06; 03.34a–c 🚀 In production 2026-11-07).**
   The build before this drew the rows still to lift carrying the load the rack will offer, which after a logged
   set is that set's load. The owner ruled that a logged row is reality and an
@@ -690,7 +692,8 @@ disagree.
   Fix workout and the weigh-in. SwiftUI has no public API for a list
   section's radius. For the designer: whether the boards draw those sections at the system's radius.
 - **11z · The review wave (owner rulings, 2026-11-03).** The iPhone's boards for it are 🚧 and its tasks are in
-  `iosgym_tasks/review-wave.md`. Where the app differs from the rulings:
+  [review-wave.md](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/iosgym_tasks/review-wave.md),
+  in git's history. Where the app differs from the rulings:
   - *Row labels lose "set".* A row is labelled by its number alone: *Set 1* reads *1*, at every width. Counts (*5 sets*),
     the routine editor's *Sets* field, *Vary by set* and *set 3 of 3* keep the word, and spoken labels keep *Set N*. The
     reps and Fix set sheets take the movement and the row's place, *3 of 3* (03.24b, 03.25b); iOS titles them *Set N*
@@ -1837,7 +1840,7 @@ under `apps/ios/App/Sources/Gym/`.
   close) says 27e's *Check your connection* sentence, and a 401 after the confirm closes the page onto
   You signed out, as 27d needs the day the server names; designer to rule. The server keeps the
   copy's promise: `DELETE /v1/me` closes with `closingOn` = now + 30 days, a sign-in before then
-  brings the account back, and from then on it is erased with all its data (`backend/AUTH.md`).
+  brings the account back, and from then on it is erased with all its data (`services/accounts/AUTH.md`).
 - **12f · Sign-in is suggested once.** After the first finished workout, signed out, the receipt
   carries one line, *Only on this phone · Keep it*, and never again (03.15 `1283:39725`). iOS builds it.
   Routines has no standing sign-in suggestion.
