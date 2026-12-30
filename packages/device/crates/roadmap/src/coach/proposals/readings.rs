@@ -90,8 +90,7 @@ impl ReadProposal {
             return Ok(None);
         };
 
-        let standing = StandingReading::new(Extent::Around(tree)).with_every_step();
-        let roadmaps = standing.standing(reading)?;
+        let roadmaps = StandingReading::new(Extent::Around(tree)).standing(reading)?;
         let is_unfinished = !reading.made_note(tree)?.is_finished();
         let replaced = CoachReading::new(reading).row(&ReplacedWords::key(held.id()))?;
 
