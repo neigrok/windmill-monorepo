@@ -30,6 +30,7 @@ on:
       - 'deploy/gym-db/**'
       - 'deploy/subscriptions-db/**'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -53,6 +54,7 @@ on:
       - 'deploy/gym-db/**'
       - 'deploy/subscriptions-db/**'
       - 'deploy/test/product_compose_test.py'
+      - '.github/actions/postgres/**'
       - '.github/workflows/gym.yml'
       - '!services/gym/**/*.md'
       - '!packages/sync/**/*.md'
@@ -78,20 +80,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The Postgres tests create and drop databases beside this one; without it they are not built.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       GYM_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
+
+      # The Postgres tests create and drop databases beside this one; without it they are not built.
+      - uses: ./.github/actions/postgres
 
       # The differential draws its histories and their answers from the JS reference.
       - uses: actions/setup-node@v5
@@ -130,6 +125,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: ./.github/actions/postgres
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
@@ -147,21 +144,15 @@ jobs:
           cache-from: type=gha,scope=gym
           cache-to: type=gha,scope=gym,mode=max
 
-      - name: Start the store's database
+      - name: Put its database on the container's network
         run: |
           docker network create ci
-          docker run -d --name store --network ci -e POSTGRES_USER=windmill_gym \
-            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_gym postgres:16
-          for _ in $(seq 1 30); do
-            docker exec store pg_isready -h 127.0.0.1 -U windmill_gym -d windmill_gym && break
-            sleep 1
-          done
-          docker exec store pg_isready -h 127.0.0.1 -U windmill_gym -d windmill_gym
+          docker network connect ci postgres
 
       - name: Drive the container
         run: |
           docker run -d --name gym --network ci -p 8088:8088 -p 8089:8089 -e SENTRY_ENVIRONMENT=ci \
-            -e GYM_DATABASE_URL=postgresql://windmill_gym:ci@store:5432/windmill_gym \
+            -e GYM_DATABASE_URL=postgresql://postgres:ci@postgres:5432/postgres \
             -e WINDMILL_APP_URL=https://windmill.works \
             -e GYM_PLATFORM_URL=http://server:8081 -e GYM_PLATFORM_SECRET=ci -e GYM_INTERNAL_SECRET=ci-internal \
             windmill-gym:ci

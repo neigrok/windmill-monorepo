@@ -12,6 +12,7 @@ on:
     paths:
       - 'services/subscriptions/**'
       - 'packages/api-contract/subscriptions/**'
+      - '.github/actions/postgres/**'
       - '.github/workflows/subscriptions.yml'
       - '!services/subscriptions/**/*.md'
       - '!packages/api-contract/subscriptions/**/*.md'
@@ -19,6 +20,7 @@ on:
     paths:
       - 'services/subscriptions/**'
       - 'packages/api-contract/subscriptions/**'
+      - '.github/actions/postgres/**'
       - '.github/workflows/subscriptions.yml'
       - '!services/subscriptions/**/*.md'
       - '!packages/api-contract/subscriptions/**/*.md'
@@ -42,20 +44,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # The storage tests create and drop databases beside this one; without it they are ignored.
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_PASSWORD: ci
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     env:
       SUBSCRIPTIONS_TEST_DATABASE_URL: postgresql://postgres:ci@127.0.0.1:5432/postgres
     steps:
       - uses: actions/checkout@v5
+
+      # The storage tests create and drop databases beside this one; without it they are ignored.
+      - uses: ./.github/actions/postgres
 
       # With no argument, rustup installs the toolchain rust-toolchain.toml pins.
       - name: Install the pinned toolchain
@@ -87,6 +82,8 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - uses: ./.github/actions/postgres
+
       - uses: docker/setup-buildx-action@v4
 
       - name: Build the image
@@ -99,21 +96,15 @@ jobs:
           cache-from: type=gha,scope=subscriptions
           cache-to: type=gha,scope=subscriptions,mode=max
 
-      - name: Start the ledger's database
+      - name: Put its database on the container's network
         run: |
           docker network create ci
-          docker run -d --name ledger --network ci -e POSTGRES_USER=windmill_subscriptions \
-            -e POSTGRES_PASSWORD=ci -e POSTGRES_DB=windmill_subscriptions postgres:16
-          for _ in $(seq 1 30); do
-            docker exec ledger pg_isready -h 127.0.0.1 -U windmill_subscriptions -d windmill_subscriptions && break
-            sleep 1
-          done
-          docker exec ledger pg_isready -h 127.0.0.1 -U windmill_subscriptions -d windmill_subscriptions
+          docker network connect ci postgres
 
       - name: Drive the container
         run: |
           docker run -d --name subscriptions --network ci -p 8082:8082 -p 8083:8083 -e SENTRY_ENVIRONMENT=ci \
-            -e SUBSCRIPTIONS_DATABASE_URL=postgresql://windmill_subscriptions:ci@ledger:5432/windmill_subscriptions \
+            -e SUBSCRIPTIONS_DATABASE_URL=postgresql://postgres:ci@postgres:5432/postgres \
             windmill-subscriptions:ci
           for _ in $(seq 1 30); do
             [ "$(docker inspect -f '{{.State.Health.Status}}' subscriptions)" = healthy ] && break
@@ -135,7 +126,7 @@ jobs:
           python3 -c 'import socket; hole = socket.create_server(("0.0.0.0", 9478)); held = [hole.accept()[0] for _ in iter(int, 1)]' > /dev/null 2>&1 &
           docker run -d --name unanswered --network ci --add-host host.docker.internal:host-gateway -p 18083:8083 \
             -e SENTRY_ENVIRONMENT=ci -e SENTRY_DSN=http://public@host.docker.internal:9478/1 \
-            -e SUBSCRIPTIONS_DATABASE_URL=postgresql://windmill_subscriptions:ci@ledger:5432/windmill_subscriptions \
+            -e SUBSCRIPTIONS_DATABASE_URL=postgresql://postgres:ci@postgres:5432/postgres \
             -e SUBSCRIPTIONS_PANIC_ROUTE_ENABLED=true windmill-subscriptions:ci
           for _ in $(seq 1 30); do
             curl -sf -o /dev/null http://127.0.0.1:18083/health && break
@@ -159,7 +150,7 @@ jobs:
         run: |
           docker logs subscriptions || true
           docker logs unanswered || true
-          docker logs ledger || true
+          docker logs postgres || true
 
   fixtures:
     runs-on: ubuntu-latest
