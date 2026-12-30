@@ -106,7 +106,7 @@ class StandingSheetTest {
         pressBack()
 
         assertEquals(listOf(839.dp, 839.dp), listOf(footAtFull, footAtHalf))
-        assertEquals(listOf(SheetHeight.Down, SheetHeight.Full, SheetHeight.Half, SheetHeight.Down), heights)
+        assertEquals(listOf(SheetHeight.Half, SheetHeight.Down), heights)
     }
 
     @Test
@@ -127,12 +127,21 @@ class StandingSheetTest {
 
     @Test
     fun `a tap or a drag upwards on the bar opens the sheet, and a drag down lets it down to the bar`() = onPage {
-        onNode(hasText("14 MAR") and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
-        onRoot().performTouchInput { swipeDown(startY = centerY + 100, endY = bottom) }
-        onNode(hasText("14 MAR") and hasClickAction()).performTouchInput { swipeUp() }
-        waitForIdle()
+        val bar = onNode(hasText("14 MAR") and hasClickAction())
 
-        assertEquals(listOf(SheetHeight.Down, SheetHeight.Half, SheetHeight.Down, SheetHeight.Half), heights)
+        bar.performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        val tapped = height
+
+        onRoot().performTouchInput { swipeDown(startY = centerY + 100, endY = bottom) }
+        waitForIdle()
+        val letDown = height
+
+        bar.performTouchInput { swipeUp() }
+        waitForIdle()
+        val drawnUp = height
+
+        assertEquals(listOf(SheetHeight.Half, SheetHeight.Down, SheetHeight.Half), listOf(tapped, letDown, drawnUp))
     }
 
     @Test
@@ -144,6 +153,6 @@ class StandingSheetTest {
             pressBack()
         }
 
-        assertEquals(listOf(SheetHeight.Down, SheetHeight.Full, SheetHeight.Down), heights)
+        assertEquals(listOf(SheetHeight.Full, SheetHeight.Down), heights)
     }
 }

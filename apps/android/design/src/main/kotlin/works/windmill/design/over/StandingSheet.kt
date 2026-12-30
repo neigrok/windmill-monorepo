@@ -46,8 +46,8 @@ import androidx.compose.ui.semantics.paneTitle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import works.windmill.design.R
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
@@ -57,8 +57,8 @@ enum class SheetHeight { Down, Half, Full }
 
 // Rises from the foot of a page that stays in use above it: at half of the window the page is read and scrolled on, and
 // it falls into shade only as the sheet rises to full. A drag, the handle and the system's Back take the sheet a height
-// up or down, a tap on the shade closes it, and `onHeight` tells where it has come to rest. It stands over everything
-// else of its page, so it comes last in a box with it.
+// up or down, a tap on the shade closes it, and `onHeight` tells where it comes to rest, where that is not the `height`
+// it was given. It stands over everything else of its page, so it comes last in a box with it.
 //
 // Where half of the window is too low to read in, on a phone on its side or with large text, it stands at full or not at
 // all. Its content is as high as what is seen of it, so what stands at the foot of that is in reach at either height.
@@ -78,14 +78,15 @@ fun StandingSheet(
     val state = key(room.hasHalf) {
         rememberBottomSheetState(initialValue = room.value(height), enabledValues = room.values)
     }
+    val given by rememberUpdatedState(height)
     val rested by rememberUpdatedState(onHeight)
 
     // On its way the sheet passes other heights, and rests at none of them.
     LaunchedEffect(state) {
         snapshotFlow { state.currentValue.takeIf { !state.isAnimationRunning && it == state.targetValue } }
             .filterNotNull()
-            .distinctUntilChanged()
-            .collect { rested(room.height(it)) }
+            .map(room::height)
+            .collect { if (it != given) rested(it) }
     }
 
     if (height == SheetHeight.Down && !state.isVisible) return@BoxWithConstraints
