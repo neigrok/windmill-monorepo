@@ -178,8 +178,10 @@ pub fn hear_answer_report(status: Option<u16>) -> Option<ApiFailure> {
 #[derive(uniffi::Enum)]
 #[uniffi(name = "ProviderRefusal")]
 pub enum ProviderRefusalOut {
-    // The provider said nothing that the account could use, or the phone does not know anybody there.
+    // The provider said nothing that the account could use.
     ProviderFailed,
+    // The phone has no way to the provider. Nothing went wrong.
+    NotOnPhone,
     // What the provider knows a person by opens another account.
     OpensAnother,
     SignedOut,
@@ -192,6 +194,7 @@ impl From<ProviderRefusal> for ProviderRefusalOut {
     fn from(refusal: ProviderRefusal) -> Self {
         match refusal {
             ProviderRefusal::ProviderFailed => ProviderRefusalOut::ProviderFailed,
+            ProviderRefusal::NotOnPhone => ProviderRefusalOut::NotOnPhone,
             ProviderRefusal::OpensAnother => ProviderRefusalOut::OpensAnother,
             ProviderRefusal::SignedOut => ProviderRefusalOut::SignedOut,
             ProviderRefusal::NewerAppAlone => ProviderRefusalOut::NewerAppAlone,

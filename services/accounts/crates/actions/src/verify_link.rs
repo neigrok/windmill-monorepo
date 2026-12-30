@@ -2,6 +2,7 @@ use domain::account::Account;
 use domain::arrival::Opening;
 use domain::secrets::{Digest, Token};
 use domain::session::UserAgent;
+use domain::sign_in::ForkSource;
 
 use crate::action::{Action, AttemptError, Workbench};
 
@@ -13,7 +14,11 @@ pub struct TypedLink {
 // How a mailed link or code ends, whichever was used.
 #[derive(Debug)]
 pub enum SignInOutcome {
-    SignedIn { account: Account, token: Token },
+    SignedIn {
+        account: Account,
+        token: Token,
+        fork_source: Option<ForkSource>,
+    },
     Refused,
     // The account at the address is still being erased everywhere. The mail is not spent, so it signs in once that is done.
     Erasing,
@@ -45,13 +50,18 @@ impl Action for VerifyLink {
         };
 
         let found = database.accounts().find_by_email(spent.email()).await?;
+        let fork_source = spent.fork_source().cloned();
         let arrival = self.workbench.arrival(&typed.user_agent, spent.fork_source());
         let token = arrival.token.clone();
         match arrival.open(spent.email().clone(), found, now) {
             Opening::SignedIn { account, mut batch } => {
                 batch.save_mail(spent);
                 database.commit(&batch, now).await?;
-                Ok(SignInOutcome::SignedIn { account, token })
+                Ok(SignInOutcome::SignedIn {
+                    account,
+                    token,
+                    fork_source,
+                })
             }
             Opening::Erasing { batch } => {
                 database.commit(&batch, now).await?;

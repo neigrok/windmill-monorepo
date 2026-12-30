@@ -53,7 +53,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     phone.writes_page("2026-01-01");
     phone.makes_routine("Big day");
     phone.plants_roadmap("# Big roadmap\n\n- Big task\n");
-    let list = phone.device.roadmaps().0.unwrap();
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     let tree = list.shown().listings()[0].tree();
     phone.device.keep_last_roadmap(tree);
     phone.device.keep_introduction_seen();
@@ -69,7 +69,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     assert_eq!(phone.cleared, ["roadmap", "journal", "gym"]);
     assert!(!holds_page(&phone, "2026-01-01"));
     assert_eq!(routine_count(&phone), 0);
-    let list = phone.device.roadmaps().0.unwrap();
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     assert_eq!(list.shown().listings().len(), 0);
     let table = KeyedTable::new(&folder.path().join("stores/phone/phone.db")).unwrap();
     assert_eq!(table.value(b"roadmap/last_open"), Ok(None));
@@ -268,11 +268,11 @@ fn a_delete_that_an_undo_still_held_is_sent_before_whoever_leaves_is_asked() {
         let mut other = WholePhone::new(&folder, &services);
         other.signs_in("John Doe");
         other.comes_to_the_front();
-        let list = other.device.roadmaps().0.unwrap();
+        let list = other.device.roadmaps().0.unwrap().into_parts().0;
         list.shown().listings().len()
     };
 
-    let list = phone.device.roadmaps().0.unwrap();
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     let tree = list.shown().listings()[0].tree();
     let deleted = phone.device.delete_roadmap(&list, tree);
     phone.follow(deleted.turn().clone());

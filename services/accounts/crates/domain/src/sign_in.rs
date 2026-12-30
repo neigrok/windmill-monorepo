@@ -15,7 +15,8 @@ impl ForkSource {
     pub const MOST_BYTES: usize = 64;
 
     pub fn parse(source: &str) -> Option<Self> {
-        let is_id = !source.is_empty() && source.len() <= Self::MOST_BYTES;
+        let is_id = (1..=Self::MOST_BYTES).contains(&source.len())
+            && !source.bytes().any(|byte| byte.is_ascii_control());
         is_id.then(|| Self(source.to_owned()))
     }
 

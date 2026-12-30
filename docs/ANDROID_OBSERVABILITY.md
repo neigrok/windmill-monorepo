@@ -19,6 +19,7 @@ itself; the manifest forbids it.
 | A call into the Rust library that failed | at once, from the call's answer | a word of ours, as `store.damaged`, with SQLite's code where it gave one |
 | A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
 | The file with the credentials of this phone | at once | `sessions`, and `vault.lost` where its key is gone and everybody signs in again, `vault.shut` where it cannot be opened now, `vault.not_written` |
+| The way back from Apple's page | at once, and the sheet says that Apple could not finish | `auth.apple`, and `tab.app_not_named` where the site's file does not name this app, `tab.not_checked` where the browser could not read that file in time |
 | A message of the live connection that nobody can read | once for a store and a process, however often it comes again; its socket is closed and the store pulls. A socket that breaks is no failure and is not told | `sync.live_unreadable` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |
@@ -69,14 +70,14 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `auth_restore` | outcome: anonymous, signed_in, paused, failed | the app starts |
 | `auth_code_requested` | method | a code is asked for |
 | `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
-| `auth_sign_in_started` | method: email, google | a code was typed, or Google's door was tapped |
-| `auth_signed_in` | method: email, google; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google was added to the account that is here (`linked`), or it came to nothing |
+| `auth_sign_in_started` | method: email, google, apple | a code was typed, or Google's or Apple's door was tapped |
+| `auth_signed_in` | method: email, google, apple; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google or Apple was added to the account that is here (`linked`), or it came to nothing |
 | `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
 | `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
 | `sign_in_restore` | stage: started, room_opened, complete; no counts, names or rooms | a sign-in from *Where to start?* brings back what is counted; the room last written to opens by itself, since its records are in, nothing can come, or nothing lands for 10 s; every room’s records are in |
 | `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
 | `first_run_screen_viewed` | screen | a screen of the account is shown |
-| `first_run_choice` | screen; action | something is chosen there; on `24c`, the question before a provider goes: remove_google, remove_apple, cancel. `24d` says that a Google account opens another account, and has nothing to choose |
+| `first_run_choice` | screen; action | something is chosen there; on `24c`, the question before a provider goes: remove_google, remove_apple, cancel. `24d` says that whoever was chosen at Google or Apple opens another account, and has nothing to choose. Apple’s questions: `23a` whose account it is, `apple_no_account` and `apple_expired`: use_account, create_account, change_email, email, close; `23b` the address that proves an account: back; `23c` that Apple was added has nothing to choose |
 | `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, those for how the account is opened, for Google, for the answers about AI, for the installation and for the pass included |
 | `client_error` | operation, failure_kind | the phone could not keep what an account needs |
 | `ai_consent_shown` | feature: coach, talk, echoes | a question about an AI service is shown |
@@ -96,6 +97,8 @@ leave is dropped, in the same write that forgets them.
 a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
 
 The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
-They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
-goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
-until it takes a batch again, and `events.rejected` where it took a batch without some of its events.
+While a batch is under way no other goes, and one that was not taken goes again half a minute after its answer, or after it
+was given up, at the earliest. They stand in `phone.db` under a beginning of their own. Where that file does not open there
+are no events, and nothing else goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered`
+where our service failed, once until it takes a batch again, and `events.rejected` where it took a batch without some of its
+events.

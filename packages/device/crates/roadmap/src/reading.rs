@@ -23,10 +23,10 @@ use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::last_place::LastPlaceQuery;
-use sync_replica::queries::records::RecordsQuery;
+use sync_replica::queries::received::ReceivedQuery;
 use sync_replica::queries::spent::SpentQuery;
 use sync_replica::queries::view::ViewQuery;
-use sync_replica::views::named_records::NamedRecords;
+use sync_replica::views::received_records::ReceivedRecords;
 use sync_replica::views::view::{View, ViewKind};
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -734,24 +734,22 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         &mut self,
         part: ScopePart,
         drawing: Drawing,
-    ) -> Result<(Arc<View>, Option<NamedRecords>), ReadingError> {
-        let scope = part.scope().clone();
+    ) -> Result<(Arc<View>, Option<ReceivedRecords>), ReadingError> {
+        let drawn = part.clone();
         let view = match drawing {
-            Drawing::Kept => self.store.drawn(part)?,
-            Drawing::Once => Arc::new(self.store.read(&ViewQuery::new(part, ViewKind::Drawn))?),
+            Drawing::Kept => self.store.drawn(drawn)?,
+            Drawing::Once => Arc::new(self.store.read(&ViewQuery::new(drawn, ViewKind::Drawn))?),
         };
         if !self.is_signed_in {
             return Ok((view, None));
         }
 
-        let names = view.records().iter().map(|held| held.name().clone()).collect();
-        let received = self.store.read(&RecordsQuery::new(ScopePart::Named(ScopeNames::new(
-            scope, names,
-        ))))?;
+        // By their names, hundreds of records take several times as long as their whole scope.
+        let received = self.store.read(&ReceivedQuery::new(part))?;
         Ok((view, Some(received)))
     }
 
-    pub fn drawn<'v>(view: &'v View, received: Option<&NamedRecords>) -> Vec<DrawnRecord<'v>> {
+    pub fn drawn<'v>(view: &'v View, received: Option<&ReceivedRecords>) -> Vec<DrawnRecord<'v>> {
         let drawn = view.records().iter().filter_map(|held| {
             let name = held.name();
             let row = received.and_then(|received| received.row(name));

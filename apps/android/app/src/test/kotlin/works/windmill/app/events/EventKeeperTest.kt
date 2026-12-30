@@ -1,14 +1,19 @@
 package works.windmill.app.events
 
 import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.app.PhoneDevice
 import works.windmill.app.phoneDevice
+import works.windmill.app.storesIn
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
 import works.windmill.core.HelloAnswer
@@ -27,12 +32,15 @@ class EventKeeperTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    // Takes every batch while it is there, and keeps by whose credential it came and what it told.
-    private class Intake(var isThere: Boolean = true) : Network {
+    // Takes every batch while it is there, once it has read it, and keeps by whose credential it came and what it told.
+    private class Intake(var isThere: Boolean = true, private val hasRead: Job = Job().apply { complete() }) : Network {
+        val isAsked = Job()
         val taken = mutableListOf<String>()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             if (!isThere) return null
+            isAsked.complete()
+            hasRead.join()
 
             val names = Regex("\"name\":\"(\\w+)\"").findAll(checkNotNull(request.body)).map { it.groupValues[1] }.toList()
             taken += "${request.path} by ${request.credential?.token}: ${names.joinToString()}"
@@ -88,6 +96,45 @@ class EventKeeperTest {
 
         events.post()
         assertEquals(listOf(50, 10), intake.taken.map { it.split(", ").size })
+    }
+
+    @Test
+    fun `what happened goes as the app is left, also while its stores still open`() = runBlocking {
+        val intake = Intake()
+        val storesOpen = CountDownLatch(1)
+        val opening = {
+            storesOpen.await(30, TimeUnit.SECONDS)
+            storesIn(folder.root)
+        }
+        val events = EventKeeper(PhoneDevice(opening) { throw AssertionError(it.call) }, intake, vault, build, this)
+
+        events.tell(AppEvent.AuthCodeRequested)
+        events.begin()
+        yield()
+        events.end()
+        yield()
+        storesOpen.countDown()
+
+        coroutineContext.job.children.forEach { it.join() }
+        assertEquals(listOf("/v1/events by null: auth_code_requested"), intake.taken)
+    }
+
+    @Test
+    fun `a request under way as the app is left is heard to its end, and what happened meanwhile follows it`() = runBlocking {
+        val hasRead = Job()
+        val intake = Intake(hasRead = hasRead)
+        val events = EventKeeper(phoneDevice(folder.root), intake, vault, build, this)
+        events.tell(AppEvent.AuthCodeRequested)
+        events.begin()
+        intake.isAsked.join()
+
+        events.tell(AppEvent.AuthRestore(RestoreOutcome.ANONYMOUS))
+        events.end()
+        yield()
+        hasRead.complete()
+
+        coroutineContext.job.children.forEach { it.join() }
+        assertEquals(listOf("/v1/events by null: auth_code_requested", "/v1/events by null: auth_restore"), intake.taken)
     }
 
     @Test

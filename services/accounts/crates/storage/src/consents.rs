@@ -51,6 +51,30 @@ impl ConsentRepository {
         Ok(rows.into_iter().map(Consent::from).collect())
     }
 
+    pub async fn find_by_account(&self, account: AccountId) -> Result<Vec<Consent>, StoreFault> {
+        let rows: Vec<ConsentRow> = sqlx::query_as(
+            "select code_hash, client_id, user_id, session_hash, redirect_uri, code_challenge, resource, scope, expires_ms
+             from oauth_codes where user_id = $1 and session_hash is not null order by code_hash",
+        )
+        .bind(account.uuid())
+        .fetch_all(&self.pool)
+        .await?;
+
+        Ok(rows.into_iter().map(Consent::from).collect())
+    }
+
+    pub async fn drop_expired(&self, now: EpochMillis, most: i64) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from oauth_codes where code_hash in (select code_hash from oauth_codes where expires_ms <= $1 limit $2)",
+        )
+        .bind(now.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     // The C++ server refuses a code whose account was closed since, by its generation.
     pub async fn insert(connection: &mut PgConnection, consent: &Consent) -> Result<(), SaveError> {
         sqlx::query(

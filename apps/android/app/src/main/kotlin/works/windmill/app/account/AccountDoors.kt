@@ -9,6 +9,7 @@ import works.windmill.core.AccountDoorCall
 import works.windmill.core.ApiFailure
 import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleWalk
 import works.windmill.core.CallMethod
 import works.windmill.core.GoogleDoor
 import works.windmill.core.GoogleEnd
@@ -137,6 +138,10 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
             end
         }
     }
+
+    // One call of the walk to Apple's page, which hears the answer.
+    suspend fun apple(walk: AppleWalk, call: AccountDoorCall, session: Credential?) =
+        carry(call, session) { status, body -> Unit to walk.hearCall(status, body) }
 
     // A call that the library makes and whose answer it reads. What it finds wrong with the answer is told.
     private suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {

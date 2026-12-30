@@ -9,6 +9,11 @@ impl Revision {
     pub(crate) fn new(turns: u64) -> Self {
         Self(turns)
     }
+
+    // How many turns ended after an earlier one and up to this.
+    pub fn turns_since(self, earlier: Self) -> u64 {
+        self.0.saturating_sub(earlier.0)
+    }
 }
 
 // What whoever shows an answer keeps to know when to ask again: what it was made from, and the last turn it surely saw.
@@ -21,6 +26,15 @@ pub struct Watch {
 impl Watch {
     pub(crate) fn new(basis: Basis, as_of: Revision) -> Self {
         Self { basis, as_of }
+    }
+
+    pub fn basis(&self) -> &Basis {
+        &self.basis
+    }
+
+    // A reading runs beside the turns, so one that began before a turn ended may have missed it, however late its answer comes; one that began after has seen it.
+    pub fn as_of(&self) -> Revision {
+        self.as_of
     }
 }
 
@@ -65,8 +79,7 @@ impl Settled {
         &self.decided
     }
 
-    // Whether an answer is to be asked again after this turn. A reading runs beside the turns, so one that began before this turn ended may have missed it, however late its answer comes; one that began after has seen it.
-    pub fn outdates(&self, watch: &Watch) -> bool {
-        self.revision > watch.as_of && watch.basis.is_touched_by(&self.decided)
+    pub fn revision(&self) -> Revision {
+        self.revision
     }
 }

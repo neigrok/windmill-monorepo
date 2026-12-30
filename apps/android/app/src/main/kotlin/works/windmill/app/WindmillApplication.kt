@@ -7,6 +7,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -31,6 +32,7 @@ import works.windmill.core.maxPageBytes
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
+import works.windmill.system.BrowserTab
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
@@ -38,10 +40,16 @@ import works.windmill.system.OkHttpNetwork
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
 import works.windmill.system.StreamingNetwork
+import works.windmill.system.TabFault
 import works.windmill.system.VaultFault
 
-// Android makes it without a word. A test gives it a network and a seal of its own.
-open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
+// Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
+open class WindmillApplication(
+    private val network: Network,
+    streams: StreamingNetwork,
+    seal: Seal,
+    zoneTables: String = PhoneDevice.ZONE_TABLES,
+) : Application() {
     protected constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
 
     constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
@@ -49,7 +57,7 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val failures = FailureReports()
 
     val scope = MainScope()
-    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir) }, failures::send)
+    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
@@ -75,16 +83,17 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val behind = WorkBehind(this, scope, ::finishBehind)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
-    val signIn = SignInKeeper(
-        doors,
-        account,
-        UpdateKeeper(phone, gym, events::tell, scope),
-        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
-        events::tell,
-        scope,
-    )
+    private val update = UpdateKeeper(phone, gym, events::tell, scope)
+
+    // Apple's page opens in it.
+    val tab: BrowserTab? = if (offersApple()) BrowserTab(BuildConfig.SERVICES) { fault -> failures.send(told(fault)) } else null
+    private val apple: AppleWalkKeeper? = tab?.let {
+        AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
+    }
+    val signIn: SignInKeeper =
+        SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), events::tell, scope), events::tell, scope, apple)
     // Google's sheet comes with the libraries that show it.
-    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, signIn.update::refuseSignIn, events::tell, scope)
+    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, apple, update::refuseSignIn, events::tell, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
@@ -111,6 +120,9 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
             ),
         )
     }
+
+    // Asked while the app is still being made.
+    protected open fun offersApple(): Boolean = BuildConfig.OFFERS_APPLE
 
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp))
@@ -181,6 +193,8 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     }
 
     private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
 
     // A turn keeps the process at work, and needs to know of the network, whether or not the app is in front.
     private inner class StaysWithTurn : Staying {

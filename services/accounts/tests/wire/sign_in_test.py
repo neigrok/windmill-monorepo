@@ -1,3 +1,5 @@
+import json
+
 from world import DAY, MINUTE, ORIGIN, WireTest, digest, now
 
 EXPIRED_LINK = (410, {"code": "expired", "error": "That link has expired",
@@ -109,3 +111,36 @@ class SignInTest(WireTest):
 
         self.sql(f"update sessions set expires_ms = {now() - 1} where token_hash = '{digest(john.session)}'")
         self.assertEqual(self.ask("GET", "/v1/me", bearer=john.session).status, 401)
+
+    def test_a_followed_roadmap_is_told_in_the_mail_and_copied_as_the_person_signs_in(self):
+        self.addCleanup(self.outside.answers.clear)
+        described, planted, followed = "/internal/signup-forks/describe", "/internal/signup-forks", "t_0123456789abcdef"
+        self.outside.answers["POST", described] = (200, {"title": "Learn <to> sail", "meta": "2 steps"})
+        self.outside.answers["POST", planted] = (200, {"tree": "t_the_copy"})
+        email = self.address()
+
+        mail = self.mailed(email, forkOf=followed)
+        link = mail.pop("magic_link").split("token=")[1]
+        signed_in = self.ask("POST", "/v1/auth/verify", {"token": link, "sessionTransport": "bearer"})
+
+        self.assertEqual(mail, {"tree_title": "Learn to sail", "tree_meta": "2 steps"})
+        account = signed_in.json["user"]["id"]
+        self.assertEqual((signed_in.status, signed_in.json["forkedTree"]), (200, "t_the_copy"))
+        asked = [json.loads(body) for _, path, _, body in self.outside.taken() if path == planted and account in body]
+        self.assertEqual(asked, [{"source": followed, "account": account}])
+
+    def test_a_copy_that_cannot_be_made_yet_holds_no_sign_in_up_and_is_made_later(self):
+        self.addCleanup(self.outside.answers.clear)
+        self.outside.answers["POST", "/internal/signup-forks/describe"] = 503
+        self.outside.answers["POST", "/internal/signup-forks"] = 503
+        email = self.address()
+
+        mail = self.mailed(email, forkOf="t_0123456789abcdef")
+        signed_in = self.ask("POST", "/v1/auth/verify", {"token": mail["magic_link"].split("token=")[1]})
+        account = signed_in.json["user"]["id"]
+        owed = f"select count(*) from owed_service_calls where kind = 'plant-signup-fork' and target like '{account}/%'"
+
+        self.assertEqual((sorted(mail), signed_in.status, sorted(signed_in.json)), (["magic_link"], 200, ["user"]))
+        self.assertEqual(self.sql(owed), "1")
+        self.outside.answers["POST", "/internal/signup-forks"] = (200, {"tree": "t_the_copy"})
+        self.wait(lambda: self.sql(owed) == "0", "the copy was made")

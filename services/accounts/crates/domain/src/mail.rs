@@ -5,10 +5,18 @@ use std::future::Future;
 use crate::account::Email;
 use crate::secrets::{SignInCode, Token};
 
+// What a mail says of the roadmap its link brings a copy of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ForkDescription {
+    pub title: String,
+    pub meta: String,
+}
+
 // What a sign-in mail carries: a link for a browser, or the six digits an app asks for. Never both.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Letter {
     Link(Token),
+    ForkLink(Token, ForkDescription),
     Code(SignInCode),
 }
 

@@ -15,7 +15,7 @@ use crate::app::App;
 use crate::caller::{Client, Sent};
 use crate::errors::ApiError;
 use crate::routes::verify::signed_in;
-use crate::schemas::{Fields, VerifyCodeIn};
+use crate::schemas::{Fields, SignedInOut, VerifyCodeIn};
 
 pub async fn verify_code(
     State(app): State<Arc<App>>,
@@ -50,13 +50,22 @@ pub async fn verify_code(
         user_agent: Sent::new(&headers).user_agent(),
     };
     match VerifyCode::new(app.workbench.clone()).run(&typed_code).await? {
-        SignInOutcome::SignedIn { account, token } => Ok(signed_in(
-            &app,
-            &account,
-            &token,
-            typed.session_transport.as_deref(),
-            None,
-        )),
+        SignInOutcome::SignedIn {
+            account,
+            token,
+            fork_source,
+        } => {
+            let forked_tree = match fork_source {
+                Some(source) => app.owed_calls.plant(account.id(), &source).await,
+                None => None,
+            };
+            let transport = typed.session_transport.as_deref();
+            let body = SignedInOut {
+                forked_tree,
+                ..SignedInOut::new(&account, &token, transport)
+            };
+            Ok(signed_in(&app, &token, body))
+        }
         SignInOutcome::Refused => Err(ApiError::code_refused()),
         SignInOutcome::Erasing => Err(ApiError::erasing()),
     }
@@ -95,11 +104,9 @@ async fn attach_apple(
         TicketedOutcome::Erasing => return Err(ApiError::erasing()),
     };
 
-    Ok(signed_in(
-        app,
-        &account,
-        &token,
-        typed.session_transport.as_deref(),
-        Some(true),
-    ))
+    let body = SignedInOut {
+        apple_attached: Some(true),
+        ..SignedInOut::new(&account, &token, typed.session_transport.as_deref())
+    };
+    Ok(signed_in(app, &token, body))
 }

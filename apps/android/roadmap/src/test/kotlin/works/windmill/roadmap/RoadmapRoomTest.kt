@@ -357,11 +357,27 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `the list is read once it is looked at, and tells what was done meanwhile`() = inRoom {
+        onNode(hasText("First task") and hasClickAction()).performTouchInput { click(Offset(28f, centerY)) }
+        wait(seconds = 3)
+        onNodeWithText("1 of 4 done").assertIsDisplayed()
+        assertEquals(0, store.listings)
+
+        tap("Big roadmap")
+        assertEquals(1, store.listings)
+        tap("All roadmaps…")
+        onNode(hasText("Big roadmap") and hasText("1 of 4 done", substring = true)).assertIsDisplayed()
+
+        store.change { roadmaps -> roadmaps.map { it.copy(title = "Renamed ${it.id}") } }
+        waitForIdle()
+        onNodeWithText("Renamed small").assertIsDisplayed()
+        assertEquals(2, store.listings)
+    }
+
+    @Test
     fun `another roadmap is opened from the list, and the one that is deleted gives way`() = inRoom {
         tap("Big roadmap")
-        assertEquals(0, store.refreshes)
         tap("All roadmaps…")
-        assertEquals(1, store.refreshes)
         tap("Small roadmap")
         assertEquals(listOf("small"), store.remembered)
         onNodeWithText("Only task").assertIsDisplayed()

@@ -1,14 +1,19 @@
 package works.windmill.app
 
 import java.io.File
+import java.security.GeneralSecurityException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -16,16 +21,25 @@ import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.AppleStand
+import works.windmill.app.account.AppleWalkEnd
+import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.Person
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.events.EventKeeper
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.core.AccountProgress
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
+import works.windmill.core.AppleEnd
+import works.windmill.core.AppleWish
 import works.windmill.core.Device
 import works.windmill.core.Heard
+import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.Holding
 import works.windmill.system.Network
@@ -47,8 +61,18 @@ class AppLifeTest {
     private class Server : Network {
         val asked = mutableListOf<String>()
 
-        override suspend fun send(request: ServiceRequest): ServiceAnswer {
+        // Until when the products' services say nothing.
+        var saysNothing: Job? = null
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += request.path
+            // The products' services are not there for a sign-in, and it is whole without them on a phone that holds nothing.
+            if ("/v1/sync/" in request.path) {
+                saysNothing?.join()
+                return null
+            }
+            if (request.path == "/v1/auth/apple/browser") return ServiceAnswer(200, """{"attached":true}""".toByteArray())
+
             return if (request.path == "/v1/events") ServiceAnswer(202, """{"accepted":1}""".toByteArray()) else ServiceAnswer(204, ByteArray(0))
         }
 
@@ -59,10 +83,15 @@ class AppLifeTest {
     private class SlowSeal : Seal {
         val isThere = CountDownLatch(1)
 
+        @Volatile var isBroken = false
+        val looks = AtomicInteger()
+
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray): ByteArray {
             isThere.await(30, TimeUnit.SECONDS)
+            looks.incrementAndGet()
+            if (isBroken) throw GeneralSecurityException()
             return closed
         }
     }
@@ -84,13 +113,17 @@ class AppLifeTest {
         val server = Server()
         val stores = Told()
         private val phone = phoneDevice(folder.root)
-        private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { throw AssertionError(it.word) }
+        private val vault = SessionVault({ File(folder.root, "sessions") }, seal) { if (!seal.isBroken) throw AssertionError(it.word) }
         private val build = AppBuild(version = "1.0.0", build = "1", release = "android-1.0.0-1", environment = "development")
         val events = EventKeeper(phone, server, vault, build, scope)
         val aiAnswers = AiAnswersKeeper(phone, phone.Lane(), server, vault, { }, scope)
         private val aiPasses = AiPasses(phone, phone.Lane(), server, vault, { }, scope)
-        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
-        val signIn = SignInKeeper(AccountDoors(server) { }, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope)
+        val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
+        private val doors = AccountDoors(server) { }
+        val apple: AppleWalkKeeper =
+            AppleWalkKeeper(phone, doors, vault, BrowserWalk { true }, account, { throw AssertionError("nobody signs in by Apple here") }, { }, { }, scope)
+        val signIn =
+            SignInKeeper(doors, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope, apple)
         val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, events, scope)
     }
 
@@ -133,6 +166,118 @@ class AppLifeTest {
             app.life.comeToFront()
             assertEquals(true, app.signIn.arrivals.isInFront)
         }
+
+    // John Doe is signed in and went to Apple's page to add it, and the process died while he was there. The next one is given.
+    private fun afterWalk(test: suspend (App) -> Unit) = runBlocking {
+        val dying = App(this)
+        dying.seal.isThere.countDown()
+        dying.life.start()
+        dying.account.untilSettled()
+        dying.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        until { dying.account.whose is Whose.Persons && dying.account.progress == AccountProgress.Rests }
+        dying.apple.press(AppleWish.ADD)
+        until { dying.apple.stand == AppleStand.Away(null) }
+        coroutineContext.job.cancelChildren()
+
+        test(App(this))
+        coroutineContext.job.cancelChildren()
+    }
+
+    @Test
+    fun `a link from Apple's page that starts the app waits for the credentials and the account, and is then theirs`() = afterWalk { app ->
+        app.life.start()
+        app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+        delay(500)
+        assertEquals(emptyList<String>(), app.server.asked)
+
+        app.seal.isThere.countDown()
+        until { app.apple.ended != null }
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), app.apple.ended)
+    }
+
+    @Test
+    fun `a walk that an earlier process left is taken up as the app starts, though no link comes`() = afterWalk { app ->
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.apple.wish == AppleWish.ADD }
+        assertEquals(emptyList<String>(), app.server.asked)
+    }
+
+    @Test
+    fun `a link that finds the credentials closed waits for the next time the app comes to the front`() = afterWalk { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
+        until { app.account.progress != null }
+        delay(500)
+        assertEquals(0, app.server.asked.count { it == "/v1/auth/apple/browser" })
+
+        app.seal.isBroken = false
+        app.life.comeToFront()
+        until { app.apple.ended != null }
+        assertEquals(AppleWalkEnd(AppleWish.ADD, AppleEnd.Added), app.apple.ended)
+    }
+
+    @Test
+    fun `credentials that open at the second look name whoever is signed in`() = afterWalk { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        until { app.account.progress != null }
+        assertEquals(Whose.Persons(Person("John Doe", name = "", email = "", isPaused = false)), app.account.whose)
+
+        app.seal.isBroken = false
+        app.life.comeToFront()
+        app.account.untilSettled()
+        assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
+
+        // Nothing is read again now, so nobody is uncertain for a moment.
+        app.life.comeToFront()
+        assertEquals(AccountProgress.Rests, app.account.progress)
+    }
+
+    @Test
+    fun `where the credentials never open the rooms do, a sign-in says at once that it is not kept, and nobody looks without end`() = played { app ->
+        app.seal.isBroken = true
+        app.seal.isThere.countDown()
+        app.life.start()
+        repeat(3) {
+            app.life.comeToFront()
+            until { app.account.progress != null }
+            delay(500)
+
+            val looks = app.seal.looks.get()
+            delay(1500)
+            assertEquals(looks, app.seal.looks.get())
+            app.life.goBehind()
+        }
+
+        until { app.stores.words.size == 7 }
+        assertEquals(Whose.Phones, app.account.whose)
+        assertEquals(listOf("start") + List(3) { listOf("InFront", "Behind") }.flatten(), app.stores.words)
+        assertEquals(false, app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")))
+    }
+
+    @Test
+    fun `it is not certain who is here while an account comes`() = runBlocking {
+        val app = App(this)
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.account.untilSettled()
+        assertEquals(null, app.account.account)
+
+        val answers = Job()
+        app.server.saysNothing = answers
+        launch { app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com")) }
+        until { app.server.asked.any { it.endsWith("/v1/sync/hello") } }
+        assertEquals(null, withTimeoutOrNull(300) { app.account.untilSettled() })
+
+        answers.complete()
+        app.account.untilSettled()
+        assertEquals("John Doe", app.account.account)
+        coroutineContext.job.cancelChildren()
+    }
 
     @Test
     fun `an update that a service asked an earlier process for is known as the app starts`() = runBlocking {
@@ -203,6 +348,8 @@ class AppLifeTest {
         app.life.comeToFront()
         until { posts() == 1 }
 
+        // The round that posted it looks for more before it ends, and would take along what is told until then.
+        app.events.post()
         app.events.tell(AppEvent.AuthCodeRequested)
         delay(500)
         assertEquals(1, posts())

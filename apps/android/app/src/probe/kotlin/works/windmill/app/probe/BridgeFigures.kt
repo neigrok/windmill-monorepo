@@ -9,7 +9,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import works.windmill.app.PhoneDevice
 import works.windmill.core.Device
-import works.windmill.core.Library
+import works.windmill.core.maxPageBytes
 
 // What the library weighs and costs on this phone.
 data class BridgeFigures(
@@ -20,7 +20,8 @@ data class BridgeFigures(
 ) {
     companion object {
         fun measure(context: Context): BridgeFigures {
-            val loading = timed(Library::load)
+            // The first call brings the library in.
+            val loading = timed(::maxPageBytes)
             val device = Device(PhoneDevice.start(context, context.filesDir, context.noBackupFilesDir))
             device.journal()
             val firstAnswer = SystemClock.elapsedRealtime() - Process.getStartElapsedRealtime()

@@ -66,6 +66,7 @@ pub enum Decision {
 pub struct Decided {
     writes: Vec<StoreWrite>,
     change: StoreChange,
+    arrived: Vec<ScopeRef>,
     answer: Option<DecidedAnswer>,
     instance: Option<Instance>,
     next: Next,
@@ -79,6 +80,7 @@ impl Decided {
         Self {
             writes: Vec::new(),
             change: StoreChange::new(),
+            arrived: Vec::new(),
             answer: None,
             instance: None,
             next: Next::new(),
@@ -93,6 +95,10 @@ impl Decided {
 
     pub(crate) fn with_change(self, change: StoreChange) -> Self {
         Self { change, ..self }
+    }
+
+    pub(crate) fn with_arrived(self, arrived: Vec<ScopeRef>) -> Self {
+        Self { arrived, ..self }
     }
 
     pub(crate) fn with_answer(self, answer: DecidedAnswer) -> Self {
@@ -140,6 +146,11 @@ impl Decided {
         Some(&self.change).filter(|change| !change.is_empty())
     }
 
+    // The scopes of which it moved whether all of them is here: a first pull that ended, whose last page may have brought no record, so that no change says so, and an end that was learned of or is no longer known. It is for a host of this library: the corpus lists none, and the door leaves it out.
+    pub fn arrived(&self) -> &[ScopeRef] {
+        &self.arrived
+    }
+
     // What its request answers whoever asked; none where the request answers nothing.
     pub fn answer(&self) -> Option<&DecidedAnswer> {
         self.answer.as_ref()
@@ -164,11 +175,55 @@ impl Decided {
         &self.telemetry
     }
 
+    // Whether nobody's replica became an account's where it stands. It is the active one still, so no event says so.
+    pub fn binds_active_replica(&self) -> bool {
+        matches!(&self.answer, Some(DecidedAnswer::SignedIn(signed_in)) if signed_in.is_complete())
+    }
+
     // Whether another replica is the active one from here on, which shows other records under every name.
     pub fn replaces_active_replica(&self) -> bool {
         self.events.iter().any(|event| match event {
             Event::ActiveReplicaChanged { .. } => true,
         })
+    }
+}
+
+// What a decision moved in the active replica, by names alone and without what it wrote: for a host that keeps it longer than the turn, to tell whether an answer from before is old.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Moved {
+    change: StoreChange,
+    arrived: Vec<ScopeRef>,
+    is_bound: bool,
+    is_replaced: bool,
+}
+
+impl Moved {
+    pub fn new(decided: &Decided) -> Self {
+        Self {
+            change: decided.change.clone(),
+            arrived: decided.arrived.clone(),
+            is_bound: decided.binds_active_replica(),
+            is_replaced: decided.replaces_active_replica(),
+        }
+    }
+
+    pub fn change(&self) -> &StoreChange {
+        &self.change
+    }
+
+    // The scopes of which it moved whether all of them is here.
+    pub fn arrived(&self) -> &[ScopeRef] {
+        &self.arrived
+    }
+
+    // Whether nobody's replica became an account's where it stands.
+    pub fn is_bound(&self) -> bool {
+        self.is_bound
+    }
+
+    // Whether another replica took its place.
+    pub fn is_replaced(&self) -> bool {
+        self.is_replaced
     }
 }
 

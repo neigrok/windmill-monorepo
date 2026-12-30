@@ -198,10 +198,10 @@ mod tests {
         let before = phone.journal.room().unwrap();
 
         let edit = PageEdit::new(page("2026-10-04", "Big task"), page("2026-10-04", ""));
-        let saved = phone.act(PageAct::Save(edit));
+        phone.act(PageAct::Save(edit));
         let after = phone.journal.room().unwrap();
 
-        assert!(saved.outdates(before.watch()));
-        assert!(!saved.outdates(after.watch()));
+        assert!(phone.journal.store().outdates(before.watch()));
+        assert!(!phone.journal.store().outdates(after.watch()));
     }
 }

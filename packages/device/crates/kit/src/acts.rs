@@ -2,7 +2,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::{CommitAnswer, DecidedAnswer, LocalRefusal};
 
 use crate::errors::StoreError;
-use crate::watch::{Watch, Written};
+use crate::watch::Written;
 
 // What a store showed, with whose it is: an act on it goes to nobody else's store.
 #[derive(Clone, Debug, PartialEq)]
@@ -94,11 +94,6 @@ impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
     // Whether anything was handed to the store. An act that found all as it leaves it writes nothing.
     pub fn has_written(&self) -> bool {
         self.0.decided().is_some()
-    }
-
-    // Whether an answer shown before is to be asked again.
-    pub fn outdates(&self, watch: &Watch) -> bool {
-        self.0.outdates(watch)
     }
 }
 

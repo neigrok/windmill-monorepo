@@ -123,7 +123,6 @@ impl Reconcile {
         let puller = puller.joining();
         let doubts = instance.doubts().clone().kept(reconciled.set());
         let instance = instance.with_puller(puller).with_doubts(doubts);
-        let decided = Decided::new().with_change(work.change()).with_next(next);
-        Ok(decided.with_instance(instance))
+        Ok(work.decided().with_next(next).with_instance(instance))
     }
 }

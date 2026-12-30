@@ -43,6 +43,10 @@ impl SignedIn {
     pub fn session(&self) -> &Session {
         &self.session
     }
+
+    pub fn with_session(self, session: Session) -> Self {
+        Self { session, ..self }
+    }
 }
 
 impl Caller {

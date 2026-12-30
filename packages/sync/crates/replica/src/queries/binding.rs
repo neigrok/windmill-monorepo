@@ -32,7 +32,7 @@ impl TypedQuery for BindingQuery {
     }
 
     fn basis(&self) -> Basis {
-        Basis::default().with(BasisPart::Store)
+        Basis::default().with(BasisPart::Binding)
     }
 
     // The active replica's binding; none in a store of no active replica, under which no write is planned.

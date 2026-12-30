@@ -71,6 +71,7 @@ class PicturesTest {
             firstOpen("bengali", Phone(360, 724, language = "bn", night = true)),
             firstOpen("text-200", Phone(412, 839, textScale = 2f)),
             firstOpen("too-low-for-the-note", Phone(712, 320)),
+            firstOpen("come-later", Phone(360, 724, language = "de"), comesLater = true),
 
             menu("night", Phone(412, 839, night = true)),
             menu("day", Phone(412, 839)),
@@ -129,8 +130,8 @@ class PicturesTest {
     private fun atRest(name: String, phone: Phone, page: DayPage = tonight, earlier: List<DayPage> = nights) =
         Picture("at-rest", name, phone) { AtRest(page, earlier) }
 
-    private fun firstOpen(name: String, phone: Phone) =
-        Picture("first-open", name, phone) { AtRest(tonight.copy(words = ""), emptyList(), isFirstOpen = true) }
+    private fun firstOpen(name: String, phone: Phone, comesLater: Boolean = false) =
+        Picture("first-open", name, phone) { FirstOpen(comesLater) }
 
     private fun menu(name: String, phone: Phone) =
         Picture("menu", name, phone, sameEverywhere = false, lead = { openMenu() }) { AtRest(tonight, nights) }
@@ -190,10 +191,23 @@ class PicturesTest {
     private fun hasRole(role: Role) = SemanticsMatcher.expectValue(SemanticsProperties.Role, role)
 
     @Composable
+    private fun FirstOpen(comesLater: Boolean) {
+        val scope = rememberCoroutineScope()
+        val first = Tonight(tonight.copy(words = ""), offersHint = true, isFirstOpen = true)
+        val writing = remember {
+            when {
+                comesLater -> Writing(first.copy(offersHint = false, isFirstOpen = false), NoPages(), scope).apply { invited(first) }
+                else -> Writing(first, NoPages(), scope)
+            }
+        }
+
+        Page(writing, emptyList())
+    }
+
+    @Composable
     private fun AtRest(
         page: DayPage,
         earlier: List<DayPage>,
-        isFirstOpen: Boolean = false,
         saved: Saved = Saved.NotWritten,
         typed: String = page.words,
         refusedDays: Set<LocalDate> = emptySet(),
@@ -201,11 +215,23 @@ class PicturesTest {
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
-            Writing(Tonight(page, offersHint = true, isFirstOpen), NoPages(saved), scope).apply {
+            Writing(Tonight(page, offersHint = true, isFirstOpen = false), NoPages(saved), scope).apply {
                 typed(typed, composing = false)
                 save()
             }
         }
+
+        Page(writing, earlier, refusedDays, onKeep)
+    }
+
+    @Composable
+    private fun Page(
+        writing: Writing,
+        earlier: List<DayPage>,
+        refusedDays: Set<LocalDate> = emptySet(),
+        onKeep: (() -> Unit)? = null,
+    ) {
+        val scope = rememberCoroutineScope()
         val deletion = remember { Deletion(NoPages(), scope) }
 
         WindmillTheme(Palette.Journal) {

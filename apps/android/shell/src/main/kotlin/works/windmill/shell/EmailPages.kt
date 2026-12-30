@@ -1,5 +1,6 @@
 package works.windmill.shell
 
+import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,6 +24,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -57,7 +59,7 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 
 // Why the last try did not sign anybody in, as its person is told.
-enum class SignInRefusal(@StringRes internal val words: Int) {
+enum class SignInRefusal(@StringRes internal val words: Int, internal val isFailure: Boolean = true) {
     UnfinishedAddress(R.string.address_unfinished),
     WrongCode(R.string.code_refused),
     TooManyCodes(R.string.codes_in_a_row),
@@ -68,9 +70,19 @@ enum class SignInRefusal(@StringRes internal val words: Int) {
 
     // The phone could not write down who signed in.
     NotKept(R.string.account_unread),
+    AppleFailed(R.string.apple_not_finished),
+    AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
 }
 
 const val CODE_DIGITS = 6
+
+// What the code is for.
+enum class CodeUse(@StringRes internal val title: Int, @StringRes internal val words: Int, @StringRes internal val note: Int?) {
+    SignIn(R.string.sign_in_with_email, R.string.we_send_a_code, R.string.new_here),
+
+    // It proves the account that Apple shall open from now on, so it makes none.
+    AppleAccount(R.string.your_windmill_email, R.string.we_send_a_code_to_confirm, note = null),
+}
 
 // Where the code goes. The address is typed once more only where this page is opened anew, and whoever signs in again
 // finds theirs.
@@ -81,15 +93,16 @@ fun AddressPage(
     onSend: (String) -> Unit,
     onBack: () -> Unit,
     known: String = "",
+    use: CodeUse = CodeUse.SignIn,
 ) {
     val address = rememberTextFieldState(known)
     val typed = address.text.toString().trim()
     val mayBeOne = '@' in typed
     val send = { if (mayBeOne && !isSending) onSend(typed) }
 
-    OverKeyboard(R.string.sign_in_with_email, onBack) {
+    OverKeyboard(use.title, onBack) {
         Text(
-            stringResource(R.string.we_send_a_code),
+            stringResource(use.words),
             Modifier.padding(top = Space.hair, bottom = Space.side),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.bodyLarge,
@@ -108,7 +121,7 @@ fun AddressPage(
             ),
             onKeyboardAction = { send() },
         )
-        if (!unfinished) UnderField(refusal, otherwise = R.string.new_here)
+        if (!unfinished) UnderField(refusal, otherwise = use.note)
 
         Button(
             stringResource(R.string.send_code),
@@ -177,6 +190,30 @@ fun CodePage(
     }
 }
 
+// The code was right, and Apple opens the account from now on. The sign-in goes on by itself, so there is nothing to do here.
+@Composable
+fun AppleAddedPage(address: String, code: String) = OverKeyboard(
+    R.string.apple_added,
+    onBack = null,
+    bar = R.string.apple,
+    symbol = Design.drawable.check_circle,
+) {
+    Text(
+        stringResource(R.string.apple_now_opens, address),
+        Modifier.padding(top = Space.hair, bottom = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        style = MaterialTheme.typography.bodyLarge,
+    )
+    Surface(
+        Modifier.fillMaxWidth(),
+        shape = MaterialTheme.shapes.medium,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Text(code, Modifier.padding(Space.side), style = MaterialTheme.typography.bodyLarge)
+    }
+}
+
 // It rests while it counts, in a colour its time can be read in.
 @Composable
 private fun ResendCode(resendsIn: Int, isFree: Boolean, onResend: () -> Unit) {
@@ -206,8 +243,14 @@ private object DigitsAlone : InputTransformation {
 
 // A form of one field stands on the keyboard, in the thumb's reach.
 @Composable
-private fun OverKeyboard(@StringRes title: Int, onBack: () -> Unit, form: @Composable ColumnScope.() -> Unit) {
-    Scaffold(topBar = { TopBar(stringResource(R.string.sign_in), lead = { BackButton(onBack) }) }) { bars ->
+private fun OverKeyboard(
+    @StringRes title: Int,
+    onBack: (() -> Unit)?,
+    @StringRes bar: Int = R.string.sign_in,
+    @DrawableRes symbol: Int = Design.drawable.mail,
+    form: @Composable ColumnScope.() -> Unit,
+) {
+    Scaffold(topBar = { TopBar(stringResource(bar), lead = onBack?.let { back -> { BackButton(back) } }) }) { bars ->
         Box(
             Modifier.fillMaxSize().padding(bars).consumeWindowInsets(bars).imePadding(),
             Alignment.BottomCenter,
@@ -220,7 +263,7 @@ private fun OverKeyboard(@StringRes title: Int, onBack: () -> Unit, form: @Compo
                     .padding(Space.side),
             ) {
                 Icon(
-                    painterResource(Design.drawable.mail),
+                    painterResource(symbol),
                     contentDescription = null,
                     Modifier.padding(bottom = Space.line).size(32.dp),
                     tint = MaterialTheme.colorScheme.primary,
@@ -239,9 +282,11 @@ private fun OverKeyboard(@StringRes title: Int, onBack: () -> Unit, form: @Compo
 
 // What the page says of its field, or why the last try failed for a reason that is not in the field.
 @Composable
-private fun UnderField(refusal: SignInRefusal?, @StringRes otherwise: Int) {
+private fun UnderField(refusal: SignInRefusal?, @StringRes otherwise: Int?) {
+    val words = refusal?.words ?: otherwise ?: return
+
     Text(
-        stringResource(refusal?.words ?: otherwise),
+        stringResource(words),
         Modifier
             .padding(start = Space.side, top = Space.hair, end = Space.side)
             .semantics { if (refusal != null) liveRegion = LiveRegionMode.Polite },
