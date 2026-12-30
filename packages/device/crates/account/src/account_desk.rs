@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::mem;
 
+use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use device_kit::syncing::orders::{AskId, Question as Asking, Request};
 use sync_core::id::{AccountId, ProductName};
@@ -285,13 +286,22 @@ impl AccountDesk {
 
     // Asked as the app starts, and where a sign-in waited. Whatever was answered before is asked again, but no service says a second time that it closed an account: where the disk did not take that, it is kept now.
     pub fn resume(&mut self) {
-        let is_closed = match &self.wish {
-            Wish::Close(closing) => matches!(closing.step(), ClosingStep::ClosedUntil(_)),
-            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => false,
-        };
-
-        if !is_closed {
+        if self.heard_closed().is_none() {
             self.wish = Wish::Resume;
+        }
+    }
+
+    // Until when an account can be brought back that its service closed, while the disk does not hold that yet.
+    pub fn heard_closed(&self) -> Option<EpochMillis> {
+        match &self.wish {
+            Wish::Close(closing) => match closing.step() {
+                ClosingStep::ClosedUntil(until) => Some(until),
+                ClosingStep::Looks
+                | ClosingStep::Closes
+                | ClosingStep::Open(_)
+                | ClosingStep::Unknown(_) => None,
+            },
+            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => None,
         }
     }
 
@@ -357,10 +367,12 @@ impl AccountDesk {
         }
     }
 
-    // The person of the account deletes it. Nothing of it is touched before its service said that it is closed.
+    // The person of the account deletes it. Nothing of it is touched before its service said that it is closed, and one that it did close is not asked for again.
     pub fn begin_closing(&mut self, account: AccountId) {
         self.arrival = None;
-        self.wish = Wish::Close(Closing::new(account));
+        if self.heard_closed().is_none() {
+            self.wish = Wish::Close(Closing::new(account));
+        }
     }
 
     // What came of the call that a deletion waits for, and what there is to report of it. Where nothing waits it is let go of.

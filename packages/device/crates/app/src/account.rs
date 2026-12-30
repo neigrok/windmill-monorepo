@@ -129,6 +129,13 @@ impl Device {
 
     // Until when a sign-in brings back the account that was deleted here last, or none where there is nothing to tell.
     pub fn closed_until(&self) -> (Option<EpochMillis>, Turn) {
+        let desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
+        let heard = desk.heard_closed();
+        drop(desk);
+        if heard.is_some() {
+            return (heard, Turn::default());
+        }
+
         let call = CallName::new("account.closed_until");
         let (until, turn) = self.phone.ask(call, PhoneFile::closed_until);
 

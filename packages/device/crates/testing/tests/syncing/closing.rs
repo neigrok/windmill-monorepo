@@ -254,8 +254,10 @@ fn a_closed_account_that_the_disk_did_not_take_is_kept_at_the_next_try() {
     assert_eq!(phone.take_reports().len(), 1);
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
     assert_eq!(phone.resumes(), Progress::Failed);
-    assert_eq!(phone.take_reports().len(), 1);
+    assert_eq!(phone.deletes("John Doe"), Progress::Failed);
+    assert_eq!(phone.take_reports().len(), 2);
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
+    assert!(phone.device.closed_until().0.is_some());
 
     disk.execute_batch("DROP TRIGGER full").unwrap();
     assert_eq!(phone.resumes(), rests());
