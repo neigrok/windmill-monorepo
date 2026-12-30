@@ -175,8 +175,18 @@ impl HeldDay {
         }
     }
 
+    // Whether a save is joined here to what the day holds. Otherwise its words are drawn as they were typed until the account has joined them.
+    pub fn joins_here(&self) -> bool {
+        let is_kept_by_phone = match &self.keeper {
+            Keeper::Account => false,
+            Keeper::Phone { .. } => true,
+        };
+
+        is_kept_by_phone || !self.refused.is_empty()
+    }
+
     // The day as the room shows it.
-    fn shown(&self) -> Page {
+    pub fn shown(&self) -> Page {
         self.refused.iter().fold(self.page.clone(), |page, save| save.joined_to(&page))
     }
 
@@ -211,6 +221,7 @@ impl HeldDay {
 
 #[cfg(test)]
 mod tests {
+    use product_journal::document::Source;
     use product_journal::errors::Breach;
     use product_journal::page::WrittenPage;
     use serde_json::json;
@@ -223,6 +234,8 @@ mod tests {
     use sync_replica::store::key::Handle;
 
     use super::*;
+    use crate::talk::mark::{PageDigest, TakeMark};
+    use crate::talk::spoken_save::SpokenSave;
 
     fn text(json: &Json, name: &str) -> Option<String> {
         json.get(name).and_then(Json::as_str).map(str::to_owned)
@@ -279,15 +292,38 @@ mod tests {
         HeldDay::new(page, first_run, Keeper::Phone { waiting_saves })
     }
 
+    // A page with a take's words on it, over the one they were spoken on, or a take's mark alone.
+    fn spoken(day: Day, asked: &Json) -> Result<SpokenSave, Violation> {
+        let mark = TakeMark::from_row(asked.get("mark").unwrap());
+        let Some(body) = text(asked, "body") else {
+            return Ok(SpokenSave::mark_alone(day, mark));
+        };
+
+        let over = document(day, asked.get("typedOver").unwrap())?;
+        let source = Source::all()
+            .into_iter()
+            .find(|source| text(asked, "source").as_deref() == Some(source.name()));
+        let typed = over.with_body(body)?.with_source(source.unwrap());
+        let save = SpokenSave::new(typed, over, mark);
+
+        Ok(match text(asked, "whilePage") {
+            Some(digest) => save.only_over(PageDigest::from_text(&digest).unwrap()),
+            None => save,
+        })
+    }
+
     #[test]
-    fn a_page_is_saved_and_deleted_as_the_shared_cases_say() {
+    fn a_page_is_saved_spoken_on_and_deleted_as_the_shared_cases_say() {
         let registry = registry();
-        let cases = include_str!("../../../../api-contract/journal/domain/page-actions.json");
-        let cases = Json::parse(cases.as_bytes()).unwrap();
         let journal = JournalScope::new().unwrap();
+        let typed = include_str!("../../../../api-contract/journal/domain/page-actions.json");
+        let typed = Json::parse(typed.as_bytes()).unwrap();
+        let spoken_on = include_str!("../../../../api-contract/journal/talk/saves.json");
+        let spoken_on = Json::parse(spoken_on.as_bytes()).unwrap();
+        let cases = typed.as_array().unwrap().iter().chain(spoken_on.as_array().unwrap());
 
         let mut answered = 0;
-        for case in cases.as_array().unwrap() {
+        for case in cases {
             let name = text(case, "name").unwrap();
             let input = case.get("input").unwrap();
             let asked = input.get("input").unwrap();
@@ -304,6 +340,10 @@ mod tests {
                 "DeletePage" => {
                     let day = Day::new(&text(asked, "day").unwrap()).unwrap();
                     held(&registry, input, day).deletion()
+                }
+                "SaveSpoken" => {
+                    let day = Day::new(&text(asked, "day").unwrap()).unwrap();
+                    spoken(day, asked).and_then(|save| save.draft(&held(&registry, input, day)))
                 }
                 // Every edit retires what it should by itself, and no screen here retires one alone.
                 "RetireJournalInvitation" => continue,
@@ -329,12 +369,20 @@ mod tests {
             let expected = expected.get("write").and_then(|write| write.get("gesture"));
             let expected = expected.map(|gesture| {
                 let none = Json::Array(Box::new([]));
+                let rows = gesture.get("local").and_then(Json::as_array).unwrap_or_default();
+                let rows = rows.iter().fold(ObjectBuilder::new(), |rows, row| {
+                    rows.json(
+                        &text(row, "key").unwrap(),
+                        row.get("value").unwrap().clone(),
+                    )
+                });
                 let opts = ObjectBuilder::new()
                     .json("atomic", gesture.get("atomic").unwrap().clone())
                     .json(
                         "supersede",
                         gesture.get("supersede").unwrap_or(&none).clone(),
-                    );
+                    )
+                    .json("local", rows.object());
                 let scope = Json::String("self/journal".into());
                 Gesture::decode(
                     &registry,
@@ -346,7 +394,7 @@ mod tests {
             assert_eq!(gesture, expected, "{name}");
         }
 
-        assert_eq!(answered, 40);
+        assert_eq!(answered, 40 + 21);
     }
 
     fn page(body: &str) -> Page {

@@ -40,6 +40,7 @@ on:
       - 'packages/api-contract/gym-note-text.json'
       - 'packages/api-contract/gym/movements.json'
       - 'packages/api-contract/journal/domain/**'
+      - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
       - 'packages/api-contract/domain-kit/time/day.json'
       - 'packages/api-contract/subscriptions/subscription.json'
@@ -49,6 +50,7 @@ on:
       - '!packages/products/**/*.md'
       - '!packages/api-contract/roadmap/domain/**/*.md'
       - '!packages/api-contract/journal/domain/**/*.md'
+      - '!packages/api-contract/journal/talk/**/*.md'
       - '!packages/api-contract/roadmap/layout/**/*.md'
   pull_request:
     paths: *paths
