@@ -51,6 +51,7 @@ import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Mark
+import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.proposedGraph
@@ -148,8 +149,13 @@ class CoachPicturesTest {
         ),
     )
     private val drawn = runBlocking {
-        val coach = FakeStep("coach", "Sail with a coach", hue = Hue.Gold, after = setOf("read"))
-        val steps = sail.steps.map { if (it.id == "solo") it.copy(after = it.after + "coach") else it } + coach
+        val steps = listOf(
+            sail.steps[0].copy(seat = -100f to -150f),
+            sail.steps[1].copy(seat = 70f to -40f, nameAt = NameSide.Above),
+            sail.steps[2].copy(seat = -80f to 50f, nameAt = NameSide.Above),
+            sail.steps[3].copy(seat = -40f to 190f, after = setOf("read", "tie", "coach")),
+            FakeStep("coach", "Sail with a coach", hue = Hue.Gold, after = setOf("read"), seat = 90f to 120f),
+        )
         val marks = mapOf("coach" to Mark.Comes, "solo" to Mark.Changes, "read" to Mark.Changes, "tie" to Mark.Goes)
         val links = mapOf(
             ("read" to "coach") to Mark.Comes,

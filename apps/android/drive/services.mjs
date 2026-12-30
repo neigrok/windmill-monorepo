@@ -1,0 +1,81 @@
+// Windmill's service and the AI service at the other end of the cable, as far as Coach asks either of them.
+
+import { createServer } from 'node:http';
+
+export const SERVICES_PORT = 8972;
+
+const event = (id, name, data) => `id: ${id}\nevent: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
+const words = (id, delta) => event(id, 'text', { delta });
+const ended = (id, stop, parts) =>
+  event(id, 'ended', { stop, message: { role: 'assistant', parts, carry: 'wm-carry.v1.one' }, charged: '0.01', allowance: null });
+
+// What comes after a question: an answer that is there at once, one that only begins until `end` says the rest, or one more
+// ability that Coach asks the phone for.
+export const says = (text) => ({ whole: words(2, text) + ended(3, 'completed', [{ text }]) });
+export const begins = (text) => ({ beginning: text });
+export const calls = (id, name, input) => ({ whole: ended(2, 'tool_calls', [{ toolCall: { id, name, input } }]) });
+
+export class Services {
+  sent = [];
+  results = [];
+  reports = [];
+  #answers;
+  #open = null;
+  #server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => this.#answer(request, Buffer.concat(chunks).toString(), response));
+  });
+
+  // `answers` is asked with all that was said so far, and has one of the three above.
+  constructor(answers) {
+    this.#answers = answers;
+  }
+
+  listen() {
+    return new Promise((resolve, reject) => {
+      this.#server.once('error', reject).listen(SERVICES_PORT, '127.0.0.1', resolve);
+    });
+  }
+
+  close() {
+    this.#server.closeAllConnections();
+    this.#server.close();
+  }
+
+  end(text, whole) {
+    const response = this.#open;
+    this.#open = null;
+    response.end(words(3, text) + ended(4, 'completed', [{ text: whole }]));
+  }
+
+  #answer(request, body, response) {
+    const json = (status, told) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(told));
+    const path = request.url.split('?')[0];
+    if (path === '/v1/ai/installations') return json(201, { allowance: null, bound: false, credential: 'i'.repeat(43) });
+    if (path === '/v1/ai/passes') return json(200, { expiresIn: 600_000, pass: 'pass' });
+
+    if (path === '/v1/feedback') {
+      this.reports.push(JSON.parse(body));
+      return json(202, { ok: true });
+    }
+
+    const [, call, kind] = /^\/v1\/calls\/([^/]+)\/(\w+)$/.exec(path) ?? [];
+    if (!call) return json(404, { error: 'not-found' });
+
+    response.writeHead(200, { 'content-type': 'text/event-stream' });
+    const began = event(1, 'started', { callId: call, served: 'small', maxTokens: 100 });
+    if (kind !== 'text') {
+      this.results.push(call);
+      response.end(began + words(2, 'Big ') + words(3, 'answer') + ended(4, 'completed', [{ text: 'Big answer' }]));
+      return;
+    }
+
+    this.sent.push(call);
+    const { whole, beginning } = this.#answers(body.replaceAll(/\\+"/g, '"'));
+    if (whole) return response.end(began + whole);
+
+    response.write(began + words(2, beginning));
+    this.#open = response;
+  }
+}

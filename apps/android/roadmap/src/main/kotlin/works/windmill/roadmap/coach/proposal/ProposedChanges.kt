@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.roadmap.CopyWords
@@ -117,9 +118,9 @@ private fun FactLine(fact: Fact) {
             label(Modifier)
             value(Modifier, TextAlign.Start)
         }
-        else -> Row(line, Arrangement.spacedBy(Space.side)) {
+        else -> Row(line, Arrangement.SpaceBetween) {
             label(Modifier.weight(1f, fill = false))
-            value(Modifier.weight(2f), TextAlign.End)
+            value(Modifier.weight(2f, fill = false).padding(start = Space.side), TextAlign.End)
         }
     }
 }
@@ -155,6 +156,6 @@ private fun PassageLine(passage: Passage) {
                 )
             }
         }
-        if (passage.isEarlier) CopyWords(passage.text)
+        if (passage.isEarlier) CopyWords(passage.text, IconButtonStyle.Plain)
     }
 }

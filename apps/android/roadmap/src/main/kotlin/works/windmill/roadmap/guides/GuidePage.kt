@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
@@ -141,7 +142,7 @@ private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar:
         foot = {
             Foot {
                 val gone = guide.goneSays
-                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords(typed.text) })
+                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords(typed.text, IconButtonStyle.Main) })
 
                 gone?.let { Gone(it) }
                 EndOfWriting(leave, save, isReady = typed.isChange && length <= longest && !isSaving, instead = copy) {

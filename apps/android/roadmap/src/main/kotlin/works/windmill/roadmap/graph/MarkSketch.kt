@@ -17,12 +17,17 @@ import works.windmill.roadmap.kept.Mark
 import works.windmill.roadmap.kept.Marks
 import works.windmill.roadmap.kept.Seats
 
-// Figma draws a step 32 dp wide. These are parts of that: a new step's ring, its dashes and what is between them, and the
-// badge at a step's shoulder, how far out it stands and how wide it is.
+// Figma draws a step 32 dp wide, and these are parts of that: a new step's ring, its dashes and what is between them, and
+// its symbol.
 private const val RING = 3f / 32
 private const val RING_DASH = 1f / 8
 private const val RING_GAP = 1f / 12
 private const val PLUS = 0.5f
+
+// As wide as the ring around a step that is up next.
+private const val VEIL = 48f / 32
+
+// The badge at a step's shoulder: how far out it stands, and how wide it is.
 private const val SHOULDER = 0.36f
 private const val BADGE = 0.48f
 
@@ -111,7 +116,7 @@ internal class MarkSketch(
                 Mark.Changes -> drawAtShoulder(canvas, across, down, wide, colours.accent, symbols.edit)
                 Mark.Goes -> {
                     fill.color = colours.veil.toArgb()
-                    canvas.drawCircle(across, down, wide / 2 + density, fill)
+                    canvas.drawCircle(across, down, VEIL * wide / 2, fill)
                     drawAtShoulder(canvas, across, down, wide, colours.quietInk, symbols.remove)
                 }
             }

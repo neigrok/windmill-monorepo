@@ -37,7 +37,7 @@ internal fun RoomPage(
 
 // Copies the words that stand beside it.
 @Composable
-internal fun CopyWords(words: String) {
+internal fun CopyWords(words: String, style: IconButtonStyle) {
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
 
@@ -45,6 +45,6 @@ internal fun CopyWords(words: String) {
         Design.drawable.content_copy,
         stringResource(R.string.copy_words),
         onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words))) } },
-        style = IconButtonStyle.Main,
+        style = style,
     )
 }
