@@ -86,6 +86,17 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |
 | `ai_consent_changed` | feature; to: on, off; where: ask, settings | a feature was turned on or off, and the phone has kept it |
 | `ai_consent_dropped` | feature | an answer that waited for one account was let go as another signed in |
+| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Coach is over |
+| `coach_ability` | name: an ability of the catalog, or `unoffered`; outcome: ok, or the code it was refused with | with the turn it was called in |
+| `journal_echo_ink` | action: open, close, back | the sheet of a page's echoes is opened or closed by the person, or they come back out of an earlier page |
+| `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the app comes to the front |
+| `journal_echo_reader_opened` | none | the sheet stands over the whole window, with every echo of its page by year |
+| `journal_echo_opened` | none | an echo is followed to the page it comes from |
+| `journal_echo_useful`, `journal_echo_dismissed` | none | *Useful* or *Not useful* is said of a page's echoes, once for all of them |
+
+**An echo's events hold no day, no words and no count,** so none of them says what is in a journal. They have the names of the
+iPhone's. Where the journal service does not do what a call asks, `api_request_failed` tells it under the route
+`/journal/v1` and the operation `journal_echoes`, without the days in the call's path.
 
 **Signed out and signed in are never joined.** `privacy.html` says so for Android, so this differs from the iPhone, which has
 one id for both. Events made signed out go under one random id and without a credential. Those of a person go under another,
@@ -104,6 +115,8 @@ reported nowhere. A share far above that of Apple's door means a fault of ours a
 console does not know, before it means people who changed their minds.
 
 The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
-They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
-goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
-until it takes a batch again, and `events.rejected` where it took a batch without some of its events.
+While a batch is under way no other goes, and one that was not taken goes again half a minute after its answer, or after it
+was given up, at the earliest. They stand in `phone.db` under a beginning of their own. Where that file does not open there
+are no events, and nothing else goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered`
+where our service failed, once until it takes a batch again, and `events.rejected` where it took a batch without some of its
+events.

@@ -462,7 +462,7 @@ mod tests {
         let shown = phone.gym.picture(EpochMillis::new(phone.now)).unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
         assert_eq!(again.outcome(), Outcome::Done(()));
-        assert!(!again.outdates(shown.watch()));
+        assert!(!phone.gym.store().outdates(shown.watch()));
 
         let order = vec![other.id().clone(), big.id().clone()];
         assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done(()));
@@ -1424,6 +1424,8 @@ mod tests {
         let card = board.find(&proposal).unwrap();
         assert_eq!(card.standing(), ProposalStanding::Decided(Verdict::Apply));
         assert_eq!(card.settled_at(), Some(EpochMillis::new(6000)));
+        // No account is asked, so none is waited for.
+        assert_eq!(card.sent(), None);
         assert_eq!(card.change_count(), Some(2));
         assert_eq!(board.waiting_on(routine.id()), None);
 

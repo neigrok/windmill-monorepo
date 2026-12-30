@@ -357,8 +357,7 @@ fun KeptYou(
                 },
             )
         },
-        // Signed out nothing here works with an AI service yet.
-        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } }.takeIf { account.person != null },
+        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
     )
 }
 

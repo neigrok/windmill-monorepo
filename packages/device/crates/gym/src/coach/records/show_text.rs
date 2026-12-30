@@ -5,7 +5,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::coach_message::CoachMessage;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;
@@ -61,6 +61,8 @@ impl ShowText {
 
 impl CoachAct for ShowText {
     type Made = Result<(), RecordRefusal>;
+
+    const CHANGES: Changes = Changes::AnswerText;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let replica = desk.head().replica().as_str().to_owned();

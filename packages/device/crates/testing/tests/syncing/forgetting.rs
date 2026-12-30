@@ -49,9 +49,13 @@ fn phone_with_unsent_page(folder: &Folder, service: &Rc<dyn Service>) -> Phone {
     phone.signs_in("John Doe");
     phone.run(10_000);
 
-    phone.line().lay_down(&[Fate::Lost, Fate::Answered]);
+    phone.line().lay_down(&[Fate::Lost]);
     phone.writes_page("2026-01-01");
-    phone.run(100);
+    // A wait is drawn at random and may be none at all, so another try may be out by now.
+    while phone.is_asking() {
+        phone.run(100);
+    }
+    phone.line().lay_down(&[Fate::Answered]);
     phone
 }
 

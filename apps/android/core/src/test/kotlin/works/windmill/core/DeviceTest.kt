@@ -198,7 +198,7 @@ class DeviceTest {
             assertEquals(PlanCounts(steps = 3u, branches = 0u, done = 0u, notes = 0u), plan.counts())
             val list = device.roadmaps().list()
             val made = device.mintRoadmapId(list).made() as RoadmapMade.Roadmap
-            assertEquals(made, device.createRoadmap(list, made.id, plan, name = "").made())
+            assertEquals(made, device.createRoadmap(list, made.id, plan, name = "", folder = null).made())
 
             val opened = device.board(made.id)
             val start = opened.steps(BoardColumnName.UP_NEXT).single()

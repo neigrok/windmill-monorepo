@@ -41,6 +41,7 @@ class ProposalPicturesTest {
     private val largeText = Phone(412, 915, textScale = 2f)
     private val wide = Phone(840, 900)
     private val tall = Phone(412, 2200, night = true)
+    private val narrow = Phone(320, 960, textScale = 2f)
 
     private val moved = Change(ChangeKind.Moved, "chin-up", listOf(ChangedValue.Place(Sides.Changed(2, 1))))
     private val removed = Change(
@@ -90,6 +91,7 @@ class ProposalPicturesTest {
         ),
         unchanged = 2,
     )
+    private val changedAlone = everyKind.changes.filter { it.kind == ChangeKind.Retargeted }
     private val ofWorkout = heavy.copy(
         id = ProposalId.OfWorkout("now"),
         target = ProposalTarget.OfWorkout("workout"),
@@ -125,7 +127,7 @@ class ProposalPicturesTest {
         review("day", day),
         review("german", german),
         review("bengali", bengali),
-        review("text-200", largeText),
+        review("text-200", narrow, everyKind.copy(changes = changedAlone, countOfChanges = changedAlone.size)),
         review("wide", wide),
         review("every-kind", tall, everyKind),
         review("out-of-date", day, heavy.copy(author = Author.Agent(null), standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),

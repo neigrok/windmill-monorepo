@@ -2,6 +2,7 @@ package works.windmill.gym.coach.field
 
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
@@ -116,15 +117,120 @@ class TypedQuestionTest {
 
         field.writes = false
         type(question, "Big goal")
-        question.send { sent += 1 }
+        question.send { (++sent) > 0 }
         runCurrent()
         assertEquals(QuestionFault.NotKept to 0, question.fault to sent)
 
         field.writes = true
-        question.send { sent += 1 }
+        question.send { (++sent) > 0 }
         runCurrent()
         assertEquals(null to 1, question.fault to sent)
         assertEquals(listOf("Big goal + Kept big"), field.writings)
+    }
+
+    @Test
+    fun `a question leaves its field once it was taken and one that was not stays, and an empty field sends nothing`() = runTest {
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        val taken = CompletableDeferred<Boolean>()
+        var sent = 0
+
+        question.send { (++sent) > 0 }
+        runCurrent()
+        type(question, "Big goal")
+        question.send { (++sent) == 0 }
+        runCurrent()
+        assertEquals("Big goal" to 1, question.words.text.toString() to sent)
+
+        question.send {
+            sent += 1
+            taken.await()
+        }
+        question.send { (++sent) > 0 }
+        runCurrent()
+        assertEquals(TypedQuestion.Stands.Leaving, question.stands)
+
+        taken.complete(true)
+        runCurrent()
+        assertEquals("" to 2, question.words.text.toString() to sent)
+        assertEquals(TypedQuestion.Stands.Here, question.stands)
+    }
+
+    @Test
+    fun `a question that comes back is read into an empty field, and never over what is typed there`() = runTest {
+        val question = TypedQuestion(backgroundScope) { field }
+        backgroundScope.launch { question.keepAsTyped() }
+        type(question, "Big goal")
+        question.send { true }
+        runCurrent()
+
+        field.text = "Big goal"
+        question.readWhereEmpty()
+        assertEquals("Big goal", question.words.text.toString())
+
+        field.text = "Small goal"
+        question.readWhereEmpty()
+        assertEquals("Big goal", question.words.text.toString())
+    }
+
+    // The gym's file takes nothing under the phone's name once it is an account's.
+    @Test
+    fun `whoever signs in goes on typing in the field that they opened before, and what was not kept yet stays there`() = runTest {
+        var opened: FieldFake? = field
+        val question = TypedQuestion(backgroundScope) { opened }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        type(question, "Big goal")
+
+        question.words.edit { placeCursorBeforeCharAt(3) }
+        val theirs = FieldFake(text = "Big goal")
+        field.writes = false
+        opened = theirs
+        question.followSignIn()
+        assertEquals("Big goal" to TextRange(3), question.words.text to question.words.selection)
+        type(question, "Big goals")
+        assertEquals(listOf("Big goal") to listOf("Big goals"), field.writings to theirs.writings)
+
+        // Their own question stands first, and the phone's waits for the field.
+        opened = FieldFake(text = "Small goal")
+        question.followSignIn()
+        assertEquals("Small goal", question.words.text)
+
+        val later = FieldFake(text = "Small goal")
+        opened?.writes = false
+        type(question, "Small goals")
+        opened = later
+        question.followSignIn()
+        assertEquals("Small goals" to null, question.words.text to question.fault)
+        assertEquals(listOf("Small goals"), later.writings)
+    }
+
+    // As where the phone's disk does not answer at that moment.
+    @Test
+    fun `a field that cannot be read as somebody signs in is asked for again, by whoever looks or by the next letter`() = runTest {
+        var opened: FieldFake? = field
+        val question = TypedQuestion(backgroundScope) { opened }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+
+        field.writes = false
+        type(question, "Big goal")
+        opened = null
+        question.followSignIn()
+        type(question, "Big goals")
+        assertEquals(TypedQuestion.Stands.Here to QuestionFault.NotKept, question.stands to question.fault)
+
+        val theirs = FieldFake()
+        opened = theirs
+        type(question, "Big goals?")
+        assertEquals("Big goals?" to null, question.words.text to question.fault)
+        assertEquals(listOf("Big goals?"), theirs.writings)
+
+        opened = null
+        question.followSignIn()
+        type(question, "")
+        assertEquals(TypedQuestion.Stands.Unread to listOf("Big goals?"), question.stands to theirs.writings)
     }
 
     @Test

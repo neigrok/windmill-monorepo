@@ -10,6 +10,8 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.StateRestorationTester
@@ -18,9 +20,11 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
@@ -51,12 +55,14 @@ import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.does
 import works.windmill.roadmap.goBack
+import works.windmill.roadmap.kept.FakeFolder
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.LegendKind
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
@@ -108,6 +114,12 @@ class RoadmapDetailsTest {
             steps(restoration)
         }
 
+    // What the menu that is open offers, from the top down.
+    private fun AndroidComposeUiTest<ComponentActivity>.choices(): List<String> =
+        onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).fetchSemanticsNodes()
+            .sortedBy { it.boundsInRoot.top }
+            .mapNotNull { row -> row.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
+
     // The file is written off the main thread.
     private fun AndroidComposeUiTest<ComponentActivity>.untilWritten() {
         Thread.sleep(300)
@@ -140,6 +152,48 @@ class RoadmapDetailsTest {
         type("Last name", "Name")
         goBack()
         assertEquals("Last name", title)
+    }
+
+    @Test
+    fun `the folder is chosen under the name once there is one, and goes on with what others do to it`() = inDetails {
+        onNodeWithText("Folder").assertDoesNotExist()
+
+        store.changeFolders { listOf(FakeFolder("work", "Work"), FakeFolder("health", "Health")) }
+        waitForIdle()
+        onNode(hasText("Folder") and hasText("No folder")).assertIsDisplayed()
+        tap("Folder")
+        assertEquals(listOf("Health", "Work", "No folder"), choices())
+        tap("Work")
+        assertEquals("work", store.moment.roadmaps.single().folder)
+        onNode(hasText("Folder") and hasText("Work")).assertIsDisplayed()
+
+        store.changeFolders { folders -> folders.map { if (it.id == "work") it.copy(name = "Office") else it } }
+        waitForIdle()
+        onNode(hasText("Folder") and hasText("Office")).assertIsDisplayed()
+
+        store.refusal = Refusal.FolderGone
+        tap("Folder")
+        onNode(hasAnyAncestor(isPopup()) and hasText("Office") and hasClickAction()).performClick()
+        waitForIdle()
+        onNodeWithText("The folder was deleted elsewhere.").assertDoesNotExist()
+        tap("Folder")
+        tap("Health")
+        onNodeWithText("The folder was deleted elsewhere.").assertIsDisplayed()
+        onNode(hasText("Folder") and hasText("Office")).assertIsDisplayed()
+
+        store.refusal = null
+        tap("Folder")
+        tap("No folder")
+        assertEquals(null, store.moment.roadmaps.single().folder)
+    }
+
+    @Test
+    fun `a roadmap that a step owns has no folder of its own to choose`() = inDetails {
+        store.changeFolders { listOf(FakeFolder("work", "Work")) }
+        say { it.copy(isOwned = true) }
+        waitForIdle()
+
+        onNodeWithText("Folder").assertDoesNotExist()
     }
 
     @Test

@@ -31,6 +31,7 @@ import works.windmill.core.Cause
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
+import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
@@ -78,7 +79,11 @@ open class WindmillApplication(
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
-    val coachTurns = CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), scope)
+    val coachTurns =
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
+    private val storedCoach = StoredCoach(phone)
+    private val doors = AccountDoors(network, events::tell)
+    val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
     // Google's own sheet, over the one activity.
@@ -87,8 +92,7 @@ open class WindmillApplication(
     }
     val account =
         AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
-    val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
-    private val doors = AccountDoors(network, events::tell)
+    val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
@@ -113,7 +117,7 @@ open class WindmillApplication(
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
-    private val watch by lazy { NetworkWatch(this, onBack = life::networkIsBack, onGone = life::networkIsGone) }
+    private val watch by lazy { NetworkWatch(this, ::networkIsBack, life::networkIsGone) }
 
     override fun onCreate() {
         super.onCreate()
@@ -142,7 +146,7 @@ open class WindmillApplication(
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
     // The products whose Coach this phone runs.
-    protected open fun coaches(): List<ProductCoach> = emptyList()
+    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp))
 
     // What Android gives this process time for while nobody looks.
     private suspend fun finishBehind() {
@@ -164,7 +168,28 @@ open class WindmillApplication(
         is Whose.Persons -> null
     }
 
+    private fun coachCalls(): CoachCalls {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
+        val seat = CoachSeat(
+            person,
+            account.isJoining,
+            onSignIn = { signIn.offer(offer) },
+            onKeepRoutines = wayToKeep(),
+            onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+
+        return gymCoach.calls(seat)
+    }
+
+    private fun networkIsBack() {
+        life.networkIsBack()
+        gymCoach.hearNetworkBack()
+    }
+
     private fun accountRests() {
+        if (account.person != null) gym.followSignIn()
+        gymCoach.letGoOfOthers()
         aiAnswers.readAgain()
         aiPasses.settle()
         aiLine.letGoOfOthers()

@@ -304,8 +304,13 @@ impl Engine {
         Ok(Settled::new(decided, Revision::new(before + 1)))
     }
 
+    // Whether it takes no call any more, since one met what stops all that come after it. What stands in its file only the next opening tells.
+    pub fn is_stopped(&self) -> bool {
+        self.lane.is_stopped()
+    }
+
     // The last turn that is in. A reading takes it before its transaction begins, so it saw that turn at least.
-    fn revision(&self) -> Revision {
+    pub fn revision(&self) -> Revision {
         Revision::new(self.turns.load(Ordering::Acquire))
     }
 
@@ -1427,43 +1432,34 @@ mod tests {
         );
     }
 
-    // A card is written while the first reading still runs, so its answer is old before anybody has it. A reading begun after that turn has seen it, and only the next one outdates it.
+    // A card is written while the first reading still runs, so its answer is old before anybody has it. A reading begun after that turn has seen it.
     #[test]
-    fn an_answer_is_outdated_by_each_later_turn_that_moved_what_it_was_made_from() {
+    fn a_reading_says_the_last_turn_it_surely_saw() {
         struct CardsDuringATurn<'e>(&'e Engine);
 
         impl ReadingFunction for CardsDuringATurn<'_> {
             type Answer = Settled;
 
             fn run(self, store: &mut LentStore<'_, '_>) -> Result<Settled, TurnError> {
-                store.read(&view_of("card"))?;
+                let scope = ScopeRef::new("self/probe").unwrap();
+                store.read(&RoomQuery::new(ScopeType::new(
+                    store.registry(),
+                    scope,
+                    "card",
+                )?)?)?;
                 Ok(self.0.decide(create("first_task")).unwrap())
             }
         }
 
-        fn view_of(type_name: &str) -> ViewQuery {
-            let registry = load_probe_registry().unwrap();
-            let scope = ScopeRef::new("self/probe").unwrap();
-            let of_type = ScopeType::new(&registry, scope, type_name).unwrap();
-            ViewQuery::new(ScopePart::OneType(of_type), ViewKind::Drawn)
-        }
-
-        let folder = ScratchFolder::new("outdated").unwrap();
+        let folder = ScratchFolder::new("last_turn").unwrap();
         let engine = engine(seeded_store(&folder.new_store()), Box::new(SystemEntropy));
-        let asked = |type_name: &str| {
-            let observed = engine.read(AskedQuery::View(view_of(type_name))).unwrap();
-            observed.watch().clone()
-        };
 
-        let boards = asked("board");
         let (first, during) = engine.read_through(CardsDuringATurn(&engine)).unwrap().into_parts();
-        let after = asked("card");
-        let second = engine.decide(create("second_task")).unwrap();
+        let after = engine.read_through(CardsDuringATurn(&engine)).unwrap().into_parts().1;
 
-        let outdated =
-            |settled: &Settled| [&boards, &during, &after].map(|watch| settled.outdates(watch));
-        assert_eq!(outdated(&first), [false, true, false]);
-        assert_eq!(outdated(&second), [false, true, true]);
+        let unseen = |watch: &Watch| first.revision().turns_since(watch.as_of());
+        assert_eq!((unseen(&during), unseen(&after)), (1, 0));
+        assert_eq!(engine.revision().turns_since(after.as_of()), 1);
     }
 
     // What is drawn is one value until something it draws moves. A turn of this engine, of another process, one that panicked, the second in a row and the next engine each leave it what the whole scope then reads as.

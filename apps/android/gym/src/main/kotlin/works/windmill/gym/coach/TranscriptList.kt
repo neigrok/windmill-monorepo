@@ -211,7 +211,7 @@ private fun answerActs(answer: Message.Answer, acts: TranscriptActs, onSelect: (
     HeldAct(stringResource(R.string.select_text), Design.drawable.match_case) {
         onSelect()
         acts.onSelect(answer.id)
-    }.takeIf { answer.standing !is Standing.Working && answer.standing != Standing.WorkingElsewhere },
+    }.takeIf { !answer.standing.isUnderWay },
     acts.onReport?.let { report -> HeldAct(stringResource(R.string.report_answer), Design.drawable.flag) { report(answer) } },
 )
 

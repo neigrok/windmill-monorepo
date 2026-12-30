@@ -14,7 +14,9 @@ use sync_replica::hooks::questions::Hook;
 use sync_replica::instance::presence::Presence;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::model::notice::ReadNotice;
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::puller::pull_answer::PullAnswer;
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::replica::Replica;
 use sync_replica::sender::server_answer::ServerAnswer;
@@ -33,7 +35,8 @@ use crate::own_rows::{OwnRows, StoreHooks};
 use crate::syncing::awaits::Awaits;
 use crate::syncing::orders::{AskId, Heard, Stepped};
 use crate::syncing::store_sync::{Now, ReadDue, StoreSync};
-use crate::watch::{Observed, Written};
+use crate::turn_log::LoggedEngine;
+use crate::watch::{Observed, Watch, Written};
 
 // The two folders of the app a phone gives it: the one its backup copies, and the one no backup holds.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -170,7 +173,7 @@ struct Opening {
 
 impl Opening {
     // A guard that the start made is kept once the start is written: a process that dies between the two names its store anew at the next start and loses nothing.
-    fn open(&self) -> Result<Engine, StoreError> {
+    fn open(&self) -> Result<LoggedEngine, StoreError> {
         let guard = self.guard.read().map_err(|error| StoreError::Guard(error.kind()))?;
 
         let (engine, started) = Engine::new(
@@ -186,9 +189,21 @@ impl Opening {
         }
 
         let hooks = StoreHooks::new(self.product.clone(), self.rows.clone());
-        engine
+        let engine = engine
             .with_products(Box::new(hooks))
-            .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))
+            .map_err(|fault| StoreError::Start(CallError::Failed(fault.into())))?;
+        Ok(LoggedEngine::new(engine))
+    }
+}
+
+#[derive(Clone)]
+struct ReadBinding;
+
+impl ReadingFunction for ReadBinding {
+    type Answer = Option<Binding>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Option<Binding>, TurnError> {
+        store.read(&BindingQuery)
     }
 }
 
@@ -284,7 +299,7 @@ impl WritingFunction for &mut (dyn Writes + '_) {
 pub struct ProductStore {
     opening: Opening,
     // Locked for a moment, or while the store is opened again, and never through a call.
-    engine: Mutex<Arc<Engine>>,
+    engine: Mutex<Arc<LoggedEngine>>,
     // Locked through each step and each change of account, so none falls between what a step reads and what it does.
     syncing: Mutex<StoreSync>,
 }
@@ -350,6 +365,18 @@ impl ProductStore {
         Ok(observed.with_answer(repeatable.into_answer()))
     }
 
+    // Whose it is at this moment.
+    pub fn binding(&self) -> Result<Option<Binding>, StoreError> {
+        Ok(self.read(ReadBinding)?.into_parts().0)
+    }
+
+    // Whether what was read may be another by now. Any doubt says that it may, so what it calls current is.
+    pub fn outdates(&self, watch: &Watch) -> bool {
+        let engine = self.engine().clone();
+
+        watch.is_outdated(&engine)
+    }
+
     // No turn tells of a write whose end is not known, so after one everything shown of the store is to be asked again.
     pub fn write<F: WritingFunction + Clone>(
         &self,
@@ -376,7 +403,7 @@ impl ProductStore {
     ) -> Result<Written<()>, StoreError> {
         let written = self.call(|engine| {
             let written = engine.write_through(plan.clone(), &mut *writes)?;
-            Ok(Written::new(engine, written))
+            Ok(Written::new(written))
         })?;
 
         if written.decided().is_some() {
@@ -508,7 +535,7 @@ impl ProductStore {
     // A call that wrote nothing is made again once what kept it from its end is out of the way. One that met a body it cannot read, which the service gives again, has its scopes let go of first, each of them once: one that is no better for it fails the call. A commit whose end is not known stops its engine, and only the file, opened again, tells what stands: the call that made it is told so, and the first call after it opens the file.
     fn call<Answered>(
         &self,
-        mut work: impl FnMut(&Arc<Engine>) -> Result<Answered, CallError<TurnError>>,
+        mut work: impl FnMut(&Arc<LoggedEngine>) -> Result<Answered, CallError<TurnError>>,
     ) -> Result<Answered, StoreError> {
         let mut let_go = BTreeSet::new();
 
@@ -529,7 +556,7 @@ impl ProductStore {
     }
 
     // Of the calls that found one engine stopped the first opens the next. Where it cannot, the stopped one stays, and a later call tries again.
-    fn reopen(&self, stopped: &Arc<Engine>) -> Result<(), StoreError> {
+    fn reopen(&self, stopped: &Arc<LoggedEngine>) -> Result<(), StoreError> {
         let mut engine = self.engine();
 
         if Arc::ptr_eq(&engine, stopped) {
@@ -544,7 +571,7 @@ impl ProductStore {
     }
 
     // A lock left by an opening that panicked holds the engine that was there before it.
-    fn engine(&self) -> MutexGuard<'_, Arc<Engine>> {
+    fn engine(&self) -> MutexGuard<'_, Arc<LoggedEngine>> {
         self.engine.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
@@ -555,9 +582,7 @@ mod tests {
     use std::{env, process};
 
     use sync_replica::gestures::gesture::Gesture;
-    use sync_replica::model::replica_meta::Binding;
     use sync_replica::queries::arguments::{ScopePart, ScopeType};
-    use sync_replica::queries::binding::BindingQuery;
     use sync_replica::queries::view::ViewQuery;
     use sync_replica::views::view::ViewKind;
     use sync_replica_sqlite::errors::FileFault;
@@ -580,6 +605,17 @@ mod tests {
 
             let days = view.records().iter().filter_map(|page| page.name().id().text());
             Ok((days.map(String::from).collect(), store.read(&BindingQuery)?))
+        }
+    }
+
+    #[derive(Clone)]
+    struct Whose;
+
+    impl ReadingFunction for Whose {
+        type Answer = Option<Binding>;
+
+        fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+            store.read(&BindingQuery)
         }
     }
 
@@ -615,6 +651,37 @@ mod tests {
             let moment = ClockReading::new(5000, 1000, "first boot");
             self.write(WritePlan::new(binding.clone(), moment), WritePage(day))
         }
+    }
+
+    // The turns after the first move nothing, but the log does not reach back for ever.
+    #[test]
+    fn an_answer_is_current_until_a_turn_moves_it_or_too_many_have_passed() {
+        let root = env::temp_dir().join(format!("device_kit_log_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let store = ProductStore::new(
+            &DataPlace::new(&root, &root),
+            "journal",
+            include_str!("../../../../api-contract/journal/sync/journal.registry.json"),
+            Presence::new(true),
+            Arc::new(NoOwnRows),
+        )
+        .unwrap();
+        let (binding, whose) = store.read(Whose).unwrap().into_parts();
+        let days = store.read(Days).unwrap().into_parts().1;
+
+        store.write_page(&binding, "2026-01-01").unwrap();
+        assert_eq!(
+            [&days, &whose].map(|watch| store.outdates(watch)),
+            [true, false]
+        );
+
+        for _ in 1..32 {
+            store.release_all().unwrap();
+        }
+        assert!(!store.outdates(&whose));
+        store.release_all().unwrap();
+        assert!(store.outdates(&whose));
+        fs::remove_dir_all(&root).unwrap();
     }
 
     // Beside a new store the old guard would pass that one for a restored one.
@@ -656,16 +723,19 @@ mod tests {
         let guard = fs::read(place.guard("journal")).unwrap();
 
         let ((_, binding), before) = store.read(Days).unwrap().into_parts();
-        let first = store.write_page(&binding, "2026-01-01").unwrap();
+        store.write_page(&binding, "2026-01-01").unwrap();
         let (_, shown) = store.read(Days).unwrap().into_parts();
-        assert!(first.outdates(&before));
-        assert!(!first.outdates(&shown));
+        assert_eq!(
+            [&before, &shown].map(|watch| store.outdates(watch)),
+            [true, false]
+        );
 
         fail_next_sync(&place);
         let met = store.write_page(&binding, "2026-01-02").unwrap_err();
         let unsettled = CallError::Unsettled(FileFault::Unsettled { code: 1034 });
         assert_eq!(met, StoreError::Call(unsettled));
         assert_eq!(met.write_end(), WriteEnd::NotKnown);
+        assert!(store.outdates(&shown));
 
         // The opening syncs the log too. A write that comes to a store that does not open was not begun.
         fail_next_sync(&place);
@@ -679,7 +749,7 @@ mod tests {
         // The new engine counts its turns anew, and this is its first.
         let next = store.write_page(&binding, "2026-01-03").unwrap();
         assert_eq!(next.answer(), &"2026-01-03");
-        assert!(next.outdates(&shown));
+        assert!(store.outdates(&shown));
         assert_eq!(
             store.days().unwrap(),
             ["2026-01-01", "2026-01-02", "2026-01-03"]

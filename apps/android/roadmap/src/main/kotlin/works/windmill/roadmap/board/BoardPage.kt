@@ -50,6 +50,7 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.widest
 import works.windmill.roadmap.BoardGroup
 import works.windmill.roadmap.Finding
+import works.windmill.roadmap.ListInSight
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
@@ -277,6 +278,8 @@ private fun TitleMenu(
     val setAside = room.roadmaps.asideCount
     val near = room.roadmaps.listed.take(3).filter { it.id != current }.take(if (setAside == 0) 2 else 1)
 
+    if (isOpen) ListInSight(room)
+
     Menu(isOpen, onDismiss) {
         if (above.isEmpty()) {
             for (roadmap in near) {
@@ -407,6 +410,8 @@ private fun ClosedBoard(
 ) {
     val listing = room.roadmaps.listed.find { it.id == id }.takeIf { room.roadmaps.listed.size > 1 }
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+
+    ListInSight(room)
 
     RoomPage(
         bar = {

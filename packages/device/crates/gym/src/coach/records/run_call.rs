@@ -17,7 +17,7 @@ use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
-use crate::coach::records::act::{CoachAct, Decision};
+use crate::coach::records::act::{Changes, CoachAct, Decision};
 use crate::coach::records::call_register::CallRegister;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;
@@ -220,6 +220,8 @@ impl<'g> RunCall<'g> {
 
 impl CoachAct for RunCall<'_> {
     type Made = Result<RanCall, RecordRefusal>;
+
+    const CHANGES: Changes = Changes::Gym;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let replica = desk.head().replica().as_str().to_owned();

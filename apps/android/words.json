@@ -306,6 +306,31 @@
     "why": "Android writes a question like a sentence."
   },
   {
+    "android": "New folder",
+    "iphone": "New Folder",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "New folder…",
+    "iphone": "New Folder…",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Move to folder",
+    "iphone": "Move to Folder",
+    "why": "Android writes the title of a sheet like a sentence."
+  },
+  {
+    "android": "No folder",
+    "iphone": "No Folder",
+    "why": "Android writes a choice like a sentence."
+  },
+  {
+    "android": "Make one with +, or move one here from All roadmaps.",
+    "iphone": "Make one with +, or move one here from All Roadmaps.",
+    "why": "The page goes by the title that it has on Android."
+  },
+  {
     "android": "New roadmap",
     "iphone": "New Roadmap",
     "why": "Android writes what a button does like a sentence."
@@ -334,6 +359,11 @@
     "android": "Paste steps",
     "iphone": "Paste Steps",
     "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Rename folder",
+    "iphone": "Rename Folder",
+    "why": "Android writes the title of a dialog like a sentence."
   },
   {
     "android": "Roadmap details",
@@ -1325,6 +1355,34 @@
     }
   },
   {
+    "android": "Your report couldn’t be sent. Try again.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "আপনার রিপোর্ট পাঠানো যায়নি। আবার চেষ্টা করুন।",
+      "de": "Deine Meldung ließ sich nicht senden. Versuch es noch einmal.",
+      "es": "No se pudo enviar tu reporte. Vuelve a intentarlo.",
+      "fr": "Impossible d’envoyer ton signalement. Réessaie.",
+      "id": "Laporanmu tidak bisa dikirim. Coba lagi.",
+      "pt-BR": "Não deu para enviar sua denúncia. Tente de novo.",
+      "ru": "Не получилось отправить жалобу. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Thanks. Windmill got your report.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "ধন্যবাদ। Windmill আপনার রিপোর্ট পেয়েছে।",
+      "de": "Danke. Windmill hat deine Meldung bekommen.",
+      "es": "Gracias. Windmill recibió tu reporte.",
+      "fr": "Merci. Windmill a bien reçu ton signalement.",
+      "id": "Terima kasih. Windmill sudah menerima laporanmu.",
+      "pt-BR": "Valeu. O Windmill recebeu sua denúncia.",
+      "ru": "Спасибо. Windmill получил твою жалобу."
+    }
+  },
+  {
     "android": "None",
     "name": "no_target",
     "iphone": "change-field.no-target",
@@ -2017,6 +2075,28 @@
       "id": "Rutinitas belum ada di perangkat ini",
       "pt-BR": "A rotina ainda não está neste dispositivo",
       "ru": "Этого комплекса пока нет на устройстве"
+    }
+  },
+  {
+    "android": "Your log is still arriving on this phone. Ask again in a moment.",
+    "iphone": "Your log is still arriving on this phone. Ask again in a moment.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Dein Protokoll wird auf diesem Smartphone noch geladen. Frag gleich noch einmal."
+    }
+  },
+  {
+    "android": "Your log is still arriving on this device. Ask again in a moment.",
+    "iphone": "Your log is still arriving on this phone. Ask again in a moment.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার লগ এখনো এই ডিভাইসে আসছে। একটু পরে আবার জিজ্ঞেস করুন।",
+      "de": "Dein Protokoll wird auf diesem Gerät noch geladen. Frag gleich noch einmal.",
+      "es": "Tu registro aún se está cargando en este dispositivo. Vuelve a preguntar en un momento.",
+      "fr": "Ton carnet est encore en train d’arriver sur cet appareil. Pose ta question de nouveau dans un instant.",
+      "id": "Log kamu masih dimuat di perangkat ini. Tanyakan lagi sebentar lagi.",
+      "pt-BR": "Seu registro ainda está chegando neste dispositivo. Pergunte de novo daqui a pouco.",
+      "ru": "Журнал ещё загружается на это устройство. Спроси снова чуть позже."
     }
   },
   {

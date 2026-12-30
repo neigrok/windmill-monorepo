@@ -25,6 +25,9 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     var firstOpen by mutableStateOf(if (tonight.isFirstOpen) FirstOpen.NoteStands else FirstOpen.Over)
         private set
 
+    // A note may also come later, and then it finds a page that a finger may be on its way to.
+    val openedWithNote = tonight.isFirstOpen
+
     // Why the words are not kept, until a save of them is made.
     var trouble by mutableStateOf(fullness(tonight.page.words))
         private set

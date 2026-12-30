@@ -1,14 +1,16 @@
 package works.windmill.roadmap.lists
 
 import kotlinx.serialization.Serializable
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.Plan
 
 // A roadmap that is being named, with the text of a plan it begins from, where it does. The plan's own title fills an empty
-// name, and goes with the plan while nobody has typed over it.
+// name, and goes with the plan while nobody has typed over it. `folder` is the one whose page it was begun on.
 @Serializable
 data class RoadmapDraft(
     val id: String,
+    val folder: Folder? = null,
     val title: String = "",
     val planText: String? = null,
     val titleOfPlan: String? = null,
@@ -26,7 +28,7 @@ data class RoadmapDraft(
 
     fun withoutPlan() = copy(title = if (title == titleOfPlan) "" else title, planText = null, titleOfPlan = null)
 
-    fun made(plan: Plan?) = NewRoadmap(id, title.trim(), plan)
+    fun made(plan: Plan?) = NewRoadmap(id, title.trim(), plan, folder?.id)
 }
 
 // Why a file is no plan. The system may not even say which one it was.

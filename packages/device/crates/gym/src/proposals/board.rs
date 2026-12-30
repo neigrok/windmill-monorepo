@@ -18,6 +18,7 @@ use crate::proposals::decision::{ProposalName, ProposalStanding};
 use crate::proposals::held::HeldProposals;
 use crate::proposals::lines::{ChangeBlock, ProposedLines, Sides};
 use crate::proposals::routine::StandingRoutineProposal;
+use crate::proposals::sent::SentDecision;
 use crate::proposals::workout::StandingWorkoutProposal;
 use crate::records::GymScope;
 
@@ -39,6 +40,7 @@ pub struct ProposalCard {
     name: ProposalName,
     target: ProposalTarget,
     standing: ProposalStanding,
+    sent: Option<SentDecision>,
     // The movement that was logged since, where that is what left it behind.
     logged_since: Option<MovementId>,
     summary: String,
@@ -79,6 +81,7 @@ impl ProposalCard {
                 is_removal,
             },
             standing: standing.standing(),
+            sent: None,
             logged_since: None,
             summary: proposal.summary().to_owned(),
             source: proposal.source().clone(),
@@ -102,6 +105,7 @@ impl ProposalCard {
             name: ProposalName::Workout(proposed.id().clone()),
             target: ProposalTarget::Workout(proposed.workout().clone()),
             standing: standing.standing(),
+            sent: None,
             logged_since: standing.logged_since(),
             summary: proposal.summary().to_owned(),
             source: proposal.source().clone(),
@@ -116,6 +120,20 @@ impl ProposalCard {
 
     pub fn with_made_at(self, made_at: Option<EpochMillis>) -> ProposalCard {
         ProposalCard { made_at, ..self }
+    }
+
+    // Why it was not applied is told until it is decided some other way.
+    pub fn with_sent(self, sent: Option<SentDecision>) -> ProposalCard {
+        let is_decided = match self.standing {
+            ProposalStanding::Decided(_) => true,
+            ProposalStanding::Waiting | ProposalStanding::Outdated(_) => false,
+        };
+        let sent = sent.filter(|sent| match sent {
+            SentDecision::Unanswered(_) => true,
+            SentDecision::NotApplied(_) => !is_decided,
+        });
+
+        ProposalCard { sent, ..self }
     }
 
     pub fn with_last_done_at(self, last_done_at: Option<EpochMillis>) -> ProposalCard {
@@ -135,6 +153,10 @@ impl ProposalCard {
 
     pub fn standing(&self) -> ProposalStanding {
         self.standing
+    }
+
+    pub fn sent(&self) -> Option<SentDecision> {
+        self.sent
     }
 
     pub fn logged_since(&self) -> Option<&MovementId> {
@@ -207,7 +229,11 @@ impl ProposalBoard {
 
         let dated = routines.chain(workouts).map(|card| {
             let made_at = held.made_at(card.name());
-            (held.born(card.name()), card.with_made_at(made_at))
+            let sent = held.sent().find(card.name());
+            (
+                held.born(card.name()),
+                card.with_made_at(made_at).with_sent(sent),
+            )
         });
         let mut dated: Vec<(Option<Stamp>, ProposalCard)> = dated.collect();
         dated.sort_by_key(|(born, _)| std::cmp::Reverse(*born));

@@ -1,0 +1,179 @@
+package works.windmill.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountDoors
+import works.windmill.app.account.Person
+import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.CoachTurns
+import works.windmill.core.AiAsk
+import works.windmill.core.AiChoice
+import works.windmill.core.AiUse
+import works.windmill.core.ApiFailure
+import works.windmill.core.CoachAccess
+import works.windmill.core.TurnOver
+import works.windmill.core.TurnRefusal
+import works.windmill.gym.coach.AnswerReport
+import works.windmill.gym.coach.AwaitedAnswer
+import works.windmill.gym.coach.CoachCalls
+import works.windmill.gym.coach.CoachRefusal
+import works.windmill.gym.coach.CoachStands
+import works.windmill.gym.coach.ReportTrouble
+import works.windmill.system.Holding
+import works.windmill.system.SessionVault
+
+// Whose Coach is asked, and what an account can do for it.
+class CoachSeat(
+    val person: Person?,
+    val isChanging: Boolean,
+    val onSignIn: () -> Unit,
+    val onKeepRoutines: (() -> Unit)?,
+    val onUpdate: () -> Unit,
+)
+
+// Asks Gym's Coach, from the tap to the end of the answer, and knows why the last question was not taken. The first one waits for a person's word about the AI service. It outlives the screen, on the main thread.
+class GymCoachKeeper(
+    private val store: CoachStore,
+    private val turns: CoachTurns,
+    private val aiAnswers: AiAnswersKeeper,
+    private val doors: AccountDoors,
+    private val vault: SessionVault,
+    private val scope: CoroutineScope,
+) {
+    // What a question waits for, until its person has chosen.
+    class Consent(val ask: AiAsk) {
+        internal val choice = CompletableDeferred<AiChoice>()
+
+        fun answer(choice: AiChoice) {
+            this.choice.complete(choice)
+        }
+    }
+
+    var consent by mutableStateOf<Consent?>(null)
+        private set
+
+    // Why the last question was not taken, for whoever asked it and for nobody after them. A turn may end as the account changes.
+    private class Refused(val account: String?, val refusal: TurnRefusal)
+
+    private var refused by mutableStateOf<Refused?>(null)
+
+    fun calls(seat: CoachSeat): CoachCalls {
+        val person = seat.person
+        val refusal = refused?.takeIf { it.account == person?.account }?.refusal
+        val isPaused = person?.isPaused == true
+        val stands = when {
+            seat.isChanging -> CoachStands.AccountChanges
+            person != null && refusal?.why == CoachAccess.SWITCHED_OFF -> CoachStands.Absent
+            else -> CoachStands.Open
+        }
+
+        return CoachCalls(
+            stands,
+            isSignedIn = person != null,
+            isPaused,
+            turns.running?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites) },
+            refusal?.let(::shownRefusal),
+            onSend = { conversation -> if (isPaused) refuse(person.account, CoachAccess.SIGN_IN) else send(person?.account, conversation) },
+            onStop = turns::stop,
+            onSignIn = seat.onSignIn.takeIf { person == null || isPaused },
+            onKeepRoutines = seat.onKeepRoutines,
+            onUpdate = seat.onUpdate,
+            onReport = { report -> sendReport(person?.account, report) },
+        )
+    }
+
+    // The conversation that the question stands in now, or none where it is still in its field.
+    private suspend fun send(account: String?, conversation: String?): String? {
+        refused = null
+        if (!isTurnedOn()) return null
+
+        val question = store.question(conversation) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
+        val turn = turns.ask(question::begin) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
+        scope.launch { refused = turn.findEnd().refusal?.let { Refused(account, it) } }
+
+        return turn.findConversation()
+    }
+
+    private fun refuse(account: String?, why: CoachAccess): String? {
+        refused = Refused(account, TurnRefusal(why, returnsAtMs = null))
+
+        return null
+    }
+
+    private suspend fun isTurnedOn(): Boolean {
+        val ask = aiAnswers.ask(AiUse.SEND_TO_COACH) ?: return true
+        val asked = Consent(ask)
+        consent = asked
+
+        return try {
+            asked.choice.await() == AiChoice.TURN_ON
+        } finally {
+            if (consent === asked) consent = null
+        }
+    }
+
+    // Whoever has no session that holds may report an answer too.
+    private suspend fun sendReport(account: String?, report: AnswerReport): ReportTrouble? {
+        val call = store.report(report) ?: return ReportTrouble.NotTaken
+        val session = when (val holding = account?.let { vault.holding(it) }) {
+            is Holding.Kept -> holding.credential
+            Holding.Nothing, Holding.Unknown, null -> null
+        }
+
+        return when (call.use { doors.report(it, session) }) {
+            null -> null
+            ApiFailure.TRANSPORT -> ReportTrouble.NoConnection
+            ApiFailure.HTTP, ApiFailure.DECODE -> ReportTrouble.NotTaken
+        }
+    }
+
+    fun hearNetworkBack() {
+        if (refused?.refusal?.why == CoachAccess.OFFLINE) refused = null
+    }
+
+    // The account has come to rest. What was said to the one before says nothing to this one.
+    fun letGoOfOthers() {
+        consent?.answer(AiChoice.DISMISSED)
+        refused = null
+    }
+}
+
+// How an answer ended is said in its conversation. Here stands why there is none, and what holds the next question up too.
+private val TurnOver.refusal: TurnRefusal?
+    get() = when (this) {
+        is TurnOver.Withdrawn -> refusal
+        is TurnOver.Unrecorded -> refusal
+        is TurnOver.Recorded -> refusal?.takeIf { it.why.lasts }
+        TurnOver.Gone -> null
+    }
+
+private val CoachAccess.lasts: Boolean
+    get() = when (this) {
+        CoachAccess.ALLOWANCE_USED, CoachAccess.ALLOWANCE_LACKS_ROOM, CoachAccess.CAPACITY_USED, CoachAccess.SIGN_IN, CoachAccess.UPDATE,
+        CoachAccess.SWITCHED_OFF -> true
+        CoachAccess.BUSY, CoachAccess.OFFLINE, CoachAccess.LOG_ARRIVING, CoachAccess.DID_NOT_ANSWER -> false
+    }
+
+internal fun shownRefusal(refusal: TurnRefusal): CoachRefusal {
+    val why = when (refusal.why) {
+        CoachAccess.ALLOWANCE_USED -> CoachRefusal.Why.AllowanceUsed
+        CoachAccess.ALLOWANCE_LACKS_ROOM -> CoachRefusal.Why.AllowanceLacksRoom
+        CoachAccess.CAPACITY_USED -> CoachRefusal.Why.CapacityUsed
+        CoachAccess.BUSY -> CoachRefusal.Why.Busy
+        // Where Coach is off for whoever has no account, an account is what it needs.
+        CoachAccess.SIGN_IN, CoachAccess.SWITCHED_OFF -> CoachRefusal.Why.SignIn
+        CoachAccess.UPDATE -> CoachRefusal.Why.Update
+        CoachAccess.OFFLINE -> CoachRefusal.Why.Offline
+        CoachAccess.LOG_ARRIVING -> CoachRefusal.Why.LogArriving
+        CoachAccess.DID_NOT_ANSWER -> CoachRefusal.Why.DidNotAnswer
+    }
+    val until = refusal.returnsAtMs?.let { Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate() }
+
+    return CoachRefusal(why, until)
+}

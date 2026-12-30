@@ -56,7 +56,7 @@ class CoachActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             WindmillTheme(Palette.Gym) {
-                GymRoom(menu = { IconButton(R.drawable.exercise, "Gym", {}) }, held.gym, hasCoach = true)
+                GymRoom(menu = { IconButton(R.drawable.exercise, "Gym", {}) }, held.gym)
             }
         }
     }

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
@@ -27,8 +28,9 @@ import works.windmill.design.theme.largeText
 // Material lets a dialog be from 280 to 560 dp wide, and ours is this wide on every window.
 private val DialogWidth = 312.dp
 
-// An answer to a question. Its words name the act, "Discard" and never "Yes", and what is gone for good is red.
-class Answer(val words: String, val destroys: Boolean = false, val act: () -> Unit)
+// An answer to a question. Its words name the act, "Discard" and never "Yes", and what is gone for good is red. One that
+// waits for something to be typed is disabled.
+class Answer(val words: String, val destroys: Boolean = false, val state: ButtonState = ButtonState.Enabled, val act: () -> Unit)
 
 // A question that has to be answered first. Its title asks in full and its text says what cannot be undone. A tap
 // beside it and the system's Back say no. What is asked for in words has a `field`.
@@ -85,7 +87,7 @@ private fun Answers(answers: List<Answer>) {
         content = {
             for (answer in answers) {
                 val style = if (answer.destroys) ButtonStyle.Danger else ButtonStyle.Text
-                Button(answer.words, answer.act, style = style, size = ButtonSize.Small, textAlign = TextAlign.End)
+                Button(answer.words, answer.act, style = style, size = ButtonSize.Small, state = answer.state, textAlign = TextAlign.End)
             }
         },
         modifier = Modifier.padding(horizontal = Space.group, vertical = 20.dp),

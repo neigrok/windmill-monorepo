@@ -89,7 +89,7 @@ internal fun shortTarget(set: SetTarget, numbers: Numbers, times: String = "×")
 private fun loadWords(kg: Double, movement: Movement?, numbers: Numbers): String {
     if (movement?.equipment == Equipment.Bodyweight && kg == 0.0) return stringResource(R.string.bodyweight_alone)
 
-    return "${numbers.load(kg)} ${stringResource(loadUnit(movement?.equipment, movement?.isPair == true))}"
+    return numbers.load(kg, stringResource(loadUnit(movement?.equipment, movement?.isPair == true)))
 }
 
 // What a load of it is counted in.

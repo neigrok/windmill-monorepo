@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(device.shell(), (Shell::default(), told));
         assert!(device.journal_room().0.is_some());
         assert!(device.gym_picture().0.is_some());
-        let list = device.roadmaps().0.unwrap();
+        let list = device.roadmaps().0.unwrap().into_parts().0;
         assert_eq!(device.first_roadmap(&list).0, None);
     }
 }

@@ -27,11 +27,13 @@ import works.windmill.core.LeadsBack
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
 import works.windmill.core.LinkedStep as StoredLinked
+import works.windmill.core.ListedFolder as StoredFolder
 import works.windmill.core.ListedRoadmap
 import works.windmill.core.NewLink
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
+import works.windmill.core.OutdatedRead
 import works.windmill.core.PlanCounts
 import works.windmill.core.RoadmapAnswer
 import works.windmill.core.RoadmapCounts
@@ -65,6 +67,7 @@ import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
@@ -73,6 +76,7 @@ import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
 import works.windmill.roadmap.kept.Listing
@@ -120,6 +124,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             guide = limits.guideLength.toInt(),
             kindName = limits.kindNameLength.toInt(),
             kindDescription = limits.kindDescriptionLength.toInt(),
+            folderName = limits.folderNameLength.toInt(),
         )
     }
 
@@ -132,7 +137,9 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         phone.tell(first.turn)
 
         val listed = lane.ask { held.listed(words = "") }.map(::shownListing)
-        return ReadList(held, listed, first.id, lane.ask { held.setAside() }.map(::shownAside))
+        val folders = lane.ask { held.folders() }.map(::shownFolder)
+        val setAside = lane.ask { held.setAside() }.map(::shownAside)
+        return ReadList(held, listed, folders, first.id, setAside, lane.ask { held.hasTwinsToSettle() })
     }
 
     override suspend fun open(roadmap: String): Asked {
@@ -162,22 +169,35 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     override suspend fun address(typed: String): TypedAddress? =
         lane.ask { readAddress(wellFormed(typed))?.let { TypedAddress(it.address, it.isWhole) } }
 
+    private suspend fun isOutdated(ask: (Device) -> OutdatedRead): Boolean {
+        val read = lane.ask(ask)
+        phone.tell(read.turn)
+
+        return read.isOutdated
+    }
+
     private inner class ReadList(
         private val held: HeldRoadmaps,
         override val listed: List<Listing>,
+        override val folders: List<ListedFolder>,
         override val first: String?,
         override val setAside: List<AsideGroup>,
+        override val hasTwins: Boolean,
     ) : ListMoment {
         override val awaits = held.awaits()?.let(::shownAwaits)
 
         override fun find(words: String) = held.listed(wellFormed(words)).map(::shownListing)
+
+        override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)?.folder
+
+        override suspend fun isOutdated() = isOutdated { it.areRoadmapsOutdated(held) }
 
         override suspend fun newRoadmapId() = minted { it.mintRoadmapId(held) }
 
         // An empty plan is of the one step that has the roadmap's name.
         override suspend fun create(roadmap: NewRoadmap): RoadmapEnd<Unit> = done { device ->
             val plan = (roadmap.plan as StoredPlan?)?.held ?: readText("")
-            device.createRoadmap(held, roadmap.id, plan, wellFormed(roadmap.title))
+            device.createRoadmap(held, roadmap.id, plan, wellFormed(roadmap.title), roadmap.folder)
         }
 
         override suspend fun deletion(roadmap: String): Ended<Deletion.OfRoadmap> {
@@ -191,11 +211,21 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun delete(roadmap: String) = done { it.deleteRoadmap(held, roadmap) }
 
+        override suspend fun file(roadmap: String, folder: String?) = done { it.fileRoadmap(held, roadmap, folder) }
+
+        override suspend fun createFolder(name: String, roadmap: String?) = done { it.createFolder(held, wellFormed(name), roadmap) }
+
+        override suspend fun renameFolder(folder: String, name: String) = done { it.renameFolder(held, folder, wellFormed(name)) }
+
+        override suspend fun settleFolders() = done { it.settleFolders(held) }
+
         override suspend fun discard(changes: Set<String>) = done { it.discardSetAside(held, changes.toList()) }
     }
 
     private inner class ReadRoadmap(val held: HeldRoadmap) : RoadmapMoment {
         override val roadmap = Opened(held)
+
+        override suspend fun isOutdated() = isOutdated { it.isRoadmapOutdated(held) }
 
         override suspend fun newStepId() = minted { it.mintStepId(held) }
 
@@ -283,6 +313,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         private fun stored(change: RoadmapChange, device: Device): RoadmapAnswer = when (change) {
             is RoadmapChange.Rename -> device.renameRoadmap(held, wellFormed(change.title))
+            is RoadmapChange.File -> device.fileOpenRoadmap(held, change.folder)
             is RoadmapChange.WriteGuide -> device.writeGuide(held, storedTyped(change.words))
             is RoadmapChange.MakeKind -> device.createKind(held, storedHue(change.hue), TypedKind(name = null, description = null))
             is RoadmapChange.NameKind -> stored(change.kind, TypedKind(wellFormed(change.name), description = null), device)
@@ -304,7 +335,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun add(plan: Plan) = end(lane.ask { it.pasteSteps(held, (plan as StoredPaste).held) }) { made ->
             when (made) {
                 is RoadmapMade.Steps -> made.ids
-                is RoadmapMade.Roadmap, is RoadmapMade.Kind, RoadmapMade.Nothing -> emptyList()
+                is RoadmapMade.Roadmap, is RoadmapMade.Kind, is RoadmapMade.Folder, RoadmapMade.Nothing -> emptyList()
             }
         }
     }
@@ -314,7 +345,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             when (made) {
                 is RoadmapMade.Roadmap -> made.id
                 is RoadmapMade.Steps -> made.ids.single()
-                is RoadmapMade.Kind, RoadmapMade.Nothing -> null
+                is RoadmapMade.Kind, is RoadmapMade.Folder, RoadmapMade.Nothing -> null
             }
         }
 
@@ -514,7 +545,9 @@ internal fun shownDeed(deed: StoredDeed) = when (deed) {
 }
 
 private fun shownListing(held: ListedRoadmap) =
-    Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay)
+    Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay, held.folder)
+
+private fun shownFolder(held: StoredFolder) = ListedFolder(Folder(held.id, held.name), held.roadmaps.toInt())
 
 internal fun shownAwaits(awaits: StoredAwaits): Awaits = when (awaits) {
     StoredAwaits.ANSWERS -> Awaits.Answers
@@ -534,6 +567,8 @@ private fun shownAbout(held: StoredDetails) = RoadmapAbout(
         LegendKind(it.id, kind, it.description, it.steps.toInt(), it.isRemovable)
     },
     nextHue = held.nextHue?.let(::shownHue),
+    folders = held.folders.map { Folder(it.id, it.name) },
+    folder = held.folder,
 )
 
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })
@@ -632,9 +667,12 @@ internal fun shownRefusal(refusal: RoadmapRefusal): Refusal = when (refusal) {
         LeadsBack.OPENS -> Refusal.OpensThisRoadmap
     }
     is RoadmapRefusal.Overtaken -> Refusal.Overtaken
+    is RoadmapRefusal.FolderNameTaken -> Refusal.FolderNameTaken(refusal.holder)
+    is RoadmapRefusal.FolderGone -> Refusal.FolderGone
+    RoadmapRefusal.FoldersFull -> Refusal.FullOfFolders
     RoadmapRefusal.Loop, is RoadmapRefusal.Name, is RoadmapRefusal.Guide, is RoadmapRefusal.KindText, is RoadmapRefusal.StepName,
     is RoadmapRefusal.StepDescription, is RoadmapRefusal.StepIcon, is RoadmapRefusal.StepLinks,
     is RoadmapRefusal.PageText, RoadmapRefusal.NoAddress,
     -> Refusal.Unfit
-    is RoadmapRefusal.StepTaken, is RoadmapRefusal.RoadmapTaken -> Refusal.Other
+    is RoadmapRefusal.StepTaken, is RoadmapRefusal.RoadmapTaken, is RoadmapRefusal.FolderName -> Refusal.Other
 }

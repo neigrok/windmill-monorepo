@@ -3,6 +3,7 @@ use std::sync::Arc;
 use device_account::event_queue::{Event, EventBatch, EventSeat, EventSource, EventValue};
 
 use crate::ai_answers::{AiChoiceIn, AiFeatureIo};
+use crate::coach_turn::CoachTurn;
 use crate::device::Device;
 use crate::sync::LaneIo;
 use crate::turn::TurnOut;
@@ -11,14 +12,12 @@ use crate::turn::TurnOut;
 impl Device {
     // Keeps what happened until it is sent.
     pub fn record(&self, event: AppEvent, build: AppBuild) -> TurnOut {
-        let source = EventSource::new(
-            &build.version,
-            &build.build,
-            &build.release,
-            &build.environment,
-        );
+        TurnOut::from(&self.0.record(&Event::from(event), &EventSource::from(build)))
+    }
 
-        TurnOut::from(&self.0.record(&Event::from(event), &source))
+    // Keeps what a turn of a Coach told of itself, once it is over.
+    pub fn record_turn(&self, turn: &CoachTurn, build: AppBuild) -> TurnOut {
+        TurnOut::from(&self.0.record_turn(&turn.0, &EventSource::from(build)))
     }
 
     // The batch to post now, or none until more happens or time goes by.
@@ -51,6 +50,17 @@ pub struct AppBuild {
     pub build: String,
     pub release: String,
     pub environment: String,
+}
+
+impl From<AppBuild> for EventSource {
+    fn from(build: AppBuild) -> Self {
+        EventSource::new(
+            &build.version,
+            &build.build,
+            &build.release,
+            &build.environment,
+        )
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -148,6 +158,25 @@ pub enum AppEvent {
     AiConsentDropped {
         feature: AiFeatureIo,
     },
+    JournalEcho {
+        step: EchoStep,
+    },
+}
+
+// What a person does with the echoes on a page. None of it says which page, which words, or how many.
+#[derive(uniffi::Enum)]
+pub enum EchoStep {
+    SheetOpened,
+    SheetClosed,
+    // Out of an earlier page.
+    WentBack,
+    // Its row was drawn, for the first time since the app came to the front.
+    Shown,
+    // The sheet stands over the whole window, with every echo of its page by year.
+    ReaderOpened,
+    Followed,
+    Useful,
+    Dismissed,
 }
 
 // Where a person changed whether a feature is on.
@@ -271,6 +300,9 @@ pub enum ApiOperation {
     SendGoogleStatement,
     SendAppleReturn,
     CreateAppleAccount,
+    ReadEchoes,
+    MarkEchoes,
+    ReportAnswer,
 }
 
 #[derive(uniffi::Enum)]
@@ -424,6 +456,20 @@ impl From<AppEvent> for Event {
             AppEvent::AiConsentDropped { feature } => {
                 Event::new("ai_consent_dropped", vec![label("feature", feature.name())])
             }
+            AppEvent::JournalEcho { step } => {
+                let on_sheet =
+                    |action| Event::new("journal_echo_ink", vec![label("action", action)]);
+                match step {
+                    EchoStep::SheetOpened => on_sheet("open"),
+                    EchoStep::SheetClosed => on_sheet("close"),
+                    EchoStep::WentBack => on_sheet("back"),
+                    EchoStep::Shown => Event::new("journal_echo_shown", vec![]),
+                    EchoStep::ReaderOpened => Event::new("journal_echo_reader_opened", vec![]),
+                    EchoStep::Followed => Event::new("journal_echo_opened", vec![]),
+                    EchoStep::Useful => Event::new("journal_echo_useful", vec![]),
+                    EchoStep::Dismissed => Event::new("journal_echo_dismissed", vec![]),
+                }
+            }
         }
     }
 }
@@ -526,6 +572,9 @@ impl ApiOperation {
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
             ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
+            ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
+            ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
+            ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
         }
     }
 }
@@ -596,6 +645,30 @@ mod tests {
             ("status", EventValue::Number(503)),
         ];
         assert_eq!(failed, Event::new("api_request_failed", said));
+    }
+
+    #[test]
+    fn what_is_done_with_an_echo_is_told_by_its_name_alone() {
+        let told = |step: EchoStep| Event::from(AppEvent::JournalEcho { step });
+        let on_sheet = |action: &'static str| {
+            let action = ("action", EventValue::Label(action));
+            Event::new("journal_echo_ink", vec![action])
+        };
+
+        assert_eq!(told(EchoStep::SheetOpened), on_sheet("open"));
+        assert_eq!(told(EchoStep::SheetClosed), on_sheet("close"));
+        assert_eq!(told(EchoStep::WentBack), on_sheet("back"));
+
+        let without_a_property = [
+            (EchoStep::Shown, "journal_echo_shown"),
+            (EchoStep::ReaderOpened, "journal_echo_reader_opened"),
+            (EchoStep::Followed, "journal_echo_opened"),
+            (EchoStep::Useful, "journal_echo_useful"),
+            (EchoStep::Dismissed, "journal_echo_dismissed"),
+        ];
+        for (step, name) in without_a_property {
+            assert_eq!(told(step), Event::new(name, vec![]));
+        }
     }
 
     #[test]

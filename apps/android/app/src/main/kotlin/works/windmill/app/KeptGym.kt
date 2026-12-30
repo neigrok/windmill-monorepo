@@ -9,6 +9,7 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -17,8 +18,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import kotlinx.coroutines.launch
+import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.outside.NoticeKeeper
 import works.windmill.app.outside.Outside
+import works.windmill.core.AiUse
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.GymRoom
@@ -54,6 +57,20 @@ fun KeptGym(
             onArrived = onArrived,
             onWorkoutInFront = { keeper.isWorkoutInFront = it },
         )
+    }
+}
+
+// The question about the AI service rises over the room, and what was typed for Coach waits under it.
+@Composable
+fun KeptCoachAsk(coach: GymCoachKeeper, aiAnswers: AiAnswersKeeper) {
+    val asked = remember { mutableStateOf<GymCoachKeeper.Consent?>(null) }
+    val now = coach.consent
+    LaunchedEffect(now) { if (now != null) asked.value = now }
+
+    // It goes down by itself once it is answered.
+    val consent = asked.value ?: return
+    key(consent) {
+        WindmillTheme(Palette.Shell) { KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, consent.ask, consent::answer) }
     }
 }
 

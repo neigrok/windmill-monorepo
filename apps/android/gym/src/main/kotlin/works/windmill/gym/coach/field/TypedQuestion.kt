@@ -1,6 +1,7 @@
 package works.windmill.gym.coach.field
 
 import androidx.compose.foundation.text.input.TextFieldState
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -48,7 +49,7 @@ enum class QuestionFault { NotKept, NoPhoto, NoApp }
 // way as the screen went still comes to it, and to no other conversation. It lives on the main thread.
 @Stable
 class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend () -> QuestionField?) {
-    enum class Stands { Waiting, Unread, Here }
+    enum class Stands { Waiting, Unread, Here, Leaving }
 
     val words = TextFieldState()
 
@@ -63,6 +64,7 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
 
     private class Kept(val text: String, val photo: String?)
 
+    // None until it was read, and none again where the one before it takes nothing more: the next write asks for it then.
     private var field: QuestionField? = null
     private var kept = Kept(text = "", photo = null)
     private val turns = Mutex()
@@ -88,11 +90,23 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
             return@launch
         }
 
+        show(opened)
+        stands = Stands.Here
+    }
+
+    // What is on the screen already is left there, and the cursor with it.
+    private fun show(opened: QuestionField) {
+        take(opened)
+
+        if (!words.text.contentEquals(opened.text)) words.setTextAndPlaceCursorAtEnd(opened.text)
+        if (photo.asked?.id != opened.picture?.id) {
+            photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
+        }
+    }
+
+    private fun take(opened: QuestionField) {
         field = opened
         kept = Kept(opened.text, opened.picture?.id)
-        words.setTextAndPlaceCursorAtEnd(opened.text)
-        photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
-        stands = Stands.Here
     }
 
     // Keeps every letter for as long as somebody looks, and the last ones after that.
@@ -142,10 +156,55 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         fault = QuestionFault.NoApp
     }
 
-    // What is sent is read from what is kept, so nothing goes before all of it is.
-    fun send(sent: () -> Unit) {
-        scope.launch { if (turns.withLock { write() }) sent() }
+    // What is sent is read from what is kept, so nothing goes before all of it is. `sent` answers whether it has left the
+    // field, and until then nothing can be typed there.
+    fun send(sent: suspend () -> Boolean) {
+        scope.launch {
+            turns.withLock {
+                if (stands != Stands.Here || isEmpty || !write()) return@withLock
+
+                stands = Stands.Leaving
+                if (sent()) {
+                    kept = Kept(text = "", photo = null)
+                    words.clearText()
+                    photo = TypedPhoto.None
+                }
+                stands = Stands.Here
+            }
+        }
     }
+
+    // A question that was not taken comes back to its field by itself, and never over what is there.
+    suspend fun readWhereEmpty() = turns.withLock {
+        if (!isVacant) return@withLock
+
+        val opened = ask() ?: return@withLock
+        if (isVacant) show(opened)
+    }
+
+    // Somebody has signed in. What was typed before is theirs now, and what was opened for the phone alone takes no more of
+    // it. Words that are not kept yet stay, and are kept there.
+    suspend fun followSignIn() {
+        open().join()
+
+        turns.withLock {
+            if (stands != Stands.Here) return@withLock
+
+            val opened = ask()
+            when {
+                opened == null -> if (isKept) stands = Stands.Unread else field = null
+                isKept -> show(opened)
+                else -> {
+                    take(opened)
+                    write()
+                }
+            }
+        }
+    }
+
+    private val isKept get() = words.text.toString() == kept.text && photo.asked?.id == kept.photo
+
+    private val isVacant get() = stands == Stands.Here && isEmpty && kept.text.isEmpty() && kept.photo == null
 
     private fun keep() {
         scope.launch { turns.withLock { write() } }
@@ -154,18 +213,20 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
     // One write after another, and each of what stands there by then, so many letters at once are written once. The bytes of
     // a photo go along the first time.
     private suspend fun write(): Boolean {
-        val field = field ?: return false
+        if (stands != Stands.Here) return false
+
+        val field = field ?: ask()?.also(::take)
         val text = words.text.toString()
         val asked = photo.asked
-        val isThere = text == kept.text && asked?.id == kept.photo
+        val picture = asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it }
 
-        val isKept = isThere || field.keep(text, asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it })
-        if (isKept) {
+        val isWritten = field != null && (isKept || field.keep(text, picture))
+        if (isWritten) {
             kept = Kept(text, asked?.id)
             if (fault == QuestionFault.NotKept) fault = null
         } else {
             fault = QuestionFault.NotKept
         }
-        return isKept
+        return isWritten
     }
 }
