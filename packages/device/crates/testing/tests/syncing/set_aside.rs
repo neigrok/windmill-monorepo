@@ -76,7 +76,8 @@ fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded
     did(&mut second, noted);
     let typed = second.device.keep_draft(&open, step(&open, "Last task"), note("Not saved."));
     did(&mut second, typed);
-    assert_eq!(list(&second).shown().set_aside().count(), 0);
+    // His phone reads the roadmap again after what he wrote, and the list only once he looks at it.
+    assert!(second.device.open_roadmap(open.shown().tree()).0.is_some());
 
     let deleted = {
         let list = list(&first);

@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fs;
 
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
@@ -273,9 +274,26 @@ fn a_mark_that_comes_back_outdates_what_was_read_after_it_once() {
     assert_eq!(outdated(&phone, &after), [false; 2]);
     phone.late_answers_come();
     assert_eq!(outdated(&phone, &after), [true; 2]);
+}
 
-    let last = watches(&phone);
+#[test]
+fn a_store_that_was_opened_again_or_does_not_open_calls_every_reading_outdated() {
+    let services = Services::new();
+    let folder = Folder::new("kept_from_another_opening");
+    let phone = WholePhone::new(&folder, &services);
+    let watch = phone.device.roadmaps().0.unwrap().into_parts().1;
+    assert!(!phone.device.is_roadmap_outdated(&watch).0);
+    drop(phone);
+
     let opened = WholePhone::new(&folder, &services);
-    assert_eq!(outdated(&phone, &last), [false; 2]);
-    assert_eq!(outdated(&opened, &last), [true; 2]);
+    assert!(opened.device.is_roadmap_outdated(&watch).0);
+    drop(opened);
+
+    fs::write(
+        folder.path().join("stores/roadmap/roadmap.db"),
+        "Original entity ".repeat(100),
+    )
+    .unwrap();
+    let shut = WholePhone::new(&folder, &services);
+    assert!(shut.device.is_roadmap_outdated(&watch).0);
 }
