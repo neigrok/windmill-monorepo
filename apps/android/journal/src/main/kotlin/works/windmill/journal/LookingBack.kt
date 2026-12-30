@@ -63,6 +63,12 @@ class LookingBack(private val echoes: Echoes, private val scope: CoroutineScope)
         }
     }
 
+    // From the bar that a followed echo leaves in the sheet's place.
+    fun reopen(day: LocalDate) {
+        this.day = day
+        height = SheetHeight.Half
+    }
+
     // The sheet came to rest at another height, by a hand or because its window has no room for half of it.
     fun rest(height: SheetHeight) {
         when (height) {
@@ -86,6 +92,18 @@ class LookingBack(private val echoes: Echoes, private val scope: CoroutineScope)
     fun letDown() {
         height = SheetHeight.Down
     }
+
+    // The sheet makes way for the page of the echo. Nobody waits until the service knows of it.
+    fun follow(echo: Echo) {
+        val day = day ?: return
+
+        letDown()
+        introduces = false
+        echoes.tell(EchoStep.Followed)
+        scope.launch { echoes.followed(echo, from = day) }
+    }
+
+    fun goBack() = echoes.tell(EchoStep.WentBack)
 
     fun show(echo: Echo) {
         val day = day ?: return

@@ -3,6 +3,9 @@ package works.windmill.app.ai
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
@@ -167,6 +170,24 @@ class KeptAiServicesTest {
     }
 
     @Test
+    fun `a question goes with what waited for it, and rises again when it is asked once more`() {
+        val coach = AiAsk(AiFeature.COACH, isBlocking = false)
+        var ask by mutableStateOf<AiAsk?>(coach)
+
+        played({ WindmillTheme(Palette.Shell) { KeptAiAsk(it.ai, AiUse.SEND_TO_COACH, ask) { ask = null } } }) { app, _ ->
+            tap("Not now")
+            waitUntilSo { !isShown("Turn on Coach?") }
+
+            runOnIdle { ask = coach }
+            waitUntilSo { isShown("Turn on Coach?") }
+            assertEquals(2, app.told.count { it == AppEvent.AiConsentShown(AiFeature.COACH) })
+
+            runOnIdle { ask = null }
+            waitUntilSo { !isShown("Turn on Coach?") }
+        }
+    }
+
+    @Test
     fun `a Turn on that cannot be kept leaves the question with a line that says so, and Coach stays off`() {
         val ask = AiAsk(AiFeature.COACH, isBlocking = false)
         val chosen = mutableListOf<AiChoice>()
@@ -202,9 +223,12 @@ class KeptAiServicesTest {
             waitUntilSo { isShown("Turn on echoes?") }
             pressBack()
             waitUntilSo { shadowOf(app.activity.get()).isTaskMovedToBack }
-            tapBeside()
+
             val question = onNode(hasText("Turn on echoes?"))
             val stood = question.fetchSemanticsNode().boundsInRoot
+            tapBeside()
+            assertEquals(stood, question.fetchSemanticsNode().boundsInRoot)
+
             question.performTouchInput {
                 down(center)
                 repeat(4) { moveBy(Offset(0f, 100f)) }

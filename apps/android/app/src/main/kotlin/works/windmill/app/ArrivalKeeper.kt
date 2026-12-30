@@ -41,6 +41,9 @@ class StoredArrival(private val phone: PhoneDevice) : Arrivals {
 class ArrivalKeeper(private val arrivals: Arrivals, private val tell: (AppEvent) -> Unit, private val scope: CoroutineScope) {
     private var looking: Job? = null
 
+    // Whether a sign-in may have ended since the look that is on its way was asked for.
+    private var isAskedAgain = false
+
     // Whether a room is open already: the one it leads to, or another that the person went into.
     private var isOpen = false
     private val front = MutableStateFlow(true)
@@ -57,6 +60,7 @@ class ArrivalKeeper(private val arrivals: Arrivals, private val tell: (AppEvent)
     // Nothing comes of it where no sign-in brings anything back. One whose room is open may still wait for its end, and
     // gives way to the next.
     fun begin() {
+        isAskedAgain = true
         if (looking?.isActive == true && !isOpen) return
 
         looking?.cancel()
@@ -85,7 +89,12 @@ class ArrivalKeeper(private val arrivals: Arrivals, private val tell: (AppEvent)
         var last: LaneName? = null
         while (true) {
             front.first { it }
-            val found = arrivals.look() ?: break
+            isAskedAgain = false
+            val found = arrivals.look()
+
+            // Nothing was on its way as this look was asked for. By now something may be.
+            if (found == null && isAskedAgain) continue
+            if (found == null) break
 
             // Rooms that no service counts are gone into without a word.
             val isCounted = found.rows.isNotEmpty()

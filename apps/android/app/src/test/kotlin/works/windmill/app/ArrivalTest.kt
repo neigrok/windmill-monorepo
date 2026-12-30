@@ -13,6 +13,7 @@ import java.io.File
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -34,6 +35,7 @@ import org.robolectric.RobolectricTestRunner
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
@@ -85,7 +87,8 @@ class ArrivalTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private inner class App(origin: String, root: File, val scope: CoroutineScope) {
+    // No look is answered before `answers` says so.
+    private inner class App(origin: String, root: File, answers: Deferred<Unit>, val scope: CoroutineScope) {
         val server = Server(PlainNetwork(origin, lostAnswers = 0))
         val told = mutableListOf<AppEvent>()
         private val phone = phoneDevice(root)
@@ -98,7 +101,7 @@ class ArrivalTest {
         private val stored = StoredArrival(phone)
         private val arrivals = Arrivals {
             lookedAt += account.progress
-            stored.look()
+            stored.look().also { answers.await() }
         }
         val signIn = SignInKeeper(AccountDoors(server, told::add), account, update, ArrivalKeeper(arrivals, told::add, scope), told::add, scope)
         val driver = Driver(phone, server, vault::holding, { }, scope)
@@ -128,6 +131,7 @@ class ArrivalTest {
         records: Map<String, Int>,
         make: suspend CoroutineScope.(PhoneDevice) -> Unit,
         first: Page = Page.WhereToStart,
+        answers: Deferred<Unit> = CompletableDeferred(Unit),
         uses: ComposeUiTest.(App, Pages) -> Unit,
     ) = runEmptyComposeUiTest {
         val (other, new) = listOf("other", "new").map(folder::newFolder)
@@ -138,7 +142,7 @@ class ArrivalTest {
             }
 
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-            val app = App(services.origin, new, scope)
+            val app = App(services.origin, new, answers, scope)
             val pages = Pages(first)
             scope.launch { app.account.resume() }
             app.driver.start()
@@ -195,6 +199,27 @@ class ArrivalTest {
         waitUntilSo { app.restored.size == 3 }
         assertEquals(listOf(RestoreStage.STARTED, RestoreStage.ROOM_OPENED, RestoreStage.COMPLETE), app.restored)
         assertEquals(listOf(null, null), listOf(app.signIn.arrivals.opening, app.signIn.arrivals.arrival))
+    }
+
+    // The first look is asked for as the app starts, and finds nobody signed in.
+    @Test
+    fun `whoever signs in before the first look is answered is led to what comes back`() {
+        val answers = CompletableDeferred<Unit>()
+        played(
+            records = mapOf("journal" to 1),
+            make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+            answers = answers,
+        ) { app, pages ->
+            waitUntilSo { app.lookedAt.size == 1 }
+            signIn(pages)
+            waitUntilSo { app.account.whose is Whose.Persons && pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            waitALittle()
+            assertEquals(1, app.lookedAt.size)
+
+            answers.complete(Unit)
+            waitUntilSo { pages.all.toList() == listOf<Page>(Page.InRoom(Room.Journal)) }
+            assertEquals(listOf(RestoreStage.STARTED, RestoreStage.ROOM_OPENED, RestoreStage.COMPLETE), app.restored)
+        }
     }
 
     @Test

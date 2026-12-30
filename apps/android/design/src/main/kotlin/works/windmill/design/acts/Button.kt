@@ -1,21 +1,29 @@
 package works.windmill.design.acts
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -77,6 +85,28 @@ fun Button(
 
         Text(words, textAlign = textAlign, style = size.type)
     }
+}
+
+// The large button of a page's foot, where a held finger has a choice beside its one tap.
+@Composable
+fun HoldButton(words: String, onClick: () -> Unit, hold: Hold, modifier: Modifier = Modifier) {
+    val style = ButtonStyle.Neutral
+    val size = ButtonSize.Large
+
+    Box(
+        modifier = modifier
+            .heightIn(min = size.height)
+            .clip(CircleShape)
+            .background(style.ground)
+            .combinedClickable(
+                role = Role.Button,
+                onLongClickLabel = hold.says,
+                onLongClick = hold.act,
+                onClick = onClick,
+            )
+            .padding(size.padding),
+        contentAlignment = Alignment.Center,
+    ) { Text(words, color = style.ink, textAlign = TextAlign.Center, style = size.type) }
 }
 
 private val ButtonStyle.ground: Color

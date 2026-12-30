@@ -14,6 +14,17 @@ interface EarlierPages {
     fun page(at: Int): DayPage
 }
 
+// Where the page of a day stands among them, or none where nothing was written then.
+fun EarlierPages.indexOf(day: LocalDate): Int? {
+    val days = object : AbstractList<LocalDate>() {
+        override val size = count
+
+        override fun get(index: Int) = page(index).day
+    }
+
+    return days.binarySearch(day).takeIf { it >= 0 }
+}
+
 // Where a person's words are kept. `over` is the text they were typed over, so words from elsewhere can be joined to them.
 interface Pages {
     val maxBytes: Int

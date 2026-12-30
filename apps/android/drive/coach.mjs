@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, OPTIONS, phone, say, screen, sdk, within } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, keyboardIsUp, OPTIONS, phone, say, screen, sdk, within } from './phone.mjs';
 import { begins, calls, says, Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -73,11 +73,10 @@ async function type(question) {
 }
 
 async function hideKeyboard() {
-  const isUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
-  if (!isUp()) return;
+  if (!keyboardIsUp()) return;
 
   phone(`input keyevent ${BACK}`);
-  await within(10_000, () => !isUp());
+  await within(10_000, () => !keyboardIsUp());
 }
 
 async function ask(question) {
