@@ -561,4 +561,20 @@
     <string name="words_before">Sebelum</string>
     <string name="words_now">Sekarang</string>
     <string name="would_read">Roadmap ini akan menjadi %1$s dari %2$s selesai.</string>
+    <string name="share">Bagikan</string>
+    <string name="public_link">Tautan publik</string>
+    <string name="share_link">Bagikan tautan</string>
+    <string name="copy_link">Salin tautan</string>
+    <string name="share_sign_in">Masuk</string>
+    <string name="sign_in_to_share">Masuk untuk membagikan roadmap.</string>
+    <string name="sharing_needs_connection">Berbagi memerlukan koneksi.</string>
+    <string name="only_you_can_view">Hanya kamu yang bisa melihat roadmap ini.</string>
+    <string name="anyone_can_view">Siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="anyone_can_view_with_subtrees">Siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_soon">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_soon_with_subtrees">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_online">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill, saat kamu online lagi. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_online_with_subtrees">Tautan ini bisa dibuka setelah perubahan ini sampai ke Windmill, saat kamu online lagi. Setelah itu, siapa pun yang punya tautan ini bisa melihat dan menyalin roadmap ini, termasuk sub-pohonnya, dan roadmap ini bisa muncul di galeri publik.</string>
+    <string name="link_opens_until_heard">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill.</string>
+    <string name="link_opens_until_online">Tautan tetap bisa dibuka sampai perubahan ini sampai ke Windmill, saat kamu online lagi.</string>
 </resources>

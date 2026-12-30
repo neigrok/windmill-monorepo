@@ -412,6 +412,11 @@
     "why": "Android writes what a menu does like a sentence."
   },
   {
+    "android": "Share link",
+    "iphone": "Share Link",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
     "android": "Show all",
     "iphone": "Show All",
     "why": "Android writes what a button does like a sentence."

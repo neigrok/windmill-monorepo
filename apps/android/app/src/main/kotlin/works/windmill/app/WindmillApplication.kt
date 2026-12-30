@@ -43,6 +43,7 @@ import works.windmill.core.TalkHeard
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
+import works.windmill.roadmap.SharingSeat
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -145,7 +146,7 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks)
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -225,6 +226,19 @@ open class WindmillApplication(
             account.isJoining,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+    }
+
+    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
+    private fun sharingSeat(): SharingSeat {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.ShareRoadmap else SignInOffer.Again
+
+        return SharingSeat(
+            isSignedIn = person?.isPaused == false,
+            signIn.isOffline,
+            signIn.coversPage,
+            onSignIn = { signIn.offer(offer, onStrayed = { roadmap.roadmap?.work?.endSharing() }) },
         )
     }
 

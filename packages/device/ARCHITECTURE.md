@@ -701,13 +701,16 @@ product's too (`written_plan`).
   by `activity.json`. The rows of the Board are all it reads, so a step has one time on every page. It lays them out by the
   days of the phone's zone, and gives many steps that were added within a minute one row. A step's History is the same of
   that step alone.
+- **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
+  to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
+  `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that
   it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
   what is typed; a line has no room for both, so the save is refused and says what stands now. Lines that failed while the next was typed wait in the same row. A step's texts and its card
   are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
-- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed and deleted; steps made,
+- **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed, shown to others and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is
   what the cases ask. The tests name what they leave out of each file, and why. Several steps are recolored or deleted in

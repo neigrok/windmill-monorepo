@@ -177,7 +177,11 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                 Kinds(opened.kindsInUse, inside, onPick = { pages.find(finding.copy(kind = it)) })
             isEmpty && finding?.looksForNothing == false -> Middle(inside) { NothingFound(finding, onNew = { acts.begin(title = it) }) }
             isEmpty -> Middle(inside) { FirstStep(onNew = { acts.begin() }) }
-            else -> BoardList(drawn, layout, BoardUse(acts, dates(room.clock), choice, pages::choose), pages::openGroup, scroll, inside)
+            else -> {
+                val use = BoardUse(acts, dates(room.clock), choice, pages::choose)
+                val onShare = { room.work.beginSharing(id) }.takeIf { opened.sharing != null }
+                BoardList(drawn, layout, use, pages::openGroup, onShare, scroll, inside)
+            }
         }
     }
 }
@@ -249,6 +253,17 @@ private fun BoardBar(
                 )
 
                 MenuDivider()
+                if (roadmap.sharing != null) {
+                    MenuItem(
+                        stringResource(R.string.share),
+                        onClick = {
+                            isMenuOpen = false
+                            room.work.settle()
+                            room.work.beginSharing(roadmap.id)
+                        },
+                        symbol = Design.drawable.share,
+                    )
+                }
                 MenuItem(
                     stringResource(R.string.roadmap_details),
                     onClick = {

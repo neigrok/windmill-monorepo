@@ -30,6 +30,7 @@ mod roadmap_folders;
 mod roadmap_openable;
 pub mod roadmap_proposals;
 mod roadmap_set_aside;
+mod roadmap_sharing;
 mod roadmap_step;
 pub mod shell;
 pub mod store_on_phone;

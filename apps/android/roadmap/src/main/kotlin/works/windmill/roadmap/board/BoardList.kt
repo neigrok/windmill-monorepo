@@ -24,6 +24,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.fade
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
@@ -52,6 +54,7 @@ fun BoardList(
     layout: BoardLayout,
     use: BoardUse,
     onGroup: (BoardGroup) -> Unit,
+    onShare: (() -> Unit)?,
     scroll: LazyListState,
     inside: PaddingValues,
 ) {
@@ -62,7 +65,7 @@ fun BoardList(
         state = scroll,
         contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
     ) {
-        if (layout.isAllDone) item("all done", contentType = "all done") { AllDone(board.done.count, Modifier.animateItem()) }
+        if (layout.isAllDone) item("all done", contentType = "all done") { AllDone(board.done.count, onShare, Modifier.animateItem()) }
 
         if (board.upNext.count > 0) {
             head(StepState.UpNext, board.upNext.count, HeadVoice.Strong)
@@ -170,7 +173,7 @@ private fun LazyItemScope.GroupDoor(words: String, underNames: Boolean, onTap: (
 }
 
 @Composable
-private fun AllDone(count: Int, modifier: Modifier) {
+private fun AllDone(count: Int, onShare: (() -> Unit)?, modifier: Modifier) {
     Column(
         modifier.fillMaxWidth().padding(horizontal = Space.side, vertical = Space.part),
         Arrangement.spacedBy(Space.line),
@@ -198,5 +201,7 @@ private fun AllDone(count: Int, modifier: Modifier) {
                 style = MaterialTheme.typography.bodyMedium,
             )
         }
+
+        onShare?.let { Button(stringResource(R.string.share), it, style = ButtonStyle.Neutral) }
     }
 }

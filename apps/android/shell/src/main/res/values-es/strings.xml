@@ -210,6 +210,7 @@
     <string name="set_aside_at_deletion">En este teléfono también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.</string>
     <string name="set_broken_aside">Apartarlo</string>
     <string name="sign_in">Iniciar sesión</string>
+    <string name="sign_in_to_share_roadmap">Inicia sesión para compartir esta hoja de ruta.</string>
     <string name="sign_in_again">Volver a iniciar sesión</string>
     <string name="sign_in_needs_connection">Para iniciar sesión hace falta conexión.</string>
     <string name="sign_in_needs_connection_pages">Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este teléfono.</string>

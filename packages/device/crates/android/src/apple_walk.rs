@@ -137,6 +137,7 @@ pub enum AppleWishIo {
     KeepPages,
     KeepLog,
     PickUp,
+    ShareRoadmap,
     SignInAgain,
     // A second door to the account that is signed in.
     Add,
@@ -148,6 +149,7 @@ impl From<AppleWishIo> for AppleWish {
             AppleWishIo::KeepPages => AppleWish::KeepPages,
             AppleWishIo::KeepLog => AppleWish::KeepLog,
             AppleWishIo::PickUp => AppleWish::PickUp,
+            AppleWishIo::ShareRoadmap => AppleWish::ShareRoadmap,
             AppleWishIo::SignInAgain => AppleWish::SignInAgain,
             AppleWishIo::Add => AppleWish::Add,
         }
@@ -160,6 +162,7 @@ impl From<AppleWish> for AppleWishIo {
             AppleWish::KeepPages => AppleWishIo::KeepPages,
             AppleWish::KeepLog => AppleWishIo::KeepLog,
             AppleWish::PickUp => AppleWishIo::PickUp,
+            AppleWish::ShareRoadmap => AppleWishIo::ShareRoadmap,
             AppleWish::SignInAgain => AppleWishIo::SignInAgain,
             AppleWish::Add => AppleWishIo::Add,
         }

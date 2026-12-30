@@ -35,6 +35,7 @@ pub mod rename_roadmap;
 pub mod save_beside;
 pub mod save_step;
 pub mod scope_parts;
+pub mod set_visibility;
 pub mod settle_folders;
 pub mod write_folder_guide;
 pub mod write_guide;

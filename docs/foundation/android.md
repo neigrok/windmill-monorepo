@@ -788,7 +788,7 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
   finer rules Android 15 and later read, can close what the manifest names and open nothing beyond it [S15]. So the
   manifest names the two, narrowly and nothing more, and an address the app does not know goes back to the browser.
-  `/t/t_` waits for the owner's word.
+  The owner allowed `/t/t_` on 2026-12-30, on `windmill.works` over https alone; it comes with the reader's page.
   - The site's file names every certificate Google signs the app with, which is not ours (§10).
   - Its finer rules stand in this order: `/t/*` with `#/browse*` is excluded, then `/t/t_*` opens the app, then
     `/signin/apple` does. The last has to be among them, since where a file has rules an address that fits none of them
@@ -1235,8 +1235,8 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB and the read of the plan (step 31) 13, by which it is
-raised.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, the read of the plan (step 31) 13 and Share (step 23)
+11, by which it is raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
@@ -1247,13 +1247,13 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 89 | the folders, 98 |
+| The rest of sharing and links (step 23) | 78 | the folders, 98 |
 | The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The rest of the plan, seen (step 31) | 17 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 171 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 160 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.25 MB.
 
 ## §12 The build order
@@ -1309,7 +1309,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**

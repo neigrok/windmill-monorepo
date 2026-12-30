@@ -10,8 +10,10 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
@@ -30,6 +32,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContextImpl
+import org.robolectric.shadows.ShadowDialog
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
@@ -37,6 +40,8 @@ import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.app.talk.NobodyListens
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
@@ -293,7 +298,7 @@ class WindmillApplicationTest {
             """{"context":"coach-answer","message":"What is wrong:\nIt adds up wrong.\n\nQuestion:\nBig task\n\nAnswer:\n"} by null""",
             "$wordless by null",
             "$wordless by null",
-            "$wordless by first-token",
+            "$wordless by session of John Doe",
         )
         assertEquals(reports, app.services.reports)
         phone.close()
@@ -381,6 +386,115 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    private fun ComposeUiTest.shows(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty()
+
+    private fun ComposeUiTest.type(words: String) {
+        waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().size == 1 }
+        onNode(hasSetTextAction()).performTextReplacement(words)
+        waitForIdle()
+    }
+
+    private fun withStores(test: ComposeUiTest.(Network) -> Unit) = runEmptyComposeUiTest {
+        ServicesOnLoopback(emptyList()).use { services ->
+            val stores = PlainNetwork(services.origin, lostAnswers = 0)
+            app.services.stores = stores
+            test(stores)
+        }
+    }
+
+    private fun ComposeUiTest.goToRoadmaps() {
+        waitUntilSo { app.remembered.firstPage != null }
+        tap("Skip")
+        tap("Roadmap")
+    }
+
+    private fun ComposeUiTest.shareFirstRoadmap() {
+        tap("New roadmap")
+        type("Big plan")
+        tap("Create")
+        waitUntilSo { shows("0 of 1 done") }
+
+        // The first step has the roadmap's name too, and stands under the title.
+        val named = onAllNodes(hasText("Big plan") and hasClickAction())
+        val title = named.fetchSemanticsNodes().withIndex().minBy { (_, node) -> node.boundsInRoot.top }
+        named[title.index].performClick()
+        tap("Share")
+        waitUntilSo { shows("Sign in to share a roadmap.") }
+    }
+
+    private fun ComposeUiTest.signInByEmail() {
+        tap("Sign in")
+        tap("Continue with email")
+        type("john@example.com")
+        tap("Send code")
+        waitUntilSo { shows("Sent to john@example.com") }
+    }
+
+    // What they leave stays with the account.
+    private fun ComposeUiTest.leave() {
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        if (!leaving.isCompleted) app.account.answer(LeaveAnswer.KEEP)
+        waitUntilSo { leaving.isCompleted && shows("Where to start?") }
+    }
+
+    @Test
+    fun `whoever gives up a sign-in that sharing led to finds the sheet as it was, and who comes out elsewhere finds none`() =
+        withStores {
+            val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+            goToRoadmaps()
+            shareFirstRoadmap()
+
+            tap("Sign in")
+            waitUntilSo { shows("Sign in to share this roadmap.") }
+            waitUntilSo { !shows("Public link") }
+            runOnIdle { ShadowDialog.getLatestDialog().onBackPressed() }
+            waitUntilSo { shows("Public link") }
+
+            // An account that holds no roadmap takes this one without a question. The next one is asked about.
+            signInByEmail()
+            type("123456")
+            waitUntilSo { shows("Only you can view this roadmap.") }
+            leave()
+            tap("Roadmap")
+            shareFirstRoadmap()
+
+            signInByEmail()
+            type("123456")
+            waitUntilSo { shows("Add to your account?") }
+            assertEquals(false, shows("Public link"))
+            tap("Cancel sign-in")
+            waitUntilSo { shows("Sign in to share a roadmap.") }
+
+            signInByEmail()
+            phone.newIntent(Way.WriteTonight.intent(app))
+            waitUntilSo { !shows("Sent to john@example.com") }
+            assertEquals(null, app.roadmap.roadmap?.work?.sharing)
+            phone.close()
+        }
+
+    @Test
+    fun `whoever signs in again to share a roadmap goes on with it where they were`() = withStores { stores ->
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        goToRoadmaps()
+        shareFirstRoadmap()
+        signInByEmail()
+        type("123456")
+        waitUntilSo { shows("Only you can view this roadmap.") }
+
+        app.services.ofStores = 401
+        app.services.stores = null
+        tap("Public link")
+        waitUntilSo { shows("Sign in to share a roadmap.") }
+        assertEquals(true, app.account.person?.isPaused)
+
+        app.services.stores = stores
+        signInByEmail()
+        type("123456")
+        waitUntilSo { shows("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.") }
+        phone.close()
+    }
+
     @Test
     fun `whoever leaves takes along the question that Coach has not answered yet`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
@@ -420,13 +534,17 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
 
         // Its answer to a report, or none.
         @Volatile var ofReport: Int? = 202
+
+        // Its answer to a store that would sync, or the services that take what it sends.
+        @Volatile var ofStores = 426
+        @Volatile var stores: Network? = null
         val reports = CopyOnWriteArrayList<String>()
 
         @Volatile var applesAsked = 0
             private set
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
-            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
+            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
 
             return when (request.path) {
                 "/v1/auth/verify-code" -> ServiceAnswer(200, opened.toByteArray())
@@ -443,7 +561,8 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) : Wi
                     reports += "${request.body} by ${request.credential?.token}"
                     ofReport?.let { ServiceAnswer(it, """{"ok":true}""".toByteArray()) }
                 }
-                else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
+                "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
+                else -> stores?.takeIf { "/v1/sync/" in request.path }?.send(request) ?: ServiceAnswer(ofStores, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
 
