@@ -45,6 +45,8 @@ impl CallIds for ListedCallIds {
 pub struct Phone {
     pub consent: Switch,
     pub connection: Switch,
+    // Each piece of an answer is shown as it comes, unless a test says otherwise.
+    pub shown_every_ms: u64,
 }
 
 impl Phone {
@@ -52,6 +54,7 @@ impl Phone {
         Phone {
             consent: Switch::new(true),
             connection: Switch::new(is_connected),
+            shown_every_ms: 0,
         }
     }
 
@@ -60,6 +63,7 @@ impl Phone {
             Arc::new(self.consent.clone()),
             Arc::new(self.connection.clone()),
             Box::new(ListedCallIds(calls.into_iter())),
+            self.shown_every_ms,
         )
     }
 }

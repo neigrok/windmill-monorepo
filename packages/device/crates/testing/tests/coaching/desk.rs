@@ -184,7 +184,9 @@ fn a_change_of_account_ends_the_turn_before_it_goes_on() {
     for part in parts {
         wire::hear(&turn, &part);
     }
-    assert_eq!(process.product.held().told(), r#"running "One ""#);
+
+    // They came within a second of the round's beginning, so they still wait.
+    assert_eq!(process.product.held().told(), r#"running """#);
 
     let person = Person::new(john(), "John", "john@example.com");
     let (progress, turned) = process.device.begin_sign_in(person, &[john()]);

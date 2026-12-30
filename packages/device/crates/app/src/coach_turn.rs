@@ -149,6 +149,13 @@ impl Standing {
     fn is_listening(&self) -> bool {
         self.carried.is_some_and(|carried| self.engine.listens_to(carried.number))
     }
+
+    // Writes the words that wait, once it is time for that.
+    fn show_text(&mut self, now: u64) {
+        if self.engine.has_text_to_show(now) {
+            self.engine.step(&mut *self.product, now);
+        }
+    }
 }
 
 // One turn of a Coach as a phone carries it: it is told what to do now and says what came of that. The engine decides, the line speaks the wire, and the product's store is written by `step`, and by the pieces of an answer as they are shown.
@@ -161,6 +168,9 @@ pub struct CoachTurn {
 }
 
 impl CoachTurn {
+    // Often enough for whoever reads along, and each time the store is written and the conversation is read again.
+    const SHOWN_EVERY_MS: u64 = 1000;
+
     // A question that waits in its field.
     pub fn new(
         ask: CoachAsk,
@@ -229,6 +239,14 @@ impl CoachTurn {
     // How often the words of the answer were written, or may have been. They are read again each time, and nothing else of the product's.
     pub fn text_writes(&self) -> u32 {
         self.standing().product.text_writes()
+    }
+
+    // In how many milliseconds the words that came since are to be shown, by `show_text`. None where nothing waits for that.
+    pub fn shows_in(&self) -> Option<u64> {
+        let now = self.clock.now().mono();
+        let shows_at = self.standing().engine.shows_at();
+
+        shows_at.map(|at| at.saturating_sub(now))
     }
 
     // How it ended, or none while it runs.
@@ -303,20 +321,24 @@ impl CoachTurn {
         self.standing().line.begin_answer(status, content_type);
     }
 
-    // The next bytes of the answer, whose words are shown at once, and whether nothing more of this answer is listened to.
+    // The next bytes of the answer, and whether nothing more of this answer is listened to.
     pub fn hear_bytes(&self, bytes: &[u8]) -> (bool, Turn) {
         let turn = self.run(CallName::new("coach.hear_bytes"), |standing, now| {
             let heard = standing.line.hear_bytes(bytes).unwrap_or_default();
             CoachTurn::hear(standing, heard, now);
-
-            if standing.engine.has_text_to_show() {
-                standing.engine.step(&mut *standing.product, now);
-            }
+            standing.show_text(now);
         });
 
         let standing = self.standing();
         let is_over = standing.line.is_over() || !standing.is_listening();
         (is_over, turn)
+    }
+
+    // The time that `shows_in` gave is up. Whatever ended the turn before that has written its words.
+    pub fn show_text(&self) -> Turn {
+        self.run(CallName::new("coach.show_text"), |standing, now| {
+            standing.show_text(now)
+        })
     }
 
     // The answer has ended or broken off, or none has begun.
@@ -331,7 +353,7 @@ impl CoachTurn {
     pub fn hear_link(&self, answer: ServiceAnswer<'_>) -> (Option<CallFault>, Turn) {
         let mut fault = None;
         let turn = self.run(CallName::new("coach.hear_link"), |standing, now| {
-            let is_awaited = standing.engine.next(now) == Next::Elsewhere;
+            let is_awaited = standing.engine.waits_for_ability();
             let Some(link) = standing.product.link_call().filter(|_| is_awaited) else {
                 return;
             };
@@ -501,6 +523,7 @@ impl Device {
             Arc::new(consent),
             Arc::clone(&self.connection) as Arc<dyn Connection + Send + Sync>,
             Box::new(DrawnCallIds),
+            CoachTurn::SHOWN_EVERY_MS,
         );
         let passes = Arc::clone(&self.passes);
         let clock = Box::new(self.clock.clone());

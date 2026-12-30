@@ -34,6 +34,7 @@ class PlayedAiService : Network, StreamingNetwork {
 
     // What the gym's service says of the link to a workout, and how it was asked.
     var link: ServiceAnswer? = null
+    var beforeLink: suspend () -> Unit = { }
     val linksAsked = mutableListOf<String>()
     private var passes = 0
 
@@ -57,6 +58,7 @@ class PlayedAiService : Network, StreamingNetwork {
         "/v1/me/ai-services" -> answer(200, """{"coach":$UNASKED,"talk":$UNASKED,"echoes":$UNASKED}""")
         else -> link.takeIf { request.path.endsWith("/share") }?.also {
             linksAsked += "${request.method} ${request.path} for ${request.credential?.token}"
+            beforeLink()
         }
     }
 

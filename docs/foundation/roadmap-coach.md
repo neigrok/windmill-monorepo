@@ -814,7 +814,8 @@ stays in History under its tag and opens as any other, and an answer of its that
   receipts. A key or a run that a build does not know is passed over. A mark that names no round is let go of, and the
   answer it left running is ended `interrupted`; the question stays in the conversation.
 - A running turn's text is written to its message at most once a second, so another tab or device
-  sees the answer grow.
+  sees the answer grow. Words that come sooner wait for that moment and are written then, whether
+  anything follows them or not.
 - A turn never stays `running` because a write of its own records was refused. An end the record
   refuses ends the turn `failed` (`FailTurn`), its state alone, with the mark cleared: its message
   keeps the text its last write took and none of the words that arrived since, and no calls, receipts

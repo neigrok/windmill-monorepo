@@ -1,4 +1,6 @@
 use std::sync::Arc;
+use std::thread;
+use std::time::Duration;
 
 use device_account::ai_answers::AiFeature;
 use device_ai::passes::{PassNumber, PassSeat};
@@ -62,7 +64,7 @@ fn hears(turn: &CoachTurn, answer: Option<(u16, &str)>) -> (Option<CallFault>, T
     turn.hear_link(ServiceAnswer::new(answer))
 }
 
-// John asks for a link, and the model answers with these calls, each an ability and its workout.
+// John asks for a link, and the model answers with a few words and these calls, each an ability and its workout.
 fn calling(phone: &mut WholePhone<'_>, calls: &[(&str, &str)]) -> Arc<CoachTurn> {
     let of_john = || PassSeat::Account(AccountId::new("John Doe").unwrap());
     phone.device.answer_ai(AiFeature::Coach, true);
@@ -78,11 +80,19 @@ fn calling(phone: &mut WholePhone<'_>, calls: &[(&str, &str)]) -> Arc<CoachTurn>
     let sent = sent(&turn);
     let call = sent.path().split('/').nth(3).unwrap();
     let started = format!(r#"{{"callId":"{call}","maxTokens":2000,"served":"medium"}}"#);
+    let words = r#"{"delta":"One moment."}"#;
     let ended = format!(
-        r#"{{"allowance":null,"charged":"0","message":{{"carry":"opaque","parts":[{parts}],"role":"assistant"}},"stop":"tool_calls"}}"#
+        r#"{{"allowance":null,"charged":"0","message":{{"carry":"opaque","parts":[{{"text":"One moment."}},{parts}],"role":"assistant"}},"stop":"tool_calls"}}"#
     );
+    let events = [
+        ("started", started.as_str()),
+        ("text", words),
+        ("ended", &ended),
+    ];
+    let events = events.iter().zip(1..);
     let events =
-        format!("id: 1\nevent: started\ndata: {started}\n\nid: 2\nevent: ended\ndata: {ended}\n\n");
+        events.map(|((name, data), id)| format!("id: {id}\nevent: {name}\ndata: {data}\n\n"));
+    let events = events.collect::<String>();
     turn.begin_answer(200, "text/event-stream");
     turn.hear_bytes(events.as_bytes());
     turn.end_answer();
@@ -164,6 +174,23 @@ fn coach_reads_an_address_only_where_the_service_made_a_link_and_every_phone_sho
     ];
     assert_eq!(steps(&phone).0, shown);
     assert_eq!(steps(&other).0, shown);
+}
+
+#[test]
+fn an_answer_of_the_service_is_heard_though_words_are_due_that_nobody_has_shown_yet() {
+    let services = Services::new();
+    let folder = Folder::new("coach_shares_late");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("John Doe");
+    let turn = calling(&mut phone, &[("revoke_share", "big-workout")]);
+
+    asked_link(&turn);
+    thread::sleep(Duration::from_millis(turn.shows_in().unwrap()));
+    assert_eq!(turn.shows_in(), Some(0));
+    assert_eq!(hears(&turn, None).0, Some(CallFault::NoAnswer));
+
+    sent(&turn);
+    assert_eq!(steps(&phone).0, ["revoke_share refused"]);
 }
 
 #[test]

@@ -1399,6 +1399,12 @@ where the library has put a question back. How an answer ended is said in the co
 only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
 signed in again, so it is shown as interrupted.
 
+**An answer grows once a second, and its last words come too.** While Coach prepares a change it says nothing for long, and
+what it said just before is all a person has to look at. So words that come within a second of the last ones that were
+written wait for the end of it, and no longer: after each call `CoachTurn::shows_in` names the time that is left,
+`CoachTurns` waits so long and calls `show_text`. Nothing waits where no words do, and a turn that ends in that second
+writes them with its end.
+
 **One line to Coach, and it says who holds it.** The phone runs one turn, whichever the product: the service lets a free
 account in for one call at a time, so a second turn beside it would be refused in the middle of its answer. A question
 asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
@@ -1631,9 +1637,11 @@ Coach's message has room for the call, and Stop waits for its answer. What Coach
 | No network, no answer in 15 seconds, no session, or an answer nobody can read | `refused` | `refused` |
 | Nobody is signed in | not offered | not offered |
 
-So Coach has an address only where the service gave one. A link whose answer was lost stands all the same, and nobody has its
-address. The page of the workout does not show it either, on this phone or on the iPhone: the service has no door that tells of a
-standing link, so *Get a link* finds it, and *Revoke* ends it there.
+So Coach has an address only where the service gave one. Where an end is refused the link may still work, and the prompt has
+Coach say so. A link whose answer was lost may stand too, and nobody has its address. The page of the workout does not show it
+either, on this phone or on the iPhone: the service has no door that tells of a standing link, so *Get a link* finds it, and
+*Revoke* ends it there. Words that Coach wrote before the call stand on the screen while the service takes its time, and its
+answer is heard whether they were shown by then or not.
 
 ### Step 17b: folders of roadmaps
 

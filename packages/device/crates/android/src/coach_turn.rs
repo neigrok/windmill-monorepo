@@ -36,6 +36,11 @@ impl CoachTurn {
         self.0.text_writes()
     }
 
+    // In how many milliseconds `show_text` is to be called. Asked after each call, and none where no words wait.
+    pub fn shows_in_millis(&self) -> Option<u64> {
+        self.0.shows_in()
+    }
+
     // Asked again once whatever it said last was carried out, and at no other time but after `stop`, by whoever only waits.
     pub fn next(&self) -> NextInTurnOut {
         let (next, left_millis) = self.0.next();
@@ -88,6 +93,11 @@ impl CoachTurn {
             is_over,
             turn: TurnOut::from(&turn),
         }
+    }
+
+    // The time that `shows_in_millis` gave is up. The turn is asked for nothing else because of it.
+    pub fn show_text(&self) -> TurnOut {
+        TurnOut::from(&self.0.show_text())
     }
 
     // The answer has ended or broken off, or none has begun.

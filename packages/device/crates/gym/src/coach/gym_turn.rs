@@ -60,16 +60,11 @@ pub struct GymTurn {
     app: AppOrigin,
     seat: SeatKind,
     stage: TurnStage,
-    // When its record last took the answer.
-    shown_at: Option<u64>,
     // The call that waits for the service, and what is asked there.
     asks: Option<(AskedCall, LinkCall)>,
 }
 
 impl GymTurn {
-    // An answer is written to its record so often while it grows. The beginning of a round and the turn's end write all of it.
-    const SHOWN_EVERY_MS: u64 = 1000;
-
     pub fn new(
         store: TurnStore,
         coach: Arc<GymCoach>,
@@ -83,7 +78,6 @@ impl GymTurn {
             app,
             seat,
             stage: TurnStage::Unopened(subject),
-            shown_at: None,
             asks: None,
         }
     }
@@ -313,29 +307,17 @@ impl TurnRecords for GymTurn {
         };
 
         let text = Words::new(text.to_owned());
-        self.shown_at = Some(self.store.now());
         Ok(Some(MarkedTurn::new(text, left.mark().round().cloned())))
     }
 
     fn keep_round(&mut self, round: &RoundMark, text: &Words) -> Result<(), ProductFailure> {
         let message = self.running()?;
-        self.record(KeepRound::new(message, round.call().clone(), text.as_str()))?;
-
-        self.shown_at = Some(self.store.now());
-        Ok(())
+        self.record(KeepRound::new(message, round.call().clone(), text.as_str()))
     }
 
     fn show(&mut self, text: &Words) -> Result<(), ProductFailure> {
         let message = self.running()?;
-        let now = self.store.now();
-        let is_early = self.shown_at.is_some_and(|at| now.abs_diff(at) < GymTurn::SHOWN_EVERY_MS);
-        if is_early {
-            return Ok(());
-        }
-
-        self.record(ShowText::new(message, text.as_str()))?;
-        self.shown_at = Some(self.store.now());
-        Ok(())
+        self.record(ShowText::new(message, text.as_str()))
     }
 
     fn end(&mut self, end: &TurnEnd) -> Result<TurnEnd, ProductFailure> {

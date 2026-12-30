@@ -215,7 +215,9 @@ turn is offered neither.
 ### §4.4 Text, the mark and the end
 
 - Text reaches the Coach message in coalesced writes at the pace each surface sets: every 250 ms
-  on the iPhone, whose room draws the answer so far from the turn's host; every second on the web.
+  on the iPhone, whose room draws the answer so far from the turn's host; every second on the web and
+  on Android. Words that come sooner wait for that moment and are written then, whether anything
+  follows them or not.
 - The mark is two device rows: `runningTurn`, the Coach message's id, and beside it
   `runningRound`, `{message, callId, bytesBefore}`, the round in flight and the UTF-8 bytes of the
   message's text before it (Coach engine D-6). The registry declares `runningTurn` as the message's

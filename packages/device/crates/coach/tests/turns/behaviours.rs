@@ -162,7 +162,7 @@ struct Scene {
 
 impl Scene {
     fn new(desk: Desk) -> Scene {
-        Scene::with_turn(desk, Turn::new)
+        Scene::with_turn(Phone::new(true), desk, Turn::new)
     }
 
     fn recovered(marked: MarkedTurn) -> Scene {
@@ -171,14 +171,14 @@ impl Scene {
             marked,
             ..Desk::default()
         };
-        Scene::with_turn(desk, Turn::recovered)
+        Scene::with_turn(Phone::new(true), desk, Turn::recovered)
     }
 
     fn with_turn(
+        phone: Phone,
         desk: Desk,
         made: fn(Arc<Profile>, SeatKind, device_coach::turn::TurnPorts, u64) -> Turn,
     ) -> Scene {
-        let phone = Phone::new(true);
         let profile = Arc::new(Profile::new(&profile()).unwrap());
         let ports = phone.ports(vec![Scene::call("A"), Scene::call("B")]);
         Scene {
@@ -258,10 +258,27 @@ impl Scene {
 
     // To the first round, sent and not answered yet.
     fn sent(desk: Desk) -> Scene {
-        let mut scene = Scene::new(desk);
-        assert_eq!(scene.next(), "pass");
-        assert_eq!(scene.answer(ServiceHeard::PassReady), "words A");
-        scene
+        Scene::new(desk).asked()
+    }
+
+    // As `sent`, on a phone that writes the words of an answer once a second.
+    fn paced() -> Scene {
+        let phone = Phone {
+            shown_every_ms: 1_000,
+            ..Phone::new(true)
+        };
+        Scene::with_turn(phone, Desk::default(), Turn::new).asked()
+    }
+
+    fn asked(mut self) -> Scene {
+        assert_eq!(self.next(), "pass");
+        assert_eq!(self.answer(ServiceHeard::PassReady), "words A");
+        self
+    }
+
+    fn says(&mut self, now: u64, id: u64, piece: &str) -> String {
+        self.now = now;
+        self.event(id, Said::Text(words(piece)))
     }
 
     fn wake(&mut self, now: u64) -> String {
@@ -671,6 +688,86 @@ fn pieces_that_come_faster_than_they_are_shown_are_shown_as_one() {
     assert_eq!(
         scene.desk.calls,
         ["open", "keep A 0 ''", "show 'One two three'"]
+    );
+}
+
+#[test]
+fn words_are_written_once_a_second_and_the_last_of_them_though_nothing_follows() {
+    let mut scene = Scene::paced();
+    assert_eq!(scene.turn.shows_at(), None);
+
+    scene.says(400, 1, "One ");
+    scene.says(900, 2, "two ");
+    assert_eq!(scene.turn.shows_at(), Some(1_000));
+    assert_eq!(scene.desk.calls, ["open", "keep A 0 ''"]);
+
+    scene.now = 1_000;
+    scene.next();
+    assert_eq!(scene.turn.shows_at(), None);
+
+    scene.says(1_100, 3, "three");
+    assert_eq!(scene.turn.shows_at(), Some(2_000));
+    scene.now = 2_000;
+    scene.next();
+    assert_eq!(scene.turn.shows_at(), None);
+    assert_eq!(
+        scene.desk.calls.split_off(2),
+        ["show 'One two '", "show 'One two three'"]
+    );
+}
+
+#[test]
+fn words_that_wait_as_the_turn_ends_are_written_with_its_end_and_never_after_it() {
+    let written = |ends: fn(&mut Scene) -> String| {
+        let mut scene = Scene::paced();
+        scene.says(400, 1, "One");
+        assert_eq!(scene.turn.shows_at(), Some(1_000));
+
+        scene.now = 500;
+        let over = ends(&mut scene);
+        assert_eq!(scene.turn.shows_at(), None);
+        scene.now = 1_000;
+        assert_eq!(scene.next(), over);
+        scene.desk.calls.split_off(2)
+    };
+
+    let completed = written(|scene| scene.ended(2, Stop::Completed, "{}"));
+    assert_eq!(completed, ["end completed - 'One'"]);
+
+    let stopped = written(|scene| {
+        scene.hear(Heard::Stop);
+        scene.ended(2, Stop::ToolCalls, "{}")
+    });
+    assert_eq!(stopped, ["end stopped - 'One'"]);
+
+    let interrupted = written(|scene| scene.hear(Heard::SeatChanges));
+    assert_eq!(interrupted, ["end interrupted - 'One'"]);
+}
+
+#[test]
+fn words_that_wait_are_written_once_whether_the_line_is_lost_or_the_next_round_begins() {
+    let mut lost = Scene::paced();
+    lost.says(400, 1, "One");
+    assert_eq!(lost.answer(ServiceHeard::Lost), "wait until 1400");
+    assert_eq!(lost.turn.shows_at(), Some(1_000));
+    assert_eq!(lost.wake(1_000), "wait until 1400");
+    assert_eq!(lost.wake(1_400), "pass");
+    assert_eq!(lost.turn.shows_at(), None);
+    assert_eq!(lost.desk.calls.split_off(2), ["show 'One'"]);
+
+    let mut called = Scene::paced();
+    called.says(400, 1, "One");
+    assert_eq!(called.calls_abilities(&["first"]), "pass");
+    assert_eq!(called.turn.shows_at(), None);
+    assert_eq!(
+        called.desk.calls.split_off(2),
+        [
+            "check Seat first",
+            "check Shape first",
+            "check Product first",
+            "run first of A",
+            "keep B 3 'One'",
+        ]
     );
 }
 
