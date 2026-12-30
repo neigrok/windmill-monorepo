@@ -9,7 +9,7 @@ use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use crate::events::{ApiFailure, ApiOperation};
 
 // One call to the account's own doors. The phone adds the credential of whoever is signed in.
-#[derive(uniffi::Object)]
+#[derive(Debug, PartialEq, uniffi::Object)]
 pub struct AccountDoorCall(AccountCall);
 
 #[uniffi::export]
@@ -47,6 +47,7 @@ impl AccountDoorCall {
             AccountCall::ReadMethods => ApiOperation::ReadSignInMethods,
             AccountCall::RemoveMethod(Provider::Google) => ApiOperation::RemoveGoogle,
             AccountCall::RemoveMethod(Provider::Apple) => ApiOperation::RemoveApple,
+            AccountCall::CloseAccount(_) => ApiOperation::CloseAccount,
             AccountCall::MintGoogleNonce => ApiOperation::RequestGoogleNonce,
             AccountCall::SendGoogleStatement(_) => ApiOperation::SendGoogleStatement,
             AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,

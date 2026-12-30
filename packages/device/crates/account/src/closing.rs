@@ -1,0 +1,301 @@
+use device_kit::day::EpochMillis;
+use sync_core::id::AccountId;
+use sync_core::json::{Json, ObjectBuilder};
+
+use crate::account_call::{AccountAnswer, AccountCall, CallFault};
+use crate::sign_in_methods::SignInMethods;
+
+// What the phone's file holds of the deletion of an account, from before its service is asked until nothing of it is left here.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum KeptClosing {
+    Nothing,
+    // The service may have been asked, and what came of it is not known.
+    Asked(AccountId),
+    // The service closed it, and the phone keeps nothing of it.
+    Closed(AccountId),
+    // It says nothing this build can read, so nothing goes by it.
+    Unreadable,
+}
+
+impl KeptClosing {
+    // The form it is kept in, which holds no session and nothing a person wrote. There is none of a deletion that nobody asked for.
+    pub(crate) fn to_json(&self) -> Option<Json> {
+        let (account, stage) = match self {
+            KeptClosing::Asked(account) => (account, "asked"),
+            KeptClosing::Closed(account) => (account, "closed"),
+            KeptClosing::Nothing | KeptClosing::Unreadable => return None,
+        };
+
+        let kept = ObjectBuilder::new().str("account", account.as_str());
+        Some(kept.str("stage", stage).object())
+    }
+
+    pub(crate) fn parse(kept: &[u8]) -> KeptClosing {
+        let read = || {
+            let kept = Json::parse(kept).ok()?;
+            let kept = kept.as_object().filter(|kept| kept.holds_only(&["account", "stage"]))?;
+            let account = AccountId::new(kept.get("account")?.as_str()?).ok()?;
+            match kept.get("stage")?.as_str()? {
+                "asked" => Some(KeptClosing::Asked(account)),
+                "closed" => Some(KeptClosing::Closed(account)),
+                _ => None,
+            }
+        };
+
+        read().unwrap_or(KeptClosing::Unreadable)
+    }
+}
+
+// Why an account that a person deleted is not known to be closed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotClosed {
+    // The service was reached, and cannot do it now.
+    NotNow,
+    NoAnswer,
+    NewerAppAlone,
+    // The session has ended, and nobody says why: the account may be closed. Signing in shows it, and brings it back.
+    Unconfirmed,
+}
+
+// How far a deletion came.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ClosingStep {
+    // The service is asked for the account, which it shows of an open one alone.
+    Looks,
+    // The service is asked to close it.
+    Closes,
+    // It is closed, and a sign-in brings it back until then.
+    ClosedUntil(EpochMillis),
+    // It is open, and why where that was not what a person asked for just now.
+    Open(Option<NotClosed>),
+    Unknown(NotClosed),
+}
+
+// The deletion of one account, as its service is asked for it. Only the service's word that it is closed ends it so: whatever else comes, nothing of the account is touched.
+#[derive(Clone, Debug)]
+pub struct Closing {
+    account: AccountId,
+    step: ClosingStep,
+}
+
+impl Closing {
+    // A person asks for it now.
+    pub fn new(account: AccountId) -> Closing {
+        Closing {
+            account,
+            step: ClosingStep::Closes,
+        }
+    }
+
+    // It was asked for before, and nobody heard what came of it. No deletion begins by itself, so the account is looked for first.
+    pub fn found(account: AccountId) -> Closing {
+        Closing {
+            account,
+            step: ClosingStep::Looks,
+        }
+    }
+
+    pub fn account(&self) -> &AccountId {
+        &self.account
+    }
+
+    pub fn step(&self) -> ClosingStep {
+        self.step
+    }
+
+    // The call it waits for, where it waits for one.
+    pub fn call(&self) -> Option<AccountCall> {
+        match self.step {
+            ClosingStep::Looks => Some(AccountCall::ReadMethods),
+            ClosingStep::Closes => Some(AccountCall::CloseAccount(self.account.clone())),
+            ClosingStep::ClosedUntil(_) | ClosingStep::Open(_) | ClosingStep::Unknown(_) => None,
+        }
+    }
+
+    // What came of that call, of which there may be something to report. An answer to no call is let go of.
+    pub fn hear(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+        let why = match answer.status() {
+            None => NotClosed::NoAnswer,
+            Some(401) => NotClosed::Unconfirmed,
+            Some(426) => NotClosed::NewerAppAlone,
+            Some(_) => NotClosed::NotNow,
+        };
+
+        let (step, is_expected) = match self.step {
+            ClosingStep::Looks => match (SignInMethods::heard(answer), why) {
+                (Ok(_), _) => (ClosingStep::Open(None), true),
+                // The session has ended, so asking again closes nothing that is open. A service that still knows the deletion says so.
+                (Err(_), NotClosed::Unconfirmed) => (ClosingStep::Closes, true),
+                (Err(_), NotClosed::NotNow | NotClosed::NoAnswer | NotClosed::NewerAppAlone) => {
+                    (ClosingStep::Unknown(why), false)
+                }
+            },
+            ClosingStep::Closes => match (Closing::closed_until(answer), answer.status()) {
+                (Some(until), _) => (ClosingStep::ClosedUntil(until), true),
+                // Both are said to a session that is still accepted, and a close ends every one.
+                (None, Some(400 | 409)) => (ClosingStep::Open(Some(why)), false),
+                (None, Some(_) | None) => (ClosingStep::Unknown(why), false),
+            },
+            ClosingStep::ClosedUntil(_) | ClosingStep::Open(_) | ClosingStep::Unknown(_) => {
+                return None;
+            }
+        };
+
+        self.step = step;
+        (!is_expected).then(|| answer.fault())
+    }
+
+    fn closed_until(answer: AccountAnswer<'_>) -> Option<EpochMillis> {
+        let until = answer.done(200)?.get("closesMs")?.as_number()?.safe_count()?;
+
+        i64::try_from(until).ok().map(EpochMillis::new)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn john() -> AccountId {
+        AccountId::new("John Doe").unwrap()
+    }
+
+    // Where the deletion stands once the answer came, and what is reported.
+    fn heard(closing: &Closing, answer: Option<(u16, &str)>) -> (ClosingStep, Option<CallFault>) {
+        let mut closing = closing.clone();
+        let answer = answer.map(|(status, body)| (status, body.as_bytes()));
+        let fault = closing.hear(AccountAnswer::new(answer));
+        (closing.step(), fault)
+    }
+
+    #[test]
+    fn an_account_is_closed_by_the_word_of_its_service_and_by_nothing_else() {
+        let closing = Closing::new(john());
+        let call = closing.call().unwrap();
+        assert_eq!(call.path(), "/v1/me");
+        assert_eq!(call.body().unwrap(), r#"{"account":"John Doe"}"#);
+
+        let closed = r#"{"closesMs":1800000000000,"closingOn":"2027-01-15T08:00:00Z"}"#;
+        let until = ClosingStep::ClosedUntil(EpochMillis::new(1_800_000_000_000));
+        assert_eq!(heard(&closing, Some((200, closed))), (until, None));
+
+        let open = |why: NotClosed| ClosingStep::Open(Some(why));
+        let unknown = ClosingStep::Unknown;
+        let answers = [
+            (
+                Some((200, "<html>")),
+                unknown(NotClosed::NotNow),
+                CallFault::Unreadable,
+            ),
+            (
+                Some((200, "{}")),
+                unknown(NotClosed::NotNow),
+                CallFault::Unreadable,
+            ),
+            (
+                Some((204, "")),
+                unknown(NotClosed::NotNow),
+                CallFault::Unreadable,
+            ),
+            (
+                Some((400, closed)),
+                open(NotClosed::NotNow),
+                CallFault::Refused,
+            ),
+            (
+                Some((401, closed)),
+                unknown(NotClosed::Unconfirmed),
+                CallFault::Refused,
+            ),
+            (
+                Some((404, "{}")),
+                unknown(NotClosed::NotNow),
+                CallFault::Refused,
+            ),
+            (
+                Some((409, closed)),
+                open(NotClosed::NotNow),
+                CallFault::Refused,
+            ),
+            (
+                Some((426, "{}")),
+                unknown(NotClosed::NewerAppAlone),
+                CallFault::Refused,
+            ),
+            (
+                Some((503, closed)),
+                unknown(NotClosed::NotNow),
+                CallFault::Refused,
+            ),
+            (None, unknown(NotClosed::NoAnswer), CallFault::NoAnswer),
+        ];
+        for (answer, step, fault) in answers {
+            assert_eq!(heard(&closing, answer), (step, Some(fault)), "{answer:?}");
+        }
+    }
+
+    #[test]
+    fn a_deletion_that_was_asked_for_before_looks_for_the_account_and_deletes_no_open_one() {
+        let found = Closing::found(john());
+        assert_eq!(found.call(), Some(AccountCall::ReadMethods));
+
+        let open = r#"{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"#;
+        assert_eq!(
+            heard(&found, Some((200, open))),
+            (ClosingStep::Open(None), None)
+        );
+
+        let unknown = ClosingStep::Unknown;
+        let answers = [
+            (
+                Some((200, "<html>")),
+                unknown(NotClosed::NotNow),
+                CallFault::Unreadable,
+            ),
+            (
+                Some((426, open)),
+                unknown(NotClosed::NewerAppAlone),
+                CallFault::Refused,
+            ),
+            (
+                Some((503, open)),
+                unknown(NotClosed::NotNow),
+                CallFault::Refused,
+            ),
+            (None, unknown(NotClosed::NoAnswer), CallFault::NoAnswer),
+        ];
+        for (answer, step, fault) in answers {
+            assert_eq!(heard(&found, answer), (step, Some(fault)), "{answer:?}");
+        }
+
+        // The session has ended, with the account or without it.
+        assert_eq!(
+            heard(&found, Some((401, "{}"))),
+            (ClosingStep::Closes, None)
+        );
+    }
+
+    #[test]
+    fn what_is_kept_of_a_deletion_is_read_back_or_not_gone_by() {
+        for kept in [KeptClosing::Asked(john()), KeptClosing::Closed(john())] {
+            let text = sync_core::jcs::Canonical::new(&kept.to_json().unwrap()).into_string();
+            assert_eq!(KeptClosing::parse(text.as_bytes()), kept, "{text}");
+        }
+
+        let unread = [
+            "",
+            "closed",
+            r#"{"account":"John Doe"}"#,
+            r#"{"account":"","stage":"closed"}"#,
+            r#"{"account":"John Doe","stage":"paused"}"#,
+            r#"{"account":"John Doe","stage":"closed","until":"tomorrow"}"#,
+        ];
+        for text in unread {
+            assert_eq!(
+                KeptClosing::parse(text.as_bytes()),
+                KeptClosing::Unreadable,
+                "{text}"
+            );
+        }
+    }
+}

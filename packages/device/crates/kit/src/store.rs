@@ -95,6 +95,22 @@ impl DataPlace {
         moved().map_err(|error| StoreError::Folder(error.kind()))
     }
 
+    // Deletes every store that was set aside, whoever's work it holds: a file that does not open names nobody. It says whether there was any.
+    pub fn delete_set_aside(&self) -> Result<bool, StoreError> {
+        let deleted = || -> io::Result<bool> {
+            match fs::remove_dir_all(self.left_out.join("set_aside")) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+                Err(error) => return Err(error),
+            }
+
+            File::open(&self.left_out)?.sync_all()?;
+            Ok(true)
+        };
+
+        deleted().map_err(|error| StoreError::Folder(error.kind()))
+    }
+
     // A store that was restored finds no copy of its guard here, or another's, and so knows itself for a copy.
     pub fn guard(&self, product: &str) -> PathBuf {
         self.left_out.join(format!("{product}.guard"))

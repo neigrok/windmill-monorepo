@@ -1,21 +1,27 @@
 use std::collections::HashMap;
+use std::sync::Arc;
 use std::time::Duration;
 
+use device_account::account_call::AccountAnswer;
 use device_account::account_desk::{FirstHello, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
+use device_account::closing::NotClosed;
 use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, UnsentCount};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::{Lane, Turn};
+use device_kit::day::EpochMillis;
 use sync_core::id::{AccountId, ProductName};
 use sync_core::limits::{REQUEST_TIMEOUT, SIGNOUT_FLUSH};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
 
+use crate::account_doors::AccountDoorCall;
 use crate::device::Device;
+use crate::events::ApiFailure;
 use crate::store_on_phone::StoreOnPhoneIo;
 use crate::sync::{LaneIo, MomentIo, RequestOut};
 use crate::turn::TurnOut;
@@ -95,6 +101,46 @@ impl Device {
         AccountTurnOut::from(self.0.answer_sign_out(answer, &known(&credentials)))
     }
 
+    // The person of the account deletes it. Nothing of it leaves the phone before its service said that it is closed.
+    pub fn begin_closing(&self, account: String, credentials: Vec<String>) -> AccountTurnOut {
+        let call = CallName::new("account.begin_closing");
+
+        AccountTurnOut::for_account(call, &account, |account| {
+            self.0.begin_closing(account, &known(&credentials))
+        })
+    }
+
+    // What came of the call that a deletion waits for, or neither status nor body where no answer came.
+    pub fn hear_closing(
+        &self,
+        status: Option<u16>,
+        body: Vec<u8>,
+        credentials: Vec<String>,
+    ) -> ClosingTurnOut {
+        let answer = AccountAnswer::new(status.map(|status| (status, body.as_slice())));
+        let (progress, turn, fault) = self.0.hear_closing(answer, &known(&credentials));
+
+        ClosingTurnOut {
+            account_turn: AccountTurnOut::from((progress, turn)),
+            failure: fault.map(ApiFailure::from),
+        }
+    }
+
+    // Until when a sign-in brings back the account that was deleted here last.
+    pub fn closed_until(&self) -> ClosedUntilTurnOut {
+        let (until, turn) = self.0.closed_until();
+
+        ClosedUntilTurnOut {
+            epoch_millis: until.map(EpochMillis::millis),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    // The person has read it.
+    pub fn forget_closed_until(&self) -> TurnOut {
+        TurnOut::from(&self.0.forget_closed_until())
+    }
+
     // Nothing of the lane's product is shown outside the app any more.
     pub fn clear_showings(&self, lane: LaneIo, credentials: Vec<String>) -> AccountTurnOut {
         AccountTurnOut::from(self.0.clear_showings(lane.into(), &known(&credentials)))
@@ -139,6 +185,22 @@ impl Device {
             turn: TurnOut::from(&turn),
         }
     }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "ClosingTurn")]
+pub struct ClosingTurnOut {
+    pub account_turn: AccountTurnOut,
+    // What there is to report of the answer.
+    pub failure: Option<ApiFailure>,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "ClosedUntilTurn")]
+pub struct ClosedUntilTurnOut {
+    // None where no account was deleted here, somebody signed in since, or its person has read it.
+    pub epoch_millis: Option<i64>,
+    pub turn: TurnOut,
 }
 
 #[derive(uniffi::Record)]
@@ -339,6 +401,15 @@ pub enum ProgressOut {
     Taken {
         account: String,
     },
+    // The phone makes the call with the session of the account and says what came by `hear_closing`, whoever stops waiting: nothing takes such a call back.
+    Calls {
+        account: String,
+        call: Arc<AccountDoorCall>,
+    },
+    // A deletion did not come to its end, and nothing of the account is touched. `resume_account` looks for the account again, and `begin_closing` asks anew.
+    NotClosed {
+        why: NotClosedOut,
+    },
     // These do not open, so what they hold is not known, and nothing was changed in any.
     Shut {
         stores: Vec<StoreOnPhoneIo>,
@@ -386,6 +457,34 @@ impl From<Progress> for ProgressOut {
             Standstill::Taken(account) => ProgressOut::Taken {
                 account: account.as_str().to_owned(),
             },
+            Standstill::Calls { account, call } => ProgressOut::Calls {
+                account: account.as_str().to_owned(),
+                call: Arc::new(AccountDoorCall::new(call)),
+            },
+            Standstill::NotClosed(why) => ProgressOut::NotClosed { why: why.into() },
+        }
+    }
+}
+
+// Why an account that a person deleted is not known to be closed.
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "NotClosed")]
+pub enum NotClosedOut {
+    // The service was reached, and cannot do it now.
+    NotNow,
+    NoAnswer,
+    NewerAppAlone,
+    // The session has ended, and the account may be closed. Signing in shows it, and brings it back.
+    Unconfirmed,
+}
+
+impl From<NotClosed> for NotClosedOut {
+    fn from(why: NotClosed) -> Self {
+        match why {
+            NotClosed::NotNow => NotClosedOut::NotNow,
+            NotClosed::NoAnswer => NotClosedOut::NoAnswer,
+            NotClosed::NewerAppAlone => NotClosedOut::NewerAppAlone,
+            NotClosed::Unconfirmed => NotClosedOut::Unconfirmed,
         }
     }
 }
