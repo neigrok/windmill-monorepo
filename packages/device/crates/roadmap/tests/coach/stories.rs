@@ -439,6 +439,33 @@ fn a_turn_whose_message_was_deleted_is_let_go_of() {
     assert!(asked.phone.held().marks.is_empty());
 }
 
+// As another device leaves them: it deletes the records, and knows nothing of the pictures that are on this phone alone.
+#[test]
+fn a_picture_goes_with_the_last_that_names_it_as_a_turn_is_over() {
+    let mut asked = Asked::new("swept");
+    let end = TurnEnd::new(EndState::Completed, words("Done"), false, None);
+    asked.turn.end(&end).unwrap();
+    asked.phone.types("Small task?", "picture-of-the-small-task");
+    let pictures = |phone: &Phone| {
+        let rows = [Phone::PICTURE, "picture-of-the-small-task"];
+        rows.map(|picture| phone.row(&format!("picture:{picture}")).is_some())
+    };
+
+    asked.turn.sweep();
+    assert_eq!(pictures(&asked.phone), [true, true]);
+
+    let messages = asked.phone.held().messages;
+    let deleted = messages.iter().map(|message| {
+        let id = message.id().as_str();
+        format!(r#"{{"op":"delete","t":"coachMessage","id":"{id}"}}"#)
+    });
+    let deleted = format!("[{}]", deleted.collect::<Vec<String>>().join(","));
+    asked.phone.write(20_000, "self/roadmap", &deleted);
+    asked.turn.sweep();
+    assert_eq!(pictures(&asked.phone), [false, true]);
+    assert_eq!(asked.turn.take_faults().len(), 0);
+}
+
 // A phone whose turn died of a panic after the first of two commits.
 fn half_written(name: &str) -> Asked {
     let mut asked = Asked::new(name);

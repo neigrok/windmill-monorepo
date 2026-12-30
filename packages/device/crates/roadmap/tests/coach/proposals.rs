@@ -373,7 +373,7 @@ fn a_deleted_roadmap_takes_along_what_coach_and_the_phone_keep_about_it_and_noth
     asked.turn.end(&end).unwrap();
     let phone = &asked.phone;
     applied(phone, 20_000, &id).unwrap();
-    phone.ask("Small task?");
+    phone.types("Small task?", "picture-of-the-small-task");
 
     let everywhere = Chat::new(None, None);
     let typed = ChatDraft::new("Every task?".to_owned(), None);
@@ -382,19 +382,21 @@ fn a_deleted_roadmap_takes_along_what_coach_and_the_phone_keep_about_it_and_noth
     let rows = [
         Phone::chat().row_key(),
         format!("picture:{}", Phone::PICTURE),
+        "picture:picture-of-the-small-task".to_owned(),
         format!("replaced:{}", id.as_str()),
         everywhere.row_key(),
     ];
     let there = || rows.each_ref().map(|row| phone.row(row).is_some());
     let kept = || (phone.held().conversations, phone.held().proposals);
-    assert_eq!((kept(), there()), ((1, 1), [true; 4]));
+    assert_eq!((kept(), there()), ((1, 1), [true; 5]));
 
+    let phones_own = [false, false, false, false, true];
     phone.act(22_000, DeleteRoadmap::new(Phone::tree()));
-    assert_eq!((kept(), there()), ((0, 0), [false, false, false, true]));
+    assert_eq!((kept(), there()), ((0, 0), phones_own));
 
     // The records come back with the roadmap while that can be, and the phone's own rows went at once.
     phone.take_back(23_000);
-    assert_eq!((kept(), there()), ((1, 1), [false, false, false, true]));
+    assert_eq!((kept(), there()), ((1, 1), phones_own));
 }
 
 #[test]
