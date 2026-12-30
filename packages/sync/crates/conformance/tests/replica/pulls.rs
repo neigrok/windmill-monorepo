@@ -803,6 +803,34 @@ fn a_board_that_arrives_brings_its_tree_and_its_overlay_in_the_next_pull() {
     );
 }
 
+// Whoever shows a scope learns that this is all of it, though the pull brings nothing to show. Later pulls, and one that is still halfway, say nothing of the kind.
+#[test]
+fn a_scope_is_named_as_arrived_where_its_first_pull_ends_and_never_again() {
+    let probe = small_turns();
+    // Of each turn that has anything to tell: how many scopes arrived, and whether it moved a record.
+    let told = |turns: Vec<Decided>| -> Vec<(usize, bool)> {
+        let turns = turns.iter().map(|turn| (turn.arrived().len(), turn.change().is_some()));
+        turns.filter(|turn| *turn != (0, false)).collect()
+    };
+
+    let mut empty = MemoryHost::new(&probe);
+    empty.request(&StepCall::seed_device(&johns(""))).unwrap();
+    pull(&mut empty, 1);
+    let nothing = answer("ep-1", &[page("self/probe", &[], 0, &[])]);
+    let first = told(hear(&mut empty, 200, &nothing, 2));
+    pull(&mut empty, 3);
+    let second = told(hear(&mut empty, 200, &nothing, 4));
+    assert_eq!((first, second), (vec![(1, false)], vec![]));
+
+    let mut filled = MemoryHost::new(&probe);
+    filled.request(&StepCall::seed_device(&johns(""))).unwrap();
+    pull(&mut filled, 1);
+    let rows = cards(1..=3, "Task");
+    let three = answer("ep-1", &[page("self/probe", &rows, 3, &rows)]);
+    let turns = told(hear(&mut filled, 200, &three, 2));
+    assert_eq!(turns, [(0, true), (1, true)]);
+}
+
 // The server says there is more and gives the cursor it was asked from. That brings the scope no further, so it is asked again after a sleep and not at once, over and over.
 #[test]
 fn a_page_that_brings_its_scope_no_further_is_followed_by_a_sleep() {

@@ -253,7 +253,8 @@ impl Stepped {
     pub(crate) fn with_turn(self, decided: &Decided) -> Stepped {
         let stepped = self.with_told(decided.telemetry());
 
-        let has_moved = decided.change().is_some_and(|change| !change.is_empty());
+        // Where the end of a first pull brought no record, a screen still learns that this is all there is.
+        let has_moved = decided.change().is_some() || !decided.arrived().is_empty();
         if has_moved || decided.replaces_active_replica() {
             return stepped.with_change();
         }

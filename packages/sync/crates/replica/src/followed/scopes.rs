@@ -33,6 +33,8 @@ pub struct Followed<'r> {
     // The records whose rows moved where a view reads them, and the scopes that were replaced whole.
     moved: Vec<(ScopeRef, RecordName)>,
     replaced: BTreeSet<ScopeRef>,
+    // The scopes whose first pull ended.
+    arrived: BTreeSet<ScopeRef>,
 }
 
 impl<'r> Followed<'r> {
@@ -48,6 +50,7 @@ impl<'r> Followed<'r> {
             swept: BTreeSet::new(),
             moved: Vec::new(),
             replaced: BTreeSet::new(),
+            arrived: BTreeSet::new(),
         }
     }
 
@@ -212,6 +215,15 @@ impl<'r> Followed<'r> {
         let first = Selection::first(first, 1, Direction::Ascending);
         let met = reader.select(&first).ok_or(Stopped::Lacking)?;
         Ok(!met.is_empty())
+    }
+
+    // All of a scope is here for the first time.
+    pub fn arrive(&mut self, scope: &ScopeRef) {
+        self.arrived.insert(scope.clone());
+    }
+
+    pub fn arrived(&self) -> Vec<ScopeRef> {
+        self.arrived.iter().cloned().collect()
     }
 
     // Every record of a scope may be drawn otherwise: a boot's rows took the place of those a view read.
