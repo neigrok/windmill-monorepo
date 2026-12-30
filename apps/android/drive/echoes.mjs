@@ -13,7 +13,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { Account, CODE, USER } from './account.mjs';
-import { adb, allHolds, APP, installProbe, isEmulator, keyboardIsUp, OPTIONS, phone, say, within } from './phone.mjs';
+import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, keyboardIsUp, OPTIONS, phone, say, within } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
@@ -146,6 +146,8 @@ async function followAndReturn() {
   await walk.tap('Big task');
   await walk.keepPicture('lit');
   say(await standsOnEarlier(), 'a tap on it leads to the beginning of the page it comes from');
+  await within(10_000, () => followed.length > 0);
+  await giveMoment();
   const way = `/journal/v1/echoes/${TONIGHT}/${EARLIER}/opened`;
   say(followed.length === 1 && followed[0] === way, `and the service hears of it once: ${followed.join(', ')}`);
 

@@ -15,10 +15,12 @@ const TOLD = 0;
 const NOTHING_TO_TELL = 22;
 
 const curl = (what) =>
-  spawnSync('curl', ['--silent', '--fail', '--max-time', '20', `http://127.0.0.1:${PORT}/${what}`], {
-    encoding: 'utf8',
-    maxBuffer: 64 * 1024 * 1024,
-  });
+  timed('questions to the eye', () =>
+    spawnSync('curl', ['--silent', '--fail', '--max-time', '20', `http://127.0.0.1:${PORT}/${what}`], {
+      encoding: 'utf8',
+      maxBuffer: 64 * 1024 * 1024,
+    }),
+  );
 const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 // It runs until it is stopped, so nothing waits for its end.

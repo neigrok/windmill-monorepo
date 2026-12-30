@@ -175,12 +175,6 @@ jobs:
         with:
           rust-target: x86_64-linux-android
 
-      # Android comes up while the app is built, and has the longer to settle. A step ends at the first command that fails, and so
-      # does what it leaves running, so the end of a start that failed is written down beside it.
-      - name: Begin with the emulator
-        run: |
-          { ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 300 && echo 0 >start.ended || echo $? >start.ended; } >start.log 2>&1 &
-
       - name: The probe, for the emulator's processor
         run: |
           ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
@@ -192,13 +186,8 @@ jobs:
       # Each walk goes on after one that failed, and none begins without an emulator to walk on.
       - name: Start the emulator
         id: emulator
-        timeout-minutes: 15
-        run: |
-          until [[ -f start.ended ]] || (( SECONDS > 840 )); do sleep 1; done
-          cat start.log
-          echo "took: the wait for the emulator after the build $SECONDS s"
-          [[ -f start.ended ]] || { echo 'The emulator is still starting, and is waited for no longer.' >&2; exit 1; }
-          exit "$(cat start.ended)"
+        timeout-minutes: 10
+        run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
 
       - name: Go through the app
         timeout-minutes: 10

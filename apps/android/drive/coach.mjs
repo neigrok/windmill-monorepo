@@ -106,6 +106,8 @@ async function consent() {
 
 async function killed() {
   console.log('\nKilled while it is answered');
+  // The question is on its way through a pass and more, and one that is still on the phone would die with the app.
+  await within(20_000, () => services.sent.length > 0);
   say(hasJob(), 'Android has a job for the turn while the app is still in front');
 
   phone(`input keyevent ${HOME}`);
