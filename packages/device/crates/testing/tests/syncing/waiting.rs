@@ -7,7 +7,7 @@ use device_testing::phone::Phone;
 use device_testing::service::{self, Service};
 
 use sync_core::codes::ErrorCode;
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, ScopeRef};
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica_sqlite::asked::AskedRequest;
 
@@ -214,6 +214,64 @@ fn whoever_shows_the_store_reads_it_again_when_the_rest_waits_for_something_else
         phone.changes() - before,
     );
     assert_eq!(after, (Awaits::SignIn, 1));
+}
+
+// The phone has a network in every one of these, so only what the service last did tells whether it is in reach.
+#[test]
+fn whoever_waits_for_the_rest_is_told_what_keeps_it() {
+    let journal = ScopeRef::new("self/journal").unwrap();
+    let awaited = |asked: &[Fate], pulled: &[Fate]| {
+        let folder = Folder::new("awaits_scope");
+        let service: Rc<dyn Service> = Rc::from(service::journal());
+        let mut phone = folder.phone(&service);
+        phone.line().lay_down(asked);
+        phone.line().lay_down_for_pulls(pulled);
+
+        phone.signs_in("John Doe");
+        phone.run(15_000);
+        phone.store().awaits_scope(&journal, "1.0.0").unwrap()
+    };
+    let answered = [Fate::Answered];
+
+    let out_of_reach = [Fate::Lost, Fate::AnswerLost, Fate::Silent, Fate::SignInPage];
+    for fate in out_of_reach {
+        assert_eq!(
+            awaited(&[fate], &answered),
+            Some(Awaits::Network),
+            "{fate:?}"
+        );
+    }
+    let went_away = awaited(&answered, &[Fate::BadGateway, Fate::Lost]);
+    assert_eq!(went_away, Some(Awaits::Network));
+
+    let busy = [
+        Fate::Refused(ErrorCode::Unavailable),
+        Fate::BadGateway,
+        Fate::TooManyRequests,
+    ];
+    for fate in busy {
+        assert_eq!(
+            awaited(&[fate], &answered),
+            Some(Awaits::Answers),
+            "{fate:?}"
+        );
+        assert_eq!(
+            awaited(&answered, &[fate]),
+            Some(Awaits::Answers),
+            "{fate:?}"
+        );
+    }
+
+    let still_comes = awaited(&answered, &[Fate::Late(20_000)]);
+    assert_eq!(still_comes, Some(Awaits::Answers));
+
+    let is_over = awaited(&[Fate::Refused(ErrorCode::Unauthenticated)], &answered);
+    let is_too_old = awaited(&[Fate::Refused(ErrorCode::UpgradeRequired)], &answered);
+    assert_eq!(
+        [is_over, is_too_old],
+        [Some(Awaits::SignIn), Some(Awaits::Update)]
+    );
+    assert_eq!(awaited(&answered, &answered), None);
 }
 
 // What is on its way is with nobody yet and will be soon, so only what cannot go is said to be kept here.

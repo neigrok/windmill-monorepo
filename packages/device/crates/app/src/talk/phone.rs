@@ -3,6 +3,7 @@ use device_ai::ids::CallIds;
 use device_journal::talk::spoken_save::{HeldPage, SpokenSave};
 use device_kit::acts::Held;
 use device_kit::day::EpochMillis;
+use device_kit::syncing::awaits::Awaits;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::model::replica_meta::Binding;
@@ -34,8 +35,8 @@ pub trait TalkPhone {
 
     fn keep_let_in(&self, account: &AccountId, is_let_in: bool);
 
-    // Whether every page of the account's is here.
-    fn has_caught_up(&self) -> bool;
+    // What the rest of the account's pages waits for. None where they are all here.
+    fn awaits_pages(&self) -> Option<Awaits>;
 
     // The page of the day it is then in the zone. None where it could not be read.
     fn read_page(&self, at: EpochMillis, zone: &str) -> Option<PageRead>;

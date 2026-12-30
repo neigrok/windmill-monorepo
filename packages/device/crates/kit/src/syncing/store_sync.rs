@@ -3,6 +3,7 @@ use std::mem;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
+use sync_core::id::ScopeRef;
 use sync_replica::clock::ClockReading;
 use sync_replica::errors::Refusal;
 use sync_replica::instance::open::OpenScope;
@@ -67,6 +68,8 @@ pub(crate) struct StoreSync {
     has_network: bool,
     // The service took nothing the last time it was sent something.
     is_failing: bool,
+    // The last request that ended brought an answer of the service's, whatever it said.
+    is_answered: bool,
     // What a missing part of the store waits for, as whoever shows that was last told.
     awaits: Awaits,
     // What came between two steps or of one that failed, and the next one tells.
@@ -101,6 +104,7 @@ impl StoreSync {
             is_woken: false,
             has_network: true,
             is_failing: false,
+            is_answered: false,
             awaits: Awaits::Answers,
             owed: Stepped::default(),
             is_given_up: false,
@@ -215,6 +219,11 @@ impl StoreSync {
     // Whether the last request of its own that it sent ended without an answer, or with word that the service cannot take it now.
     pub fn is_failing(&self) -> bool {
         self.is_failing
+    }
+
+    // Whether the last request that ended brought an answer of the service's, one that says it is busy as well as any other.
+    pub fn is_answered(&self) -> bool {
+        self.is_answered
     }
 
     // Whoever shows what waits here is told when that changes, and not at each try.
@@ -383,6 +392,7 @@ impl StoreSync {
             is_silent: self.is_silent,
             has_network: self.has_network,
             is_failing: self.is_failing,
+            is_answered: self.is_answered,
             awaits: self.awaits,
             owed,
             live_told: mem::take(&mut self.live_told),
@@ -418,6 +428,7 @@ impl StoreSync {
                 live,
             })?;
             self.sending = Exchange::Idle;
+            self.is_answered = false;
             self.next = next.ask();
             self.hear_of_service(true);
             stepped = self.adopt(&next, stepped);
@@ -429,6 +440,7 @@ impl StoreSync {
                 live,
             })?;
             self.pulling = Exchange::Idle;
+            self.is_answered = false;
             stepped = self.adopt(&next, stepped);
         }
 
@@ -573,6 +585,7 @@ impl StoreSync {
             self.next = next.ask();
             self.sending = Exchange::Idle;
         }
+        self.is_answered = true;
         self.hear_of_service(!is_heard);
         Ok(self.taken(&settled, stepped))
     }
@@ -600,6 +613,7 @@ impl StoreSync {
         if !next.again() {
             self.pulling = Exchange::Idle;
         }
+        self.is_answered = true;
         Ok(self.taken(&settled, stepped))
     }
 
@@ -742,6 +756,24 @@ impl ReadingFunction for ReadDue {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Due, TurnError> {
         store.read(&DueQuery::new(&self.0))
+    }
+}
+
+// Whether all of a scope came since the app was opened. Signed out it is all here.
+#[derive(Clone)]
+pub(crate) struct ReadCaughtUp(ScopeRef);
+
+impl ReadCaughtUp {
+    pub fn new(scope: ScopeRef) -> ReadCaughtUp {
+        ReadCaughtUp(scope)
+    }
+}
+
+impl ReadingFunction for ReadCaughtUp {
+    type Answer = bool;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<bool, TurnError> {
+        store.has_caught_up(&self.0)
     }
 }
 
