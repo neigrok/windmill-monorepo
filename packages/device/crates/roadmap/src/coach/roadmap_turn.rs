@@ -20,6 +20,7 @@ use sync_replica::model::replica_meta::Binding;
 use crate::coach::ability::{ReadAbility, WriteAbility};
 use crate::coach::input::CallInput;
 use crate::coach::profile::RoadmapCoach;
+use crate::coach::proposals::forget_replaced_words::ForgetReplacedWords;
 use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::readings::{AnswerRead, ReadListed, ReadTurn};
 use crate::coach::records::chat_drafts::Chat;
@@ -28,6 +29,7 @@ use crate::coach::records::end_turn::{EndTurn, EndedBy, RecordedEnd};
 use crate::coach::records::facts::CallFacts;
 use crate::coach::records::fail_turn::FailTurn;
 use crate::coach::records::finish_write::FinishWrite;
+use crate::coach::records::forget_chat_drafts::ForgetChatDrafts;
 use crate::coach::records::forget_turn::ForgetTurn;
 use crate::coach::records::keep_round::KeepRound;
 use crate::coach::records::open_turn::{OpenTurn, OpenedRecords};
@@ -37,6 +39,7 @@ use crate::coach::records::run_proposal::RunProposal;
 use crate::coach::records::run_write::{AskedWrite, RunRefusal, RunWrite, StandingRun};
 use crate::coach::records::running_mark::{CoachRun, RunMade, RunStage, RunningMark};
 use crate::coach::records::show_text::ShowText;
+use crate::coach::records::sweep_pictures::SweepPictures;
 use crate::coach::records::withdraw_turn::WithdrawTurn;
 use crate::coach::refusal::{CoachRefusal, RefusalCode};
 use crate::coach::standing_reading::{Extent, StandingReading};
@@ -44,7 +47,7 @@ use crate::coach::turn_reads::TurnReads;
 use crate::coach::turn_store::{TurnAct, TurnFault, TurnStore};
 use crate::roadmaps::Roadmaps;
 
-// Which turn it is: one about to ask what stands in a chat's draft, or one that an earlier process left.
+// Which turn it is: one about to ask what stands in a chat's draft, or the one that an earlier process left, which the phone marks.
 #[derive(Clone)]
 pub enum TurnSubject {
     Draft {
@@ -52,7 +55,7 @@ pub enum TurnSubject {
         // None where the question begins a conversation.
         thread: Option<ThreadId>,
     },
-    Left(MessageId),
+    Left,
 }
 
 // What only the process that asked knows of its turn.
@@ -107,11 +110,44 @@ impl RoadmapTurn {
     pub fn message(&self) -> Option<&MessageId> {
         match &self.stage {
             TurnStage::Opened(opened) => Some(opened.records.ids().coach()),
-            TurnStage::Recovered(message) | TurnStage::Unopened(TurnSubject::Left(message)) => {
-                Some(message)
-            }
-            TurnStage::Unopened(TurnSubject::Draft { .. }) => None,
+            TurnStage::Recovered(message) => Some(message),
+            TurnStage::Unopened(TurnSubject::Draft { .. } | TurnSubject::Left) => None,
         }
+    }
+
+    // The conversation of a question that this process sent, once it stands there.
+    pub fn thread(&self) -> Option<&ThreadId> {
+        match &self.stage {
+            TurnStage::Opened(opened) => Some(opened.records.ids().thread()),
+            TurnStage::Recovered(_)
+            | TurnStage::Unopened(TurnSubject::Draft { .. } | TurnSubject::Left) => None,
+        }
+    }
+
+    pub fn roadmaps(&self) -> &Roadmaps {
+        self.store.roadmaps()
+    }
+
+    // Lets go of what only this phone kept of things that are gone: what was typed about a roadmap, the words that an Apply took the place of, and then the pictures that nothing names any more.
+    pub fn sweep(&mut self) {
+        let swept = [
+            self.store.settle(ForgetChatDrafts),
+            self.store.settle(ForgetReplacedWords),
+            self.store.settle(SweepPictures).map(|_| ()),
+        ];
+
+        for fault in swept.into_iter().filter_map(Result::err) {
+            self.store.report(fault);
+        }
+    }
+
+    // Whether anything but the words of the answer was written since this was asked last.
+    pub fn take_store_change(&mut self) -> bool {
+        self.store.take_product_change()
+    }
+
+    pub fn text_writes(&self) -> u32 {
+        self.store.changes().text_writes()
     }
 
     // What went wrong since this was asked last, for the app to report.
@@ -456,24 +492,25 @@ impl TurnRecords for RoadmapTurn {
     }
 
     fn recover(&mut self) -> Result<Option<MarkedTurn>, ProductFailure> {
-        let message = self.running()?;
         let left = match self.store.settle(RecoverTurns) {
             Ok(left) => left,
             Err(fault) => return Err(self.store.report(fault)),
         };
-        let Some(turn) = left.iter().find(|turn| *turn.mark().message() == message) else {
-            return Ok(None);
-        };
-        let Some(text) = turn.text() else {
-            self.forget()?;
-            return Ok(None);
-        };
 
-        self.finish_left(Some(turn.mark()))?;
-        let text = Words::new(text.to_owned());
-        self.keep_shown(&text);
-        self.stage = TurnStage::Recovered(message);
-        Ok(Some(MarkedTurn::new(text, turn.mark().round().cloned())))
+        // A phone asks one question at a time, so one of them at most still runs. The others are over, and are let go of.
+        for turn in left {
+            self.stage = TurnStage::Recovered(turn.mark().message().clone());
+            let Some(text) = turn.text() else {
+                self.forget()?;
+                continue;
+            };
+
+            self.finish_left(Some(turn.mark()))?;
+            let text = Words::new(text.to_owned());
+            self.keep_shown(&text);
+            return Ok(Some(MarkedTurn::new(text, turn.mark().round().cloned())));
+        }
+        Ok(None)
     }
 
     fn keep_round(&mut self, round: &RoundMark, text: &Words) -> Result<(), ProductFailure> {

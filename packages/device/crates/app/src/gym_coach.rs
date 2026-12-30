@@ -1,3 +1,4 @@
+use device_coach::changes::Changes;
 use std::convert::Infallible;
 
 use device_account::phone_file::PhoneFile;
@@ -295,7 +296,7 @@ mod tests {
     impl CoachAct for Planted {
         type Made = ();
 
-        const CHANGES: Changes = Changes::Gym;
+        const CHANGES: Changes = Changes::Product;
 
         fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
             Ok(Decision::new((), self.0))

@@ -1,6 +1,7 @@
 use std::mem;
 use std::sync::Arc;
 
+use device_coach::changes::{Changes, TurnChanges};
 use device_coach::product::ProductFailure;
 use device_kit::acts::Outcome;
 use device_kit::clock::Clock;
@@ -13,11 +14,13 @@ use sync_replica_sqlite::function::{ReadingFunction, WritePlan};
 
 use crate::acts::act::RoadmapAct;
 use crate::coach::profile::CoachWordsFault;
+use crate::coach::proposals::forget_replaced_words::ForgetReplacedWords;
 use crate::coach::readings::{AnswerRead, AnsweredRead};
 use crate::coach::records::cut_write_short::CutWriteShort;
 use crate::coach::records::end_turn::EndTurn;
 use crate::coach::records::fail_turn::FailTurn;
 use crate::coach::records::finish_write::FinishWrite;
+use crate::coach::records::forget_chat_drafts::ForgetChatDrafts;
 use crate::coach::records::forget_turn::ForgetTurn;
 use crate::coach::records::keep_round::KeepRound;
 use crate::coach::records::open_turn::OpenTurn;
@@ -26,26 +29,62 @@ use crate::coach::records::recover_turns::RecoverTurns;
 use crate::coach::records::run_proposal::RunProposal;
 use crate::coach::records::run_write::RunWrite;
 use crate::coach::records::show_text::ShowText;
+use crate::coach::records::sweep_pictures::SweepPictures;
 use crate::coach::records::withdraw_turn::WithdrawTurn;
 use crate::coach::refusal::RefusalCode;
 use crate::errors::Unreadable;
 use crate::roadmaps::Roadmaps;
 
 // An act that a turn of Coach's may do. What the person alone decides is none of these: a proposal is applied, reviewed and rejected through the roadmaps, and never through a turn.
-pub trait TurnAct: RoadmapAct {}
+pub trait TurnAct: RoadmapAct {
+    const CHANGES: Changes;
+}
 
-impl TurnAct for OpenTurn {}
-impl TurnAct for RecoverTurns {}
-impl TurnAct for KeepRound {}
-impl TurnAct for ShowText {}
-impl TurnAct for RunWrite {}
-impl TurnAct for FinishWrite {}
-impl TurnAct for CutWriteShort {}
-impl TurnAct for RunProposal {}
-impl TurnAct for EndTurn {}
-impl TurnAct for FailTurn {}
-impl TurnAct for ForgetTurn {}
-impl TurnAct for WithdrawTurn {}
+impl TurnAct for OpenTurn {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for RecoverTurns {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for KeepRound {
+    const CHANGES: Changes = Changes::AnswerText;
+}
+impl TurnAct for ShowText {
+    const CHANGES: Changes = Changes::AnswerText;
+}
+impl TurnAct for RunWrite {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for FinishWrite {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for CutWriteShort {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for RunProposal {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for EndTurn {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for FailTurn {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for ForgetTurn {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for WithdrawTurn {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for SweepPictures {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for ForgetChatDrafts {
+    const CHANGES: Changes = Changes::Product;
+}
+impl TurnAct for ForgetReplacedWords {
+    const CHANGES: Changes = Changes::Product;
+}
 
 // What went wrong under a turn, for the app to report. None of it holds a word a person or a model wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -125,6 +164,7 @@ pub struct TurnStore {
     clock: Box<dyn Clock>,
     binding: Option<Binding>,
     faults: Vec<TurnFault>,
+    changes: TurnChanges,
 }
 
 impl TurnStore {
@@ -138,7 +178,12 @@ impl TurnStore {
             clock,
             binding,
             faults: Vec::new(),
+            changes: TurnChanges::default(),
         }
+    }
+
+    pub fn roadmaps(&self) -> &Roadmaps {
+        &self.roadmaps
     }
 
     pub fn now(&self) -> u64 {
@@ -147,6 +192,15 @@ impl TurnStore {
 
     pub fn take_faults(&mut self) -> Vec<TurnFault> {
         mem::take(&mut self.faults)
+    }
+
+    pub fn changes(&self) -> &TurnChanges {
+        &self.changes
+    }
+
+    // Whether anything but the words of the answer was written since this was asked last.
+    pub fn take_product_change(&mut self) -> bool {
+        self.changes.take_product_change()
     }
 
     // Keeps what went wrong, and answers what the turn is to make of it.
@@ -180,12 +234,13 @@ impl TurnStore {
         Ok(held.into_shown())
     }
 
-    pub fn act<A: TurnAct>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn act<A: TurnAct>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A::Made: Clone,
     {
         let plan = WritePlan::new(self.binding.clone(), self.clock.now());
 
+        self.changes.note(A::CHANGES);
         let acted = self.roadmaps.act(plan, act).map_err(TurnFault::Store)?;
         match acted.outcome() {
             Outcome::Done(made) => Ok(made),
@@ -198,7 +253,7 @@ impl TurnStore {
     }
 
     // The same of an act that finds its own work done: it is made once more where the store does not know whether it was.
-    pub fn settle<A: TurnAct>(&self, act: A) -> Result<A::Made, TurnFault>
+    pub fn settle<A: TurnAct>(&mut self, act: A) -> Result<A::Made, TurnFault>
     where
         A::Made: Clone,
     {
