@@ -1,6 +1,7 @@
 package works.windmill.journal
 
 import androidx.annotation.DrawableRes
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -42,10 +44,10 @@ import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 
-// The echoes of a page, to be read beside it, and by their years once the sheet is full. The answer to them stands at the
-// foot while they scroll.
+// The echoes of a page, to be read beside it, and by their years once the sheet is full. A tap on one opens its page. The
+// answer to them stands at the foot while they scroll.
 @Composable
-fun EchoSheet(lookingBack: LookingBack, tonight: LocalDate) {
+fun EchoSheet(lookingBack: LookingBack, tonight: LocalDate, onFollow: (Echo) -> Unit) {
     val day = lookingBack.day ?: return
     val echoes = lookingBack.on(day)
 
@@ -64,6 +66,7 @@ fun EchoSheet(lookingBack: LookingBack, tonight: LocalDate) {
                 tonight.year,
                 lookingBack.introduces,
                 onShown = lookingBack::show,
+                onFollow,
                 Modifier.weight(1f),
             )
         }
@@ -78,6 +81,7 @@ private fun Passages(
     thisYear: Int,
     introduces: Boolean,
     onShown: (Echo) -> Unit,
+    onFollow: (Echo) -> Unit,
     modifier: Modifier,
 ) {
     val list = rememberLazyListState()
@@ -109,7 +113,13 @@ private fun Passages(
                 if (byYear && isFirstOfYear) {
                     SectionHead(year.toString(), Modifier.padding(horizontal = sides - Space.side), HeadVoice.Quiet)
                 }
-                Passage(echo, namedYear = if (byYear) year else thisYear, Modifier.padding(horizontal = sides))
+                Passage(
+                    echo,
+                    namedYear = if (byYear) year else thisYear,
+                    Modifier
+                        .clickable(onClickLabel = stringResource(R.string.open_page), role = Role.Button) { onFollow(echo) }
+                        .padding(horizontal = sides),
+                )
             }
         }
     }

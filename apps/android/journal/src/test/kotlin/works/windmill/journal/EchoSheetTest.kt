@@ -6,15 +6,21 @@ import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
@@ -40,8 +46,8 @@ import works.windmill.design.theme.WindmillTheme
 class EchoSheetTest {
     private val tonight = LocalDate.of(2026, 10, 4)
     private val yesterday = LocalDate.of(2026, 10, 3)
-    private val big = Echo(LocalDate.of(2026, 3, 14), "Big echo", EchoOrigin.Typed, isUseful = false)
-    private val small = Echo(LocalDate.of(2025, 8, 22), "Small echo", EchoOrigin.Spoken, isUseful = false)
+    private val big = Echo(LocalDate.of(2026, 3, 14), "Big echo", 0..7, EchoOrigin.Typed, isUseful = false)
+    private val small = Echo(LocalDate.of(2025, 8, 22), "Small echo", 0..9, EchoOrigin.Spoken, isUseful = false)
     private val service = PlayedEchoes(tonight to listOf(big, small), yesterday to listOf(big))
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val lookingBack = LookingBack(service, scope)
@@ -202,6 +208,53 @@ class EchoSheetTest {
         waitForIdle()
         count(2).assertIsDisplayed()
         onNode(hasText("Your choice couldn’t be saved. Try again.")).assertIsDisplayed()
+    }
+
+    // The page of the big echo, and one for every day since.
+    private val sinceMarch = List(204) { if (it == 0) "Big echo, and more" else "Small task" }
+
+    @Test
+    fun `an echo leads to its page, and one press of Back to tonight`() = onPage(sinceMarch) {
+        press(count(2))
+        onNodeWithText("Big echo").performClick()
+        waitForIdle()
+        onNodeWithText("Big echo, and more").assertIsDisplayed()
+        onNodeWithContentDescription("March 14, 2026, read only").assertIsFocused()
+        onNodeWithText("14 MAR 2026 · 7 MO").assertIsDisplayed()
+        assertEquals(listOf(tonight to big.day), service.followed)
+
+        pressBack()
+        onNodeWithText("14 MAR 2026 · 7 MO").assertDoesNotExist()
+        count(2).assertIsDisplayed()
+        assertEquals(false, activity!!.isFinishing)
+        assertEquals(
+            listOf(EchoStep.Opened, EchoStep.Shown, EchoStep.Shown, EchoStep.Followed, EchoStep.WentBack),
+            service.steps,
+        )
+    }
+
+    @Test
+    fun `the held button leads to a page on the way, and the bar to the echoes that were followed`() = onPage(sinceMarch) {
+        press(count(1))
+        onNodeWithText("Big echo").performClick()
+        waitForIdle()
+
+        onNodeWithText("Back to tonight").performSemanticsAction(SemanticsActions.OnLongClick)
+        waitForIdle()
+        val days = onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction())
+        assertEquals(
+            listOf("Tonight", "October 3, 2026", "March 14, 2026"),
+            days.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].single().text },
+        )
+
+        days[1].performClick()
+        waitForIdle()
+        count(1).assertIsDisplayed()
+
+        onNodeWithText("3 OCT 2026").performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+        onNodeWithText("Big echo").assertIsDisplayed()
+        assertEquals(yesterday to SheetHeight.Half, lookingBack.day to lookingBack.height)
     }
 
     @Test

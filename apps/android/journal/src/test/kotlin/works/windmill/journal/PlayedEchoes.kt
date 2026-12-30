@@ -13,6 +13,7 @@ class PlayedEchoes(vararg found: Pair<LocalDate, List<Echo>>) : Echoes {
     var isTaken = CompletableDeferred<Boolean>()
     val answers = mutableListOf<Verdict>()
     val steps = mutableListOf<EchoStep>()
+    val followed = mutableListOf<Pair<LocalDate, LocalDate>>()
 
     override var arrivedOn by mutableStateOf<LocalDate?>(null)
 
@@ -35,6 +36,10 @@ class PlayedEchoes(vararg found: Pair<LocalDate, List<Echo>>) : Echoes {
             Verdict.NotUseful -> found - day
         }
         return true
+    }
+
+    override suspend fun followed(echo: Echo, from: LocalDate) {
+        followed += from to echo.day
     }
 
     override fun tell(step: EchoStep) {

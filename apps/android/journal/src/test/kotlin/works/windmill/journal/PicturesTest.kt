@@ -19,6 +19,7 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
@@ -57,16 +58,29 @@ class PicturesTest {
     private val bengaliNight = tonight.copy(words = "আজ বৃষ্টি থেমে গেছে।\nঅনেকক্ষণ হাঁটলাম, তারপর বইটা শেষ করলাম।\nShort walk.\n")
 
     private val passages = listOf(
-        Echo(LocalDate.of(2026, 5, 29), "The long walk home helped me notice the evening.", EchoOrigin.Spoken, isUseful = false),
+        Echo(LocalDate.of(2026, 5, 29), "The long walk home helped me notice the evening.", 0..47, EchoOrigin.Spoken, isUseful = false),
         Echo(
             LocalDate.of(2026, 3, 14),
             "If I’m honest, the best part of the last project was the fortnight I spent writing the parser by hand.",
+            0..101,
             EchoOrigin.Typed,
             isUseful = false,
         ),
-        Echo(LocalDate.of(2026, 1, 29), "Pay attention to the walk, not the destination.", EchoOrigin.Copied, isUseful = false),
-        Echo(LocalDate.of(2025, 8, 22), "a short walk", EchoOrigin.Typed, isUseful = false),
+        Echo(LocalDate.of(2026, 1, 29), "Pay attention to the walk, not the destination.", 0..46, EchoOrigin.Copied, isUseful = false),
+        Echo(LocalDate.of(2025, 8, 22), "a short walk", 0..11, EchoOrigin.Typed, isUseful = false),
     )
+
+    private val march = listOf(
+        "Rain on the roof all night. Tea, and the last of the marmalade.",
+        "A long call, then a slow walk to think it over. The first blossom is out on the corner.",
+        "Slow start. Coffee, the long list, and none of it done by lunch.",
+        "If I’m honest, the best part of the last project was the fortnight I spent writing the parser by hand — no " +
+            "framework, no generator, just me and a notebook full of grammars.",
+        "Walked to the river after work. Nothing to report, which was the point.",
+        "Small task",
+    ).mapIndexed { at, words -> DayPage(LocalDate.of(2026, 3, 11 + at), words) }
+    private val parser =
+        Echo(LocalDate.of(2026, 3, 14), "the fortnight I spent writing the parser by hand", 53..100, EchoOrigin.Typed, isUseful = false)
 
     private val pictures = Pictures(
         listOf(
@@ -141,6 +155,14 @@ class PicturesTest {
 
             notAnswered("night", Phone(412, 839, night = true)),
             notAnswered("german", Phone(360, 724, language = "de")),
+
+            walk("night", Phone(412, 839, night = true)),
+            walk("day", Phone(412, 839)),
+            walk("german", Phone(360, 724, language = "de")),
+            walk("bengali", Phone(360, 724, language = "bn", night = true)),
+            walk("text-200", Phone(412, 839, textScale = 2f)),
+            walk("wide", Phone(840, 852)),
+            walk("held", Phone(412, 839, night = true), isHeld = true),
         ),
     )
 
@@ -243,6 +265,22 @@ class PicturesTest {
             onAllNodes(hasRole(Role.Button)).onLast().performSemanticsAction(SemanticsActions.OnClick)
         },
     ) { AtRest(tonight, nights, service = PlayedEchoes(tonight.day to passages).apply { isTaken.complete(false) }) }
+
+    // The board's days in March, one of them echoed tonight.
+    private fun walk(name: String, phone: Phone, isHeld: Boolean = false) = Picture(
+        "walk",
+        name,
+        phone,
+        sameEverywhere = !isHeld,
+        lead = {
+            openEchoes()
+            onNodeWithText(parser.words).performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+            if (isHeld) onNode(hasLongClick() and !isHeading()).performSemanticsAction(SemanticsActions.OnLongClick)
+        },
+    ) { AtRest(tonight, march, service = PlayedEchoes(tonight.day to listOf(parser))) }
+
+    private fun hasLongClick() = SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick)
 
     private fun ComposeUiTest.openEchoes() {
         onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).performSemanticsAction(SemanticsActions.OnClick)
@@ -351,5 +389,8 @@ class PicturesTest {
     fun `an answer that did not reach the service`() = pictures.assertUnchanged("not-answered")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_500_000)
+    fun `the page that an echo led to`() = pictures.assertUnchanged("walk")
+
+    @Test
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_750_000)
 }

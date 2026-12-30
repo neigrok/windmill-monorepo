@@ -45,6 +45,8 @@ object NoEchoes : Echoes {
 
     override suspend fun answer(day: LocalDate, verdict: Verdict) = false
 
+    override suspend fun followed(echo: Echo, from: LocalDate) = Unit
+
     override fun tell(step: EchoStep) = Unit
 }
 

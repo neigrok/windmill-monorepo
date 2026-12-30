@@ -327,6 +327,22 @@ class EchoKeeperTest {
     }
 
     @Test
+    fun `the service hears of an echo that was followed`() = runTest {
+        val app = App(this).start()
+        app.writes("Big task")
+        service.found = listOf(may)
+        app.comesToFront()
+        until { app.found == listOf("Task of $may") }
+
+        app.lookingBack.pressCount(tonight, tonight)
+        until { app.lookingBack.day == tonight }
+        app.lookingBack.follow(app.echoes.on(tonight).single())
+        app.hasAsked(2)
+        assertEquals(listOf(readsAll, "John Doe POST echoes/$tonight/$may/opened"), service.asked)
+        assertEquals(listOf(AppEvent.JournalEcho(EchoStep.SHEET_OPENED), AppEvent.JournalEcho(EchoStep.FOLLOWED)), told)
+    }
+
+    @Test
     fun `a service that does not answer is asked less and less often`() = runTest {
         val app = App(this).start()
         app.writes("Big task")
