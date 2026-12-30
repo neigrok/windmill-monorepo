@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
@@ -57,7 +58,7 @@ fun BottomSheet(
         onDismissRequest = onClose,
         sheetState = state,
         sheetMaxWidth = ColumnWidth,
-        shape = MaterialTheme.shapes.large.copy(bottomStart = Square, bottomEnd = Square),
+        shape = sheetShape,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
         dragHandle = if (onLeave == null) ({ Handle() }) else null,
@@ -68,10 +69,12 @@ fun BottomSheet(
     }
 }
 
-private val Square = CornerSize(0.dp)
+// Round where it rises into the page, and square where it stands on the window's edge.
+internal val sheetShape
+    @Composable @ReadOnlyComposable get() = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
 
 @Composable
-private fun Handle() {
+internal fun Handle() {
     Box(
         Modifier
             .padding(top = Space.line, bottom = Space.hair)
