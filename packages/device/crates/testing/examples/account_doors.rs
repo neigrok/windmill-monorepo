@@ -1,19 +1,29 @@
 use std::io::{self, Lines, StdinLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, process};
 
-use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, Secret};
+use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, OpenedSession, Secret};
+use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
+use sync_core::id::AccountId;
+use sync_replica_sqlite::entropy::SystemEntropy;
 
-// The account's doors as the phone's library walks them, for a program that carries what it asks to a real server: account_doors sign-in | add | methods | remove. It writes a line for each call and for Google's sheet, reads the answer of each, a call's as its status and its body on two lines, and writes how it ended last.
+// The account's doors as the phone's library walks them, for a program that carries what it asks to a real server. It writes a line for each call, for Google's sheet, for Apple's page and for the question whose account it is; reads the answer of each, a call's as its status and its body on two lines; and writes how it ended last.
 fn main() {
-    let wish = env::args().nth(1).unwrap_or_default();
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let arguments: Vec<&str> = arguments.iter().map(String::as_str).collect();
     let mut heard = io::stdin().lines();
 
-    let end = match wish.as_str() {
-        "sign-in" => walk(GoogleWish::SignIn, &mut heard),
-        "add" => walk(GoogleWish::Add, &mut heard),
-        "methods" => {
+    let end = match arguments.as_slice() {
+        ["google-sign-in"] => walk_google(GoogleWish::SignIn, &mut heard),
+        ["google-add"] => walk_google(GoogleWish::Add, &mut heard),
+        ["apple-sign-in"] => walk_apple(AppleWish::PickUp, None, &mut heard),
+        ["apple-add", account] => {
+            let seat = AccountId::new(account).unwrap();
+            walk_apple(AppleWish::Add, Some(&seat), &mut heard)
+        }
+        ["methods"] => {
             let (status, body) = carry(&AccountCall::ReadMethods, &mut heard);
             let methods = SignInMethods::heard(AccountAnswer::new(Some((status, &body)))).unwrap();
             format!(
@@ -23,23 +33,19 @@ fn main() {
                 methods.apple()
             )
         }
-        "remove" => {
-            let call = AccountCall::RemoveMethod(Provider::Google);
-            let (status, body) = carry(&call, &mut heard);
-            format!(
-                "{:?}",
-                hear_removal(AccountAnswer::new(Some((status, &body))))
-            )
-        }
+        ["google-remove"] => remove(Provider::Google, &mut heard),
+        ["apple-remove"] => remove(Provider::Apple, &mut heard),
         _ => {
-            eprintln!("account_doors sign-in | add | methods | remove");
+            eprintln!(
+                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods"
+            );
             process::exit(64);
         }
     };
     println!("over {end}");
 }
 
-fn walk(wish: GoogleWish, heard: &mut Lines<StdinLock<'static>>) -> String {
+fn walk_google(wish: GoogleWish, heard: &mut Lines<StdinLock<'static>>) -> String {
     let mut door = GoogleDoor::new(wish);
 
     loop {
@@ -52,19 +58,68 @@ fn walk(wish: GoogleWish, heard: &mut Lines<StdinLock<'static>>) -> String {
                 door.hear_sheet(SheetAnswer::Statement(Secret::new(&statement)));
                 continue;
             }
-            GoogleStep::Over(GoogleEnd::SignedIn(session)) => {
-                return format!(
-                    "signed in {} {}",
-                    session.account.as_str(),
-                    session.credential.as_str()
-                );
-            }
+            GoogleStep::Over(GoogleEnd::SignedIn(session)) => return signed_in(&session),
             GoogleStep::Over(end) => return format!("{end:?}"),
         };
 
         let (status, body) = carry(&call, heard);
         door.hear_call(AccountAnswer::new(Some((status, &body))));
     }
+}
+
+// The process that went to Apple's page is dead when the link comes, as it often is on a small phone: another goes on from the attempt that was written.
+fn walk_apple(
+    wish: AppleWish,
+    seat: Option<&AccountId>,
+    heard: &mut Lines<StdinLock<'static>>,
+) -> String {
+    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+    let now = since_epoch.as_millis() as u64;
+    let mut walk = AppleWalk::new(wish, seat.cloned(), &SystemEntropy, now).unwrap();
+    let mut written = walk.attempt();
+
+    loop {
+        match walk.step().clone() {
+            AppleStep::KeepsAttempt => {
+                written = walk.attempt();
+                walk.hear_kept(true);
+            }
+            AppleStep::OpensBrowser { path } => {
+                println!("page {path}");
+                let link = heard.next().unwrap().unwrap();
+                walk = AppleWalk::resumed(&written, seat, Some(&link), now).unwrap();
+            }
+            AppleStep::Calls(call) => {
+                let (status, body) = carry(&call, heard);
+                walk.hear_call(AccountAnswer::new(Some((status, &body))));
+            }
+            AppleStep::AsksWhose { refusal } => {
+                println!("whose {refusal:?}");
+                let answer = heard.next().unwrap().unwrap();
+                match answer.split_once(' ') {
+                    Some((email, code)) => walk.prove_account(email, code),
+                    None => walk.create_account(),
+                }
+            }
+            AppleStep::Over(AppleEnd::SignedIn(session)) => return signed_in(&session),
+            AppleStep::Over(end) => return format!("{end:?}"),
+            step @ (AppleStep::AwaitsLink { .. } | AppleStep::Rests(_)) => {
+                return format!("{step:?}");
+            }
+        }
+    }
+}
+
+fn remove(provider: Provider, heard: &mut Lines<StdinLock<'static>>) -> String {
+    let (status, body) = carry(&AccountCall::RemoveMethod(provider), heard);
+    let removal = hear_removal(AccountAnswer::new(Some((status, &body))));
+    format!("{removal:?}")
+}
+
+fn signed_in(session: &OpenedSession) -> String {
+    let account = session.account.as_str();
+    let credential = session.credential.as_str();
+    format!("signed in {account} {credential}")
 }
 
 fn carry(call: &AccountCall, heard: &mut Lines<StdinLock<'static>>) -> (u16, Vec<u8>) {
