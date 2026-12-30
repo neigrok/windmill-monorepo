@@ -8,7 +8,11 @@ import android.view.WindowInsets
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -28,6 +32,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -178,7 +183,8 @@ fun ComposeUiTest.waitFor(what: SemanticsMatcher) {
 }
 
 // Holds what a module draws to its pictures, to the last step of a colour and one more for each layer. A picture changes
-// only together with what it shows, and README.md says how it is taken anew.
+// only together with what it shows, and README.md says how it is taken anew. Once it is taken, what it shows loses its
+// width, as it does for a moment while Android lays a window out anew, and has to stand that too.
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 class Pictures(private val all: List<Picture>) {
     fun assertUnchanged(folder: String) {
@@ -212,10 +218,12 @@ class Pictures(private val all: List<Picture>) {
 
         picture.phone.hold()
         runAndroidComposeUiTest<ComponentActivity>(ComposeUiTestConfig(effectContext = MotionOff)) {
+            var hasWidth by mutableStateOf(true)
             mainClock.autoAdvance = false
             setContent {
                 Box(Modifier.fillMaxSize()) {
-                    Box(Modifier.testTag("subject")) { picture.content() }
+                    val width = if (hasWidth) Modifier else Modifier.requiredWidth(0.dp)
+                    Box(width.testTag("subject")) { picture.content() }
                 }
             }
             mainClock.advanceTimeBy(1_000)
@@ -233,6 +241,9 @@ class Pictures(private val all: List<Picture>) {
             } else {
                 onNodeWithTag("subject").captureRoboImage(picture.file, options)
             }
+
+            hasWidth = false
+            waitForIdle()
         }
     }
 
