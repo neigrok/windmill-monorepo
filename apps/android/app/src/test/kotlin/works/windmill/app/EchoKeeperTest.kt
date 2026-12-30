@@ -6,6 +6,7 @@ import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 import kotlinx.coroutines.CompletableDeferred
@@ -128,7 +129,7 @@ class EchoKeeperTest {
 
         private fun rests() {
             ai.readAgain()
-            scope.launch { echoes.letGoOfOthers() }
+            scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
         }
 
         // Somebody is signed in, and the pages that the service quotes are here before they come to the journal.
@@ -149,8 +150,8 @@ class EchoKeeperTest {
             test.done { journal.readAgain() }
         }
 
-        fun signIn() {
-            test.done { account.signIn(Session("John Doe", Credential("John Doe"), name = "", email = "john@example.com")) }
+        fun signIn(name: String = "John Doe") {
+            test.done { account.signIn(Session(name, Credential(name), name = "", email = "somebody@example.com")) }
             test.until { account.progress == AccountProgress.Rests && account.whose is Whose.Persons }
             hearsAnswer()
         }
@@ -165,9 +166,10 @@ class EchoKeeperTest {
 
         fun signOut() {
             scope.launch { account.askToLeave("John Doe") }
-            // First the phone tries for a while to send what is left.
+            // First the phone tries for a while to send what is left. The test's time goes no faster than that while, so
+            // a call on its way is still waited for.
             test.until {
-                test.advanceTimeBy(1.seconds)
+                test.advanceTimeBy(1.milliseconds)
                 account.progress is AccountProgress.AsksToLeave
             }
             account.answer(LeaveAnswer.KEEP)
@@ -276,6 +278,31 @@ class EchoKeeperTest {
         assertEquals(setOf(emptyList<String>()), seen)
         assertEquals("John Doe POST echoes/$tonight/dismiss", service.asked.last())
         assertEquals(listOf(AppEvent.JournalEcho(EchoStep.SHEET_OPENED), AppEvent.JournalEcho(EchoStep.DISMISSED)), told)
+    }
+
+    @Test
+    fun `an answer that has to wait never goes to the pages of whoever signs in meanwhile`() = runTest {
+        val app = App(this).start()
+        app.writes("Big task")
+        service.found = listOf(may, march)
+        app.comesToFront()
+        until { app.found.size == 2 }
+
+        val marking = CompletableDeferred<Unit>()
+        service.before = { marking.await() }
+        app.lookingBack.pressCount(tonight, tonight)
+        until { app.lookingBack.day == tonight }
+        app.lookingBack.answer(Verdict.Useful)
+        until { service.asked.size == 2 }
+        app.goesBehind()
+
+        app.signOut()
+        app.signIn("Jane Doe")
+        marking.complete(Unit)
+        until { app.lookingBack.day == null }
+        app.hasAsked(2)
+        assertEquals(listOf(readsAll, "John Doe POST echoes/$tonight/$may/useful"), service.asked)
+        assertEquals(listOf(AppEvent.JournalEcho(EchoStep.SHEET_OPENED), AppEvent.JournalEcho(EchoStep.USEFUL)), told)
     }
 
     @Test

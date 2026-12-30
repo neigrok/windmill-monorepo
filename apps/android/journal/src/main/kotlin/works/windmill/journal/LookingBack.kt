@@ -107,12 +107,21 @@ class LookingBack(private val echoes: Echoes, private val scope: CoroutineScope)
 
         scope.launch {
             val isTaken = echoes.answer(day, verdict)
-            answers -= day
-            if (verdict == Verdict.NotUseful) hasFailed = !isTaken
+            if (answers.remove(day) == Verdict.NotUseful) hasFailed = !isTaken
         }
     }
 
     fun acknowledge() {
         hasFailed = false
+    }
+
+    // Whoever saw these echoes has signed out. What becomes of their last answer is said to nobody else.
+    fun letGo() {
+        letDown()
+        day = null
+        introduces = false
+        hasFailed = false
+        answers.clear()
+        shown.clear()
     }
 }

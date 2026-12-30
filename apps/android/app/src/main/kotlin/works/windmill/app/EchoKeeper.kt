@@ -88,11 +88,12 @@ class EchoKeeper(
         val grounds = snapshotFlow { Grounds(journal.noEchoes()?.account(), isOnline, aiAnswers.answers?.isEchoesOn) }
 
         grounds.collectLatest { now ->
-            if (now.account == null || !now.isOnline || aiAnswers.ask(AiUse.OPEN_JOURNAL) != null) return@collectLatest
+            val account = now.account ?: return@collectLatest
+            if (!now.isOnline || aiAnswers.ask(AiUse.OPEN_JOURNAL) != null) return@collectLatest
 
             val today = journal.today()
-            read(EchoCall.ReadAll(through = today.toString()), today)
-            if (now.isEchoesOn == true) awaited.collectLatest { it?.let { lookFor(it) } }
+            read(EchoCall.ReadAll(through = today.toString()), account, today)
+            if (now.isEchoesOn == true) awaited.collectLatest { it?.let { lookFor(it, account) } }
         }
     }
 
@@ -103,17 +104,19 @@ class EchoKeeper(
         return said.areFirst
     }
 
+    // It is the answer of whoever saw these echoes, also where it has to wait.
     override suspend fun answer(day: LocalDate, verdict: Verdict): Boolean {
+        val account = known?.account() ?: return false
         val page = day.toString()
 
         return when (verdict) {
             Verdict.Useful -> {
                 tell(AppEvent.JournalEcho(CountedStep.USEFUL))
-                on(day).filterNot(Echo::isUseful).all { carry(EchoCall.MarkUseful(page, it.day.toString())) }
+                on(day).filterNot(Echo::isUseful).all { carry(EchoCall.MarkUseful(page, it.day.toString()), account) }
             }
             Verdict.NotUseful -> {
                 tell(AppEvent.JournalEcho(CountedStep.DISMISSED))
-                carry(EchoCall.Dismiss(page))
+                carry(EchoCall.Dismiss(page), account)
             }
         }
     }
@@ -138,43 +141,46 @@ class EchoKeeper(
         isOnline = isThere
     }
 
-    // Whoever has signed out leaves nothing here. An answer still on its way is waited for, and goes with the rest.
-    suspend fun letGoOfOthers(): Unit = carrying.withLock {
-        val left = known ?: return
-        if (left.account() == journal.noEchoes()?.account()) return
+    // Whoever has signed out leaves nothing here. An answer still on its way is waited for, and goes with the rest. Says
+    // whether there was anybody to let go of.
+    suspend fun letGoOfOthers(): Boolean = carrying.withLock {
+        val left = known ?: return false
+        if (left.account() == journal.noEchoes()?.account()) return false
 
         known = null
         arrivedOn = null
         awaited.value = null
+        true
     }
 
     // A service that does not answer is asked less and less often.
-    private suspend fun lookFor(awaited: Awaited) {
+    private suspend fun lookFor(awaited: Awaited, account: String) {
         val since = awaited.since ?: return
         var pause = BETWEEN_LOOKS
 
         while (since.elapsedNow() < LONGEST_COMING) {
             delay(pause)
-            val isAnswered = read(EchoCall.ReadPage(awaited.day.toString()), awaited.day)
+            val isAnswered = read(EchoCall.ReadPage(awaited.day.toString()), account, awaited.day)
             pause = if (isAnswered) BETWEEN_LOOKS else (pause * 2).coerceAtMost(LONGEST_PAUSE)
         }
     }
 
     // Whether the service answered. What the page did not have at the reading before is new there.
-    private suspend fun read(call: EchoCall, page: LocalDate): Boolean {
+    private suspend fun read(call: EchoCall, account: String, page: LocalDate): Boolean {
         val before = known?.let { on(page) }
-        if (!carry(call)) return false
+        if (!carry(call, account)) return false
 
         val days = before?.map(Echo::day) ?: return true
         if (on(page).any { it.day !in days }) arrivedOn = page
         return true
     }
 
-    // Whether the service did what was asked. Signed out, or without a credential, it is not asked.
-    private suspend fun carry(call: EchoCall): Boolean = carrying.withLock {
-        val none = journal.noEchoes() ?: return false
-        val before = known?.takeIf { it.account() == none.account() } ?: none
-        val credential = when (val holding = vault.holding(before.account())) {
+    // Whether the service did what was asked. It is asked for `account` alone: once its person has signed out, or without
+    // a credential, it is not asked.
+    private suspend fun carry(call: EchoCall, account: String): Boolean = carrying.withLock {
+        val none = journal.noEchoes()?.takeIf { it.account() == account } ?: return false
+        val before = known?.takeIf { it.account() == account } ?: none
+        val credential = when (val holding = vault.holding(account)) {
             is Holding.Kept -> holding.credential
             Holding.Nothing, Holding.Unknown -> return false
         }

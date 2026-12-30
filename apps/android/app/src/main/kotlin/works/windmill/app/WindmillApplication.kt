@@ -191,7 +191,7 @@ open class WindmillApplication(
         if (account.person != null) gym.followSignIn()
         gymCoach.letGoOfOthers()
         aiAnswers.readAgain()
-        scope.launch { echoes.letGoOfOthers() }
+        scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
         aiPasses.settle()
         aiLine.letGoOfOthers()
         coachTurns.letGoOfOthers()

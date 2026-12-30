@@ -80,6 +80,19 @@ class LookingBackTest {
     }
 
     @Test
+    fun `whoever comes after a person who signed out finds no sheet, and hears nothing of an answer that failed`() = runTest {
+        val lookingBack = open()
+        lookingBack.answer(Verdict.NotUseful)
+        lookingBack.pressCount(yesterday, tonight)
+        runCurrent()
+
+        lookingBack.letGo()
+        serviceTakes(false)
+        assertEquals(null to SheetHeight.Down, lookingBack.day to lookingBack.height)
+        assertEquals(false, lookingBack.hasFailed)
+    }
+
+    @Test
     fun `the first echoes of a phone are introduced, on the page of today alone`() = runTest {
         service.areFirst = true
 
