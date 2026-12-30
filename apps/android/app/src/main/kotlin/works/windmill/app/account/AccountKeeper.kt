@@ -279,10 +279,15 @@ class AccountKeeper(
                     ensureActive()
                     reached = onward(reached, waiting) ?: break
                 }
+                val until = closedUntil()
+                val found = whose()
+
+                // Nothing is waited for between these, so no page sees that nobody is here before it is told that somebody left.
                 val before = whose
-                whose = whose()
-                closedUntil = closedUntil()
-                if (before is Whose.Persons && whose == Whose.Phones) hasLeft = true
+                whose = found
+                closedUntil = until
+                if (before is Whose.Persons && found == Whose.Phones) hasLeft = true
+
                 val sessions = vault.sessions()
                 if (whose != null) isJoining = whose == Whose.Phones && sessions.orEmpty().isNotEmpty()
                 isSettled.value = whose != null && sessions != null

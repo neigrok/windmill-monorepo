@@ -4,11 +4,12 @@ import java.io.File
 import java.io.IOException
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -18,6 +19,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -635,6 +637,22 @@ class AccountKeeperTest {
 
         app.signsIn("John Doe")
         assertEquals(null, app.account.closedUntil)
+    }
+
+    // The pages go back to where nobody is needed only where nobody left them, so a moment between the two would send them there.
+    @Test
+    fun `nobody is ever seen as gone before it is said that they left`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+
+        val saysSo = async {
+            while (app.account.whose is Whose.Persons) yield()
+            app.account.hasLeft
+        }
+        server.answers = { CLOSED }
+        app.account.delete("John Doe")
+        assertEquals(true, saysSo.await())
     }
 
     // The server says so once, so whatever else is said meanwhile waits for it.
