@@ -7,6 +7,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
@@ -30,8 +31,10 @@ internal fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
     waitForIdle()
 }
 
-internal fun AndroidComposeUiTest<ComponentActivity>.does(act: String, step: String) {
-    onNode(hasText(step) and hasClickAction()).performCustomAccessibilityActionWithLabel(act)
+internal fun AndroidComposeUiTest<ComponentActivity>.does(act: String, step: String) = does(act, hasText(step) and hasClickAction())
+
+internal fun AndroidComposeUiTest<ComponentActivity>.does(act: String, row: SemanticsMatcher) {
+    onNode(row).performCustomAccessibilityActionWithLabel(act)
     waitForIdle()
 }
 

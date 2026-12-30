@@ -103,7 +103,11 @@ impl From<&Refusal> for RefusalCode {
             | Refusal::Guide(_)
             | Refusal::Kind { .. }
             | Refusal::Step { .. }
-            | Refusal::Words(_) => RefusalCode::InvalidInput,
+            | Refusal::Words(_)
+            | Refusal::FolderName(_)
+            | Refusal::GoneFolder(_)
+            | Refusal::TakenFolderName { .. }
+            | Refusal::FullOfFolders => RefusalCode::InvalidInput,
         }
     }
 }

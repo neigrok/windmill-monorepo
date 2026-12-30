@@ -489,4 +489,15 @@
     <string name="set_aside_title">Apartados</string>
     <string name="step_edited">Paso editado</string>
     <string name="subtask_edited">Subtarea editada</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="one">%1$s hoja de ruta</item>
+        <item quantity="many">%1$s de hojas de ruta</item>
+        <item quantity="other">%1$s hojas de ruta</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">La carpeta se eliminó en otro lugar.</string>
+    <string name="folder_name_taken">Ya tienes una carpeta llamada %1$s.</string>
+    <string name="full_of_folders">No caben más carpetas. Elimina una para hacer sitio.</string>
+    <string name="new_folder">Nueva carpeta</string>
+    <string name="no_roadmaps_here_yet">Aún no hay hojas de ruta aquí</string>
+    <string name="rename_folder">Cambiar nombre de la carpeta</string>
 </resources>

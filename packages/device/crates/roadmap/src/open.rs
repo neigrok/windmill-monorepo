@@ -24,6 +24,7 @@ use crate::held::Outstanding;
 use crate::opened_roadmap::OpenedRoadmap;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
+use crate::set_aside::known_names::KnownNames;
 use crate::step::choices::{LinkedStep, Side, StepChoices};
 use crate::step::draft::StepDrafts;
 use crate::step::new_step::NewStep;
@@ -181,6 +182,11 @@ impl OpenRoadmap {
             drafts,
             ..self
         }
+    }
+
+    // What it and all that was read with it are called, for when one of them is gone.
+    pub fn known_names(&self, binding: Option<Binding>) -> KnownNames {
+        KnownNames::new(binding, &self.account)
     }
 
     pub fn tree(&self) -> TreeId {

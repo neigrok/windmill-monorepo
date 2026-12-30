@@ -58,24 +58,21 @@ import works.windmill.design.rows.chosenGround
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
+import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
+import works.windmill.roadmap.folders.FolderNaming
+import works.windmill.roadmap.folders.FolderRow
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.areComing
+import works.windmill.roadmap.kept.filed
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
 
 // Past this many the foot has a search.
 private const val FIND_IS_NEEDED = 8
-
-// What a person does with the list of all roadmaps.
-class ListActs(
-    val onOpen: (roadmap: String) -> Unit,
-    val onNew: () -> Unit,
-    val onDelete: (roadmap: String) -> Unit,
-    val onFind: (String) -> Unit,
-    val onBack: () -> Unit,
-)
 
 // Nothing that is here goes by the words, which is no answer while others `areComing`.
 @Composable
@@ -84,22 +81,41 @@ internal fun NoneFound(words: String, areComing: Boolean) {
     StatePage(Design.drawable.search, says)
 }
 
-// Every roadmap, the last changed first, with the one that is open ticked.
+// The folders by name, and then the roadmaps in none, the last changed first, with the one that is open ticked. Whoever
+// looks for a roadmap finds it in every folder, and reads which one it is in.
 @Composable
-fun RoadmapListPage(roadmaps: Roadmaps, open: String?, words: String, acts: ListActs, snackbar: @Composable () -> Unit) {
+internal fun RoadmapListPage(
+    roadmaps: Roadmaps,
+    open: String?,
+    work: RoadmapWork,
+    pages: RoadmapPages,
+    onNew: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
+    val words = pages.open.list?.words.orEmpty()
     val scroll = rememberLazyListState()
     val hasSearch = roadmaps.listed.size > FIND_IS_NEEDED
     val looksFor = if (hasSearch) words.trim() else ""
-    val found = remember(roadmaps, looksFor) { if (looksFor.isEmpty()) roadmaps.listed else roadmaps.find(looksFor) }
+
+    val folders = if (looksFor.isEmpty()) roadmaps.folders else emptyList()
+    val found = remember(roadmaps, looksFor) { if (looksFor.isEmpty()) roadmaps.filed(null) else roadmaps.find(looksFor) }
 
     RoomPage(
-        bar = { TopBar(stringResource(R.string.all_roadmaps), lead = { BackButton(acts.onBack) }) },
+        bar = {
+            TopBar(stringResource(R.string.all_roadmaps), lead = { BackButton(pages::closeList) }) {
+                IconButton(
+                    Design.drawable.create_new_folder,
+                    stringResource(R.string.new_folder),
+                    onClick = { pages.nameFolder(FolderNaming()) },
+                )
+            }
+        },
         foot = {
             Foot {
                 if (hasSearch) {
-                    FindRoadmap(words, acts)
+                    FindRoadmap(words, onFind = pages::findInList, onNew)
                 } else {
-                    Button(stringResource(R.string.new_roadmap), acts.onNew, Modifier.fillMaxWidth(), symbol = Design.drawable.add)
+                    Button(stringResource(R.string.new_roadmap), onNew, Modifier.fillMaxWidth(), symbol = Design.drawable.add)
                 }
             }
         },
@@ -116,8 +132,22 @@ fun RoadmapListPage(roadmaps: Roadmaps, open: String?, words: String, acts: List
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.side),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
+            itemsIndexed(folders, key = { _, folder -> folder.id }) { at, folder ->
+                FolderRow(folder, RowPlace.at(at, folders.size), pages, Modifier.animateItem())
+            }
             itemsIndexed(found, key = { _, listing -> listing.id }) { at, listing ->
-                RoadmapRow(listing, RowPlace.at(at, found.size), isOpen = listing.id == open, acts, Modifier.animateItem())
+                val apart = if (at == 0 && folders.isNotEmpty()) Modifier.padding(top = Space.side - RowGap) else Modifier
+                val foundIn = if (looksFor.isEmpty()) null else roadmaps.folders.find { it.id == listing.folder }
+
+                RoadmapRow(
+                    listing,
+                    RowPlace.at(at, found.size),
+                    isOpen = listing.id == open,
+                    work,
+                    pages,
+                    Modifier.animateItem().then(apart),
+                    foundIn,
+                )
             }
         }
     }
@@ -125,9 +155,9 @@ fun RoadmapListPage(roadmaps: Roadmaps, open: String?, words: String, acts: List
 
 // While something is looked for, a cross stands where the plus was, and ends it.
 @Composable
-private fun FindRoadmap(words: String, acts: ListActs) {
+private fun FindRoadmap(words: String, onFind: (String) -> Unit, onNew: () -> Unit) {
     val typed = rememberTextFieldState(words)
-    val find by rememberUpdatedState(acts.onFind)
+    val find by rememberUpdatedState(onFind)
 
     val focus = LocalFocusManager.current
     var isTyping by remember { mutableStateOf(false) }
@@ -142,7 +172,7 @@ private fun FindRoadmap(words: String, acts: ListActs) {
             clearSymbol = Design.drawable.cancel_filled,
         )
         if (typed.text.isEmpty() && !isTyping) {
-            IconButton(Design.drawable.add, stringResource(R.string.new_roadmap), acts.onNew, style = IconButtonStyle.Neutral)
+            IconButton(Design.drawable.add, stringResource(R.string.new_roadmap), onNew, style = IconButtonStyle.Neutral)
         } else {
             val end = {
                 typed.clearText()
@@ -153,11 +183,21 @@ private fun FindRoadmap(words: String, acts: ListActs) {
     }
 }
 
+// `foundIn` is the folder that the row says it is in, where nothing else on the page does.
 @Composable
-private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts: ListActs, modifier: Modifier) {
+internal fun RoadmapRow(
+    listing: Listing,
+    place: RowPlace,
+    isOpen: Boolean,
+    work: RoadmapWork,
+    pages: RoadmapPages,
+    modifier: Modifier,
+    foundIn: Folder? = null,
+) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
+    val counts = listing.counts?.let { progress(it) }
     val delete = stringResource(R.string.delete_roadmap)
-    val askToDelete = { acts.onDelete(listing.id) }
+    val askToDelete = { work.askAboutRoadmap(listing.id) }
 
     Box(modifier) {
         SwipedRow(
@@ -166,7 +206,12 @@ private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts:
             fromEnd = Swipe(stringResource(R.string.delete), Design.drawable.delete, destroys = true, act = askToDelete),
         ) {
             ListRow(
-                RowWords(roadmapTitle(listing.title, listing.isOnItsWay), second = listing.counts?.let { progress(it) }, shortened = true),
+                RowWords(
+                    roadmapTitle(listing.title, listing.isOnItsWay),
+                    second = listOfNotNull(foundIn?.name, counts).joinToString(" · ").ifEmpty { null },
+                    shortened = true,
+                    secondWhole = foundIn != null,
+                ),
                 Modifier.heightIn(min = 72.dp).semantics {
                     selected = isOpen
                     customActions = listOf(CustomAccessibilityAction(delete) { askToDelete(); true })
@@ -174,7 +219,10 @@ private fun RoadmapRow(listing: Listing, place: RowPlace, isOpen: Boolean, acts:
                 voice = RowVoice.Body,
                 place = place,
                 acts = RowActs(
-                    onTap = { acts.onOpen(listing.id) },
+                    onTap = {
+                        pages.show(listing.id)
+                        work.remember(listing.id)
+                    },
                     holdSays = stringResource(R.string.open_menu),
                     onHold = { isMenuOpen = true },
                 ),

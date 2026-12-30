@@ -15,10 +15,11 @@ use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
 
 fn opened(phone: &WholePhone, title: &str) -> Held<OpenRoadmap> {
-    let list = phone.device.roadmaps().0.unwrap();
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     let listed = list.shown().listings().iter().find(|listing| listing.title() == Some(title));
     let tree = listed.unwrap().tree();
-    let Some(Asked::Open(open)) = phone.device.open_roadmap(tree).0 else {
+    let asked = phone.device.open_roadmap(tree).0.unwrap();
+    let Asked::Open(open) = asked.into_parts().0 else {
         panic!("{title} is not read");
     };
 
@@ -117,7 +118,7 @@ fn steps_made_in_one_place_on_both_phones_both_stand_there() {
     makes_a_step_between(&mut first, "First task", Some("Other roadmap"));
     makes_a_step_between(&mut second, "Second task", None);
 
-    let list = second.device.roadmaps().0.unwrap();
+    let list = second.device.roadmaps().0.unwrap().into_parts().0;
     let other = opened(&second, "Other roadmap").shown().tree();
     let deleted = second.device.delete_roadmap(&list, other);
     assert_eq!(deleted.end(), &End::Done(()));
@@ -164,9 +165,25 @@ fn the_time_a_signed_in_phone_takes_to_read_its_roadmaps_is_told() {
         phone.plants_roadmap(&planted(&format!("Roadmap {place}"), 250));
     }
 
-    for round in 0..5 {
+    // Half of the rounds before the roadmaps are put in ten folders, and half after.
+    for round in 0..10 {
+        if round == 5 {
+            let list = phone.device.roadmaps().0.unwrap().into_parts().0;
+            for (place, pair) in list.shown().listings().chunks(2).enumerate() {
+                let name = format!("Folder {place}");
+                let made = phone.device.create_folder(&list, &name, Some(pair[0].tree()));
+                let End::Done(folder) = *made.end() else {
+                    panic!("no folder was made");
+                };
+                phone.follow(made.turn().clone());
+
+                let filed = phone.device.file_roadmap(&list, pair[1].tree(), Some(folder));
+                phone.follow(filed.turn().clone());
+            }
+        }
+
         let started = Instant::now();
-        let list = phone.device.roadmaps().0.unwrap();
+        let list = phone.device.roadmaps().0.unwrap().into_parts().0;
         println!("the list {:?}", started.elapsed());
         assert_eq!(list.shown().listings().len(), 20);
 

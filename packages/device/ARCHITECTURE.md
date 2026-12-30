@@ -91,7 +91,8 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
   first write what an act left to write, so none finds a roadmap half made. Finishing is a call of its own: where the disk
-  is full it is told, and the roadmaps are read all the same.
+  is full it is told, and the roadmaps are read all the same. Each reading comes with its `Watch`, and
+  `is_roadmap_outdated` says whether it is to be read again.
 - An act is done on what it was asked from, `Held` with whose it is, and a store that has gone to another person since does
   not take it. The `End` of its `Answer` (`turn.rs`) is what a person is told, and what we are told is in the turn.
 - **A panic inside a store's turn** passes two crates and neither knows the other. The store's own lane
@@ -119,9 +120,13 @@ What was forgotten waits in `StoreSync` for the next step, which tells it: whoev
 report names the table and nothing else, and the scope is pulled anew. What a person made and has not sent stays. A call
 of theirs that forgot has a step follow it (`Product::has_forgotten`).
 
-Each engine counts its turns from none, so a `Watch` (`watch.rs`) names the engine its count is of, and a write by another
-outdates it whatever the counts say. No turn tells of a write whose end is not known: after one, everything shown is asked
-again.
+**Whoever holds a reading can ask whether it still stands.** `ProductStore::read` answers an `Observed` (`watch.rs`): the
+answer with the `Watch` over it, which says what it was made from and the last turn it saw, taken as the reading began. The
+`LoggedEngine` (`turn_log.rs`) is the only way to a store's engine and keeps the names of what its last 32 turns moved, in
+memory. `ProductStore::outdates` asks whether any turn since touched what the reading was made from, and **every doubt says
+that it did**: a turn that is not in the log any more or not yet, a store that was opened again, whose engine counts its
+turns anew, or a write whose end is not known. So what it calls current is what would be read now, which a test holds over
+some hundreds of turns of two phones (`kept_readings.rs`).
 
 Of a `StoreError`, `told` is the word a report names it by, `write_end` is whether the write is not there or not known, and
 `is_reported` is whether we hear of it: not of a full disk, nor of a call that a stopped store refused.
@@ -595,7 +600,7 @@ product's too (`written_plan`).
 - **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
-  cases.
+  cases, each with the folder it is read in, and their folders by name, each with how many of the listed roadmaps are in it.
 - **OpenRoadmap** (`open.rs`): one roadmap at one moment, with a `BoardRow` for each step, and the steps it has that an
   earlier moment had not. **NewStepLanding**: where a step will stand. **Board** (`board.rs`): what a
   `BoardQuery` keeps of it, in three columns that are frozen and read in windows (D-8), by `board.json`. A query asks
@@ -635,6 +640,12 @@ product's too (`written_plan`).
   store and not from the gesture, and it refuses to drop one below another that the same gesture makes. Their order is then
   left to their ids. An act that adds several gives each its own place after the last one's, as `AddedSubtasks`
   (`acts/added_subtasks.rs`) does; `ChangeBeside` adds one at a time.
+- **The acts on folders** answer `folders-actions.json`. What a name, a place or an end may be is `product_roadmap::folders`',
+  which the service asks too; **ListDraft** (`acts/list_draft.rs`) is what one of them writes. `DeleteFolder` takes the
+  roadmaps a person was asked about and that are in the folder still, and waits on the phone as `DeleteRoadmap` does.
+  **Two folders of one name are read as one, the eldest.** No reading makes them one: `SettleFolders` does, once the whole
+  list is here. It first files what is in the younger ones, and asked again it ends them, since the one goes at once and the
+  other waits, and one gesture is all held or all sent. `Device::settle_folders` asks it twice.
 - **MadeNote** (`made_note.rs`): the phone's own row of a roadmap it made, or has not finished writing. A transaction of the
   library takes one scope's gesture, and a new roadmap is three scopes' and pasted steps two's, in chunks of 500 records.
   So such an act writes its first part with a note of the rest, and `WriteLeft` writes the next part and shortens the note
@@ -684,13 +695,15 @@ A proposal of 100 changes takes some 0.2 s to make, as much to review and as muc
 ms the first time; android.md §11.5 asks 50 ms and 300 ms of a slow phone. The library keeps the last four views it drew
 (`sync_replica_sqlite`), and a Board needs its roadmap's, its overlay's and the list's. **The list reads every
 roadmap**, so with twenty of them it takes some 70 ms, and the Board's next reading takes some 13 ms, since the list is
-read without the kept views. A screen therefore reads the list when it is opened and not after each mark. A step's page
+read without the kept views. So after a change a screen asks which of its readings are outdated and reads those alone, and
+the list only where a page shows it. A mark comes back in three turns, sent, taken and dated by the service, and only the
+last outdates anything. A step's page
 takes some 4 ms of such a roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms,
 or 33 ms to the new rows. With fifty roadmaps inside, three deep, the first opening takes some 135 ms and a mark some 35
 ms to the Board or the Graph: only the open roadmap is read from the views the store keeps, since four of them cannot
 hold fifty more, and each of the others costs half a millisecond. Signed in, what the server received is read beside each
 view and kept by nobody, so a roadmap of 5,000 steps takes some 47 ms after a mark, one of 250 some 3, and a list of
-twenty of them, that large one among them, some 150. A window of 50 rows takes microseconds, and a query a
+twenty of them, that large one among them, some 150, in ten folders or in none. A window of 50 rows takes microseconds, and a query a
 fraction of a millisecond. The ignored tests of `device_roadmap`, `device_testing` and `device_android` tell these times.
 
 ## `device_graph`

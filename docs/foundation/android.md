@@ -328,7 +328,8 @@ CREATE INDEX search_by_body ON search (body);
   which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
 - **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
   room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
-  change is always shown.
+  change is always shown. Roadmap's list reads every roadmap there is, so its keeper asks the store which of its readings
+  the change has made old, and reads those alone: the open roadmap at once, and the list where a page shows it.
 - **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
   pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
   the person is not signed in any more, or the service has no more answers for this version of the app. When the reason
@@ -1117,7 +1118,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
 | 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. Making one under a step is left out, as on the iPhone (docs/design/ios/roadmap.md): no board has a door to it. A device could make one only once a `Draft` of the kit can call and predict in more than one scope; the client reads such commands already. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
-| 17b | **Roadmap: folders.** The list by folder; a folder made, renamed, ungrouped and deleted, its guide, a roadmap filed in one or made in one. | `folders-actions.json`, `folders-undo.json` and the two cases of `roadmaps-actions.json` that name a folder. | 17 | the iPhone's boards of folders, carried over |
+| 17b | **Roadmap: folders.** The list by folder; a folder made, renamed, ungrouped and deleted, its guide, a roadmap filed in one or made in one. | `folders-actions.json` and the two cases of `roadmaps-actions.json` that name a folder; tests of two phones for what `folders-undo.json` says of a delete that stood. | 17 | the iPhone's boards of folders, carried over |
 
 **The account.** Needs the whole client.
 
@@ -1238,12 +1239,23 @@ The website and the iPhone file roadmaps in folders. Until this step the phone r
 would be wrong without them: the guide of a roadmap's folder stands before the roadmap's own, for Coach in `get_tree` and among the
 guides above it on its details.
 
-Everything else is this step's, and until then the list shows every roadmap without its folder: the list in
-folders, making, renaming, filing, ungrouping and deleting one, the settling of twins, and a roadmap made in a folder. Its
-cases stand in `folders-actions.json` and `folders-undo.json`, and two more in `roadmaps-actions.json`, which
-`device_roadmap` passes over by name. Its boards are the iPhone's approved ones of folders, carried over to Android's own
-parts, with pictures before the merge. It lands before the closed test (36): a person's folders would otherwise be missing
-on this phone alone.
+Everything else is this step's, in four requests:
+
+1. *The rules and the acts*, with no screen. The rules moved to `product_roadmap::folders`, and the service and the phone
+   both ask them. `device_roadmap` answers all 49 cases of `folders-actions.json` and the two of `roadmaps-actions.json` that
+   name a folder. What a deleted roadmap leaves of Coach's conversations is not taken with it yet, alone or with its folder,
+   and `cases.rs` leaves that part out by name. `folders-undo.json` is not claimed, since Android shows no Undo (as `undo.json`
+   is not), and what it says of a delete whose time has passed is tested between two phones.
+2. *The list by folder*, a folder's page, *Find*, a folder made and renamed, and a roadmap made in one. A page or a name
+   that is open holds the folder as it was last seen, and the list answers which one that is now: the one of its id, or
+   else the elder twin of its name. Once there is none, both close.
+3. *Moving* a roadmap, from the list and from its details. The keeper of the list asks for twins to be settled once the
+   whole list is here; a reading never writes that by itself.
+4. *Deleting* a folder, and its guide.
+
+Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design/android/screens.md`), carried over to
+Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would
+otherwise be missing on this phone alone.
 
 ### Step 35: what our pages should say of a failure report
 

@@ -489,4 +489,15 @@
     <string name="set_aside_title">Deixadas de lado</string>
     <string name="step_edited">Etapa editada</string>
     <string name="subtask_edited">Subtarefa editada</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="one">%1$s roteiro</item>
+        <item quantity="many">%1$s de roteiros</item>
+        <item quantity="other">%1$s roteiros</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">A pasta foi excluída em outro lugar.</string>
+    <string name="folder_name_taken">Você já tem uma pasta chamada %1$s.</string>
+    <string name="full_of_folders">Não cabem mais pastas. Exclua uma para abrir espaço.</string>
+    <string name="new_folder">Nova pasta</string>
+    <string name="no_roadmaps_here_yet">Nenhum roteiro aqui ainda</string>
+    <string name="rename_folder">Renomear pasta</string>
 </resources>

@@ -306,6 +306,11 @@
     "why": "Android writes a question like a sentence."
   },
   {
+    "android": "New folder",
+    "iphone": "New Folder",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
     "android": "New roadmap",
     "iphone": "New Roadmap",
     "why": "Android writes what a button does like a sentence."
@@ -334,6 +339,11 @@
     "android": "Paste steps",
     "iphone": "Paste Steps",
     "why": "Android writes what a menu does like a sentence."
+  },
+  {
+    "android": "Rename folder",
+    "iphone": "Rename Folder",
+    "why": "Android writes the title of a dialog like a sentence."
   },
   {
     "android": "Roadmap details",

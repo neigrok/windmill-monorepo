@@ -248,6 +248,27 @@ impl fmt::Display for FolderError {
 
 impl Error for FolderError {}
 
+// Why a folder is not made, changed or filed in.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum FolderRefusal {
+    NoSuchFolder(FolderId),
+    NameTaken {
+        name: String,
+        holder: FolderId,
+        holder_name: String,
+    },
+    Capacity {
+        after: usize,
+        max: usize,
+    },
+    // A subtree is where its root is.
+    NotARoot {
+        tree: TreeId,
+        place: Parent,
+        root: TreeId,
+    },
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CoachError {
     DuplicateThread(ThreadId),
@@ -687,6 +708,30 @@ impl From<PlanRefusal> for PlanError {
 impl From<Refusal> for PlanError {
     fn from(refusal: Refusal) -> Self {
         PlanError::Refused(PlanRefusal::Rule(refusal))
+    }
+}
+
+impl From<FolderRefusal> for PlanError {
+    fn from(refusal: FolderRefusal) -> Self {
+        match refusal {
+            FolderRefusal::NoSuchFolder(folder) => PlanError::NoSuchFolder { folder },
+            FolderRefusal::NameTaken {
+                name,
+                holder,
+                holder_name,
+            } => PlanError::FolderNameTaken {
+                name,
+                holder,
+                holder_name,
+            },
+            FolderRefusal::Capacity { after, max } => PlanError::FolderCapacity { after, max },
+            FolderRefusal::NotARoot { tree, place, root } => PlanError::from(Refusal::NotARoot {
+                tree,
+                place,
+                root,
+                write: RootWrite::Folder,
+            }),
+        }
     }
 }
 

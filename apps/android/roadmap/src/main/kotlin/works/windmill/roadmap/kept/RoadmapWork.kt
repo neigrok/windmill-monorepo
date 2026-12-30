@@ -200,6 +200,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     fun create(draft: NewRoadmap) = act({ store.create(draft) }) { Answer.RoadmapMade(draft.id) }
 
+    // A new folder where it is none of those there are.
+    fun name(folder: Folder?, name: String) =
+        act({ if (folder == null) store.createFolder(name) else store.renameFolder(folder.id, name) }) { Answer.FolderNamed }
+
     fun discard(from: Roadmaps, changes: Set<String>) = act({ store.discard(from, changes) }) { null }
 
     fun add(plan: Plan, roadmap: String) = act({ store.add(plan, roadmap) }) { steps ->
@@ -288,6 +292,8 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         data class StepsMade(val steps: List<String>) : Answer
 
         data class RoadmapMade(val roadmap: String) : Answer
+
+        data object FolderNamed : Answer
 
         data class Deleted(val deletion: Deletion) : Answer
 

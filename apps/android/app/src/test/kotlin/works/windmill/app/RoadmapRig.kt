@@ -23,7 +23,7 @@ import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
 
 // A store that opens or not, and ends a write as it is told, whether it wrote or not.
-internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf {
+internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
     var opens = true
     var writes = true
     var isKnown = true
@@ -48,6 +48,10 @@ internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf
         override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
 
         override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
+
+        override suspend fun createFolder(name: String) = ended { list.createFolder(name) }
+
+        override suspend fun renameFolder(folder: String, name: String) = ended { list.renameFolder(folder, name) }
 
         override suspend fun discard(changes: Set<String>) = ended { list.discard(changes) }
     }
