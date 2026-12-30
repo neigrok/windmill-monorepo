@@ -75,3 +75,6 @@ fallen=$(phone logcat -b crash -d | grep -m1 -oE "$core" || true)
 [[ -z "$fallen" ]] || android_failed "its crash log holds \"$fallen\""
 [[ "$(phone pm path android)" == package:* ]] || android_failed "its package service does not answer"
 echo "start-emulator.sh: its display, its system and its package service stand"
+
+# Android 17 writes 300 lines a second with nobody at it, and the log of a failure has to go back to the drive's beginning.
+phone logcat -G 16M
