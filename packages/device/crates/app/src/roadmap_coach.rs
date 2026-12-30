@@ -207,9 +207,12 @@ mod tests {
     use device_roadmap::drawn::RoadmapScope;
     use device_roadmap::errors::ActError;
     use device_roadmap::read_plan::ReadPlan;
+    use device_roadmap::roadmaps::Roadmaps;
+    use sync_core::id::AccountId;
     use sync_core::id::RecordId;
     use sync_core::json::Json;
     use sync_replica::instance::presence::Presence;
+    use sync_replica_sqlite::asked::AskedRequest;
     use sync_replica_sqlite::function::WritingDesk;
 
     use super::*;
@@ -252,6 +255,48 @@ mod tests {
                 End::Done(made) => made.clone(),
                 End::Refused(_) | End::NotWritten | End::NotKnown => panic!("{:?}", answer.turn()),
             }
+        }
+
+        // With a conversation about it, in which nothing is said yet.
+        fn plants_roadmap(&self) -> TreeId {
+            let list = self.device.roadmaps().0.unwrap().into_parts().0;
+            let id = match self.device.mint_roadmap_id(&list).end() {
+                End::Done(id) => *id,
+                End::Refused(_) | End::NotWritten | End::NotKnown => panic!("an id is minted"),
+            };
+            let plan = ReadPlan::new("# Original roadmap\n\n- Big task\n");
+            let made = self.device.create_roadmap(&list, id, &plan, "", None);
+            assert_eq!(made.end(), &End::Done(id));
+
+            let thread = RecordWrite::create("coachThread", RecordId::named("big-talk"));
+            let thread = thread.with_value("title", text("Big talk"));
+            self.made(Planted(Draft::new().with(thread)));
+            id
+        }
+
+        fn proposes(&self, tree: TreeId, proposal: &str, changes: &str) {
+            let proposed = RecordWrite::create("coachProposal", RecordId::named(proposal))
+                .with_value("treeId", text(&tree.text()))
+                .with_value("threadId", text("big-talk"))
+                .with_value("messageId", text("big-answer"))
+                .with_value("base", Json::Array([].into()))
+                .with_value("changes", Json::parse(changes.as_bytes()).unwrap())
+                .with_value("state", text("pending"));
+            self.made(Planted(Draft::new().with(proposed)));
+        }
+
+        // The roadmaps' store alone, to which nothing of the account's has come yet.
+        fn signs_in(&self) {
+            let place = DataPlace::new(&self.root, &self.root);
+            let roadmaps = Roadmaps::new(&place, Presence::new(true)).unwrap();
+            let sign_in = || AskedRequest::SignIn {
+                account: AccountId::new("John Doe").unwrap(),
+                holds_records: Default::default(),
+                answers: Default::default(),
+                asks: false,
+            };
+
+            roadmaps.store().change_account(sign_in).unwrap();
         }
 
         fn field(&self, chat: &Chat) -> Held<ChatField<Chat>> {
@@ -343,31 +388,11 @@ mod tests {
     fn a_proposal_that_another_took_the_place_of_or_its_roadmap_does_not_take_is_applied_by_nobody()
     {
         let phone = Phone::new("too_old");
+        let id = phone.plants_roadmap();
+        let of_a_gone_step = r#"[{"op":"rename","nodeId":"gone","label":"Bigger task"}]"#;
+        phone.proposes(id, "earlier-proposal", of_a_gone_step);
+        phone.proposes(id, "later-proposal", of_a_gone_step);
         let list = phone.device.roadmaps().0.unwrap().into_parts().0;
-        let id = match phone.device.mint_roadmap_id(&list).end() {
-            End::Done(id) => *id,
-            End::Refused(_) | End::NotWritten | End::NotKnown => panic!("an id is minted"),
-        };
-        let plan = ReadPlan::new("# Original roadmap\n\n- Big task\n");
-        let made = phone.device.create_roadmap(&list, id, &plan, "", None);
-        assert_eq!(made.end(), &End::Done(id));
-
-        let propose = |proposal: &str| {
-            let changes = br#"[{"op":"rename","nodeId":"gone","label":"Bigger task"}]"#;
-            let proposed = RecordWrite::create("coachProposal", RecordId::named(proposal))
-                .with_value("treeId", text(&id.text()))
-                .with_value("threadId", text("big-talk"))
-                .with_value("messageId", text("big-answer"))
-                .with_value("base", Json::Array([].into()))
-                .with_value("changes", Json::parse(changes).unwrap())
-                .with_value("state", text("pending"));
-            phone.made(Planted(Draft::new().with(proposed)));
-        };
-        let thread = RecordWrite::create("coachThread", RecordId::named("big-talk"));
-        let thread = thread.with_value("title", text("Big talk"));
-        phone.made(Planted(Draft::new().with(thread)));
-        propose("earlier-proposal");
-        propose("later-proposal");
 
         let named = |id: &str| ProposalId::new(id).unwrap();
         let open = |id: &str| {
@@ -383,10 +408,44 @@ mod tests {
         assert_eq!(applied(&earlier), End::Done(ProposalState::Replaced));
         assert_eq!(applied(&later), End::Done(ProposalState::Stale));
 
-        propose("last-proposal");
+        phone.proposes(id, "last-proposal", of_a_gone_step);
         let rejected = phone.device.reject_proposal(&list, named("last-proposal"));
         assert_eq!(rejected, written(ProposalState::Rejected));
         assert!(phone.device.open_proposal(&list, named("gone-proposal")).0.unwrap().is_none());
+    }
+
+    #[test]
+    fn what_was_shown_before_a_sign_in_decides_and_writes_nothing_after_it() {
+        let phone = Phone::new("other_person");
+        let id = phone.plants_roadmap();
+        let changes = r#"[{"op":"add_step","nodeId":"small","label":"Small task"}]"#;
+        phone.proposes(id, "big-proposal", changes);
+        let list = phone.device.roadmaps().0.unwrap().into_parts().0;
+        let proposal = ProposalId::new("big-proposal").unwrap();
+        let open = phone.device.open_proposal(&list, proposal.clone()).0.unwrap().unwrap();
+        assert_eq!(open.shown().state(), ProposalState::Pending);
+        let field = phone.field(&Chat::new(None, None));
+        let conversations = read(phone.device.roadmap_conversations(None, None));
+
+        phone.signs_in();
+        let applied = phone.device.apply_proposal(&open).into_parts().0;
+        assert_eq!(applied, End::NotWritten);
+        let rejected = phone.device.reject_proposal(&list, proposal.clone()).into_parts().0;
+        assert_eq!(rejected, End::NotWritten);
+        let kept = phone.device.keep_roadmap_question(&field, "Big task?".to_owned(), None);
+        assert_eq!(kept.into_parts().0, End::NotWritten);
+        let thread = ThreadId::new("big-talk").unwrap();
+        let deleted = phone.device.delete_roadmap_conversation(&conversations, thread);
+        assert_eq!(deleted.into_parts().0, End::NotWritten);
+
+        let shown = read(phone.device.roadmap_conversations(None, None));
+        assert_eq!(
+            (shown.shown().count(), shown.shown().is_whole()),
+            (1, false)
+        );
+        let open = phone.device.open_proposal(&shown, proposal).0.unwrap().unwrap();
+        assert_eq!(open.shown().state(), ProposalState::Pending);
+        assert_eq!(phone.typed(&Chat::new(None, None)), None);
     }
 
     #[test]
