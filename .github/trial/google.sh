@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # The release as it is, and the one that names a made-up client of Google's: what each weighs, asks for and says of itself.
 set -uo pipefail
-git fetch -q origin android-app android/older-androids
+git fetch -q origin android-app
 git checkout -q --detach origin/android-app
-git -c user.name=trial -c user.email=trial@example.com merge -q --no-edit origin/android/older-androids || exit 1
 cd apps/android || exit 1
 tools=$ANDROID_HOME/build-tools/37.0.0
 mkdir -p /tmp/plain /tmp/google

@@ -12,7 +12,7 @@ sudo sysctl -q -w net.ipv4.ip_local_port_range="33000 33999"
 for version in 7a3bfc4282 "$here"; do
   git checkout -q "$version" -- "$workspace"
   cd "$workspace"
-  binary=$(cargo test --locked --no-run --message-format=json "${arguments[@]}" 2>build.log | jq -r 'select(.executable != null) | .executable' | tail -1) || { tail -40 build.log; exit 1; }
+  binary=$(cargo test --locked --no-run --message-format=json "${arguments[@]}" 2>build.log | jq -r 'select(.executable != null and .profile.test) | .executable' | tail -1) || { tail -40 build.log; exit 1; }
   cp "$binary" "/tmp/tests-$version"
   cd - >/dev/null
 done
