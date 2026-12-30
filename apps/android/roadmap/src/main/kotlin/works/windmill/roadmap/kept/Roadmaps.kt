@@ -28,6 +28,10 @@ interface Roadmaps {
     // it is deleted.
     fun standing(seen: Folder): Folder?
 
+    // What the roadmaps of a folder are for, which each of them says before its own guide. Empty where nobody wrote it, and
+    // none once the folder is deleted.
+    fun guide(folder: Folder): String?
+
     suspend fun open(roadmap: String): Opening
 }
 
@@ -120,6 +124,9 @@ interface OpenRoadmap {
 
     // The roadmaps that one of its steps may open, and those that lead back here. None where they cannot be read.
     suspend fun openable(): Openable?
+
+    // The ids of its steps by their names. Of several that share one it is the first of the roadmap's order.
+    suspend fun names(): Map<String, String>
 
     // Where a new step would stand that follows these.
     suspend fun landing(requires: List<String>): Landing

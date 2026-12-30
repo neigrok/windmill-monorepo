@@ -275,6 +275,7 @@ impl AppleWalk {
             }
             AccountCall::RemoveMethod(_)
             | AccountCall::CloseAccount(_)
+            | AccountCall::ReadSubscription
             | AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
             | AccountCall::ReportAnswer(_) => {

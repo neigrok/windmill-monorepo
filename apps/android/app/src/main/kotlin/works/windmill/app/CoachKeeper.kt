@@ -5,24 +5,26 @@ import androidx.compose.runtime.getValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import works.windmill.gym.coach.AskedPicture
+import works.windmill.coach.FieldKey
+import works.windmill.coach.TalkStore
+import works.windmill.coach.field.QuestionField
+import works.windmill.gym.coach.CoachRecords
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.Ended
+import works.windmill.gym.coach.GymTalks
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
-import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
-import works.windmill.gym.coach.TalkStore
-import works.windmill.gym.coach.Talks
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.coach.field.QuestionField
 
 // What was said with Coach, beside the newest moment of the gym: whatever changes one is read again with it.
-class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) : TalkStore {
+class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) :
+    TalkStore, CoachRecords {
     // None until the gym is read for the first time.
-    val talks: Talks? by derivedStateOf { newest.moment?.let { ReadTalks() } }
+    val talks: GymTalks? by derivedStateOf { newest.moment?.let { ReadTalks() } }
 
     override suspend fun delete(conversation: String): Boolean {
         val end = store.conversations()?.delete(conversation) ?: return false
@@ -75,25 +77,7 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
 
     override fun length(note: String): NoteLength = store.length(note)
 
-    override suspend fun question(conversation: String?): QuestionField? = store.question(conversation)?.let { KeptQuestion(conversation, it) }
-
-    // Nothing else shows what is typed, so the gym is not read again at each letter.
-    private inner class KeptQuestion(private val conversation: String?, private val kept: QuestionMoment) : QuestionField {
-        override val text get() = kept.text
-        override val picture get() = kept.picture
-
-        override suspend fun keep(text: String, picture: AskedPicture?): Boolean = when (kept.keep(text, picture)) {
-            GymEnd.Done -> true
-            is GymEnd.Refused, GymEnd.NotWritten -> false
-            GymEnd.NotKnown -> isKept(text, picture)
-        }
-
-        private suspend fun isKept(text: String, picture: AskedPicture?): Boolean {
-            val now = store.question(conversation) ?: return false
-
-            return now.text == text && now.picture?.id == picture?.id
-        }
-    }
+    override suspend fun question(field: FieldKey): QuestionField? = store.question(field)?.let { KeptQuestion(store, field, it) }
 
     override val questionBytes: Int get() = store.questionBytes
 
@@ -122,7 +106,7 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
         newest.readAgain()
     }
 
-    private inner class ReadTalks : Talks {
+    private inner class ReadTalks : GymTalks {
         override val today: LocalDate by lazy { now().atZone(ZoneId.systemDefault()).toLocalDate() }
 
         override suspend fun conversation(id: String) = store.conversation(id)

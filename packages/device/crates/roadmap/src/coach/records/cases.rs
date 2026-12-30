@@ -1,8 +1,8 @@
 use device_ai::ids::CallId;
 use device_coach::asked::{ChatDraft, SentPicture};
+use device_coach::picture::PictureRow;
 use device_coach::product::RoundMark;
 use device_kit::draft::Draft;
-use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{
     CoachMessage, CoachThread, CoachWriteFate, MessageState, ProposalState, WriteFateKind,
 };
@@ -224,11 +224,6 @@ fn refused(refusal: &RecordRefusal) -> Value {
             "rule": "coachMessage.refusal", "path": "refusal", "reason": "custom",
             "custom": "notACode",
         } }),
-        RecordRefusal::GoneProposal(_)
-        | RecordRefusal::GoneRoadmap(_)
-        | RecordRefusal::RoadmapUnavailable(_)
-        | RecordRefusal::RoadmapNotReady(_)
-        | RecordRefusal::FullRoadmap(_) => panic!("no case of a turn decides a proposal"),
     }
 }
 

@@ -148,6 +148,12 @@
   },
   {
     "android": "Open",
+    "name": "echoes_open",
+    "iphone": "echo-day.open",
+    "why": "The sheet of a day's echoes is open. The catalog's own Open is what a button does."
+  },
+  {
+    "android": "Open",
     "name": "open_sets",
     "iphone": "planned-sets.open",
     "why": "A plan without a number of sets. The catalog’s own Open is what a button does."
@@ -364,6 +370,21 @@
     "android": "Rename folder",
     "iphone": "Rename Folder",
     "why": "Android writes the title of a dialog like a sentence."
+  },
+  {
+    "android": "Delete folder",
+    "iphone": "Delete Folder",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Delete folder only",
+    "iphone": "Delete Folder Only",
+    "why": "Android writes what a button does like a sentence."
+  },
+  {
+    "android": "Delete %lld roadmaps too",
+    "iphone": "Delete %lld Roadmaps Too",
+    "why": "Android writes what a button does like a sentence."
   },
   {
     "android": "Roadmap details",
@@ -1502,6 +1523,20 @@
     }
   },
   {
+    "android": "You can still read your roadmap.",
+    "iphone": "This Windmill does not have Coach. You can still read your roadmap.",
+    "why": "The second half stands under the title of a page here.",
+    "words": {
+      "bn": "তবে আপনি আপনার রোডম্যাপ দেখতে পারবেন।",
+      "de": "Deine Roadmap kannst du weiterhin lesen.",
+      "es": "Puedes seguir leyendo tu hoja de ruta.",
+      "fr": "Tu peux toujours lire ton parcours.",
+      "id": "Kamu tetap bisa membaca roadmap kamu.",
+      "pt-BR": "Você ainda pode ver seu roteiro.",
+      "ru": "Свою карту ты по-прежнему можешь читать."
+    }
+  },
+  {
     "android": "There is no app for that here.",
     "iphone": "Couldn’t open the file.",
     "why": "A phone may have no camera or no app to choose a file with, which no iPhone lacks.",
@@ -1838,6 +1873,210 @@
     }
   },
   {
+    "android": "Delete your account now?",
+    "iphone": "Delete your account?",
+    "why": "Android asks once more before the account goes.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট এখনই মুছে ফেলবেন?",
+      "de": "Dein Konto jetzt löschen?",
+      "es": "¿Eliminar tu cuenta ahora?",
+      "fr": "Supprimer ton compte maintenant ?",
+      "id": "Hapus akunmu sekarang?",
+      "pt-BR": "Excluir sua conta agora?",
+      "ru": "Удалить аккаунт сейчас?"
+    }
+  },
+  {
+    "android": "You’re signed out everywhere, and everything of yours leaves this phone.",
+    "iphone": "This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.",
+    "why": "Android asks once more before the account goes.",
+    "words": {
+      "bn": "সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ফোন থেকে সরে যাবে।",
+      "de": "Du wirst überall abgemeldet, und alles von dir verschwindet von diesem Smartphone.",
+      "es": "Se cierra tu sesión en todas partes, y todo lo tuyo desaparece de este teléfono.",
+      "fr": "Tes sessions se ferment partout, et tout ce qui est à toi quitte ce téléphone.",
+      "id": "Kamu keluar di semua perangkat, dan semua milikmu hilang dari ponsel ini.",
+      "pt-BR": "Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste celular.",
+      "ru": "Ты выйдешь из аккаунта везде, и всё твоё исчезнет с этого телефона."
+    }
+  },
+  {
+    "android": "You’re signed out everywhere, and everything of yours leaves this device.",
+    "iphone": "This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.",
+    "why": "Android asks once more before the account goes. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Du wirst überall abgemeldet, und alles von dir verschwindet von diesem Gerät.",
+      "es": "Se cierra tu sesión en todas partes, y todo lo tuyo desaparece de este dispositivo.",
+      "fr": "Tes sessions se ferment partout, et tout ce qui est à toi quitte cet appareil.",
+      "id": "Kamu keluar di semua perangkat, dan semua milikmu hilang dari perangkat ini.",
+      "pt-BR": "Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste dispositivo.",
+      "ru": "Ты выйдешь из аккаунта везде, и всё твоё исчезнет с этого устройства."
+    }
+  },
+  {
+    "android": "Couldn’t delete your account. Try again.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The phone itself could not begin, so the connection has no part in it.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।",
+      "de": "Dein Konto ließ sich nicht löschen. Versuch es noch einmal.",
+      "es": "No se pudo eliminar tu cuenta. Vuelve a intentarlo.",
+      "fr": "Impossible de supprimer ton compte. Réessaie.",
+      "id": "Akunmu tidak bisa dihapus. Coba lagi.",
+      "pt-BR": "Não foi possível excluir sua conta. Tente de novo.",
+      "ru": "Не удалось удалить аккаунт. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Couldn’t delete your account right now. Try again in a moment.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The server was reached and cannot do it now, so the connection has no part in it.",
+    "words": {
+      "bn": "এই মুহূর্তে আপনার অ্যাকাউন্ট মুছে ফেলা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
+      "de": "Dein Konto lässt sich gerade nicht löschen. Versuch es gleich noch einmal.",
+      "es": "No se puede eliminar tu cuenta ahora. Vuelve a intentarlo en un momento.",
+      "fr": "Impossible de supprimer ton compte pour l’instant. Réessaie dans un instant.",
+      "id": "Akunmu tidak bisa dihapus sekarang. Coba lagi sebentar lagi.",
+      "pt-BR": "Não foi possível excluir sua conta agora. Tente de novo daqui a pouco.",
+      "ru": "Сейчас не удаётся удалить аккаунт. Попробуй чуть позже."
+    }
+  },
+  {
+    "android": "Update Windmill to delete your account.",
+    "iphone": "Update Windmill to sign in. Your work is saved on this phone.",
+    "why": "The iPhone never says that its app is too old to delete an account.",
+    "words": {
+      "bn": "অ্যাকাউন্ট মুছে ফেলতে Windmill আপডেট করুন।",
+      "de": "Aktualisiere Windmill, um dein Konto zu löschen.",
+      "es": "Actualiza Windmill para eliminar tu cuenta.",
+      "fr": "Mets à jour Windmill pour supprimer ton compte.",
+      "id": "Perbarui Windmill untuk menghapus akunmu.",
+      "pt-BR": "Atualize o Windmill para excluir sua conta.",
+      "ru": "Обнови Windmill, чтобы удалить аккаунт."
+    }
+  },
+  {
+    "android": "It’s not clear whether your account was deleted. Sign in again to check. If it was, that brings it back.",
+    "iphone": "Sign in again to delete your account.",
+    "why": "Android says so where the session ended and the answer to the deletion was lost.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট মুছে গেছে কি না, তা বোঝা যাচ্ছে না। দেখতে আবার সাইন ইন করুন। মুছে গিয়ে থাকলে তাতেই সেটা ফিরে আসবে।",
+      "de": "Es ist nicht klar, ob dein Konto gelöscht wurde. Melde dich erneut an, um das zu prüfen. Falls ja, holst du es damit zurück.",
+      "es": "No está claro si se eliminó tu cuenta. Vuelve a iniciar sesión para comprobarlo. Si se eliminó, así la recuperas.",
+      "fr": "On ne sait pas si ton compte a été supprimé. Reconnecte-toi pour vérifier. Si c’est le cas, cela le fait revenir.",
+      "id": "Belum jelas apakah akunmu sudah dihapus. Masuk lagi untuk memeriksanya. Kalau sudah, akunmu akan kembali.",
+      "pt-BR": "Não dá para saber se sua conta foi excluída. Entre de novo para conferir. Se foi, isso traz a conta de volta.",
+      "ru": "Непонятно, удалён ли аккаунт. Войди снова, чтобы проверить. Если да, он вернётся."
+    }
+  },
+  {
+    "android": "Its data is still on this phone.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The iPhone never says that the account is gone while its files are still here.",
+    "words": {
+      "bn": "এর ডেটা এখনো এই ফোনে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Smartphone.",
+      "es": "Sus datos siguen en este teléfono.",
+      "fr": "Ses données sont encore sur ce téléphone.",
+      "id": "Datanya masih ada di ponsel ini.",
+      "pt-BR": "Os dados dela ainda estão neste celular.",
+      "ru": "Его данные всё ещё на этом телефоне."
+    }
+  },
+  {
+    "android": "Its data is still on this device.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The iPhone never says that the account is gone while its files are still here. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এর ডেটা এখনো এই ডিভাইসে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Gerät.",
+      "es": "Sus datos siguen en este dispositivo.",
+      "fr": "Ses données sont encore sur cet appareil.",
+      "id": "Datanya masih ada di perangkat ini.",
+      "pt-BR": "Os dados dela ainda estão neste dispositivo.",
+      "ru": "Его данные всё ещё на этом устройстве."
+    }
+  },
+  {
+    "android": "This phone also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "এই ফোনে সরিয়ে রাখা একটা নষ্ট ফাইলও আছে। সেটাও মুছে যাবে, আর তাতে এখানে অন্য কারও না পাঠানো কাজ থাকতে পারে।",
+      "de": "Auf diesem Smartphone liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.",
+      "es": "En este teléfono también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.",
+      "fr": "Il reste aussi sur ce téléphone un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.",
+      "id": "Di ponsel ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.",
+      "pt-BR": "Ainda há neste celular um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.",
+      "ru": "На этом телефоне есть и повреждённый файл, который убрали в сторону. Он тоже будет удалён, а в нём может быть чья-то ещё работа, которую отсюда не отправили."
+    }
+  },
+  {
+    "android": "This device also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে সরিয়ে রাখা একটা নষ্ট ফাইলও আছে। সেটাও মুছে যাবে, আর তাতে এখানে অন্য কারও না পাঠানো কাজ থাকতে পারে।",
+      "de": "Auf diesem Gerät liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.",
+      "es": "En este dispositivo también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.",
+      "fr": "Il reste aussi sur cet appareil un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.",
+      "id": "Di perangkat ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.",
+      "pt-BR": "Ainda há neste dispositivo um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.",
+      "ru": "На этом устройстве есть и повреждённый файл, который убрали в сторону. Он тоже будет удалён, а в нём может быть чья-то ещё работа, которую отсюда не отправили."
+    }
+  },
+  {
+    "android": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "iphone": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": {
+        "one": "%lld Änderung auf diesem Smartphone wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.",
+        "other": "%lld Änderungen auf diesem Smartphone wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht."
+      }
+    }
+  },
+  {
+    "android": "%lld changes on this device haven’t been confirmed by your account. They are deleted too.",
+    "iphone": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": {
+        "one": "এই ডিভাইসের %lldটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এটিও মুছে যাবে।",
+        "other": "এই ডিভাইসের %lldটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এগুলোও মুছে যাবে।"
+      },
+      "de": {
+        "one": "%lld Änderung auf diesem Gerät wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.",
+        "other": "%lld Änderungen auf diesem Gerät wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht."
+      },
+      "es": {
+        "one": "Tu cuenta no ha confirmado %lld cambio de este dispositivo. También se elimina.",
+        "many": "Tu cuenta no ha confirmado %lld de cambios de este dispositivo. También se eliminan.",
+        "other": "Tu cuenta no ha confirmado %lld cambios de este dispositivo. También se eliminan."
+      },
+      "fr": {
+        "one": "%lld modification sur cet appareil n’a pas été confirmée par ton compte. Elle est supprimée aussi.",
+        "many": "%lld de modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.",
+        "other": "%lld modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi."
+      },
+      "id": {
+        "other": "%lld perubahan di perangkat ini belum dikonfirmasi oleh akunmu. Perubahan itu ikut dihapus."
+      },
+      "pt-BR": {
+        "one": "%lld alteração neste dispositivo ainda não foi confirmada pela sua conta. Ela também é excluída.",
+        "many": "%lld de alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas.",
+        "other": "%lld alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas."
+      },
+      "ru": {
+        "one": "%lld изменение на этом устройстве не подтверждено аккаунтом. Оно тоже будет удалено.",
+        "few": "%lld изменения на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены.",
+        "many": "%lld изменений на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены.",
+        "other": "%lld изменения на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены."
+      }
+    }
+  },
+  {
     "android": "Your log may still be syncing, or this routine may have been removed.",
     "iphone": "Your log may still be syncing, or this routine may have been removed. Refresh to check.",
     "why": "The page fills by itself, so there is nothing to refresh.",
@@ -2044,6 +2283,34 @@
     }
   },
   {
+    "android": "Coach is still answering in Gym. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Training. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Gimnasio. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Entraînement. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Treino. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Тренировках». Отправь, когда закончит."
+    }
+  },
+  {
+    "android": "Coach is still answering in Roadmap. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Roadmap. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Hoja de ruta. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Parcours. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Roteiro. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Карте». Отправь, когда закончит."
+    }
+  },
+  {
     "android": "Continuing with Google needs a Google account on this phone. Use email instead.",
     "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
     "why": "The iPhone has no door with Google.",
@@ -2069,6 +2336,149 @@
       "id": "Melanjutkan dengan Google memerlukan akun Google di perangkat ini. Pakai email saja.",
       "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.",
       "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом устройстве. Используй почту."
+    }
+  },
+  {
+    "android": "This phone is linked to an account. Sign in to ask Coach.",
+    "iphone": "This phone is linked to an account. Sign in to ask Coach.",
+    "why": "The German one names an iPhone.",
+    "words": {
+      "de": "Dieses Smartphone ist mit einem Konto verknüpft. Melde dich an, um Coach zu fragen."
+    }
+  },
+  {
+    "android": "This device is linked to an account. Sign in to ask Coach.",
+    "iphone": "This phone is linked to an account. Sign in to ask Coach.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইস একটি অ্যাকাউন্টের সঙ্গে যুক্ত। Coach-কে জিজ্ঞেস করতে সাইন ইন করুন।",
+      "de": "Dieses Gerät ist mit einem Konto verknüpft. Melde dich an, um Coach zu fragen.",
+      "es": "Este dispositivo está vinculado a una cuenta. Inicia sesión para preguntar a Coach.",
+      "fr": "Cet appareil est lié à un compte. Connecte-toi pour interroger Coach.",
+      "id": "Perangkat ini terhubung ke sebuah akun. Masuk untuk bertanya ke Coach.",
+      "pt-BR": "Este dispositivo está vinculado a uma conta. Entre para perguntar ao Coach.",
+      "ru": "Это устройство привязано к аккаунту. Войди, чтобы спросить Coach."
+    }
+  },
+  {
+    "android": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "The German one names an iPhone.",
+    "words": {
+      "de": "Deine Roadmap wird auf diesem Smartphone noch geladen. Tippe gleich noch einmal auf „Übernehmen“."
+    }
+  },
+  {
+    "android": "Your roadmap is still arriving on this device. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার রোডম্যাপ এখনো এই ডিভাইসে আসছে। একটু পরে আবার প্রয়োগ করুন।",
+      "de": "Deine Roadmap wird auf diesem Gerät noch geladen. Tippe gleich noch einmal auf „Übernehmen“.",
+      "es": "Tu hoja de ruta aún se está cargando en este dispositivo. Vuelve a aplicar en un momento.",
+      "fr": "Ton parcours est encore en train d’arriver sur cet appareil. Applique de nouveau dans un instant.",
+      "id": "Roadmap kamu masih dimuat di perangkat ini. Terapkan lagi sebentar lagi.",
+      "pt-BR": "Seu roteiro ainda está chegando neste dispositivo. Aplique de novo daqui a pouco.",
+      "ru": "Карта ещё загружается на это устройство. Примени снова чуть позже."
+    }
+  },
+  {
+    "android": "Your last change isn’t saved yet. Apply again in a moment.",
+    "iphone": "Your roadmap is still arriving on this phone. Apply again in a moment.",
+    "why": "A phone here writes a large change in parts, and no other change comes between them.",
+    "words": {
+      "bn": "আপনার শেষ পরিবর্তন এখনো সেভ হয়নি। একটু পরে আবার প্রয়োগ করুন।",
+      "de": "Deine letzte Änderung ist noch nicht gespeichert. Tippe gleich noch einmal auf „Übernehmen“.",
+      "es": "Tu último cambio aún no se ha guardado. Vuelve a aplicar en un momento.",
+      "fr": "Ton dernier changement n’est pas encore enregistré. Applique de nouveau dans un instant.",
+      "id": "Perubahan terakhirmu belum tersimpan. Terapkan lagi sebentar lagi.",
+      "pt-BR": "Sua última mudança ainda não foi salva. Aplique de novo daqui a pouco.",
+      "ru": "Последнее изменение ещё не сохранено. Примени снова чуть позже."
+    }
+  },
+  {
+    "android": "The roadmap was deleted elsewhere. Copy your words to keep them.",
+    "iphone": "The folder was deleted elsewhere. Copy your words to keep them.",
+    "why": "A roadmap’s guide keeps its words as a folder’s does. The iPhone says each half of it, and closes the page.",
+    "words": {
+      "bn": "রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।",
+      "de": "Die Roadmap wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.",
+      "es": "La hoja de ruta se eliminó en otro lugar. Copia tu texto para no perderlo.",
+      "fr": "Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.",
+      "id": "Roadmap ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.",
+      "pt-BR": "O roteiro foi excluído em outro lugar. Copie seu texto para não perder.",
+      "ru": "Карту удалили в другом месте. Скопируй текст, чтобы он не пропал."
+    }
+  },
+  {
+    "android": "Apple keeps charging until you cancel. Cancel it on your iPhone.",
+    "iphone": "Apple keeps charging until you cancel.",
+    "why": "An iPhone opens Apple's own page to cancel, and nothing on an Android phone does.",
+    "meansIphone": true,
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত Apple চার্জ করবে। আপনার iPhone থেকে এটি বাতিল করুন।",
+      "de": "Apple bucht weiter ab, bis du kündigst. Kündigen kannst du auf deinem iPhone.",
+      "es": "Apple sigue cobrando hasta que canceles. Puedes cancelar en tu iPhone.",
+      "fr": "Apple prélève jusqu’à ce que tu résilies. Tu peux résilier sur ton iPhone.",
+      "id": "Apple terus menagih sampai kamu membatalkan. Batalkan di iPhone-mu.",
+      "pt-BR": "A Apple cobra até você cancelar. Cancele no seu iPhone.",
+      "ru": "Apple списывает деньги до отмены. Отмени подписку на своём iPhone."
+    }
+  },
+  {
+    "android": "Google Play keeps charging until you cancel.",
+    "iphone": "%@ keeps charging until you cancel.",
+    "why": "The iPhone fills in the name of the shop.",
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত Google Play চার্জ করবে।",
+      "de": "Google Play bucht weiter ab, bis du kündigst.",
+      "es": "Google Play sigue cobrando hasta que canceles.",
+      "fr": "Google Play prélève jusqu’à ce que tu résilies.",
+      "id": "Google Play terus menagih sampai kamu membatalkan.",
+      "pt-BR": "O Google Play cobra até você cancelar.",
+      "ru": "Google Play списывает деньги до отмены."
+    }
+  },
+  {
+    "android": "Windmill One won’t renew, so Google Play won’t charge again.",
+    "iphone": "Windmill One won’t renew, so Apple won’t charge again.",
+    "why": "The iPhone says it of Apple alone.",
+    "words": {
+      "bn": "Windmill One নবায়ন হবে না, তাই Google Play আর চার্জ করবে না।",
+      "de": "Windmill One verlängert sich nicht, daher bucht Google Play nichts mehr ab.",
+      "es": "Windmill One no se renovará, así que Google Play no volverá a cobrar.",
+      "fr": "Windmill One ne sera pas renouvelé, Google Play ne prélèvera donc plus rien.",
+      "id": "Windmill One tidak akan diperpanjang, jadi Google Play tidak akan menagih lagi.",
+      "pt-BR": "O Windmill One não vai renovar, então o Google Play não vai cobrar de novo.",
+      "ru": "Windmill One не продлится, поэтому Google Play больше не будет списывать деньги."
+    }
+  },
+  {
+    "android": "windmill.works keeps charging until you cancel.",
+    "iphone": "%@ keeps charging until you cancel.",
+    "why": "The iPhone fills in the name of the shop.",
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত windmill.works চার্জ করবে।",
+      "de": "windmill.works bucht weiter ab, bis du kündigst.",
+      "es": "windmill.works sigue cobrando hasta que canceles.",
+      "fr": "windmill.works prélève jusqu’à ce que tu résilies.",
+      "id": "windmill.works terus menagih sampai kamu membatalkan.",
+      "pt-BR": "windmill.works cobra até você cancelar.",
+      "ru": "windmill.works списывает деньги до отмены."
+    }
+  },
+  {
+    "android": "Windmill One won’t renew, so windmill.works won’t charge again.",
+    "iphone": "Windmill One won’t renew, so Apple won’t charge again.",
+    "why": "The iPhone says it of Apple alone.",
+    "words": {
+      "bn": "Windmill One নবায়ন হবে না, তাই windmill.works আর চার্জ করবে না।",
+      "de": "Windmill One verlängert sich nicht, daher bucht windmill.works nichts mehr ab.",
+      "es": "Windmill One no se renovará, así que windmill.works no volverá a cobrar.",
+      "fr": "Windmill One ne sera pas renouvelé, windmill.works ne prélèvera donc plus rien.",
+      "id": "Windmill One tidak akan diperpanjang, jadi windmill.works tidak akan menagih lagi.",
+      "pt-BR": "O Windmill One não vai renovar, então windmill.works não vai cobrar de novo.",
+      "ru": "Windmill One не продлится, поэтому windmill.works больше не будет списывать деньги."
     }
   }
 ]

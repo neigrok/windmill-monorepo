@@ -168,7 +168,10 @@ fn change_folders(phone: &mut WholePhone<'_>, chance: &mut Chance) {
     let folder = folders[chance.below(folders.len())].id();
     let turn = match (chance.below(6), tree) {
         (0, _) => device.rename_folder(&list, folder, name).turn().clone(),
-        (1, _) => device.write_folder_guide(&list, folder, name).turn().clone(),
+        (1, _) => device
+            .write_folder_guide(&list, folder, Typed::new(name.to_owned(), String::new()))
+            .turn()
+            .clone(),
         (2, _) => {
             let asked = trees.into_iter().take(chance.below(2)).collect();
             device.delete_folder(&list, folder, asked).turn().clone()

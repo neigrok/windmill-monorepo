@@ -42,6 +42,7 @@ on:
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
       - 'packages/api-contract/domain-kit/time/day.json'
+      - 'packages/api-contract/subscriptions/subscription.json'
       - '.github/workflows/android.yml'
       - '!apps/android/**/*.md'
       - '!packages/device/**/*.md'
@@ -129,7 +130,7 @@ jobs:
           node words.mjs --check
 
       - name: The look against Figma, all pictures, Back, the network and the driver, and what a report may hold
-        run: ./within-limits.sh ./gradlew :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
+        run: ./within-limits.sh ./gradlew :coach:testDebugUnitTest :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
@@ -210,6 +211,11 @@ jobs:
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/coach.mjs --built --abi x86_64
+
+      - name: Ask Coach about a roadmap
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/roadmap-coach.mjs --built --abi x86_64
 
       - name: Drive the probe
         timeout-minutes: 10

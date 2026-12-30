@@ -18,13 +18,17 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.PartsInSight
+import works.windmill.coach.field.rememberPhotoSources
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.PageStack
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.StatePage
 import works.windmill.roadmap.aside.SetAsidePage
 import works.windmill.roadmap.board.BoardFrame
@@ -34,8 +38,14 @@ import works.windmill.roadmap.board.Following
 import works.windmill.roadmap.board.GroupPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.board.OnItsWay
+import works.windmill.roadmap.coach.ChatHistory
+import works.windmill.roadmap.coach.ChatPage
+import works.windmill.roadmap.coach.ChatPhoto
+import works.windmill.roadmap.coach.ChatPlace
+import works.windmill.roadmap.coach.ChatReview
+import works.windmill.roadmap.coach.OpenCoach
+import works.windmill.roadmap.coach.OverChats
 import works.windmill.roadmap.deleting.DeletionQuestion
-import works.windmill.roadmap.details.GuidePage
 import works.windmill.roadmap.details.KindPage
 import works.windmill.roadmap.details.KindsPage
 import works.windmill.roadmap.details.RoadmapDetails
@@ -43,6 +53,10 @@ import works.windmill.roadmap.folders.FolderNameDialog
 import works.windmill.roadmap.folders.FolderPage
 import works.windmill.roadmap.folders.FoldersInSight
 import works.windmill.roadmap.folders.MoveSheet
+import works.windmill.roadmap.guides.FolderGuide
+import works.windmill.roadmap.guides.GuidePage
+import works.windmill.roadmap.guides.LostGuide
+import works.windmill.roadmap.guides.RoadmapGuide
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Listing
@@ -79,6 +93,14 @@ private sealed interface RoomPlace {
 
     data class Step(val roadmap: String, val step: String) : RoomPlace
 
+    data class Coach(val roadmap: String) : RoomPlace
+
+    data class CoachHistory(val roadmap: String) : RoomPlace
+
+    data class CoachPhoto(val roadmap: String) : RoomPlace
+
+    data class CoachReview(val roadmap: String) : RoomPlace
+
     data class History(val roadmap: String, val step: String) : RoomPlace
 
     data class Beside(val roadmap: String, val step: String, val list: StepList) : RoomPlace
@@ -97,6 +119,8 @@ private sealed interface RoomPlace {
     data object AllRoadmaps : RoomPlace
 
     data object Folder : RoomPlace
+
+    data object GuideOfFolder : RoomPlace
 
     data object SetAside : RoomPlace
 
@@ -118,19 +142,24 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val work = roadmap.work
     val open = pages.open
     val stack = open.way.mapNotNull { of -> (of.shown ?: roadmap.roadmaps.first)?.let { it to of } }.toMap()
-    val readings = readings(stack, roadmap, pages)
+
+    val snacks = remember { SnackbarHostState() }
+    val snackbar = @Composable { SnackbarPlace(snacks) }
+    val chats = roadmap.coach?.let {
+        ChatPlace(it, pages, roadmap.roadmaps, rememberPhotoSources(it.work::toQuestion), remember { PartsInSight() }, snacks, snackbar)
+    }
+    val readings = readings(stack, roadmap, pages, chats)
 
     val opened = { id: String -> (readings[id]?.opening as? Opening.Read)?.roadmap }
     val shown = stack.keys.lastOrNull()?.let(opened)
 
     val about = about(shown.takeIf { open.about != null })
 
-    val snacks = remember { SnackbarHostState() }
-    val snackbar = @Composable { SnackbarPlace(snacks) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
+    val copy = rememberCopy(snacks)
 
     val noText = stringResource(R.string.no_text_to_paste)
     // A second one takes the place of the first, and does not wait for it to pass.
@@ -147,9 +176,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
     AnswersOf(work, pages, tell)
     DeletionQuestion(work)
-    FoldersInSight(roadmap.roadmaps, pages, tell)
+    FoldersInSight(roadmap.roadmaps, work, pages, tell)
     MoveSheet(roadmap.roadmaps, work, pages)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
+    chats?.let { OverChats(open.coach, it) }
 
     val frame = BoardFrame(
         menu,
@@ -174,20 +204,26 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             stack.entries.forEachIndexed { depth, (id, of) ->
                 add(RoomPlace.Board(id, depth))
                 of.group?.let { add(RoomPlace.Group(id, it)) }
-                for (step in of.trail) add(RoomPlace.Step(id, step))
+                val beneath = of.trail.dropLast(of.stepsOnTop.size)
+                for (step in beneath) add(RoomPlace.Step(id, step))
+                of.coach?.takeIf { chats != null }?.let { coach ->
+                    add(RoomPlace.Coach(id))
+                    if (coach.talk.isHistory) add(RoomPlace.CoachHistory(id))
+                    if (coach.talk.photo != null) add(RoomPlace.CoachPhoto(id))
+                    if (coach.review != null) add(RoomPlace.CoachReview(id))
+                }
+                for (step in of.stepsOnTop) add(RoomPlace.Step(id, step))
                 if (of.isHistoryOpen) add(RoomPlace.History(id, of.trail.last()))
                 of.details?.run { list?.let { add(RoomPlace.Beside(id, step, it)) } }
             }
             open.step?.list?.let { add(RoomPlace.Placing(it)) }
             if (open.areDetailsOpen) add(RoomPlace.Details)
-            when (open.about?.page) {
-                AboutPage.Guide -> add(RoomPlace.Guide)
-                AboutPage.Kinds -> add(RoomPlace.Kinds)
-                null -> Unit
-            }
+            if (open.about?.page == AboutPage.Guide || open.lostGuide != null) add(RoomPlace.Guide)
+            if (open.about?.page == AboutPage.Kinds) add(RoomPlace.Kinds)
             if (open.about?.kind != null) add(RoomPlace.Kind)
             if (open.list != null) add(RoomPlace.AllRoadmaps)
             if (open.list?.folder != null) add(RoomPlace.Folder)
+            if (open.list?.guide != null) add(RoomPlace.GuideOfFolder)
             if (open.isSetAsideOpen) add(RoomPlace.SetAside)
             if (open.roadmap != null) add(RoomPlace.NewRoadmap)
         },
@@ -195,6 +231,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             when {
                 open.roadmap != null -> pages.closeRoadmap()
                 open.isSetAsideOpen -> pages.closeSetAside()
+                open.list?.guide != null -> pages.closeFolderGuide()
                 open.list?.folder != null -> pages.closeFolder()
                 open.list != null -> pages.closeList()
                 open.about?.kind != null -> pages.closeKind()
@@ -202,7 +239,8 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 open.step?.list != null -> pages.closePlace()
                 open.details?.list != null -> pages.closeStepList()
                 open.isHistoryOpen -> pages.closeHistory()
-                open.trail.isNotEmpty() -> pages.leaveStep()
+                open.stepsOnTop.isNotEmpty() -> pages.leaveStep()
+                open.coach != null -> pages.leaveChat()
                 open.group != null -> pages.closeGroup()
                 else -> pages.goOut()
             }
@@ -226,6 +264,23 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
 
             is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, snackbar) }
 
+            is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
+                val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
+                ChatPage(place.roadmap, chat, reading.chat, of)
+            }
+
+            is RoomPlace.CoachHistory -> InChat(place.roadmap, pages, chats) { chat, of ->
+                ListInSight(roadmap)
+                ChatHistory(place.roadmap, chat, of)
+            }
+
+            is RoomPlace.CoachPhoto -> InChat(place.roadmap, pages, chats) { chat, of -> ChatPhoto(chat, of) }
+
+            is RoomPlace.CoachReview -> InChat(place.roadmap, pages, chats) { chat, of ->
+                ListInSight(roadmap)
+                ChatReview(chat, of)
+            }
+
             is RoomPlace.History -> whileOpen(opened(place.roadmap))?.let { StepHistory(place.step, it, roadmap.clock, pages::closeHistory) }
 
             is RoomPlace.Beside -> whileOpen(opened(place.roadmap))?.let { opened ->
@@ -239,7 +294,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 whileOpen(opened(draft.step.roadmap))?.let { opened ->
                     if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
-                    val step = DraftedStep(draft, pages)
+                    val step = DraftedStep(draft.step, pages)
                     StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closePlace, snackbar)
                 }
             }
@@ -248,7 +303,13 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 RoadmapDetails(opened, now, work, pages, onPaste = { frame.onPaste(opened.id) }, snackbar)
             }
 
-            RoomPlace.Guide -> AboutOpen(shown, about) { opened, now -> GuidePage(opened, now, work, pages, snackbar) }
+            // One page for both, so that a person goes on writing where they were.
+            RoomPlace.Guide -> {
+                val lost = open.lostGuide?.let { LostGuide(it, pages) }
+                val standing = if (shown != null && about != null) RoadmapGuide(shown, about, work, pages) else null
+
+                whileOpen(lost ?: standing)?.let { GuidePage(it, work.store.limits.guide, copy, snackbar) }
+            }
 
             RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
 
@@ -267,9 +328,15 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 FolderPage(seen, roadmap.roadmaps, stack.keys.firstOrNull(), work, pages, onNew = { nameRoadmap(seen) }, snackbar)
             }
 
+            RoomPlace.GuideOfFolder -> whileOpen(open.list?.guide)?.let { seen ->
+                ListInSight(roadmap)
+                val stands = whileOpen(remember(roadmap.roadmaps, seen.folder) { roadmap.roadmaps.guide(seen.folder) })
+                GuidePage(FolderGuide(seen, stands, work, pages), work.store.limits.guide, copy, snackbar)
+            }
+
             RoomPlace.SetAside -> {
                 ListInSight(roadmap)
-                SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+                SetAsidePage(roadmap.roadmaps, work, copy, pages::closeSetAside, snackbar)
             }
 
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->
@@ -293,6 +360,14 @@ private fun about(asked: OpenRoadmap?): RoadmapAbout? {
 }
 
 @Composable
+private fun InChat(roadmap: String, pages: RoadmapPages, place: ChatPlace?, page: @Composable (OpenCoach, ChatPlace) -> Unit) {
+    val open = whileOpen(pages.at(roadmap)?.coach) ?: return
+    val chats = whileOpen(place) ?: return
+
+    page(open, chats)
+}
+
+@Composable
 private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composable (OpenRoadmap, RoadmapAbout) -> Unit) {
     val opened = whileOpen(shown) ?: return
     val now = whileOpen(about) ?: return
@@ -302,7 +377,12 @@ private fun AboutOpen(shown: OpenRoadmap?, about: RoadmapAbout?, page: @Composab
 
 // Reads each roadmap on the way here, so that the one beneath is there when Back shows it, as it was left.
 @Composable
-private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: RoadmapPages): MutableMap<String, BoardReading> {
+private fun readings(
+    stack: Map<String, OpenPages>,
+    roadmap: Roadmap,
+    pages: RoadmapPages,
+    chats: ChatPlace?,
+): MutableMap<String, BoardReading> {
     val readings = remember { mutableMapOf<String, BoardReading>() }
 
     LaunchedEffect(stack.keys) {
@@ -314,7 +394,20 @@ private fun readings(stack: Map<String, OpenPages>, roadmap: Roadmap, pages: Roa
         key(id) {
             val reading = readings.getOrPut(id, ::BoardReading)
             reading.Following(roadmap.roadmaps, id, of.query, of.isGraph)
-            LaunchedEffect(reading.opening) { if (reading.opening == Opening.Gone) pages.forget(id) }
+            LaunchedEffect(reading.opening) {
+                if (reading.opening != Opening.Gone) return@LaunchedEffect
+
+                val form = pages.at(id)?.step
+                val last = reading.last
+                if (form != null && last != null) roadmap.work.setAside(form.withLine, last)
+                pages.forget(id)
+            }
+
+            val coach = of.coach
+            if (coach != null && chats != null) {
+                val opened = (reading.opening as? Opening.Read)?.roadmap
+                reading.chat.Following(chats, coach, opened, isInSight = of.isChatInSight && of == pages.open)
+            }
         }
     }
     return readings
@@ -357,16 +450,6 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
             )
         }
     }
-}
-
-// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
-@Composable
-internal fun <T : Any> whileOpen(shown: T?): T? {
-    val last = remember { arrayOfNulls<Any>(1) }
-    if (shown != null) last[0] = shown
-
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T?
 }
 
 // Leads to what has been made, and away from what is gone. A refusal is told in the sheet that asked, or over the foot.
@@ -424,6 +507,7 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
                     pages.forgetStep(gone.step)
                 }
                 is Deletion.OfSteps -> pages.closeChoice()
+                is Deletion.OfFolder -> gone.roadmaps.forEach(pages::forget)
             }
 
             RoadmapWork.Answer.Recoloured -> pages.closeChoice()

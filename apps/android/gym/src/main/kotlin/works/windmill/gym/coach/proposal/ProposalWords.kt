@@ -8,6 +8,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.gym.R
 import works.windmill.gym.coach.Author
@@ -17,8 +18,10 @@ import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
+import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Sides
+import works.windmill.gym.coach.Verdict
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Movement
@@ -27,6 +30,7 @@ import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.routines.counted
 
+private const val DOT = " · "
 private const val TIMES = " × "
 
 // So many seconds of rest are said in minutes, where they are whole ones.
@@ -56,7 +60,7 @@ private val Author.Agent.oneLine: String?
 
 @Composable
 internal fun Author.words(): String = when (this) {
-    Author.Coach -> stringResource(R.string.coach)
+    Author.Coach -> stringResource(OfCoach.string.coach)
     is Author.Agent -> oneLine ?: stringResource(R.string.a_connected_tool)
 }
 
@@ -69,7 +73,30 @@ private fun Author.from(): String = when (this) {
 // Whose word it is, and since when, as far as the account has said it.
 @Composable
 internal fun Proposal.origin(dates: LogDates): String =
-    if (madeAt == null) author.from() else "${author.from()} · ${dates.moment(madeAt)}"
+    if (madeAt == null) author.from() else author.from() + DOT + dates.moment(madeAt)
+
+// Push A · 5 changes. One from before anybody counted them has only its name.
+@Composable
+internal fun Proposal.title(): String {
+    val about = when (target) {
+        is ProposalTarget.OfRoutine -> target.name
+        is ProposalTarget.OfWorkout -> stringResource(R.string.this_workout)
+    }
+    val asks = if (isRemoval) stringResource(R.string.a_removal) else countOfChanges?.let { counted(OfCoach.plurals.count_of_changes, it) }
+
+    return listOfNotNull(about, asks).joinToString(DOT)
+}
+
+// One that waits says nothing.
+@Composable
+internal fun Proposal.outcome(): String? = when (standing) {
+    ProposalStanding.Waiting -> null
+    is ProposalStanding.Outdated -> stringResource(OfCoach.string.out_of_date)
+    is ProposalStanding.Decided -> when (standing.verdict) {
+        Verdict.Apply -> stringResource(if (isRemoval) R.string.routine_removed else OfCoach.string.proposal_applied)
+        Verdict.Dismiss -> stringResource(OfCoach.string.proposal_rejected)
+    }
+}
 
 @StringRes
 internal fun ChangeKind.words(): Int = when (this) {

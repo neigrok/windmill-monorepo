@@ -1,6 +1,8 @@
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::records::{Hue, Link};
 
+use crate::step::draft::{DraftLine, LineTarget, StepDraft, Typed};
+
 // A step that is still to be made, with what was chosen of its places so far: its kind, the steps on both of its sides, the roadmap it opens and its links.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NewStep {
@@ -69,5 +71,48 @@ impl NewStep {
 
     pub fn links(&self) -> &[Link] {
         &self.links
+    }
+
+    // What a person typed of it, its links among that. The kind and the places that they chose are no words.
+    pub fn draft(&self, name: &str, description: &str) -> StepDraft {
+        let typed = |text: &str| {
+            let is_blank = text.trim().is_empty();
+            (!is_blank).then(|| Typed::new(text.to_owned(), String::new()))
+        };
+        let links = self.links.iter().flat_map(|link| [link.label(), link.url()]);
+        let links = links.filter_map(typed).map(|words| DraftLine::new(LineTarget::NewLink, words));
+
+        StepDraft::default()
+            .with_new(true)
+            .with_name(typed(name))
+            .with_description(typed(description))
+            .with_waiting(links.collect())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_was_typed_of_a_step_is_its_texts_and_those_of_its_links() {
+        let step = NewStep::new(StepId::new("new-step").unwrap());
+        assert!(step.draft(" ", "\n").is_empty());
+
+        let first = Link::new(
+            "https://example.com/one".to_owned(),
+            "First page".to_owned(),
+        );
+        let second = Link::new("https://example.com/two".to_owned(), String::new());
+        let draft = step.with_links(vec![first, second]).draft("New task", "");
+        assert_eq!(
+            draft.words(),
+            [
+                "New task",
+                "First page",
+                "https://example.com/one",
+                "https://example.com/two",
+            ]
+        );
     }
 }

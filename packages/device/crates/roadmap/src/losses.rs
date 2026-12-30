@@ -8,9 +8,9 @@ use product_roadmap::records::Parent;
 use product_roadmap::rules::roadmap_death::RoadmapDeath;
 
 use crate::held::RoadmapDates;
-use crate::list::RoadmapList;
+use crate::list::{ListedFolder, RoadmapList};
 
-// The steps elsewhere that open a roadmap which goes, or one under it. They stay, and have nothing to open.
+// The steps elsewhere that open a roadmap which goes, or one under it. They go too, as soon as the service hears of it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Openers {
     steps: usize,
@@ -74,7 +74,7 @@ impl Openers {
     }
 }
 
-// What goes with a roadmap: what others open of it, and the words on its steps' pages that nobody saved.
+// What goes with one roadmap or with several: what others open of them, and the words on their steps' pages that nobody saved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadmapLosses {
     openers: Option<Openers>,
@@ -89,6 +89,11 @@ impl RoadmapLosses {
         }
     }
 
+    // Where no roadmap goes.
+    pub fn nothing() -> RoadmapLosses {
+        RoadmapLosses::new(Some(Openers::default()), false)
+    }
+
     // None while a roadmap that may hold one is still on its way.
     pub fn openers(&self) -> Option<&Openers> {
         self.openers.as_ref()
@@ -96,6 +101,36 @@ impl RoadmapLosses {
 
     pub fn loses_words(&self) -> bool {
         self.loses_words
+    }
+}
+
+// What goes with a folder: its guide, and the roadmaps that are listed in it, where the person lets them go too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderLosses {
+    has_guide: bool,
+    roadmaps: Vec<TreeId>,
+    with_roadmaps: RoadmapLosses,
+}
+
+impl FolderLosses {
+    pub fn new(folder: &ListedFolder, with_roadmaps: RoadmapLosses) -> FolderLosses {
+        FolderLosses {
+            has_guide: !folder.guide().is_empty(),
+            roadmaps: folder.roadmaps().to_vec(),
+            with_roadmaps,
+        }
+    }
+
+    pub fn has_guide(&self) -> bool {
+        self.has_guide
+    }
+
+    pub fn roadmaps(&self) -> &[TreeId] {
+        &self.roadmaps
+    }
+
+    pub fn with_roadmaps(&self) -> &RoadmapLosses {
+        &self.with_roadmaps
     }
 }
 

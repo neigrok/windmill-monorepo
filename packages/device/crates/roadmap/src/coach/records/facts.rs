@@ -8,6 +8,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 
 use crate::acts::mark_step::StepMark;
+use crate::coach::ability::RoadmapAbility;
 use crate::coach::coach_write::{CoachWrite, StepWrite};
 use crate::coach::standing::StandingRoadmaps;
 
@@ -71,6 +72,13 @@ impl CallFacts {
 
     pub fn calls(&self) -> &[Json] {
         &self.calls
+    }
+
+    // What the turn did last, whatever came of it.
+    pub fn latest(&self) -> Option<RoadmapAbility> {
+        let ability = self.calls.last()?.get("ability").and_then(Json::as_str)?;
+
+        RoadmapAbility::named(ability)
     }
 
     pub fn fitting(calls: Vec<Json>) -> Vec<Json> {

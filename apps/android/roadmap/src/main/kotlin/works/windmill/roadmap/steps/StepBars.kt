@@ -112,12 +112,23 @@ private fun TurnsOfLine(edit: StepEdit, hasNote: Boolean, onNote: () -> Unit) {
     }
 }
 
-// Under a thumb: the cross that lets go of what is written, and the tick that saves it.
+// Under a thumb: the cross that lets go of what is written, and the tick that saves it, or what stands in its place where
+// it cannot be saved.
 @Composable
-internal fun EndOfWriting(onLetGo: () -> Unit, onSave: () -> Unit, isReady: Boolean, between: @Composable () -> Unit = {}) {
+internal fun EndOfWriting(
+    onLetGo: () -> Unit,
+    onSave: () -> Unit,
+    isReady: Boolean,
+    instead: (@Composable () -> Unit)? = null,
+    between: @Composable () -> Unit = {},
+) {
     Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
         IconButton(Design.drawable.close, stringResource(R.string.let_changes_go), onLetGo, style = IconButtonStyle.Neutral)
         between()
-        IconButton(Design.drawable.check, stringResource(R.string.save_words), onSave, style = IconButtonStyle.Main, enabled = isReady)
+        if (instead == null) {
+            IconButton(Design.drawable.check, stringResource(R.string.save_words), onSave, style = IconButtonStyle.Main, enabled = isReady)
+        } else {
+            instead()
+        }
     }
 }

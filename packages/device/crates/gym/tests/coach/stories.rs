@@ -3,6 +3,7 @@ use std::sync::Arc;
 use device_coach::asked::ChatDraft;
 use device_coach::call::AbilityRefusal;
 use device_coach::end::{EndCode, EndState, TurnEnd, TurnOver};
+use device_coach::picture::PictureFiles;
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, ProductFailure, ProductRule, Question, RoundMark, TurnRecords,
 };
@@ -18,7 +19,6 @@ use device_gym::coach::records::recover_turn::RecoverTurn;
 use device_gym::coach::records::sweep_pictures::SweepPictures;
 use device_gym::coach::turn_store::TurnFault;
 use device_gym::notes::NoteSave;
-use device_kit::picture_row::PictureFiles;
 use product_gym::coach::MessageState;
 use product_gym::ids::ThreadId;
 use product_gym::note::Note;

@@ -100,15 +100,15 @@ impl ReadingFunction for ReadList {
     }
 }
 
-// What a roadmap's delete would take from others, which every roadmap of the person's is read for.
+// What the delete of some roadmaps would take from others. Every roadmap is read only where one goes.
 #[derive(Clone)]
 pub struct ReadRoadmapLosses {
-    tree: TreeId,
+    trees: Vec<TreeId>,
 }
 
 impl ReadRoadmapLosses {
-    pub fn new(tree: TreeId) -> ReadRoadmapLosses {
-        ReadRoadmapLosses { tree }
+    pub fn new(trees: Vec<TreeId>) -> ReadRoadmapLosses {
+        ReadRoadmapLosses { trees }
     }
 }
 
@@ -116,11 +116,15 @@ impl ReadingFunction for ReadRoadmapLosses {
     type Answer = Result<RoadmapLosses, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        if self.trees.is_empty() {
+            return Ok(Ok(RoadmapLosses::nothing()));
+        }
+
         let losses = RoadmapReading::new(store).and_then(|mut reading| {
             let (account, own) = reading.whole()?;
-            let openers = Openers::new(&account, &own, &[self.tree]);
+            let openers = Openers::new(&account, &own, &self.trees);
 
-            let loses_words = reading.loses_words(&account, &[self.tree])?;
+            let loses_words = reading.loses_words(&account, &self.trees)?;
             Ok(RoadmapLosses::new(openers, loses_words))
         });
         ReadingError::answered(losses)
@@ -438,6 +442,23 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(steps?)
     }
 
+    // A roadmap of these steps and kinds alone, for a caller that asks what they are called.
+    pub fn named_in(
+        &mut self,
+        tree: TreeId,
+        steps: &[StepId],
+        kinds: &[KindId],
+    ) -> Result<Roadmap, ReadingError> {
+        let steps = self.named_steps(tree, steps)?;
+        let mut named = Vec::new();
+        for kind in kinds {
+            named.extend(self.kind(tree, kind)?.drawn().cloned());
+        }
+
+        let roadmap = Roadmap::new(tree, None, steps, vec![], named, vec![], vec![]);
+        Ok(roadmap.map_err(Unreadable::from)?)
+    }
+
     // Those of the steps named that somebody else deleted, of which the phone keeps only that they were.
     pub fn spent(
         &mut self,
@@ -571,6 +592,29 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     // A roadmap's own line on the person's list, a deleted one's too.
     pub fn listed(&mut self, tree: TreeId) -> Result<Option<Tree>, ReadingError> {
         Ok(self.trees(&Records::Of(BTreeSet::from([tree])))?.pop())
+    }
+
+    // Whether its person has deleted the step on this phone, or its roadmap, and no server is known to have done it yet. What went elsewhere is gone there first.
+    pub fn has_deleted(&mut self, tree: TreeId, step: &StepId) -> Result<bool, ReadingError> {
+        let step = RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
+        if self.is_deleted_here(RoadmapScope::Tree(tree), step)? {
+            return Ok(true);
+        }
+
+        self.is_deleted_here(RoadmapScope::Account, RoadmapReading::tree_name(tree))
+    }
+
+    fn is_deleted_here(
+        &mut self,
+        scope: RoadmapScope,
+        name: RecordName,
+    ) -> Result<bool, ReadingError> {
+        let named = ScopeNames::new(scope.reference()?, BTreeSet::from([name.clone()]));
+        let (view, received) = self.scope(ScopePart::Named(named), Drawing::Once)?;
+
+        let is_gone = view.record(&name).is_some_and(|record| !record.is_alive());
+        let received = received.as_ref().and_then(|received| received.row(&name));
+        Ok(is_gone && received.is_none_or(|row| row.record().is_alive()))
     }
 
     pub fn meta(&mut self, tree: TreeId) -> Result<Option<Meta>, ReadingError> {

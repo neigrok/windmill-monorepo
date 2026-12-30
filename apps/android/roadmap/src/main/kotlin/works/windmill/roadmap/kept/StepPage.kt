@@ -73,7 +73,10 @@ enum class Emphasis { Bold, Italic }
 
 // What a person typed, and what it was typed over, by which a save tells what was written elsewhere since.
 @Serializable
-data class Typed(val text: String, val over: String)
+data class Typed(val text: String, val over: String) {
+    // Blanks over nothing are nothing.
+    val isChange get() = text != over && (text.isNotBlank() || over.isNotBlank())
+}
 
 // The line of a step's card that is being written: something new, or one that stands and is renamed.
 sealed interface LineTarget {

@@ -3,9 +3,8 @@ use product_roadmap::ids::ProposalId;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::coach::proposals::held_proposal::{HeldProposal, HeldProposals};
+use crate::coach::proposals::held_proposal::{HeldProposal, HeldProposals, ProposalRefusal};
 use crate::coach::records::coach_reading::CoachReading;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::standing::StandingRoadmaps;
 use crate::coach::standing_reading::{Extent, StandingReading};
 use crate::errors::ActError;
@@ -26,7 +25,7 @@ impl ReviewProposal {
         &self,
         proposals: &HeldProposals,
         roadmaps: &StandingRoadmaps,
-    ) -> Decision<Result<ProposalState, RecordRefusal>> {
+    ) -> Decision<Result<ProposalState, ProposalRefusal>> {
         let refused = |refusal| Decision::new(Err(refusal), None);
         let (held, tree) = match proposals.named(&self.proposal) {
             Ok(named) => named,
@@ -48,7 +47,7 @@ impl ReviewProposal {
 }
 
 impl RoadmapAct for ReviewProposal {
-    type Made = Result<ProposalState, RecordRefusal>;
+    type Made = Result<ProposalState, ProposalRefusal>;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ActError> {
         let mut reading = RoadmapReading::new(desk.store())?;

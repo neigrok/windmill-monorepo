@@ -232,6 +232,21 @@ test('a sentence that differs on purpose takes its own words, and the iPhone\'s 
   assert.deepEqual(it.spoken('shell', 'ru'), { only_device: 'device, ru', only_phone: 'phone, ru', next: 'next, ru' });
 });
 
+test('a sentence that means the iPhone of its person says so, and names it in every language', () => {
+  const words = Object.fromEntries(LANGUAGES.map((language) => [language, `your iPhone, ${language}`]));
+  const it = (entry) =>
+    app({
+      shell: { cancel: 'Cancel it on your iPhone' },
+      iphone: { Cancel: said((language) => `cancel, ${language}`) },
+      differing: [{ android: 'Cancel it on your iPhone', iphone: 'Cancel', why: 'Nothing here cancels it', words, ...entry }],
+    });
+
+  const meant = it({ meansIphone: true });
+  assert.deepEqual(meant.run(), []);
+  assert.deepEqual(meant.spoken('shell', 'de'), { cancel: 'your iPhone, de' });
+  assert.equal(it({}).run().length, LANGUAGES.length);
+});
+
 test('a sentence that names the phone has another for a wide window, in every language', () => {
   const device = { android: 'On this device', iphone: 'On this phone', why: 'A tablet is no phone' };
   const it = app({

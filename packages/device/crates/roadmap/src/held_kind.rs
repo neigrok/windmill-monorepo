@@ -57,6 +57,10 @@ impl HeldKind {
         }
     }
 
+    pub fn drawn(&self) -> Option<&Kind> {
+        self.drawn.as_ref()
+    }
+
     // A change carries the kind's life, so one that was deleted comes back with it. None where nothing changes.
     pub fn changed(&self, words: &KindWords) -> Result<Option<RecordWrite>, Refusal> {
         if self.drawn.is_none() && !self.is_spent {

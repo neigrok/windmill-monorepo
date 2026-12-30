@@ -5,6 +5,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +34,7 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.SelectionState
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -62,10 +64,14 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
@@ -73,10 +79,14 @@ import works.windmill.design.acts.KeepLine
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.over.SheetHeight
 import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.over.halfSheet
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
+import works.windmill.design.theme.wideWindow
 
 private val BetweenDays = 40.dp
 
@@ -86,22 +96,27 @@ private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
+// The echoes of a page are read under it, on a sheet that leaves the pages in use. A person who follows one stands on the
+// page it came from, with a bar in the sheet's place that leads back to tonight.
 // Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
-// offered that would keep the pages.
+// offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes.
 @Composable
 fun JournalPage(
     writing: Writing,
     deletion: Deletion,
     earlier: EarlierPages,
+    lookingBack: LookingBack,
     window: Window,
     refusedDays: Set<LocalDate> = emptySet(),
     onKeep: (() -> Unit)? = null,
+    isWaiting: Boolean = false,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
-) {
+) = Box {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
     val list = rememberLazyListState(earlier.count, initialFirstVisibleItemScrollOffset = TO_THE_FOOT)
+    val walk = rememberSaveable(saver = Walk.Saver) { Walk() }
     val slidingBar = remember { SlidingBar() }
     val said = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -111,20 +126,60 @@ fun JournalPage(
     val statusBar = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val tooLong = stringResource(R.string.too_long_for_a_page)
     val notDeleted = stringResource(R.string.page_not_deleted)
+    val answerNotSent = stringResource(R.string.answer_not_sent)
 
     val barAway = { slidingBar.away.coerceAtLeast(ime.getBottom(density).toFloat()) }
-    val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0
+    val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0 && !isWaiting
     val hasRoomToSpare = LocalWindowInfo.current.containerDpSize.height >= 600.dp && !largeText
     val keepsNoteRoom =
         writing.openedWithNote && writing.firstOpen != Writing.FirstOpen.Over && earlier.count == 0 && hasRoomToSpare
-    val underTonight by animateDpAsState(if (keepsNoteRoom) UnderTheFirstPage else Space.part)
+
+    val endWriting = {
+        writing.save()
+        field.rest()
+    }
+    val echoCount = @Composable { day: LocalDate ->
+        val count = lookingBack.on(day).size
+
+        if (count > 0) {
+            EchoCount(
+                count,
+                isOpen = day == lookingBack.day && lookingBack.height != SheetHeight.Down,
+                isNew = day == lookingBack.arrivedOn && !field.isWritten,
+                onSeen = lookingBack::arrivalSeen,
+                onPress = {
+                    if (field.isWritten) endWriting()
+                    walk.end()
+                    lookingBack.pressCount(day, tonight = writing.given.day)
+                },
+            )
+        }
+    }
+
+    val comeTo = { day: LocalDate, by: Echo? ->
+        scope.launch {
+            val page = earlier.indexOf(day) ?: return@launch
+            list.animateScrollToItem(page, -list.layoutInfo.viewportSize.height / 3)
+            walk.arrive(day, by)
+        }
+        Unit
+    }
+    val goBackToTonight = {
+        walk.end()
+        lookingBack.goBack()
+        scope.launch { list.animateScrollToFoot(tonight = earlier.count) }
+        Unit
+    }
 
     // The place that the list kept is of another height, and tonight may lie below it.
     LaunchedEffect(field, list) {
         if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
     }
-    LaunchedEffect(asksToWrite) {
-        if (asksToWrite) {
+    LaunchedEffect(isWaiting) {
+        if (isWaiting && field.isWritten) endWriting()
+    }
+    LaunchedEffect(asksToWrite, isWaiting) {
+        if (asksToWrite && !isWaiting) {
             list.scrollToItem(earlier.count, TO_THE_FOOT)
             field.writeOnceThere(window)
             onAsked()
@@ -137,7 +192,23 @@ fun JournalPage(
             deletion.acknowledge()
         }
     }
-    WritingEnds(writing, field)
+    LaunchedEffect(lookingBack.hasFailed) {
+        if (lookingBack.hasFailed) {
+            said.showSnackbar(answerNotSent, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+            lookingBack.acknowledge()
+        }
+    }
+    // The keyboard comes in the sheet's place, and whoever writes is back at tonight.
+    LaunchedEffect(field.isWritten) {
+        if (field.isWritten) {
+            lookingBack.close()
+            walk.end()
+        }
+    }
+    LaunchedEffect(earlier) { walk.keepTo { earlier.indexOf(it) != null } }
+    BackHandler(enabled = walk.isOn, onBack = goBackToTonight)
+    WhileInFront(lookingBack::watch)
+    WritingEnds(writing, field, endWriting)
     DeletionQuestion(deletion, tonight = writing.given.day)
 
     Scaffold(
@@ -151,24 +222,52 @@ fun JournalPage(
             )
         },
         bottomBar = {
-            Foot(Modifier.padding(top = Space.close)) {
-                IconButton(
-                    works.windmill.design.R.drawable.edit_square,
-                    stringResource(R.string.write),
-                    onClick = {
-                        scope.launch {
-                            list.animateScrollToFoot(tonight = earlier.count)
-                            field.write(window)
-                        }
+            Box(contentAlignment = Alignment.BottomCenter) {
+                if (!walk.isOn) {
+                    Foot(Modifier.padding(top = Space.close)) {
+                        IconButton(
+                            works.windmill.design.R.drawable.edit_square,
+                            stringResource(R.string.write),
+                            onClick = {
+                                scope.launch {
+                                    list.animateScrollToFoot(tonight = earlier.count)
+                                    field.write(window)
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.End),
+                            style = IconButtonStyle.Neutral,
+                        )
+                    }
+                }
+                WalkBar(
+                    walk,
+                    lookingBack,
+                    onTonight = goBackToTonight,
+                    onStop = { stop ->
+                        walk.goBackTo(stop)
+                        lookingBack.goBack()
+                        comeTo(stop, null)
                     },
-                    modifier = Modifier.align(Alignment.End),
-                    style = IconButtonStyle.Neutral,
                 )
             }
         },
     ) { edges ->
         val bar = edges.calculateTopPadding() - statusBar
         val foot = PaddingValues(bottom = edges.calculateBottomPadding())
+
+        val sheet = (halfSheet - edges.calculateBottomPadding()).coerceAtLeast(0.dp)
+        val isUnderSheet = lookingBack.height != SheetHeight.Down && sheet > 0.dp
+        val restsAt = when {
+            isUnderSheet -> sheet + Space.group
+            keepsNoteRoom -> UnderTheFirstPage
+            else -> Space.part
+        }
+        val underTonight by animateDpAsState(restsAt, MaterialTheme.motionScheme.defaultSpatialSpec())
+        val read = if (walk.isOn) walk.stops.last() else lookingBack.day
+        LaunchedEffect(read, isUnderSheet) {
+            val key = if (read == writing.given.day) TONIGHT else read.toString()
+            if (isUnderSheet) list.standClear(key, with(density) { restsAt.roundToPx() })
+        }
 
         // What is said stands under the page and not over it, or it would cover the line being written.
         Column(
@@ -184,18 +283,25 @@ fun JournalPage(
                 field,
                 earlier,
                 refusedDays,
-                onWrite = { field.write(window) },
+                onWrite = { if (!isWaiting) field.write(window) },
+                onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
+                walk,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
                     .weight(1f)
                     .fade(list) { (bar.toPx() - barAway()).coerceAtLeast(0f) },
+                echoCount = echoCount,
             ) {
-                DateLine(writing.given.day)
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    DateLine(writing.given.day, Modifier.fillMaxWidth())
+                    echoCount(writing.given.day)
+                }
                 Box {
                     field.Content(
                         writing,
                         window,
+                        isWaiting,
                         onRefused = {
                             val standing = said.currentSnackbarData
                             if (standing?.visuals?.message != tooLong) {
@@ -215,21 +321,31 @@ fun JournalPage(
             SnackbarPlace(said)
         }
     }
+
+    EchoSheet(lookingBack, tonight = writing.given.day) { echo ->
+        walk.follow(echo, from = checkNotNull(lookingBack.day), tonight = writing.given.day)
+        lookingBack.follow(echo)
+        comeTo(echo.day, echo)
+    }
+}
+
+@Composable
+private fun WhileInFront(act: suspend () -> Unit) {
+    val owner = LocalLifecycleOwner.current
+
+    LaunchedEffect(owner) {
+        owner.repeatOnLifecycle(Lifecycle.State.STARTED) { act() }
+    }
 }
 
 // Only Back and the keyboard's own arrow end it: whoever went elsewhere comes back to the line they were on.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun WritingEnds(writing: Writing, field: PageField) {
+private fun WritingEnds(writing: Writing, field: PageField, onEnd: () -> Unit) {
     val density = LocalDensity.current
     val ime = WindowInsets.ime
     val target = WindowInsets.imeAnimationTarget
     val screen = LocalWindowInfo.current
-
-    fun end() {
-        writing.save()
-        field.rest()
-    }
 
     LaunchedEffect(writing, field, ime, target, density, screen) {
         val keyboards = snapshotFlow {
@@ -237,11 +353,11 @@ private fun WritingEnds(writing: Writing, field: PageField) {
 
             Keyboard(isUp = height > 0, isGliding = ime.getBottom(density) != height, isInFront = screen.isWindowFocused)
         }
-        Keyboard.watch(keyboards, ::end)
+        Keyboard.watch(keyboards, onEnd)
     }
 
     // The keyboard takes Back for itself, but not always, and one with keys of its own never does.
-    BackHandler(enabled = field.isWritten, onBack = ::end)
+    BackHandler(enabled = field.isWritten, onBack = onEnd)
 
     LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { writing.save() }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { writing.save() }
@@ -254,9 +370,12 @@ private fun Pages(
     earlier: EarlierPages,
     refusedDays: Set<LocalDate>,
     onWrite: () -> Unit,
+    onCopy: (words: String) -> Unit,
     onDelete: (LocalDate) -> Unit,
+    walk: Walk,
     room: PaddingValues,
     modifier: Modifier,
+    echoCount: @Composable (LocalDate) -> Unit,
     tonight: @Composable () -> Unit,
 ) {
     val selected = rememberSaveable(saver = SelectionState.Saver) { SelectionState() }
@@ -290,7 +409,17 @@ private fun Pages(
             items(earlier.count, key = { earlier.page(it).day.toString() }) { at ->
                 val page = earlier.page(at)
 
-                Day(closingUp(closesUp)) { EarlierPage(page, isBackedUp = page.day !in refusedDays, onDelete = { onDelete(page.day) }) }
+                Day(closingUp(closesUp)) {
+                    EarlierPage(
+                        page,
+                        isBackedUp = page.day !in refusedDays,
+                        onCopy,
+                        comesHere = page.day == walk.arrivedAt,
+                        lit = walk.lit?.takeIf { it.day == page.day && it.place.last < page.words.length }?.place,
+                        onDim = walk::dim,
+                        onDelete = { onDelete(page.day) },
+                    ) { echoCount(page.day) }
+                }
             }
 
             item(TONIGHT) {
@@ -303,10 +432,14 @@ private fun Pages(
 
 @Composable
 private fun Day(modifier: Modifier, content: @Composable () -> Unit) {
-    Box(modifier.widthIn(max = ColumnWidth).fillMaxWidth().padding(horizontal = Space.group)) {
+    Box(modifier.widthIn(max = ColumnWidth).fillMaxWidth().padding(horizontal = pageSides)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.line)) { content() }
     }
 }
+
+// The echoes of a page stand in line with its words.
+internal val pageSides: Dp
+    @Composable get() = if (wideWindow) Space.side else Space.group
 
 // The pages close up over one that is deleted. While the keyboard moves, or a line is added, they are to follow at once.
 private fun LazyItemScope.closingUp(isStill: Boolean): Modifier {
@@ -363,6 +496,21 @@ private fun LazyListState.writesAt(y: Float, tonight: Int): Boolean {
     val tapped = shown.find { y + top >= it.offset && y + top < it.offset + it.size }
 
     return shown.any { it.index == tonight } && (tapped == null || tapped.index == tonight)
+}
+
+// The sheet of echoes pushes their page up before it as it rises, until the list is as far from its foot as `under` says.
+// Of a page that is higher than what the sheet leaves, the beginning stays in sight.
+private suspend fun LazyListState.standClear(page: String, under: Int) {
+    snapshotFlow { layoutInfo }.first { layout ->
+        val shown = layout.visibleItemsInfo.find { it.key == page }
+        val foot = layout.viewportEndOffset - layout.afterContentPadding
+        val covered = shown?.let { minOf(it.offset + it.size - foot, it.offset) } ?: 0
+        val isRaised = layout.afterContentPadding == under
+
+        if (covered > 0 && isRaised) animateScrollBy(covered.toFloat())
+        if (covered > 0 && !isRaised) scrollBy(covered.toFloat())
+        isRaised
+    }
 }
 
 // The way to the foot is seen where the phone has its animations on. A long page's last line lies below its first.

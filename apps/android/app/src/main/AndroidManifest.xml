@@ -30,12 +30,14 @@
             android:name="io.sentry.auto-init"
             android:value="false" />
 
+        <!-- Each page makes room for the keyboard itself. Android would otherwise move the whole window up as well, and the bar out. -->
         <activity
             android:name=".MainActivity"
             android:configChanges="uiMode"
             android:exported="true"
             android:launchMode="singleTask"
-            android:theme="@style/Theme.Windmill.Opening">
+            android:theme="@style/Theme.Windmill.Opening"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

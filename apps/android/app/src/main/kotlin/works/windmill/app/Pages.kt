@@ -52,6 +52,15 @@ sealed interface Page {
     @SerialName("ai-services")
     data object AiServices : Page
 
+    @Serializable
+    @SerialName("delete-account")
+    data object DeleteAccount : Page
+
+    // The account is deleted, and its person reads until when a sign-in brings it back.
+    @Serializable
+    @SerialName("account-deleted")
+    data object AccountDeleted : Page
+
     // The code that went to the address is typed here.
     @Serializable
     @SerialName("email-code")
@@ -99,6 +108,8 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
                 Page.AboutWindmill,
                 Page.Account,
                 Page.AiServices,
+                Page.DeleteAccount,
+                Page.AccountDeleted,
                 -> false
             }
         }

@@ -57,58 +57,114 @@ export async function within(waitMs, look) {
   return null;
 }
 
+export const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
 export const windowInFront = () => phone('dumpsys window').match(/mCurrentFocus=.*/)?.[0] ?? 'nothing';
+
+// Whatever lies over the window that has the focus and takes the touches meant for it, seen or not. It is looked for the way
+// Android gives a touch away, from the front window to the back, in the middle and near the top, where a message comes down.
+function windowOver() {
+  const told = phone('dumpsys input');
+  const [width, height] = phone('wm size').match(/\d+x\d+/g).at(-1).split('x').map(Number);
+
+  const WINDOW = /^\s+\d+: name='?(.*?)'?, (?:id|displayId)=.* touchableRegion=(\S*)/;
+  // The last of these is how Android 11 writes that a window lets touches through.
+  const LETS_THROUGH = /visible=false|\b(?:NOT_VISIBLE|NOT_TOUCHABLE|SPY)\b| flags=0x\w*[13579bdf]\w,/;
+  const windows = told.split('\n').filter((line) => !LETS_THROUGH.test(line)).flatMap((line) => {
+    const [, name, region] = WINDOW.exec(line) ?? [];
+    if (name === undefined) return [];
+
+    const places = [...region.matchAll(/\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]/g)].map((place) => place.slice(1).map(Number));
+    return [{ name, places }];
+  });
+  const windowAt = (x, y) =>
+    windows.find(({ places }) => places.some(([left, top, right, bottom]) => left <= x && x < right && top <= y && y < bottom))?.name;
+
+  const focused = /FocusedWindows:\s+displayId=0, name='(.*)'/.exec(told)?.[1];
+  return [windowAt(width / 2, height / 8), windowAt(width / 2, height / 2)].find((name) => name !== focused) ?? null;
+}
 
 const isInFront = (page) =>
   phone('dumpsys activity activities')
     .split('\n')
     .some((line) => line.includes('ResumedActivity') && line.includes(` ${page} `));
 
-// Starts a page of the app and waits until it is in front. Android may still be ending the app that was there before a
-// clearing, and then takes the new one with it, or puts the old page back: so this one is started once more, and that is said.
-// Android never answers for a page it has taken away, so its answer is not waited for without an end.
+// Starts a page of the app and waits until it is in front and nothing lies over it. Android may still be ending the app that was
+// there before a clearing, and then takes the new one with it, or puts the old page back: so this one is started once more, and
+// that is said. Android never answers for a page it has taken away, so its answer is not waited for without an end.
 export async function open(page, extras = '') {
   const start = () => phone(`timeout 30 am start -W -n ${page} ${extras} || true`);
 
   start();
-  if (await within(5_000, () => isInFront(page))) return;
+  if ((await within(5_000, () => isInFront(page))) === null) {
+    console.log('         the app was not in front once it had started, so it is started again');
+    start();
+    await within(5_000, () => isInFront(page));
+  }
 
-  console.log('         the app was not in front once it had started, so it is started again');
-  start();
-  await within(5_000, () => isInFront(page));
+  const over = windowOver();
+  if (over === null) return;
+
+  console.log(`         ${over} lies over the page and takes its touches, so it is waited for`);
+  if ((await within(60_000, () => windowOver() === null)) === null) throw new Error(`${over} does not go away from over ${page}`);
 }
 
 // What Android said last where it did not write down the screen.
 let refusal = '';
 
-// What stands on the screen, as TalkBack would find it: its words, where each is, and whether it is a field to write in.
-export function screen() {
+// All that stands on the screen as Android writes it down, or nothing where it moves for as long as Android waits. What it wrote
+// before is of another screen, and is gone by then.
+function partsAtRest() {
+  const file = '/sdcard/windmill.xml';
+  const answer = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
+  if (!answer.includes('<hierarchy')) {
+    refusal = answer;
+    return null;
+  }
+
+  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
+  // What no line's end may take apart is read like any other.
+  const words = (node, name) => attribute(node, name).replace(/\u00A0|&#160;/g, ' ');
+  const bounds = (node) => attribute(node, 'bounds').match(/-?\d+/g).map(Number);
+
+  const nodes = [...answer.matchAll(/<node [^>]*>/g)].map(([node]) => node);
+  if (nodes.length === 0) return [];
+
+  // The first node is the window. What was moved out of it, or has no area, is written down like the rest, but nobody sees it and
+  // no tap reaches it.
+  const [windowLeft, windowTop, windowRight, windowBottom] = bounds(nodes[0]);
+  return nodes.flatMap((node) => {
+    const [left, top, right, bottom] = bounds(node);
+    const isOutside = right <= windowLeft || left >= windowRight || bottom <= windowTop || top >= windowBottom;
+    if (left >= right || top >= bottom || isOutside) return [];
+
+    return {
+      text: words(node, 'text'),
+      says: words(node, 'content-desc'),
+      isField: attribute(node, 'class').endsWith('EditText'),
+      isFocused: attribute(node, 'focused') === 'true',
+      x: (left + right) / 2,
+      y: (top + bottom) / 2,
+    };
+  });
+}
+
+export function parts() {
   for (const end = Date.now() + 60_000; Date.now() < end; ) {
-    const parts = screenAtRest();
-    if (parts !== null) return parts;
+    const written = partsAtRest();
+    if (written !== null) return written;
   }
   throw new Error(`the screen has not come to rest: ${refusal}`);
 }
 
-// The same by one look, or nothing where the screen moved for as long as Android waits.
+// What stands on the screen, as TalkBack would find it: its words, where each is, and whether it is a field to write in.
+const inWords = (written) =>
+  written.flatMap(({ text, says, isField, x, y }) => (text || says ? [{ said: text || says, isField, x, y }] : []));
+export const screen = () => inWords(parts());
+
+// The same by one look, or nothing where the screen moved.
 export function screenAtRest() {
-  const file = '/sdcard/windmill.xml';
-  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
-
-  // While something on the screen still moves Android writes nothing, and what it wrote before is of another screen.
-  const written = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
-  if (!written.includes('<hierarchy')) {
-    refusal = written;
-    return null;
-  }
-
-  return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
-    const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
-    // What no line's end may take apart is read like any other.
-    const said = (attribute(node, 'text') || attribute(node, 'content-desc')).replace(/\u00A0|&#160;/g, ' ');
-    const isField = attribute(node, 'class').endsWith('EditText');
-    return said ? [{ said, isField, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
-  });
+  const written = partsAtRest();
+  return written && inWords(written);
 }
 
 // The one a drive sets where it needs a locked phone, and takes away again. The lock of a phone that somebody carries is not
@@ -127,16 +183,23 @@ async function bringToRest() {
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
   if ((await within(3_000, () => !isLocked())) === null) {
     if (!isEmulator()) throw new Error('the phone is locked. Unlock it by hand, and start the drive again');
-    phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
+    // Android 11 lets a phone without its PIN be opened only once it has been dark.
+    const darkAndLit = 'input keyevent KEYCODE_SLEEP; sleep 2; input keyevent KEYCODE_WAKEUP; sleep 1';
+    phone(`locksettings clear --old ${PIN} || true; ${darkAndLit}; wm dismiss-keyguard`);
   }
   if (isEmulator()) phone(`cmd statusbar remove-tile ${TILE}`);
   phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
 
   const isAtRest = () =>
-    phone('dumpsys power').includes('mWakefulness=Awake') && !isLocked() && !/=null|NotificationShade|StatusBar/.test(windowInFront());
-  if (await within(20_000, isAtRest)) return;
+    phone('dumpsys power').includes('mWakefulness=Awake') &&
+    !isLocked() &&
+    !/=null|NotificationShade|StatusBar/.test(windowInFront()) &&
+    windowOver() === null;
+  if (await within(60_000, isAtRest)) return;
 
-  throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : windowInFront()}`);
+  const over = windowOver();
+  const why = over === null ? windowInFront() : `${over} lies over ${windowInFront()}`;
+  throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : why}`);
 }
 
 // Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.

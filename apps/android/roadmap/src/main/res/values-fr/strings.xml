@@ -101,8 +101,6 @@
     <string name="ask_coach">Demander à Coach</string>
     <string name="branches">Branches</string>
     <string name="brick">Brique</string>
-    <string name="leave_it">Annuler</string>
-    <string name="deletion_is_final">C’est irréversible.</string>
     <string name="clear_plan">Effacer</string>
     <string name="complete">Terminer</string>
     <string name="copy_on_device_unread">La copie sur cet appareil n’a pas pu être lue.</string>
@@ -322,7 +320,6 @@
         <item quantity="many">encore %1$s</item>
         <item quantity="other">encore %1$s</item>
     </plurals>
-    <string name="today">Aujourd’hui</string>
     <string name="unlocks">Débloque %1$s</string>
     <string name="unlocks_and_more">Débloque %1$s +%2$s</string>
     <string name="unsaved_words_go">Ton texte non enregistré est aussi supprimé.</string>
@@ -334,7 +331,6 @@
         <item quantity="many">%1$s à faire</item>
         <item quantity="other">%1$s à faire</item>
     </plurals>
-    <string name="yesterday">Hier</string>
     <string name="your_roadmaps">Tes parcours</string>
     <string name="your_first_step">Ta première étape</string>
     <string name="added">Ajouté</string>
@@ -465,7 +461,7 @@
     <string name="opens_this_roadmap">Ouvre ce parcours</string>
     <string name="stays_and_is_ordinary">%1$s reste. Cette étape redevient ordinaire.</string>
     <string name="access_ended">L’accès en modification a pris fin.</string>
-    <string name="copy_change">Copier</string>
+    <string name="copy_words">Copier</string>
     <string name="deleted_elsewhere">Le parcours a été supprimé ailleurs.</string>
     <string name="discard_change">Abandonner</string>
     <string name="discard_all">Tout abandonner</string>
@@ -506,4 +502,204 @@
     <string name="no_folder">Aucun dossier</string>
     <string name="no_roadmaps_here_yet">Aucun parcours ici pour l’instant</string>
     <string name="rename_folder">Renommer le dossier</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">Ça supprime aussi %1$s étape ailleurs qui y mène.</item>
+        <item quantity="many">Ça supprime aussi %1$s d’étapes ailleurs qui y mènent.</item>
+        <item quantity="other">Ça supprime aussi %1$s étapes ailleurs qui y mènent.</item>
+    </plurals>
+    <string name="delete_folder">Supprimer le dossier</string>
+    <string name="delete_folder_only">Supprimer seulement le dossier</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">Supprimer aussi %1$s parcours</item>
+        <item quantity="many">Supprimer aussi %1$s de parcours</item>
+        <item quantity="other">Supprimer aussi %1$s parcours</item>
+    </plurals>
+    <string name="roadmap_gone_copy_words">Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.</string>
+    <string name="folder_gone_copy_words">Le dossier a été supprimé ailleurs. Copie ton texte pour le garder.</string>
+    <string name="folder_guide_readers">Il est lu en premier dans chaque parcours d’ici. Il n’y a que toi et tes agents qui pouvez le lire.</string>
+    <string name="its_guide_goes">Son guide est supprimé avec lui.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">Garde son %1$s parcours, ou supprime-le aussi.</item>
+        <item quantity="many">Garde ses %1$s de parcours, ou supprime-les aussi.</item>
+        <item quantity="other">Garde ses %1$s parcours, ou supprime-les aussi.</item>
+    </plurals>
+    <string name="about_step">À propos de %1$s</string>
+    <string name="add_a_subtask">Ajouter une sous-tâche</string>
+    <string name="adding_a_step">Ajout d’une étape…</string>
+    <string name="answer_ready">Réponse prête</string>
+    <string name="ask_about_step">Pose une question sur %1$s…</string>
+    <string name="ask_or_change">Pose une question ou fais une modification…</string>
+    <string name="changing_a_step">Modification d’une étape…</string>
+    <string name="checking_roadmap">Vérification de ton parcours…</string>
+    <string name="coach_could_not_finish">Coach n’a pas pu terminer</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="one">%1$s étape terminée</item>
+        <item quantity="many">%1$s d’étapes terminées</item>
+        <item quantity="other">%1$s étapes terminées</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="one">%1$s étape trouvée</item>
+        <item quantity="many">%1$s d’étapes trouvées</item>
+        <item quantity="other">%1$s étapes trouvées</item>
+    </plurals>
+    <string name="description_changed">Description modifiée · %1$s</string>
+    <string name="draft_updated">Brouillon mis à jour · %1$s</string>
+    <string name="every_roadmap">Tous les parcours</string>
+    <string name="how_do_i_start">Comment commencer ?</string>
+    <string name="is_this_realistic">Est-ce réaliste ?</string>
+    <string name="its_guides_and_kinds">Ses guides et types</string>
+    <string name="its_line_on_the_board">Sa ligne sur le tableau</string>
+    <string name="link_added">Lien ajouté · %1$s nécessite %2$s</string>
+    <string name="linking_two_steps">Liaison de deux étapes…</string>
+    <string name="links_changed">Liens modifiés · %1$s</string>
+    <string name="loops_missing_links_smells">Boucles, liens manquants et points suspects</string>
+    <string name="marked_done">Marquée terminée · %1$s</string>
+    <string name="marked_not_done">Marquée non terminée · %1$s</string>
+    <string name="marking_a_step">Marquage d’une étape…</string>
+    <string name="new_step_of">%1$s · Nouvelle étape</string>
+    <string name="problems_in_roadmap">Problèmes dans ton parcours</string>
+    <string name="read_photo_and_roadmap">A lu la photo · ton parcours</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="one">A lu la photo · ton parcours · %1$s étape</item>
+        <item quantity="many">A lu la photo · ton parcours · %1$s d’étapes</item>
+        <item quantity="other">A lu la photo · ton parcours · %1$s étapes</item>
+    </plurals>
+    <string name="read_roadmap">A lu ton parcours</string>
+    <string name="read_roadmaps">A lu tes parcours · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="one">A lu ton parcours · %1$s étape</item>
+        <item quantity="many">A lu ton parcours · %1$s d’étapes</item>
+        <item quantity="other">A lu ton parcours · %1$s étapes</item>
+    </plurals>
+    <string name="reading_progress">Lecture de ta progression…</string>
+    <string name="reading_roadmap">Lecture de ton parcours…</string>
+    <string name="reading_roadmaps">Lecture de tes parcours…</string>
+    <string name="reading_some_steps">Lecture de quelques étapes…</string>
+    <string name="review_links">Vérifier les liens</string>
+    <string name="roadmap_coach_needs_sign_in">Ce téléphone est lié à un compte. Connecte-toi pour interroger Coach.</string>
+    <string name="roadmap_still_readable">Tu peux toujours lire ton parcours.</string>
+    <string name="search_of_roadmap">Une recherche dans ton parcours</string>
+    <string name="searching_roadmap">Recherche dans ton parcours…</string>
+    <string name="step_added">Étape ajoutée · %1$s</string>
+    <string name="step_added_needs">Étape ajoutée · %1$s · nécessite %2$s</string>
+    <string name="step_added_needs_more">Étape ajoutée · %1$s · nécessite %2$s +%3$s</string>
+    <string name="step_changed">Étape modifiée · %1$s</string>
+    <string name="step_read_twice_counts_once">Une étape lue deux fois ne compte qu’une fois.</string>
+    <string name="step_renamed">Renommée · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="one">%1$s étape</item>
+        <item quantity="many">%1$s d’étapes</item>
+        <item quantity="other">%1$s étapes</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="one">%1$s terminée</item>
+        <item quantity="many">%1$s terminées</item>
+        <item quantity="other">%1$s terminées</item>
+    </plurals>
+    <string name="subtask_added">Sous-tâche ajoutée · %1$s</string>
+    <string name="subtasks">Sous-tâches</string>
+    <plurals name="subtasks_added">
+        <item quantity="one">%1$s sous-tâche ajoutée · %2$s</item>
+        <item quantity="many">%1$s de sous-tâches ajoutées · %2$s</item>
+        <item quantity="other">%1$s sous-tâches ajoutées · %2$s</item>
+    </plurals>
+    <string name="undone">Annulée</string>
+    <string name="what_does_it_open">Que débloque-t-elle ?</string>
+    <string name="what_it_needs">Ce qu’elle nécessite</string>
+    <string name="what_it_opens">Ce qu’elle débloque</string>
+    <string name="whats_next">Et ensuite ?</string>
+    <string name="writing_a_proposal">Rédaction d’une proposition…</string>
+    <string name="your_progress">Ta progression</string>
+    <string name="adds_kind">Ajouter le type %1$s</string>
+    <string name="adds_step">Ajouter %1$s</string>
+    <plurals name="and_others">
+        <item quantity="one">et %1$s de plus</item>
+        <item quantity="many">et %1$s de plus</item>
+        <item quantity="other">et %1$s de plus</item>
+    </plurals>
+    <string name="becomes">Devient</string>
+    <string name="changed">Modifié</string>
+    <string name="changes">Modifications</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$s modification appliquée</item>
+        <item quantity="many">%1$s de modifications appliquées</item>
+        <item quantity="other">%1$s modifications appliquées</item>
+    </plurals>
+    <string name="changes_links_of">Modifier les liens de %1$s</string>
+    <string name="description_rewritten">Description réécrite</string>
+    <string name="done_mark_goes">Ta marque Terminé disparaît</string>
+    <string name="follows_both">%1$s suit les deux</string>
+    <string name="follows_new_step">%1$s suit la nouvelle étape</string>
+    <string name="follows_no_step">Ne suit aucune étape</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s suit %2$s étape</item>
+        <item quantity="many">%1$s suit %2$s d’étapes</item>
+        <item quantity="other">%1$s suit %2$s étapes</item>
+    </plurals>
+    <string name="follows_step">%1$s suit %2$s</string>
+    <string name="follows_steps">Suit %1$s</string>
+    <string name="is_marked_done">Marquée terminée</string>
+    <string name="is_marked_not_done">Marquée non terminée</string>
+    <string name="kind_changed">Type changé</string>
+    <string name="kind_recolored">Couleur du type changée</string>
+    <string name="kind_renamed">Type renommé</string>
+    <string name="last_change_waits">Ton dernier changement n’est pas encore enregistré. Applique de nouveau dans un instant.</string>
+    <string name="link_from">Lien depuis %1$s</string>
+    <string name="link_loses_nothing">Retirer ce lien ne fait perdre aucune progression.</string>
+    <string name="links_lose_nothing">Retirer ces liens ne fait perdre aucune progression.</string>
+    <string name="links_were_changed">Liens modifiés</string>
+    <string name="marks_done">Marquer %1$s terminée</string>
+    <string name="marks_not_done">Marquer %1$s non terminée</string>
+    <string name="merges_step">Fusionner %1$s dans %2$s</string>
+    <string name="moves_step">Passer %1$s en %2$s</string>
+    <string name="newer_suggestion">Une suggestion plus récente a remplacé celle-ci. Rien n’a été appliqué.</string>
+    <string name="no_longer_follows">%1$s ne suit plus %2$s</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s ne suit plus %2$s étape</item>
+        <item quantity="many">%1$s ne suit plus %2$s d’étapes</item>
+        <item quantity="other">%1$s ne suit plus %2$s étapes</item>
+    </plurals>
+    <string name="not_kept">Non conservé : %2$s de %1$s.</string>
+    <string name="progress">Progression</string>
+    <string name="recolors">Recolorer %1$s</string>
+    <string name="remove_step">Supprimer l’étape</string>
+    <string name="removed">Retiré</string>
+    <string name="removes">Supprime</string>
+    <string name="removes_step">Supprimer %1$s</string>
+    <string name="renames_kind">Renommer le type %1$s en %2$s</string>
+    <string name="renames_kind_to">Renommer un type en %1$s</string>
+    <string name="renames_step">Renommer %1$s en %2$s</string>
+    <string name="renames_step_to">Renommer une étape en %1$s</string>
+    <string name="requires_changed">Prérequis modifiés</string>
+    <string name="rewrites_description">Réécrire la description de %1$s</string>
+    <string name="roadmap_arriving">Ton parcours est encore en train d’arriver sur ce téléphone. Applique de nouveau dans un instant.</string>
+    <string name="roadmap_changed_since">Le parcours a changé depuis. Rien n’a été appliqué.</string>
+    <string name="roadmap_deleted_elsewhere">Le parcours a été supprimé ailleurs. Rien n’a été appliqué.</string>
+    <plurals name="split_into">
+        <item quantity="one">Divisée en %1$s étape</item>
+        <item quantity="many">Divisée en %1$s d’étapes</item>
+        <item quantity="other">Divisée en %1$s étapes</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">Diviser %1$s en %2$s étape</item>
+        <item quantity="many">Diviser %1$s en %2$s d’étapes</item>
+        <item quantity="other">Diviser %1$s en %2$s étapes</item>
+    </plurals>
+    <string name="step_deleted_since">L’étape %1$s a été supprimée après cette suggestion. Demandes-en une nouvelle à Coach.</string>
+    <string name="steps_deleted_since">Les étapes %1$s ont été supprimées après cette suggestion.</string>
+    <string name="takes_in">Absorbe</string>
+    <string name="takes_in_step">Absorbe %1$s</string>
+    <string name="unlocks_nothing">%1$s ne débloque rien.</string>
+    <string name="unlocks_one_step">%1$s débloque 1 étape.</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s débloque %2$s étape.</item>
+        <item quantity="many">%1$s débloque %2$s d’étapes.</item>
+        <item quantity="other">%1$s débloque %2$s étapes.</item>
+    </plurals>
+    <string name="was">Avant</string>
+    <string name="was_renamed">Renommée</string>
+    <string name="words_before">Avant</string>
+    <string name="words_now">Maintenant</string>
+    <string name="would_read">Le parcours serait à %1$s sur %2$s.</string>
 </resources>

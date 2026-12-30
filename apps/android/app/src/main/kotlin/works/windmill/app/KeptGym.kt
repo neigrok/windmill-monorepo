@@ -9,7 +9,6 @@ import androidx.activity.result.contract.ActivityResultContracts.RequestPermissi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,15 +61,11 @@ fun KeptGym(
 
 // The question about the AI service rises over the room, and what was typed for Coach waits under it.
 @Composable
-fun KeptCoachAsk(coach: GymCoachKeeper, aiAnswers: AiAnswersKeeper) {
-    val asked = remember { mutableStateOf<GymCoachKeeper.Consent?>(null) }
-    val now = coach.consent
-    LaunchedEffect(now) { if (now != null) asked.value = now }
+fun KeptCoachAsk(coach: CoachCallsKeeper, aiAnswers: AiAnswersKeeper) {
+    val consent = coach.consent
 
-    // It goes down by itself once it is answered.
-    val consent = asked.value ?: return
-    key(consent) {
-        WindmillTheme(Palette.Shell) { KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, consent.ask, consent::answer) }
+    WindmillTheme(Palette.Shell) {
+        KeptAiAsk(aiAnswers, AiUse.SEND_TO_COACH, consent?.ask) { choice -> consent?.answer(choice) }
     }
 }
 

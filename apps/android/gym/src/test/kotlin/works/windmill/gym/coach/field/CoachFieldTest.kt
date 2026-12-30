@@ -36,16 +36,18 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
-import works.windmill.gym.coach.AwaitedAnswer
-import works.windmill.gym.coach.CoachCalls
-import works.windmill.gym.coach.CoachRefusal
+import works.windmill.coach.AwaitedAnswer
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
+import works.windmill.coach.FieldKey
+import works.windmill.coach.Standing
+import works.windmill.coach.field.attachTakenPhotos
+import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.question
 import works.windmill.gym.coach.CoachRig
-import works.windmill.gym.coach.CoachStands
 import works.windmill.gym.coach.Made
-import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.answer
-import works.windmill.gym.coach.pictureBytes
-import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
 
@@ -148,7 +150,7 @@ class CoachFieldTest {
             tapSymbol("History")
             tapSymbol("New chat")
             assertEquals("Big goal", typed())
-            assertEquals(mapOf(null to "Big goal", "big" to "Can it be lighter?"), rig.talks.typed.mapValues { it.value.text })
+            assertEquals(mapOf(FieldKey() to "Big goal", FieldKey("big") to "Can it be lighter?"), rig.talks.typed.mapValues { it.value.text })
         }
     }
 
@@ -157,8 +159,8 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         val sent = mutableListOf<Pair<String?, String?>>()
         rig.calls = CoachCalls(
-            onSend = { conversation ->
-                sent += conversation to rig.talks.typed[conversation]?.text
+            onSend = { field, conversation ->
+                sent += conversation to rig.talks.typed[field]?.text
                 null
             },
         )
@@ -177,7 +179,7 @@ class CoachFieldTest {
             tapSymbol("Ask Coach")
             assertEquals(listOf("big" to "Big goal"), sent)
 
-            rig.talks.typed.getValue("big").writes = false
+            rig.talks.typed.getValue(FieldKey("big")).writes = false
             type("Bigger goal")
             tapSymbol("Ask Coach")
             assertShows("Your draft couldn’t be saved. Try again.")
@@ -191,7 +193,7 @@ class CoachFieldTest {
         val standsIn = CompletableDeferred<String>()
         var sent = 0
         rig.calls = CoachCalls(
-            onSend = {
+            onSend = { _, _ ->
                 sent += 1
                 // The store empties the field with the same write that sends the question.
                 standsIn.await().also { rig.talks.typed.clear() }
@@ -218,9 +220,48 @@ class CoachFieldTest {
     }
 
     @Test
+    fun `a question that the service did not take comes back to its field, in the conversation that is open`() {
+        val rig = CoachRig(emptyList())
+        rig.calls = CoachCalls(onSend = { field, conversation -> conversation.also { rig.talks.typed.getValue(field).text = "" } })
+        inCoach(rig) {
+            openTalk()
+            type("Big goal")
+            tapSymbol("Ask Coach")
+            assertEquals("", typed())
+
+            rig.talks.typed.getValue(FieldKey("big")).text = "Big goal"
+            rig.talks.tell("big", question("q2", "Is a deload due?", "2030-06-15T10:20:00"))
+            waitForIdle()
+            assertEquals("Big goal", typed())
+        }
+    }
+
+    @Test
+    fun `nothing stands over a question as it leaves a new chat, and whoever went to another conversation by then stays there`() {
+        val rig = CoachRig(emptyList())
+        val standsIn = CompletableDeferred<String>()
+        val onSend: suspend (FieldKey, String?) -> String? = { _, _ -> standsIn.await() }
+        rig.calls = CoachCalls(onSend = onSend)
+        inCoach(rig) {
+            type("Big goal")
+            tapSymbol("Ask Coach")
+            rig.talks.tell("small", question("q1", "Is a deload due?", "2030-06-15T10:00:00"))
+            rig.calls = CoachCalls(awaited = AwaitedAnswer("small", isStopping = false), onSend = onSend)
+            waitForIdle()
+            assertGone("Answer in progress")
+
+            openTalk()
+            standsIn.complete("small")
+            waitForIdle()
+            assertGone("Is a deload due?")
+            assertShows("This would suit you.")
+        }
+    }
+
+    @Test
     fun `while another conversation is answered the next question waits, and one tap leads there`() {
         val rig = CoachRig(emptyList())
-        rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = false), onSend = { null })
+        rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = false), onSend = { _, _ -> null })
         inCoach(rig) {
             type("Big goal")
             assertShows("Answer in progress")
@@ -238,8 +279,8 @@ class CoachFieldTest {
         val sent = mutableListOf<String?>()
         rig.calls = CoachCalls(
             refusal = CoachRefusal(CoachRefusal.Why.Offline),
-            onSend = {
-                sent += rig.talks.typed[it]?.text
+            onSend = { field, _ ->
+                sent += rig.talks.typed[field]?.text
                 null
             },
         )
@@ -260,7 +301,7 @@ class CoachFieldTest {
         val back = LocalDate.parse("2030-11-01")
         inCoach(rig) {
             val said = CoachRefusal.Why.entries.associateWith { why ->
-                rig.calls = CoachCalls(refusal = CoachRefusal(why, back), onSend = { null }, onSignIn = {}, onUpdate = {})
+                rig.calls = CoachCalls(refusal = CoachRefusal(why, back), onSend = { _, _ -> null }, onSignIn = {}, onUpdate = {})
                 waitForIdle()
 
                 spoken().dropWhile { it != "Build my own" }.drop(1).takeWhile { it != "Ask about your training" }.filter { it != "Add photo" }
@@ -274,7 +315,9 @@ class CoachFieldTest {
                 CoachRefusal.Why.SignIn to listOf("Coach needs your workout log. Please sign in.", "Sign in"),
                 CoachRefusal.Why.Update to listOf("This version can’t ask Coach any more. Update Windmill to continue.", "Get the update"),
                 CoachRefusal.Why.Offline to listOf("No connection. Your question is kept here."),
-                CoachRefusal.Why.LogArriving to listOf("Your log is still arriving on this phone. Ask again in a moment."),
+                CoachRefusal.Why.StillArriving to listOf("Your log is still arriving on this phone. Ask again in a moment."),
+                CoachRefusal.Why.AnsweringInGym to listOf("Coach is still answering in Gym. Send this once it’s done."),
+                CoachRefusal.Why.AnsweringInRoadmap to listOf("Coach is still answering in Roadmap. Send this once it’s done."),
                 CoachRefusal.Why.DidNotAnswer to listOf("Coach didn’t answer. Try again in a moment."),
             )
             assertEquals(expected, said)
@@ -284,7 +327,7 @@ class CoachFieldTest {
     @Test
     fun `an answer of an account that is paused does not go on, and what arrived of it stays`() {
         val rig = CoachRig(emptyList())
-        rig.calls = CoachCalls(isSignedIn = true, isPaused = true, onSend = { null }, onStop = {}, onSignIn = {})
+        rig.calls = CoachCalls(isSignedIn = true, isPaused = true, onSend = { _, _ -> null }, onStop = {}, onSignIn = {})
         inCoach(rig) {
             openTalk()
             rig.talks.tell("big", answer("a1", "Half an answer", "2030-06-15T10:00:10", Standing.Working(latest = null)))
@@ -300,7 +343,7 @@ class CoachFieldTest {
     fun `while an answer is written here Stop stands where the arrow was, and elsewhere the next question waits`() {
         val rig = CoachRig(emptyList())
         var stops = 0
-        rig.calls = CoachCalls(onSend = { null }, onStop = { stops += 1 })
+        rig.calls = CoachCalls(onSend = { _, _ -> null }, onStop = { stops += 1 })
         inCoach(rig) {
             openTalk()
             type("Big goal")
@@ -311,11 +354,11 @@ class CoachFieldTest {
             tapSymbol("Stop response")
             assertEquals(1, stops)
 
-            rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = true), onSend = { null }, onStop = { stops += 1 })
+            rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = true), onSend = { _, _ -> null }, onStop = { stops += 1 })
             waitForIdle()
             onNodeWithContentDescription("Stop response").assertIsNotEnabled()
 
-            rig.calls = CoachCalls(onSend = { null }, onStop = { stops += 1 })
+            rig.calls = CoachCalls(onSend = { _, _ -> null }, onStop = { stops += 1 })
             rig.talks.tell("big", answer("a1", "", "2030-06-15T10:00:10", Standing.WorkingElsewhere))
             waitForIdle()
             assertNoButton("Stop response")
@@ -351,7 +394,7 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         inCoach(rig) {
             type("Big goal")
-            rig.calls = CoachCalls(CoachStands.AccountChanges, onSend = { null })
+            rig.calls = CoachCalls(CoachStands.AccountChanges, onSend = { _, _ -> null })
             waitForIdle()
             assertShows("Your account is changing", "Your question is kept here.")
             assertEquals("Big goal", typed())
@@ -373,7 +416,7 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         var kept = 0
         val made = Made.OfRoutine(Routine("legs", "Legs", listOf(PlanLine("leg-curl"))))
-        rig.calls = CoachCalls(onKeepRoutines = { kept += 1 })
+        rig.onKeep = { kept += 1 }
         inCoach(rig) {
             openTalk()
             assertGone("Only on this phone · Keep\u00A0it")
@@ -424,13 +467,13 @@ class CoachFieldTest {
             tapSymbol("History")
             tapSymbol("New chat")
             runOnUiThread { shadowOf(activity!!).receiveResult(asked, Activity.RESULT_OK, null) }
-            waitUntil(timeoutMillis = 10_000) { rig.talks.typed["big"]?.picture != null }
-            assertEquals(null, rig.talks.typed[null]?.picture)
+            waitUntil(timeoutMillis = 10_000) { rig.talks.typed[FieldKey("big")]?.picture != null }
+            assertEquals(null, rig.talks.typed[FieldKey()]?.picture)
             assertEquals(emptyList<String>(), app.cacheDir.resolve("taken-photos").list().orEmpty().toList())
 
             openTalk()
             tapSymbol("Remove photo")
-            assertEquals(null, rig.talks.typed.getValue("big").picture)
+            assertEquals(null, rig.talks.typed.getValue(FieldKey("big")).picture)
         }
     }
 

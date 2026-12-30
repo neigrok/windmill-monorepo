@@ -2,6 +2,7 @@ package works.windmill.roadmap
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,7 +47,10 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.onAndroid
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.coach.CoachFake
+import works.windmill.roadmap.coach.CoachPicturesTest
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -56,8 +60,8 @@ import works.windmill.roadmap.kept.Beside
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Emphasis
-import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeFolder
+import works.windmill.roadmap.kept.FakePlan
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.GuideAbove
@@ -210,10 +214,10 @@ class PicturesTest {
     private val many = List(12) { at -> FakeRoadmap("$at", "Roadmap $at", List(at) { FakeStep("$at, $it") }) }
 
     private val folders = listOf(
-        FakeFolder("empty", "Autumn"),
+        FakeFolder("empty", "Autumn", guide = "Only what can be done outside."),
         FakeFolder("home", "Home and garden"),
         FakeFolder("long", "Everything that I want to learn before the summer after next"),
-        FakeFolder("work", "Work"),
+        FakeFolder("work", "Work", guide = "Weekdays only, and never more than two of these at once.\n\nThe mornings are for the hard ones."),
     )
 
     // One folder is empty, one holds 200 roadmaps, and one has a long name.
@@ -261,7 +265,9 @@ class PicturesTest {
         "Delete step" to "Schritt löschen",
         "Edit" to "Bearbeiten",
         "Roadmap details" to "Roadmap-Details",
+        "Guide" to "Leitfaden",
         "Guides" to "Leitfäden",
+        "Delete folder" to "Ordner löschen",
         "Kinds" to "Kategorien",
         "Discard all" to "Alle verwerfen",
         "Opens" to "Schaltet frei",
@@ -272,6 +278,8 @@ class PicturesTest {
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
+        "Guide" to "গাইড",
+        "Delete folder" to "ফোল্ডার মুছুন",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -294,7 +302,7 @@ class PicturesTest {
         "side" to onItsSide,
     )
 
-    private val pictures = Pictures(
+    private val all =
         everywhere("board") { } +
             picture("board", "bengali", bengali) { } +
             picture("board", "wide", wide) { } +
@@ -485,6 +493,23 @@ class PicturesTest {
             picture("guide", "none", day, listOf(house)) { openGuide() } +
             picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
             picture("guide", "over", night, listOf(furnished)) { writeGuide("Build it room by room. ".repeat(44)) } +
+            picture("guide", "gone", day, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-night", night, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-bengali", bengali, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-german-text-200", germanAndLarge, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+            } +
+            picture("guide", "gone-copied", night, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+                copyOnAndroid12()
+            } +
+            picture("guide", "gone-copied-german-text-200", germanAndLarge, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+                copyOnAndroid12()
+            } +
 
             everywhere("set-aside") { openSetAside() } +
             picture("set-aside", "bengali", bengali) { openSetAside() } +
@@ -493,6 +518,7 @@ class PicturesTest {
             picture("set-aside", "no-roadmap-german-text-200", Phone(360, 724, language = "de", textScale = 2f), emptyList(), setAside) { } +
             overlaid("set-aside", "menu", day) { openSetAside(); tapMore() } +
             overlaid("set-aside", "menu-night", night) { openSetAside(); tapMore() } +
+            picture("set-aside", "copied", day) { openSetAside(); tapMore(); copyOnAndroid12() } +
             overlaid("set-aside", "discard", day) { openSetAside(); tapMore(); tap("Discard") } +
             overlaid("set-aside", "discard-all", night) { openSetAside(); tap("Discard all") } +
             overlaid("set-aside", "discard-all-german", german) { openSetAside(); tap("Discard all") } +
@@ -504,8 +530,21 @@ class PicturesTest {
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
-            overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") },
-    )
+            overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") } +
+            overlaid("deletion", "folder", day, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-night", night, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-bengali", bengali, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-german-text-200", germanAndLarge, filed) { askToDeleteFolder("Everything") } +
+            overlaid("deletion", "folder-with-a-guide-alone", day, filed) { askToDeleteFolder("Autumn") } +
+
+            picture("folder-guide", "day", day, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "bengali", bengali, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "german-text-200", germanAndLarge, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "written", night, filed) { writeGuideOfFolder() } +
+            picture("folder-guide", "gone", day, filed) { writeGuideOfFolder(); loseFolders() } +
+            picture("folder-guide", "gone-night", night, filed) { writeGuideOfFolder(); loseFolders() } +
+            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() }
+    private val pictures = Pictures(all)
 
     private fun ComposeUiTest.goInside() {
         tap("Plan the garden")
@@ -680,12 +719,41 @@ class PicturesTest {
         tap("Create")
     }
 
+    private fun ComposeUiTest.askToDeleteFolder(name: String) {
+        store.openersElsewhere = 2
+        openList()
+        holdFolder(name)
+        tap("Delete folder")
+    }
+
+    private fun ComposeUiTest.openGuideOfFolder() {
+        openList()
+        holdFolder("Work")
+        tap("Guide")
+    }
+
+    private fun ComposeUiTest.writeGuideOfFolder() {
+        openGuideOfFolder()
+        act(hasContentDescription("Edit") or hasContentDescription("Bearbeiten"), SemanticsActions.OnClick)
+        type("Weekdays only, and never more than three of these at once.")
+    }
+
+    private fun ComposeUiTest.loseFolders() {
+        store.changeFolders { emptyList() }
+        waitForIdle()
+    }
+
     private fun ComposeUiTest.openSetAside() {
         tap(house.title)
         act(hasText("4", substring = true) and (hasText("set aside", substring = true) or hasText("zurückgestellt", substring = true) or hasText("সরিয়ে", substring = true)), SemanticsActions.OnClick)
     }
 
     private fun ComposeUiTest.tapMore() = act(hasContentDescription("More"), SemanticsActions.OnClick)
+
+    // From 13 on Android says by itself that something is copied.
+    private fun ComposeUiTest.copyOnAndroid12() = onAndroid(Build.VERSION_CODES.S_V2) {
+        act(hasText("Copy") or hasContentDescription("Copy") or hasContentDescription("Kopieren"), SemanticsActions.OnClick)
+    }
 
     private fun ComposeUiTest.newRoadmap() = tap("New roadmap")
 
@@ -802,8 +870,13 @@ class PicturesTest {
 
     private fun ComposeUiTest.writeGuide(words: String) {
         openGuide()
-        act(hasContentDescription("Edit"), SemanticsActions.OnClick)
+        act(hasContentDescription("Edit") or hasContentDescription("Bearbeiten") or hasContentDescription("এডিট করুন"), SemanticsActions.OnClick)
         type(words)
+    }
+
+    private fun ComposeUiTest.loseRoadmaps() {
+        store.change { emptyList() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.openRequires() {
@@ -828,18 +901,15 @@ class PicturesTest {
             RoadmapWork(store, scope)
         }
 
+        val coach = remember { CoachFake(scope) }
+
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
                 menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
-                Roadmap(store.moment, roadmap, everyDoor, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
+                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
             )
         }
     }
-
-    // As the room will be once every page has come.
-    private val everyDoor = RoadmapDoors(
-        onCoach = { _, _ -> },
-    )
 
     @Test
     fun `the Board`() = pictures.assertUnchanged("board")
@@ -870,6 +940,9 @@ class PicturesTest {
 
     @Test
     fun `the name of a folder`() = pictures.assertUnchanged("folder-name")
+
+    @Test
+    fun `the guide of a folder`() = pictures.assertUnchanged("folder-guide")
 
     @Test
     fun `a new roadmap`() = pictures.assertUnchanged("new-roadmap")
@@ -911,5 +984,6 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_200_000)
+    fun `every picture is taken and none is left over`() =
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 9_200_000)
 }

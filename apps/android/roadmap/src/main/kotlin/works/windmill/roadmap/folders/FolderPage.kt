@@ -35,7 +35,9 @@ import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
+import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -44,6 +46,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
@@ -55,19 +58,21 @@ import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.filed
 import works.windmill.roadmap.lists.RoadmapRow
-import works.windmill.roadmap.number
-import works.windmill.roadmap.whileOpen
 
 // What is open of folders goes on with the folders as they stand now, and closes with one that was deleted elsewhere. Only
-// whoever was typing its name is told of that.
+// whoever was typing its name, or was asked about its end, is told of that.
 @Composable
-internal fun FoldersInSight(roadmaps: Roadmaps, pages: RoadmapPages, tell: (String) -> Unit) {
+internal fun FoldersInSight(roadmaps: Roadmaps, work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
     val gone = stringResource(R.string.folder_deleted_elsewhere)
 
     LaunchedEffect(roadmaps) {
         val renamed = pages.open.list?.naming?.folder
+        val asked = work.asked
         pages.follow(roadmaps)
-        if (renamed != null && pages.open.list?.naming == null) tell(gone)
+        work.follow(roadmaps)
+
+        val hasClosed = (renamed != null && pages.open.list?.naming == null) || (asked != null && work.asked == null)
+        if (hasClosed) tell(gone)
     }
 }
 
@@ -87,7 +92,7 @@ internal fun FolderPage(
     val scroll = rememberLazyListState()
 
     RoomPage(
-        bar = { TopBar(folder.name, lead = { BackButton(pages::closeFolder) }) { FolderMenu(folder, pages) } },
+        bar = { TopBar(folder.name, lead = { BackButton(pages::closeFolder) }) { FolderMenu(folder, work, pages) } },
         foot = {
             Foot { Button(stringResource(R.string.new_roadmap), onNew, Modifier.fillMaxWidth(), symbol = Design.drawable.add) }
         },
@@ -118,47 +123,57 @@ internal fun FolderPage(
 }
 
 @Composable
-private fun FolderMenu(folder: Folder, pages: RoadmapPages) {
+private fun FolderMenu(folder: Folder, work: RoadmapWork, pages: RoadmapPages) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
 
     Box {
         IconButton(Design.drawable.more_vert, stringResource(R.string.open_menu), onClick = { isOpen = true })
-        FolderMenu(folder, isOpen, onClose = { isOpen = false }, pages)
+        FolderMenu(folder, isOpen, onClose = { isOpen = false }, work, pages)
     }
 }
 
 // The same from the folder's page and from its row.
 @Composable
-private fun FolderMenu(folder: Folder, isOpen: Boolean, onClose: () -> Unit, pages: RoadmapPages) {
+private fun FolderMenu(folder: Folder, isOpen: Boolean, onClose: () -> Unit, work: RoadmapWork, pages: RoadmapPages) {
+    val pick = { act: () -> Unit ->
+        onClose()
+        act()
+    }
+
     Menu(isOpen, onDismiss = onClose, atEnd = true) {
+        MenuItem(stringResource(R.string.rename), onClick = { pick { pages.nameFolder(FolderNaming(folder)) } }, Design.drawable.edit)
+        MenuItem(stringResource(R.string.guide), onClick = { pick { pages.openGuide(folder) } }, Design.drawable.book_2)
+
+        MenuDivider()
         MenuItem(
-            stringResource(R.string.rename),
-            onClick = {
-                onClose()
-                pages.nameFolder(FolderNaming(folder))
-            },
-            symbol = Design.drawable.edit,
+            stringResource(R.string.delete_folder),
+            onClick = { pick { work.askAboutFolder(folder) } },
+            symbol = Design.drawable.delete,
+            destroys = true,
         )
     }
 }
 
 // A folder among the roadmaps, with how many it holds. TalkBack says that as a sentence.
 @Composable
-internal fun FolderRow(listed: ListedFolder, place: RowPlace, pages: RoadmapPages, modifier: Modifier) {
+internal fun FolderRow(listed: ListedFolder, place: RowPlace, work: RoadmapWork, pages: RoadmapPages, modifier: Modifier) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val folder = listed.folder
     val says = "${folder.name}, ${counted(R.plurals.count_of_roadmaps, listed.roadmaps)}"
-    val rename = CustomAccessibilityAction(stringResource(R.string.rename)) {
-        pages.nameFolder(FolderNaming(folder))
-        true
-    }
+    val rename = stringResource(R.string.rename)
+    val guide = stringResource(R.string.guide)
+    val delete = stringResource(R.string.delete_folder)
 
     Box(modifier) {
         ListRow(
             RowWords(folder.name, meta = number(listed.roadmaps), shortened = true),
             Modifier.semantics {
                 contentDescription = says
-                customActions = listOf(rename)
+                customActions = listOf(
+                    CustomAccessibilityAction(rename) { pages.nameFolder(FolderNaming(folder)); true },
+                    CustomAccessibilityAction(guide) { pages.openGuide(folder); true },
+                    CustomAccessibilityAction(delete) { work.askAboutFolder(folder); true },
+                )
             },
             voice = RowVoice.Body,
             place = place,
@@ -172,6 +187,6 @@ internal fun FolderRow(listed: ListedFolder, place: RowPlace, pages: RoadmapPage
             trail = { Icon(painterResource(Design.drawable.chevron_right), contentDescription = null, Modifier.size(20.dp)) },
         )
 
-        FolderMenu(folder, isMenuOpen, onClose = { isMenuOpen = false }, pages)
+        FolderMenu(folder, isMenuOpen, onClose = { isMenuOpen = false }, work, pages)
     }
 }

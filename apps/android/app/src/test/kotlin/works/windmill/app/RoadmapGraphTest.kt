@@ -13,10 +13,10 @@ import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Camera
-import works.windmill.roadmap.kept.TypedLine
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
@@ -32,6 +32,7 @@ import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Typed
+import works.windmill.roadmap.kept.TypedLine
 
 // The map of a roadmap over the library and a store of its own, as in the app.
 class RoadmapGraphTest {
@@ -41,7 +42,7 @@ class RoadmapGraphTest {
     private suspend fun CoroutineScope.keeper(): RoadmapKeeper {
         val (backedUp, leftOut) = listOf<File>(phone.newFolder("backed_up"), phone.newFolder("left_out"))
         val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
-        val device = PhoneDevice({ start }) { throw AssertionError("${it.call} failed") }
+        val device = PhoneDevice({ Device(start) }) { throw AssertionError("${it.call} failed") }
 
         return RoadmapKeeper(StoredRoadmap(device), this).also { keeper ->
             keeper.look()
@@ -202,7 +203,7 @@ class RoadmapGraphTest {
         val opened = (checkNotNull(keeper.roadmap).roadmaps.open(id) as Opening.Read).roadmap
         val graph = timed("the map, seated anew") { checkNotNull(opened.graph(null)) } as StoredGraph
         timed("the map after another, with its seats") { opened.graph(graph) }
-        timed("its seats across the binding, flat") { graph.held.seats() }
+        timed("its seats across the binding, flat") { graph.held.picture().seats() }
         timed("its steps across the binding, a record each") { graph.held.steps(List(graph.seats.count) { it.toUInt() }) }
         timed("a window of 50 rows") { graph.steps(List(50) { it }) }
 

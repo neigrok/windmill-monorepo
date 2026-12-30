@@ -11,7 +11,7 @@ The wire shapes of Windmill One's subscription state ([subscriptions.md](../../.
 | `internal-app-store-claim.json` | `POST /internal/v1/app-store/claims` (§5.2): the request and each answer | the backend's claim door (request), the service (answers) | the service (request), the backend's claim door (answers) |
 | `internal-subscription-refresh.json` | `POST /internal/v1/subscriptions/{subscriptionId}/refresh` (§5.2): the id the path names and each answer | the service (answers) | operators |
 | `internal-account-erasure.json` | `DELETE /internal/v1/accounts/{accountId}` (§5.2, §6.4): the id the path names and each answer | the backend's erasure (request), the service (answers) | the service (request), the backend's erasure (answers) |
-| `subscription.json` | `SubscriptionResponse` of `GET /v1/subscription` (§5.3) | the backend | iOS, web |
+| `subscription.json` | `SubscriptionResponse` of `GET /v1/subscription` (§5.3) | the backend | iOS, Android, web |
 | `app-store-claim.json` | `POST /v1/subscription/app-store/claims` (§5.3): the request and each answer | iOS (request), the backend (answers) | the backend (request), iOS (answers) |
 
 Each file holds `examples`, a list of `{name, body}`; the feed adds each page's `request` (`after`,

@@ -4,6 +4,7 @@
     <string name="a_page_a_night_words">End the day with a line or a page, in your own words.</string>
     <string name="about_windmill">About Windmill</string>
     <string name="account">Account</string>
+    <string name="account_deleted">Your account is deleted</string>
     <string name="account_unread">Couldn’t read the account. Your work stays on this phone. Try again.</string>
     <string name="add_to_your_account">Add to your account?</string>
     <string name="add_work">Add</string>
@@ -28,6 +29,8 @@
     <string name="appearance">Appearance</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple added</string>
+    <string name="apple_charges">Apple keeps charging until you cancel. Cancel it on your iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One won’t renew, so Apple won’t charge again.</string>
     <string name="apple_in_use">Apple ID already in use</string>
     <string name="apple_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Apple there first.</string>
     <string name="apple_needs_browser">Continuing with Apple needs a browser. Use email instead.</string>
@@ -35,6 +38,7 @@
     <string name="apple_now_opens">Apple now opens %1$s.</string>
     <string name="apple_opens_this_account">Apple will open this same account.</string>
     <string name="apple_ran_out">Apple’s sign-in lasts 15 minutes, and this one ran out. Nothing was created.</string>
+    <string name="back_until">Sign in before %1$s to bring it back.</string>
     <string name="backed_up">Backed up</string>
     <string name="bringing_it_back">Bringing it back</string>
     <string name="broken_pages">Couldn’t open your pages</string>
@@ -43,6 +47,7 @@
     <string name="broken_settings_words">The file is damaged. You can set it aside and start with new settings. Your work isn’t in it.</string>
     <string name="broken_store_words">The file is damaged. You can set it aside and start with an empty one. What’s in your account comes back once you’re signed in. Nothing is deleted, but work that was never sent stays in the old file, and this app can’t show it now.</string>
     <string name="broken_training">Couldn’t open your training</string>
+    <string name="cancel_deleting">Cancel</string>
     <string name="cancel_discarding">Cancel</string>
     <string name="cancel_removing">Cancel</string>
     <string name="cancel_sign_in">Cancel sign-in</string>
@@ -62,6 +67,18 @@
     <string name="dark">Dark</string>
     <string name="dawn">A lifter raises a barbell from the floor at dawn.</string>
     <string name="deep_night">A writer at a table, writing by candlelight under the moon.</string>
+    <string name="delete_account">Delete account</string>
+    <string name="delete_account_now">Delete your account now?</string>
+    <string name="delete_account_question">Delete your account?</string>
+    <string name="deleted_still_here">Its data is still on this phone.</string>
+    <string name="deletes_everywhere">This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.</string>
+    <string name="deleting">Deleting…</string>
+    <string name="deletion_can_be_undone">For 30 days, signing in brings it all back; then it’s gone for good. Export a copy first at windmill.works.</string>
+    <string name="deletion_no_answer">Couldn’t delete your account. Check your connection and try again.</string>
+    <string name="deletion_not_begun">Couldn’t delete your account. Try again.</string>
+    <string name="deletion_not_now">Couldn’t delete your account right now. Try again in a moment.</string>
+    <string name="deletion_takes">You’re signed out everywhere, and everything of yours leaves this phone.</string>
+    <string name="deletion_unconfirmed">It’s not clear whether your account was deleted. Sign in again to check. If it was, that brings it back.</string>
     <string name="discard_all_question">Discard all of it?</string>
     <string name="discard_question">Discard %1$s?</string>
     <string name="discard_work">Discard</string>
@@ -83,6 +100,8 @@
     <string name="google_needs_account">Continuing with Google needs a Google account on this phone. Use email instead.</string>
     <string name="google_not_finished">Couldn’t continue with Google. Try again, or use email instead.</string>
     <string name="google_opens_this_account">Google will open this same account.</string>
+    <string name="google_play_charges">Google Play keeps charging until you cancel.</string>
+    <string name="google_play_charges_no_more">Windmill One won’t renew, so Google Play won’t charge again.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s change</item>
@@ -144,6 +163,7 @@
     <string name="light">Light</string>
     <string name="list_of_last">%1$s and %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Loading…</string>
     <string name="log_the_set">Log the set.</string>
     <string name="log_the_set_words">Two taps a set, and next time your numbers are already there.</string>
     <string name="map_what_you_learn">Map what you’re learning.</string>
@@ -177,6 +197,7 @@
     <string name="roadmap">Roadmap</string>
     <string name="same_account_required">Sign in to the same account to resume backup. Your pages stay with this account.</string>
     <string name="send_code">Send code</string>
+    <string name="set_aside_at_deletion">This phone also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.</string>
     <string name="set_broken_aside">Set it aside</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_in_again">Sign in again</string>
@@ -185,10 +206,12 @@
     <string name="sign_in_needs_connection_work">Sign-in needs a connection. Your work stays on this phone.</string>
     <string name="sign_in_not_now">Can’t complete sign-in right now. Your writing is still on this phone.</string>
     <string name="sign_in_to_add">Sign in again to add it.</string>
+    <string name="sign_in_to_delete">Sign in again to delete your account.</string>
     <string name="sign_in_to_remove">Sign in again to remove it.</string>
     <string name="sign_in_with_email">Sign in with email</string>
     <string name="sign_out">Sign out</string>
     <string name="sign_out_question">Sign out?</string>
+    <string name="signed_in_as">Signed in as %1$s</string>
     <string name="signed_in_with_email">SIGNED IN WITH EMAIL</string>
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">6-digit code</string>
@@ -203,6 +226,12 @@
     <string name="turn_on_coach">Turn on Coach?</string>
     <string name="turn_on_echoes">Turn on echoes?</string>
     <string name="turn_on_talk">Turn on Talk?</string>
+    <string name="type_email_to_confirm">Type your email to confirm</string>
+    <string name="unknown_plan_charges">Couldn’t load your plan. Any subscription keeps charging until you cancel.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s change on this phone hasn’t been confirmed by your account. It is deleted too.</item>
+        <item quantity="other">%1$s changes on this phone haven’t been confirmed by your account. They are deleted too.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s change hasn’t been confirmed by your account yet. Keep it on this phone until you sign in again, or discard it from this phone.</item>
         <item quantity="other">%1$s changes haven’t been confirmed by your account yet. Keep them on this phone until you sign in again, or discard them from this phone.</item>
@@ -210,11 +239,14 @@
     <string name="update_finishes_sign_in">Your sign-in finishes once Windmill is updated.</string>
     <string name="update_not_opened">Couldn’t open the update. Try again.</string>
     <string name="update_required">Update required</string>
+    <string name="update_to_delete">Update Windmill to delete your account.</string>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this phone.</string>
     <string name="update_to_sync">Update Windmill to keep syncing. Your work is saved on this phone.</string>
     <string name="use_my_account">Use my account</string>
     <string name="we_send_a_code">We’ll send a six-digit code.</string>
     <string name="we_send_a_code_to_confirm">We’ll send a code to confirm it’s yours.</string>
+    <string name="web_charges">windmill.works keeps charging until you cancel.</string>
+    <string name="web_charges_no_more">Windmill One won’t renew, so windmill.works won’t charge again.</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <plurals name="workouts_back">

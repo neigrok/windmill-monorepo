@@ -38,6 +38,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.Space
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
@@ -51,7 +52,6 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kindName
-import works.windmill.roadmap.number
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.steps.ActedRow
 import works.windmill.roadmap.steps.LineAct
@@ -172,7 +172,7 @@ private fun DeletionOfKind(name: String, onNo: () -> Unit, onYes: () -> Unit) {
         title = stringResource(R.string.delete_question, name),
         yes = Answer(stringResource(R.string.delete_kind), destroys = true, act = onYes),
         onNo = onNo,
-        text = stringResource(R.string.deletion_is_final),
-        no = stringResource(R.string.leave_it),
+        text = stringResource(Design.string.cannot_undo_this),
+        no = stringResource(Design.string.cancel),
     )
 }

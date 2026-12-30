@@ -47,7 +47,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
   decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
-  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of Coach's says by `CHANGES` whether it changes them or the gym.
+  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of a Coach says by `CHANGES` whether it changes them or the product.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
   whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
@@ -85,10 +85,19 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   nobody but the person whose field that was.
 - **Coach's turns in the gym** (`gym_turn.rs`): `GymTurn` as a `CoachProduct`, and its two beginnings. `ask_gym_coach` sends
   what stands in a field, for the person the field was opened as, and `take_up_gym_coach` ends what an earlier process left.
-  What a turn tells of itself becomes `coach_turn` and `coach_ability` here: a name or a code outside our own lists goes by
-  one word for all of them, so nothing a model wrote is in a figure. `CoachTurn` keeps the events until `record_turn`.
+- **CoachFigures** (`coach_figures.rs`): what a turn tells of itself as our two figures, once for both Coaches. Each product
+  gives its own names (`coach_turn` and `coach_ability`, `roadmap_coach_turn` and `roadmap_coach_ability`) and its own lists:
+  a name or a code outside them goes by one word for all, so nothing a model wrote is in a figure. `CoachTurn` keeps the
+  events until `record_turn`.
 - **The notes' calls** (`notes.rs`): the notes, and one saved, moved or deleted. A `TypedNote` is one text, which the
   products' `NoteText` takes apart, and says whether it is new, as a `TypedRoutine` does.
+- **Coach's calls in the roadmaps** (`roadmap_coach.rs`): the same for its room there, and a proposal opened, applied and
+  rejected. Opening and applying one finish first what earlier acts left to write, for a proposal is judged over all of its
+  roadmap, and applying it writes the parts it leaves itself. Only the person's own press calls it, over the `OpenProposal`
+  they read; what was opened before a sign-in decides nothing after it.
+- **Coach's turns in the roadmaps** (`roadmap_turn.rs`): `RoadmapTurn` as a `CoachProduct`, and its two beginnings. What a
+  question is about, and whether Coach may write there, is read of the store as it is asked: a roadmap that is not on the
+  person's own list is only read.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -216,9 +225,6 @@ for every product: done, refused by a rule of the product's, not taken by the ph
 this build cannot read. Which rules those are, and what a record says, stay the product's. One that is done answers what
 it made, a new step's id, and most acts make nothing.
 
-A `PictureRow` (`picture_row.rs`) is the phone's row of a picture that goes with a question. It reads the bytes a model is
-sent strictly, and holds the kit's edge to `base64`. A row that does not decode is no picture.
-
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
@@ -260,6 +266,10 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
+- **PlanCharge** (`plan_charge.rs`): what becomes of a person's payments for Windmill One once their account is deleted,
+  read from what the account says of its plan: nothing, the shops that go on charging, or the one that charges no more
+  since the person has cancelled. A plan that cannot be read whole, as one from a shop that this build does not know, is
+  not guessed at. It is held to every example of `packages/api-contract/subscriptions/subscription.json`.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
   Google's sheet with it, and the statement, which the service takes once. A nonce that has run out begins the way again,
   once. Whoever adds the door stays who they are: a session in place of `attached` is an answer nobody can read. Its calls
@@ -296,7 +306,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     into it. *Closed*: the service said so, and the account leaves every store whole, whoever goes on with it and whatever
     else is wished. The files that were set aside go once every store is done, then the logs, and the note last.
 - **Closing** (`closing.rs`): a deletion until its service answered, a call at a time, and what each answer proves. It
-  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`).
+  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`). Whoever's session
+  has ended on the way counts as one whom a service refused (`AccountDesk::signed_in`), and signs in again.
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
@@ -304,6 +315,9 @@ turn of Coach's asks anew at each of its writes, and a test winds.
 - **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
   joins either way, and that of a sign-out. The first counts records by type, the second changes that wait and changes that
   were refused. Both count typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+  **DeletionQuestion** is what goes from this phone with an account that is deleted, by the same count, and whether a file
+  was set aside here. Nothing is held still for it, so whoever shows it asks again. It also says whether what was typed is
+  the account's address.
 - **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`
@@ -350,7 +364,10 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the text; `withdraw` is given the question and answers with the `DraftRow` it went back to. `Abilities` answers the
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
-  a message names it. Both rooms keep them.
+  a message names it. Both rooms keep them, and show a draft as a `TypedQuestion`, with its picture beside it.
+- **PictureRow** (`picture.rs`): the phone's row of a picture that goes with a question. It reads the bytes a model is sent
+  strictly, and holds the crate's edge to `base64`. A row that does not decode is no picture. A `TypedPicture` stands beside
+  a question as it is typed: the one that is kept, or a `ChosenPicture`, whose files go into that row.
 - **AnswerReport** (`answer_report.rs`): what a person tells us of an answer that they report. It holds as much as our
   service takes, and of a longer one only the answer is cut, which it says.
 - **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
@@ -579,7 +596,7 @@ What the model may read and write of the gym, and the turn that keeps it.
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, by `AnswerReading` its line and its steps, and `report` for whoever reports it. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` (`device_coach`) in it. A `ChatRow`
   (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
   the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
   `SetupPicture` tells a gym nobody has
@@ -664,8 +681,10 @@ product's too (`written_plan`).
   note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
   Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
 - **SetAside** (`set_aside/`): what a person wrote that no roadmap holds: a change the service refused, or a **LostDraft**, typed
-  on the page of a step that is gone by now. The list of roadmaps carries it, by roadmap and by why, as the `cannotLand` cases
-  of `landing-actions.json` say it. A change goes by the first of its records that has words, and Copy has the words of all.
+  on the page of a step that is gone by now, or of one that was never made, since its roadmap went first. The list of roadmaps
+  carries it, by roadmap and by why, as the `cannotLand` cases of `landing-actions.json` say it. Words are kept over the roadmap
+  as it was opened, so they are its person's or nobody's. What a person deletes here takes its words along, late ones too.
+  A change goes by the first of its records that has words, and Copy has the words of all.
   A refused mark or link between steps has none and is not listed, and a code that no person brings about is told to us, once.
   A roadmap that is gone is named by what the phone read of it since the app started (`KnownNames`), which nothing keeps.
   `DiscardSetAside` takes the changes as the list showed them, so what comes to one meanwhile stays.
@@ -686,15 +705,28 @@ product's too (`written_plan`).
 - **Records** (`records/`): an act a file, over `coach_reading.rs`. `RunningMark` is the phone's row of a turn, with the
   writes that stand. `RunWrite` commits a write with that row, and `FinishWrite` adds the subtasks that a second scope takes.
 - **Proposals** (`proposals/`): `ProposalFold` makes the changes over a copy, one by one, for a call, a review and an Apply
-  alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `Roadmaps::apply` finishes what is left,
-  applies, and finishes again; only the person's own press calls it. `ReplacedWords` is the phone's row of what an Apply took
-  the place of.
+  alike. `ReducedProposal` is what they come to, in the parts an Apply writes. `ReplacedWords` is the phone's row of what an
+  Apply took the place of. `OpenProposal` is one as a person reads it: its review while it waits, or the `ProposalRefusal`
+  that an Apply would meet, and its record once it is applied. `ReviewRow` is all it does to one step or kind, and
+  `RowHeadline` what is said of that first. **ReviewGraph** (`review_graph.rs`) is the same as a map: the roadmap with
+  what the proposal adds seated in it and what it takes still there, each step and link with its `ReviewMark`. Where the
+  links that go and those that come make a circle together, only the links that go and stand on that circle are left
+  out, and the row names them. A circle that stands without them has no picture. One that is applied or cannot be applied
+  is drawn over the roadmap as it stands.
 - **RoadmapTurn** (`roadmap_turn.rs`): both traits of `device_coach` over the phone's store, for one turn. **TurnStore**
   (`turn_store.rs`) holds each write to the person whose turn it is, and keeps what went wrong as a `TurnFault`, which holds
   no word of theirs or of the model's. A write whose end is not known is asked again only where the act finds its own work.
   It runs a `TurnAct` alone, and the acts that apply, review or reject a proposal are none: those are the person's.
 - **RoadmapCoach** (`profile.rs`): the prompt, the tools, the limits and the first content, read from the contract's files,
   which are built into the library.
+- **The room's reads** (`room/`): as the gym's are, each one reading of the store that answers codes. `RoomNames` calls each
+  roadmap and step as it is called now. `RoomConversation` is one conversation in windows, with what each answer read
+  (`AnswerReading`), a `RoomReceipt` for each write that stood and a `ProposalCard` for each proposal, those of a turn that
+  still runs among them. `ConversationList` is all of them, those about the open roadmap first, each with the last thing
+  proposed in it. What the records of a turn say, whichever app made them, is read in one place (`records/recorded.rs`).
+
+What Coach keeps goes with a roadmap that is deleted, and with its folder: its conversations, what it proposed in them, the
+phone's rows of both, and the pictures that nothing else names.
 
 Of a roadmap of 5,000 steps a read of Coach's takes some 10 to 15 ms once its view is kept, and some 140 ms the first time,
 on an M-series Mac in a release build. `list_trees` keeps no view, as the list does not, so it takes some 150 ms each time.
@@ -727,7 +759,9 @@ under it, says so as an `Addition`, and room is kept for both. A `Place` is only
 
 **Seating is dear and a mark is not.** A `Picture` shares its shape, the seats and the links, with the one it was made
 from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
-Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4.
+Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4. The picture
+of a proposal, `with_proposed`, is seated with what it adds in it, so a step that stands may have another seat there than
+on the room's own Graph. Then each new step is set beside those it is linked to, and that moves no other.
 
 ## `device_testing`
 
@@ -754,8 +788,8 @@ The texts of UniFFI's own exceptions are then about the wire, and quote nobody. 
 neither may hold anything that can fail: a conversion of ours for an argument, and what an object does as it is let go.
 
 `FailedCall` is that failure, with the same `Report` a turn holds: a picture's parts throw it, which `FailureOut::or_read`
-hands over. Two kinds of call go round the entry: `max_page_bytes` and `max_question_bytes`, which are
-constants, and the probe's that only hand values over.
+hands over. Two kinds of call go round the entry: `max_page_bytes`, `max_question_bytes` and `max_roadmap_question_bytes`,
+which are constants, and the probe's that only hand values over.
 
 **Whoever holds an object in Kotlin lets go of it last.** The generated Kotlin does not guard one that was let go of:
 handing it over after its `destroy()` is a crash of the process and no exception, so `destroy()` stands in a `finally`
@@ -764,8 +798,10 @@ behind the last call that takes it.
 A picture is an object that never changes: `HeldJournal` is the journal as it stood at one moment, and `HeldPages` its
 earlier pages, read in windows. `HeldGym` is the gym's routines and movements and the workout under way; a receipt is a value,
 for nothing is done over one. Of Coach's room `HeldGymConversation`, `HeldGymConversations` and `HeldGymProposals` are read in
-windows, and `HeldGymQuestion`, `HeldGymSetup` and `HeldNotes` whole. Their types bear the gym's name, for roadmap has a Coach
-too; what one says is a code, and the app words it. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
+windows, and `HeldGymQuestion`, `HeldGymSetup` and `HeldNotes` whole. Of the roadmaps' Coach they are `HeldRoadmapConversation`,
+`HeldRoadmapConversations` and `HeldRoadmapQuestion`, and `HeldRoadmapProposal`, over which one is applied. UniFFI has no
+generics, so the types of each bear its product's name, and only the pictures of a question are of both (`coach_pictures.rs`).
+What one says is a code, and the app words it. `HeldRoadmaps` is the list, `HeldRoadmap` one roadmap whose steps stay in Rust, and
 `HeldBoard` what a query sees of it, of which a screen takes the rows in view, as it does of `HeldChoices`, the steps that
 one can be linked to. `HeldGraph` is it as a map: its seats are long and read whole, so they go over as
 bytes, the least first, and once for as long as `is_seated_as` holds. Names go over once they are placed, and only those in view. `HeldPlan` and `HeldPaste` are texts read
@@ -792,7 +828,7 @@ the load changes (`load_steps`).
 | `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
-| `device_coach` | `device_ai`, `sync_core` |
+| `device_coach` | `device_ai`, `sync_core`; `base64`, for a picture's row |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |

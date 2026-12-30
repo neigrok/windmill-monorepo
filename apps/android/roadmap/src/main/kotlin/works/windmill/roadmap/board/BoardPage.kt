@@ -37,6 +37,7 @@ import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -48,6 +49,7 @@ import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.widest
+import works.windmill.design.words.number
 import works.windmill.roadmap.BoardGroup
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.ListInSight
@@ -57,6 +59,7 @@ import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
+import works.windmill.roadmap.dates
 import works.windmill.roadmap.graph.GraphPage
 import works.windmill.roadmap.isPhone
 import works.windmill.roadmap.kept.Awaits
@@ -70,10 +73,8 @@ import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.asideCount
 import works.windmill.roadmap.kindName
-import works.windmill.roadmap.number
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
-import works.windmill.roadmap.whileOpen
 
 // Past this many steps the foot has a search. The title's menu always has it.
 private const val FIND_IS_NEEDED = 30
@@ -123,10 +124,10 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
         return
     }
 
-    val acts = stepActs(opened, pages, room.work, room.doors)
+    val acts = stepActs(opened, pages, room)
     if (open.isGraph && opened.counts.total > 0) {
         val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, open, acts, room.doors, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
+        GraphPage(reading.map.drawn, open, acts, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
         return
     }
 
@@ -159,7 +160,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                 )
                 finding != null -> FindFoot(finding, opened.kindsInUse, pages::find, pages::closeFinding)
                 else -> BoardFoot(
-                    onCoach = { acts.askCoach(null) }.takeIf { room.doors.onCoach != null },
+                    acts.coach,
                     onFind = { pages.find(Finding()) }.takeIf { opened.counts.total > FIND_IS_NEEDED },
                     onNew = { acts.begin() },
                     onPaste = { frame.onPaste(id) },
@@ -176,7 +177,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                 Kinds(opened.kindsInUse, inside, onPick = { pages.find(finding.copy(kind = it)) })
             isEmpty && finding?.looksForNothing == false -> Middle(inside) { NothingFound(finding, onNew = { acts.begin(title = it) }) }
             isEmpty -> Middle(inside) { FirstStep(onNew = { acts.begin() }) }
-            else -> BoardList(drawn, layout, BoardUse(acts, room.clock, choice, pages::choose), pages::openGroup, scroll, inside)
+            else -> BoardList(drawn, layout, BoardUse(acts, dates(room.clock), choice, pages::choose), pages::openGroup, scroll, inside)
         }
     }
 }
@@ -476,7 +477,7 @@ fun GroupPage(group: BoardGroup, reading: BoardReading, room: Roadmap, pages: Ro
     ) { inside ->
         if (roadmap == null || drawn == null) return@RoomPage
 
-        val use = BoardUse(stepActs(roadmap, pages, room.work, room.doors), room.clock, choice = null, onChoose = {})
+        val use = BoardUse(stepActs(roadmap, pages, room), dates(room.clock), choice = null, onChoose = {})
         when (group) {
             BoardGroup.Locked -> GroupList(StepState.Locked, drawn.locked, use, scroll, inside)
             // Until the query that unfolds it is read, the group is only counted.

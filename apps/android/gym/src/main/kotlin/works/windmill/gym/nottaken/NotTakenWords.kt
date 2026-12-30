@@ -10,7 +10,6 @@ import java.time.ZoneId
 import works.windmill.design.theme.isTablet
 import works.windmill.gym.R
 import works.windmill.gym.log.LogDates
-import works.windmill.gym.log.spokenDay
 import works.windmill.gym.routines.counted
 
 internal val NotTakenWorkout.shownName: String
@@ -18,8 +17,8 @@ internal val NotTakenWorkout.shownName: String
 
 // Legs · Oct 22 · 4 sets, or 1 set from Legs · Oct 22 where the workout itself is there.
 @Composable
-internal fun NotTakenWorkout.title(dates: LogDates, today: LocalDate): String {
-    val day = dates.spokenDay(startedAt.localDay, today)
+internal fun NotTakenWorkout.title(dates: LogDates): String {
+    val day = dates.spoken(startedAt.localDay)
     if (!isOnlySets) return "$shownName · $day · ${counted(R.plurals.count_of_sets, sets.size)}"
 
     return "${pluralStringResource(R.plurals.sets_from, sets.size, "${sets.size}", shownName)} · $day"

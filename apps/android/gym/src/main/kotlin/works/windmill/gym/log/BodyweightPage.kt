@@ -30,6 +30,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -41,7 +42,6 @@ import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 
@@ -104,7 +104,7 @@ internal fun BodyweightPage(
                         .clickable(role = Role.Button) { acts.onCorrect(latest) },
                 )
             }
-            item("chart") { WeightOverTime(bodyweight.chart, window, isWhole, numbers, dates, today, acts.onWindow) }
+            item("chart") { WeightOverTime(bodyweight.chart, window, isWhole, numbers, dates, acts.onWindow) }
 
             itemsIndexed(bodyweight.earlier, key = { _, weight -> "${weight.day}" }) { at, weight ->
                 Box(Modifier.animateItem().padding(top = if (at == 0) Space.close else 0.dp)) {
@@ -122,13 +122,12 @@ private fun WeightOverTime(
     isWhole: Boolean,
     numbers: Numbers,
     dates: LogDates,
-    today: LocalDate,
     onWindow: (ChartWindow) -> Unit,
 ) {
     val dots = chart?.dots.orEmpty()
     val words = ChartWords(
         title = stringResource(R.string.bodyweight_chart),
-        readings = dots.map { stringResource(R.string.kg_on, numbers.load(it.kg), dates.spokenDay(it.day, today)) },
+        readings = dots.map { stringResource(R.string.kg_on, numbers.load(it.kg), dates.spoken(it.day)) },
         earlier = stringResource(R.string.earlier_weigh_in),
         later = stringResource(R.string.later_weigh_in),
         recent = stringResource(R.string.last_ninety_days),

@@ -1,70 +1,51 @@
 package works.windmill.roadmap.graph
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.rememberSplineBasedDecay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import kotlin.math.hypot
 import kotlin.math.max
-import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.theme.ColumnWidth
-import works.windmill.roadmap.R
-import works.windmill.roadmap.RoadmapDoors
+import works.windmill.design.words.number
 import works.windmill.roadmap.OpenPages
+import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.StepActs
 import works.windmill.roadmap.kept.Graph
-import works.windmill.roadmap.kept.GraphCanvas
-import works.windmill.roadmap.kept.NamesMoment
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.StepRow
-import works.windmill.roadmap.number
-
-// How wide a step's disc reads well, and how much wider where there is room.
-private const val DISC = 32.0
-private const val WIDE_DISC = 38.4
-private val Wide = 600.dp
-
-// A finger takes a step by its disc, or by this much around its middle where the disc is smaller.
-private const val TAKES = 24.0
 
 // What is done from the map itself.
 internal class MapUse(val onStep: (StepRow) -> Unit, val onBoard: () -> Unit)
@@ -76,7 +57,6 @@ internal fun GraphPage(
     drawn: DrawnGraph?,
     open: OpenPages,
     acts: StepActs,
-    doors: RoadmapDoors,
     pages: RoadmapPages,
     bar: @Composable () -> Unit,
     onPaste: () -> Unit,
@@ -118,7 +98,7 @@ internal fun GraphPage(
                     MapFoot(
                         graph,
                         offer,
-                        onCoach = { acts.askCoach(null) }.takeIf { doors.onCoach != null },
+                        acts.coach,
                         onStep = pick,
                         onFit = view::showWhole,
                         onNew = { acts.begin() },
@@ -162,78 +142,31 @@ private fun MapPane(
     pages: RoadmapPages,
     inside: PaddingValues,
     use: MapUse,
-) = BoxWithConstraints(Modifier.fillMaxSize()) {
-    val density = LocalDensity.current
+) = Box(Modifier.fillMaxSize()) {
     val direction = LocalLayoutDirection.current
-    val sides = WindowInsets.safeDrawing
-    val canvas = with(density) {
-        GraphCanvas(
-            width = maxWidth.value.toDouble(),
-            height = maxHeight.value.toDouble(),
-            left = sides.getLeft(this, direction).toDp().value.toDouble(),
-            top = inside.calculateTopPadding().value.toDouble(),
-            right = sides.getRight(this, direction).toDp().value.toDouble(),
-            bottom = inside.calculateBottomPadding().value.toDouble(),
-            disc = if (minOf(maxWidth, maxHeight) >= Wide) WIDE_DISC else DISC,
-        )
-    }
-    val stage = remember(graph.seats, canvas) { Stage(canvas, graph.framing(canvas), graph.seats.bounds) }
-    SideEffect { view.stage = stage }
-
-    val colours = mapColours()
-    val type = mapType(canvas.width)
-    val openings = openings(graph)
-    val sketch = remember(graph, colours, density) { MapSketch(graph, colours, density.density) }
-    val mark = painterResource(Design.drawable.stacks)
-    val nameSketch = remember(type, colours, openings, mark) { NameSketch(type, colours, openings, mark) }
-    val names = remember(view) { MapNames() }
-    val additions = remember(type, openings) { type.additions(openings) }
-    val moment by rememberUpdatedState { view.camera?.let { NamesMoment(canvas, it, chosen, additions) } }
-    LaunchedEffect(graph, type) { names.follow(graph, type.measured) { moment() } }
-
-    val gestures = WindowInsets.systemGestures
-    val edges = BackEdges(gestures.getLeft(density, direction), gestures.getRight(density, direction))
+    val sides = WindowInsets.safeDrawing.asPaddingValues()
+    val covered = PaddingValues(
+        start = sides.calculateStartPadding(direction),
+        top = inside.calculateTopPadding(),
+        end = sides.calculateEndPadding(direction),
+        bottom = inside.calculateBottomPadding(),
+    )
     val haptics = LocalHapticFeedback.current
-    val tap by rememberUpdatedState { at: Offset ->
-        val step = taken(graph, stage, sketch, view, at, density)
-        if (step != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
-        pages.select(step?.let { graph.steps(listOf(it)).single().id })
-    }
 
-    val still = rememberStill()
-    Box(
-        Modifier
-            .fillMaxSize()
-            .mapGestures(view, edges, rememberSplineBasedDecay()) { tap(it) }
-            .mapDrawing(view, stage, sketch, names, nameSketch, chosen, still),
-    ) {
-        MapReader(graph, roadmap.counts, stage, view, chosen, acts, use)
-    }
+    MapGround(
+        graph,
+        view,
+        covered,
+        openings = openings(graph),
+        chosen = chosen,
+        onTap = { step ->
+            if (step != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            pages.select(step?.let { graph.steps(listOf(it)).single().id })
+        },
+    ) { stage -> MapReader(graph, roadmap.counts, stage, view, chosen, acts, use) }
 
-    Melting(Modifier.align(Alignment.TopCenter).padding(top = inside.calculateTopPadding()), isUnderBar = true)
-    Melting(Modifier.align(Alignment.BottomCenter).padding(bottom = inside.calculateBottomPadding()), isUnderBar = false)
-}
-
-// The nearest step that a finger can mean at this place.
-private fun taken(graph: Graph, stage: Stage, sketch: MapSketch, view: MapView, at: Offset, density: Density): Int? {
-    val camera = view.camera ?: return null
-    val across = with(density) { at.x.toDp().value }
-    val down = with(density) { at.y.toDp().value }
-    var nearest: Int? = null
-    var least = Double.MAX_VALUE
-
-    for (step in 0 until graph.seats.count) {
-        val far = hypot(
-            stage.across(camera, graph.seats.across[step].toDouble()) - across,
-            stage.down(camera, graph.seats.down[step].toDouble()) - down,
-        )
-        if (far < least && far <= max(TAKES, sketch.disc(step, camera.zoom) / 2.0)) {
-            nearest = step
-            least = far
-        }
-    }
-
-    return nearest
+    Melting(Modifier.align(Alignment.TopCenter).padding(top = covered.calculateTopPadding()), isUnderBar = true)
+    Melting(Modifier.align(Alignment.BottomCenter).padding(bottom = covered.calculateBottomPadding()), isUnderBar = false)
 }
 
 // The map melts into the page as it nears the bar and the foot, as a list does.

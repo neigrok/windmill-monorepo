@@ -71,7 +71,7 @@ class StandingSheetTest {
                         Button("Page", { taps += 1 })
                     }
                     Box(Modifier.align(Alignment.BottomCenter)) {
-                        LoweredBar(true, "14 MAR", opens = "Show the passages", onOpen = { height = SheetHeight.Half }) {
+                        LoweredBar(true, "14 MAR", "14 March", opens = "Show the passages", onOpen = { height = SheetHeight.Half }) {
                             Button("Back to tonight", {})
                         }
                     }

@@ -15,6 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import works.windmill.coach.R as OfCoach
+import works.windmill.coach.Read
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
@@ -24,6 +27,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.LoadingPage
@@ -36,9 +40,7 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
-import works.windmill.gym.coach.Read
 import works.windmill.gym.coach.Verdict
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.NotRead
@@ -73,7 +75,7 @@ internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: Proposa
                 proposal != null -> WholeProposal(proposal, reader, Modifier.align(Alignment.TopStart))
                 read == Read.Waiting -> LoadingPage()
                 proposals == null -> NotRead(acts.onReadAgain)
-                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(R.string.proposal_gone))
+                proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(OfCoach.string.proposal_gone))
                 else -> QuietLine(stringResource(R.string.history_needs_a_connection), Modifier.padding(Space.side))
             }
         }
@@ -89,10 +91,10 @@ private fun Decisions(proposal: Proposal, acts: ReviewActs) {
     }
     val reject = if (acts.underWay == null) ButtonState.Enabled else ButtonState.Disabled
 
-    val no = @Composable { Button(stringResource(R.string.reject), { acts.onReject(proposal) }, state = reject) }
+    val no = @Composable { Button(stringResource(OfCoach.string.reject), { acts.onReject(proposal) }, state = reject) }
     val yes = @Composable { modifier: Modifier ->
         Button(
-            stringResource(if (proposal.isRemoval) R.string.remove else R.string.apply),
+            stringResource(if (proposal.isRemoval) R.string.remove else OfCoach.string.apply),
             { acts.onApply(proposal) },
             modifier,
             if (proposal.isRemoval) ButtonStyle.NeutralDanger else ButtonStyle.Filled,
@@ -123,7 +125,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
             is ProposalStanding.Outdated -> Card {
                 val reason = proposal.notApplied?.let { proposal.words(it) } ?: proposal.reason(standing.by, reader.program)
 
-                Head(Subject.Outdated, stringResource(R.string.out_of_date), reason)
+                Head(Subject.Outdated, stringResource(OfCoach.string.out_of_date), reason)
             }
             is ProposalStanding.Decided -> when (standing.verdict) {
                 Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), line = null) }
@@ -146,7 +148,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 
 @Composable
 private fun Proposal.heading(shown: Int): String =
-    if (isRemoval) stringResource(R.string.remove_a_routine) else counted(R.plurals.count_of_changes, countOfChanges ?: shown)
+    if (isRemoval) stringResource(R.string.remove_a_routine) else counted(OfCoach.plurals.count_of_changes, countOfChanges ?: shown)
 
 // What a person is asked before their routine goes.
 @Composable
@@ -158,6 +160,6 @@ internal fun RemovalQuestion(proposal: Proposal, onRemove: () -> Unit, onNo: () 
         yes = Answer(stringResource(R.string.remove_routine), destroys = true, act = onRemove),
         onNo = onNo,
         text = stringResource(R.string.suggested_this, proposal.author.words(), routine),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }

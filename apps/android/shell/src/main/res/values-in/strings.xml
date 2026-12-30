@@ -4,6 +4,7 @@
     <string name="a_page_a_night_words">Akhiri hari dengan satu baris atau satu halaman, dengan kata-katamu sendiri.</string>
     <string name="about_windmill">Tentang Windmill</string>
     <string name="account">Akun</string>
+    <string name="account_deleted">Akunmu sudah dihapus</string>
     <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di ponsel ini. Coba lagi.</string>
     <string name="add_to_your_account">Tambahkan ke akunmu?</string>
     <string name="add_work">Tambah</string>
@@ -28,6 +29,8 @@
     <string name="appearance">Tampilan</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple ditambahkan</string>
+    <string name="apple_charges">Apple terus menagih sampai kamu membatalkan. Batalkan di iPhone-mu.</string>
+    <string name="apple_charges_no_more">Windmill One tidak akan diperpanjang, jadi Apple tidak akan menagih lagi.</string>
     <string name="apple_in_use">ID Apple sudah dipakai</string>
     <string name="apple_in_use_words">Apple sudah dipakai untuk masuk ke akun Windmill lain yang punya datanya sendiri. Windmill tidak menggabungkan akun. Hapus Apple dari akun itu dulu.</string>
     <string name="apple_needs_browser">Melanjutkan dengan Apple memerlukan browser. Pakai email saja.</string>
@@ -35,6 +38,7 @@
     <string name="apple_now_opens">Sekarang kamu bisa masuk ke %1$s dengan Apple.</string>
     <string name="apple_opens_this_account">Masuk dengan Apple akan membawamu ke akun yang sama ini.</string>
     <string name="apple_ran_out">Proses masuk Apple berlaku 15 menit, dan yang ini sudah habis waktunya. Tidak ada yang dibuat.</string>
+    <string name="back_until">Masuk sebelum %1$s untuk mengembalikannya.</string>
     <string name="backed_up">Dicadangkan</string>
     <string name="bringing_it_back">Mengembalikan data</string>
     <string name="broken_pages">Halaman jurnalmu tidak bisa dibuka</string>
@@ -43,6 +47,7 @@
     <string name="broken_settings_words">File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan pengaturan baru. Pekerjaanmu tidak ada di situ.</string>
     <string name="broken_store_words">File-nya rusak. Kamu bisa menyisihkannya dan mulai dengan yang kosong. Yang ada di akunmu kembali begitu kamu masuk. Tidak ada yang dihapus, tapi pekerjaan yang belum pernah terkirim tetap di file lama, dan aplikasi ini tidak bisa menampilkannya sekarang.</string>
     <string name="broken_training">Data latihanmu tidak bisa dibuka</string>
+    <string name="cancel_deleting">Batal</string>
     <string name="cancel_discarding">Batal</string>
     <string name="cancel_removing">Batal</string>
     <string name="cancel_sign_in">Batalkan masuk</string>
@@ -62,6 +67,18 @@
     <string name="dark">Gelap</string>
     <string name="dawn">Seorang atlet mengangkat barbel dari lantai saat fajar.</string>
     <string name="deep_night">Seseorang menulis di meja, diterangi cahaya lilin, di bawah bulan.</string>
+    <string name="delete_account">Hapus akun</string>
+    <string name="delete_account_now">Hapus akunmu sekarang?</string>
+    <string name="delete_account_question">Hapus akunmu?</string>
+    <string name="deleted_still_here">Datanya masih ada di ponsel ini.</string>
+    <string name="deletes_everywhere">Ini menghapus akunmu beserta salinannya di cloud, dan setiap perangkat serta alat yang terhubung langsung keluar.</string>
+    <string name="deleting">Menghapus…</string>
+    <string name="deletion_can_be_undone">Selama 30 hari, masuk lagi akan mengembalikan semuanya; setelah itu, semuanya hilang selamanya. Ekspor salinannya dulu di windmill.works.</string>
+    <string name="deletion_no_answer">Akunmu tidak bisa dihapus. Periksa koneksimu lalu coba lagi.</string>
+    <string name="deletion_not_begun">Akunmu tidak bisa dihapus. Coba lagi.</string>
+    <string name="deletion_not_now">Akunmu tidak bisa dihapus sekarang. Coba lagi sebentar lagi.</string>
+    <string name="deletion_takes">Kamu keluar di semua perangkat, dan semua milikmu hilang dari ponsel ini.</string>
+    <string name="deletion_unconfirmed">Belum jelas apakah akunmu sudah dihapus. Masuk lagi untuk memeriksanya. Kalau sudah, akunmu akan kembali.</string>
     <string name="discard_all_question">Buang semuanya?</string>
     <string name="discard_question">Buang %1$s?</string>
     <string name="discard_work">Buang</string>
@@ -82,6 +99,8 @@
     <string name="google_needs_account">Melanjutkan dengan Google memerlukan akun Google di ponsel ini. Pakai email saja.</string>
     <string name="google_not_finished">Tidak bisa melanjutkan dengan Google. Coba lagi, atau pakai email saja.</string>
     <string name="google_opens_this_account">Masuk dengan Google akan membawamu ke akun yang sama ini.</string>
+    <string name="google_play_charges">Google Play terus menagih sampai kamu membatalkan.</string>
+    <string name="google_play_charges_no_more">Windmill One tidak akan diperpanjang, jadi Google Play tidak akan menagih lagi.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
         <item quantity="other">%1$s perubahan</item>
@@ -133,6 +152,7 @@
     <string name="light">Terang</string>
     <string name="list_of_last">%1$s dan %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Memuat…</string>
     <string name="log_the_set">Catat set‑nya.</string>
     <string name="log_the_set_words">Dua ketukan per set, dan di latihan berikutnya angkamu sudah terisi.</string>
     <string name="map_what_you_learn">Petakan apa yang kamu pelajari.</string>
@@ -165,6 +185,7 @@
     <string name="roadmap">Roadmap</string>
     <string name="same_account_required">Masuk ke akun yang sama untuk melanjutkan pencadangan. Halamanmu tetap bersama akun ini.</string>
     <string name="send_code">Kirim kode</string>
+    <string name="set_aside_at_deletion">Di ponsel ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.</string>
     <string name="set_broken_aside">Sisihkan</string>
     <string name="sign_in">Masuk</string>
     <string name="sign_in_again">Masuk lagi</string>
@@ -173,10 +194,12 @@
     <string name="sign_in_needs_connection_work">Masuk memerlukan koneksi. Pekerjaanmu tetap di ponsel ini.</string>
     <string name="sign_in_not_now">Tidak bisa menyelesaikan proses masuk sekarang. Tulisanmu masih ada di ponsel ini.</string>
     <string name="sign_in_to_add">Masuk lagi untuk menambahkannya.</string>
+    <string name="sign_in_to_delete">Masuk lagi untuk menghapus akunmu.</string>
     <string name="sign_in_to_remove">Masuk lagi untuk menghapusnya.</string>
     <string name="sign_in_with_email">Masuk dengan email</string>
     <string name="sign_out">Keluar</string>
     <string name="sign_out_question">Keluar?</string>
+    <string name="signed_in_as">Masuk sebagai %1$s</string>
     <string name="signed_in_with_email">MASUK DENGAN EMAIL</string>
     <string name="signing_in">Sedang masuk…</string>
     <string name="six_digit_code">Kode 6 digit</string>
@@ -191,17 +214,25 @@
     <string name="turn_on_coach">Nyalakan Coach?</string>
     <string name="turn_on_echoes">Nyalakan gema?</string>
     <string name="turn_on_talk">Nyalakan Talk?</string>
+    <string name="type_email_to_confirm">Ketik emailmu untuk konfirmasi</string>
+    <string name="unknown_plan_charges">Paketmu tidak bisa dimuat. Langganan apa pun terus ditagih sampai kamu membatalkannya.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="other">%1$s perubahan di ponsel ini belum dikonfirmasi oleh akunmu. Perubahan itu ikut dihapus.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="other">%1$s perubahan belum dikonfirmasi oleh akunmu. Simpan di ponsel ini sampai kamu masuk lagi, atau buang dari ponsel ini.</item>
     </plurals>
     <string name="update_finishes_sign_in">Proses masukmu selesai setelah Windmill diperbarui.</string>
     <string name="update_not_opened">Pembaruan tidak bisa dibuka. Coba lagi.</string>
     <string name="update_required">Perlu pembaruan</string>
+    <string name="update_to_delete">Perbarui Windmill untuk menghapus akunmu.</string>
     <string name="update_to_sign_in">Perbarui Windmill untuk masuk. Pekerjaanmu tersimpan di ponsel ini.</string>
     <string name="update_to_sync">Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di ponsel ini.</string>
     <string name="use_my_account">Pakai akunku</string>
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>
     <string name="we_send_a_code_to_confirm">Kami akan mengirim kode untuk memastikan email itu milikmu.</string>
+    <string name="web_charges">windmill.works terus menagih sampai kamu membatalkan.</string>
+    <string name="web_charges_no_more">Windmill One tidak akan diperpanjang, jadi windmill.works tidak akan menagih lagi.</string>
     <string name="where_to_start">Mulai dari mana?</string>
     <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>
     <plurals name="workouts_back">

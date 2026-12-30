@@ -37,6 +37,12 @@ import works.windmill.app.ai.ProductCoach
 import works.windmill.app.behind.BehindService
 import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
+import works.windmill.coach.AnswerReport
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.FieldKey
+import works.windmill.coach.Message
+import works.windmill.coach.ReportTrouble
+import works.windmill.coach.field.TypedQuestion
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
 import works.windmill.core.LeaveAnswer
@@ -44,11 +50,7 @@ import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
 import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymWay
-import works.windmill.gym.coach.AnswerReport
-import works.windmill.gym.coach.CoachRefusal
-import works.windmill.gym.coach.Message
-import works.windmill.gym.coach.ReportTrouble
-import works.windmill.gym.coach.field.TypedQuestion
+import works.windmill.gym.coach.GymPart
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.SignInOffer
@@ -196,7 +198,7 @@ class WindmillApplicationTest {
 
         val typed = app.scope.async {
             app.gym.readOnce()
-            checkNotNull(app.gym.gym?.coach).work.question(null)
+            checkNotNull(app.gym.gym?.coach).talk.question(FieldKey())
         }
         waitUntilSo { typed.isCompleted }
 
@@ -205,7 +207,7 @@ class WindmillApplicationTest {
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { app.account.whose == Whose.Phones && !app.account.hasLeft }
         waitUntilSo { !photo.exists() }
-        assertEquals(null, checkNotNull(app.gym.gym?.coach).work.begunQuestion(null))
+        assertEquals(null, checkNotNull(app.gym.gym?.coach).talk.begunQuestion(FieldKey()))
         phone.close()
     }
 
@@ -213,20 +215,20 @@ class WindmillApplicationTest {
     private fun ComposeUiTest.openField() {
         app.scope.launch {
             app.gym.readOnce()
-            coach.work.question(null).keepAsTyped()
+            coach.talk.question(FieldKey()).keepAsTyped()
         }
-        waitUntilSo { app.gym.gym?.coach?.work?.begunQuestion(null)?.stands == TypedQuestion.Stands.Here }
+        waitUntilSo { app.gym.gym?.coach?.talk?.begunQuestion(FieldKey())?.stands == TypedQuestion.Stands.Here }
     }
 
     private fun ComposeUiTest.ask(question: String? = null) {
         openField()
         if (question != null) field?.words?.setTextAndPlaceCursorAtEnd(question)
-        coach.work.send(null, checkNotNull(coach.calls.onSend))
+        coach.talk.send(FieldKey(), conversation = null, checkNotNull(coach.calls.onSend))
     }
 
     private val coach get() = checkNotNull(app.gym.gym?.coach)
 
-    private val field get() = coach.work.begunQuestion(null)
+    private val field get() = coach.talk.begunQuestion(FieldKey())
 
     @Test
     fun `the first question waits for the word about the AI service, and goes on by itself once that is given`() = runEmptyComposeUiTest {
@@ -246,7 +248,7 @@ class WindmillApplicationTest {
         val begun = checkNotNull(coach.calls.awaited?.conversation)
         waitUntilSo { field?.words?.text?.isEmpty() == true }
 
-        var shown: Message? = null
+        var shown: Message<GymPart>? = null
         app.scope.launch { shown = coach.talks.conversation(begun)?.window(0, 1)?.single() }
         waitUntilSo { shown != null }
         assertEquals("Big task", (shown as Message.Question).text)
@@ -266,13 +268,14 @@ class WindmillApplicationTest {
         app.scope.launch { answer = coach.talks.conversation(begun)?.window(0, 2)?.last()?.id }
         waitUntilSo { answer != null }
 
-        fun report(words: String, person: Person? = null): ReportTrouble? {
-            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
-            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(answer), words)) }
+        fun report(words: String, person: Person? = null, of: String? = answer): ReportTrouble? {
+            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onUpdate = {})
+            val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(of), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
         }
         assertEquals(null, report("It adds up wrong."))
+        assertEquals(ReportTrouble.NotTaken, report("", of = "an answer that is gone"))
         app.services.ofReport = 503
         assertEquals(ReportTrouble.NotTaken, report(""))
         app.services.ofReport = null
@@ -306,11 +309,11 @@ class WindmillApplicationTest {
         ask("Big task")
         tap("Turn on")
         waitUntilSo { coach.calls.refusal != null }
-        assertEquals(CoachRefusal(CoachRefusal.Why.LogArriving), coach.calls.refusal)
+        assertEquals(CoachRefusal(CoachRefusal.Why.StillArriving), coach.calls.refusal)
         assertEquals("Big task", field?.words?.text?.toString())
 
         // As where the account has changed before the turn has said how it ended.
-        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
+        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onUpdate = {})
         assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
 
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }
@@ -340,7 +343,7 @@ class WindmillApplicationTest {
             app.aiAnswers.turn(AiFeature.COACH, isOn = true)
             app.coachTurns.finish()
             app.chat.typeQuestion("Big task")
-            isSent = app.coachTurns.ask { device, account -> app.chat.ask(device, account) } != null
+            isSent = app.coachTurns.ask(FieldKey()) { device, account -> app.chat.ask(device, account) } != null
         }
         waitUntilSo { isSent && app.services.openStreams == 1 }
         val asked = checkNotNull(jobs.getPendingJob(WorkBehind.NUMBER))

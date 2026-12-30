@@ -3,6 +3,8 @@
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.</string>
     <string name="ai_choice_only_here">Ton compte n’a pas pu enregistrer ton choix pour %1$s. Il ne vaut que sur cet appareil.</string>
     <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de cet appareil.</string>
+    <string name="deleted_still_here">Ses données sont encore sur cet appareil.</string>
+    <string name="deletion_takes">Tes sessions se ferment partout, et tout ce qui est à toi quitte cet appareil.</string>
     <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_these">Tout cela est supprimé de cet appareil : %1$s. C’est irréversible.</string>
@@ -14,9 +16,15 @@
     <string name="keep_your_pages_words">Elles n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
     <string name="only_on_this_phone">Uniquement sur cet appareil</string>
     <string name="pick_up_words">Tes pages et ton carnet reviennent sur cet appareil.</string>
+    <string name="set_aside_at_deletion">Il reste aussi sur cet appareil un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.</string>
     <string name="sign_in_needs_connection_pages">La connexion au compte nécessite Internet. Tes pages sont enregistrées sur cet appareil.</string>
     <string name="sign_in_needs_connection_work">La connexion au compte nécessite Internet. Ton travail reste sur cet appareil.</string>
     <string name="sign_in_not_now">Impossible de terminer la connexion pour l’instant. Ton texte est toujours sur cet appareil.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s modification sur cet appareil n’a pas été confirmée par ton compte. Elle est supprimée aussi.</item>
+        <item quantity="many">%1$s de modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.</item>
+        <item quantity="other">%1$s modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s modification n’a pas encore été confirmée par ton compte. Garde-la sur cet appareil jusqu’à ta prochaine connexion, ou supprime-la de cet appareil.</item>
         <item quantity="many">%1$s de modifications n’ont pas encore été confirmées par ton compte. Garde-les sur cet appareil jusqu’à ta prochaine connexion, ou supprime-les de cet appareil.</item>

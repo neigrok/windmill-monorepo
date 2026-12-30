@@ -23,6 +23,7 @@ import androidx.compose.ui.res.stringResource
 import java.time.Duration
 import java.time.LocalDate
 import java.util.Locale
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonState
@@ -61,7 +62,7 @@ internal fun DayPicker(day: LocalDate, today: LocalDate, onChoose: (LocalDate) -
                 )
             },
             dismissButton = {
-                Button(stringResource(R.string.cancel_deletion), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
+                Button(stringResource(Design.string.cancel), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
             },
         ) {
             // Material would guess the colour of its words from the dialog's ground, which it shares with another role.

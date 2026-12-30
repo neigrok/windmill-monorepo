@@ -111,3 +111,58 @@ impl SignOutQuestion {
         &self.unsent
     }
 }
+
+// What a person reads before they delete the account: what goes from this phone with it, and no sign-in brings back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct DeletionQuestion {
+    unsent: Vec<UnsentCount>,
+    // A store that did not open was set aside, and it may hold what somebody else here has not sent.
+    has_set_aside: bool,
+}
+
+impl DeletionQuestion {
+    pub fn new(unsent: Vec<UnsentCount>, has_set_aside: bool) -> DeletionQuestion {
+        DeletionQuestion {
+            unsent,
+            has_set_aside,
+        }
+    }
+
+    pub fn unsent(&self) -> &[UnsentCount] {
+        &self.unsent
+    }
+
+    pub fn has_set_aside(&self) -> bool {
+        self.has_set_aside
+    }
+
+    // Whether what was typed is the address of the account, however it is written.
+    pub fn is_confirmed(typed: &str, email: &str) -> bool {
+        !email.is_empty() && typed.trim().to_lowercase() == email.to_lowercase()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_deletion_is_confirmed_by_the_whole_address_of_the_account_however_it_is_written() {
+        let email = "John.Doe@example.com";
+        for typed in ["John.Doe@example.com", " john.doe@EXAMPLE.com\n"] {
+            assert!(DeletionQuestion::is_confirmed(typed, email), "{typed}");
+        }
+        for typed in [
+            "",
+            "john.doe@example",
+            "jane.doe@example.com",
+            "john. doe@example.com",
+        ] {
+            assert!(!DeletionQuestion::is_confirmed(typed, email), "{typed}");
+        }
+
+        // Nobody confirms the deletion of an account whose address is not known.
+        assert!(!DeletionQuestion::is_confirmed("", ""));
+        assert!(!DeletionQuestion::is_confirmed(" ", ""));
+    }
+}

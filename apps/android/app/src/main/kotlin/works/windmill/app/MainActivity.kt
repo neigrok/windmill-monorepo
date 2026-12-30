@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import works.windmill.app.outside.Way
-import works.windmill.gym.coach.field.TakenPhotos
+import works.windmill.coach.field.TakenPhotos
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
@@ -42,17 +42,30 @@ class MainActivity : ComponentActivity() {
                 rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
                 journal = { menu ->
-                    KeptJournal(app.journal, window, app::keepPages, asksToWrite = way == Way.WriteTonight, onAsked = { way = null }, menu)
+                    KeptJournal(
+                        app.journal,
+                        app.lookingBack,
+                        window,
+                        app::keepPages,
+                        app.aiAnswers,
+                        asksToWrite = way == Way.WriteTonight,
+                        onAsked = { way = null },
+                        menu,
+                    )
                 },
                 gym = { menu ->
                     KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null })
                     KeptCoachAsk(app.gymCoach, app.aiAnswers)
                 },
-                roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
+                roadmap = { menu ->
+                    KeptRoadmap(app.roadmap, menu)
+                    KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
+                },
                 way,
                 app.signIn,
                 app.aiAnswers,
                 app.signInMethods,
+                app.deletion,
                 app::followLeaving,
             )
         }

@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use device_coach::asked::ChatRow;
-use device_kit::picture_row::{PictureBytes, PictureRow};
+use device_coach::picture::{PictureBytes, PictureRow};
 use product_gym::coach::Thread;
 use product_gym::ids::{MessageId, ThreadId};
 use product_gym::time::EpochMillis;

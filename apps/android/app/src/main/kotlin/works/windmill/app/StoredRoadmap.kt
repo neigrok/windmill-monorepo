@@ -56,8 +56,8 @@ import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
-import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
@@ -76,9 +76,9 @@ import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
-import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -102,6 +102,7 @@ import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
 import works.windmill.roadmap.kept.Subtree
+import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.TypedAddress
 import works.windmill.roadmap.kept.Unlocks
 
@@ -158,6 +159,12 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         return asked
     }
 
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) =
+        done { it.keepStepDraft((roadmap as Opened).held, step, storedWords(words)) }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) =
+        done { it.keepNewStep((roadmap as Opened).held, typedStep(step)) }
+
     override suspend fun keepLast(roadmap: String) = phone.tell(lane.ask { it.keepLastRoadmap(roadmap) })
 
     override suspend fun readPlan(text: String): Plan? {
@@ -190,6 +197,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)?.folder
 
+        override fun guide(folder: String) = held.folderGuide(folder)
+
         override suspend fun isOutdated() = isOutdated { it.areRoadmapsOutdated(held) }
 
         override suspend fun newRoadmapId() = minted { it.mintRoadmapId(held) }
@@ -216,6 +225,21 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun createFolder(name: String, roadmap: String?) = done { it.createFolder(held, wellFormed(name), roadmap) }
 
         override suspend fun renameFolder(folder: String, name: String) = done { it.renameFolder(held, folder, wellFormed(name)) }
+
+        override suspend fun writeGuide(folder: String, words: Typed) = done { it.writeFolderGuide(held, folder, storedTyped(words)) }
+
+        override suspend fun deletionOfFolder(folder: String): Ended<Deletion.OfFolder> {
+            val listed = folders.find { it.folder.id == folder } ?: return Ended.Refused(Refusal.FolderGone)
+            val read = lane.ask { it.folderLosses(held, folder) }
+            phone.tell(read.turn)
+            val losses = read.losses ?: return Ended.NotWritten
+
+            val openers = losses.withRoadmaps.openers?.steps?.toInt()
+            val deletion = Deletion.OfFolder(listed.folder, losses.roadmaps, losses.hasGuide, openers, losses.withRoadmaps.losesWords)
+            return Ended.Made(deletion)
+        }
+
+        override suspend fun deleteFolder(folder: String, roadmaps: List<String>) = done { it.deleteFolder(held, folder, roadmaps) }
 
         override suspend fun settleFolders() = done { it.settleFolders(held) }
 
@@ -245,13 +269,9 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return end(answer) { unlocked }
         }
 
-        override suspend fun create(step: NewStep) = done { device ->
-            device.createStep(held, TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description)))
-        }
+        override suspend fun create(step: NewStep) = done { it.createStep(held, typedStep(step)) }
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = done { it.recolorSteps(held, steps.toList(), storedHue(hue)) }
-
-        override suspend fun keep(step: String, words: StepWords) = done { it.keepStepDraft(held, step, storedWords(words)) }
 
         override suspend fun save(step: String, saved: StepWords, left: StepWords) =
             done { it.saveStep(held, step, storedWords(saved), storedWords(left)) }
@@ -376,7 +396,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     }
 
     // What the bar and the menus say is read with it, and the rows stay in the library.
-    private inner class Opened(private val held: HeldRoadmap) : OpenRoadmap {
+    private inner class Opened(val held: HeldRoadmap) : OpenRoadmap {
         private val head = held.head()
 
         override val id = head.id
@@ -404,6 +424,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun exported(shownName: String) =
             lane.ask { held.exported(wellFormed(shownName))?.let { RoadmapFile(it.name, it.text) } }
 
+        override suspend fun names() = lane.ask { held.names().reversed().associate { it.name to it.id } }
+
         override suspend fun choices(step: LinkedStep, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val stored = when (side) {
                 LinkedSide.Requires -> StoredSide.REQUIRES
@@ -422,7 +444,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             val last = earlier as StoredGraph?
             val (graph, turn) = mapLane.ask { device ->
                 val read = device.roadmapGraph(held, last?.held)
-                read.graph?.let { StoredGraph(it, kindByHue, mapLane, last) } to read.turn
+                read.graph?.let { StoredGraph(it, kindByHue, StoredMap(it.picture(), mapLane, last?.map)) } to read.turn
             }
             phone.tell(turn)
 
@@ -633,6 +655,8 @@ internal fun shownHue(hue: RoadmapHue): Hue = when (hue) {
     RoadmapHue.SKY -> Hue.Sky
     RoadmapHue.PLUM -> Hue.Plum
 }
+
+private fun typedStep(step: NewStep) = TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description))
 
 private fun storedStep(step: NewStep) = StoredNewStep(
     step.id,

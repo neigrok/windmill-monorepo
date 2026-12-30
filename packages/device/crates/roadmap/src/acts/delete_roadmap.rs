@@ -1,6 +1,3 @@
-use std::collections::BTreeSet;
-
-use product_roadmap::branches::Branches;
 use product_roadmap::ids::TreeId;
 use product_roadmap::records::{Life, Tree};
 use sync_replica_sqlite::function::WritingDesk;
@@ -9,12 +6,10 @@ use crate::acts::act::{Decision, RoadmapAct};
 use crate::acts::list_draft::ListDraft;
 use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal};
-use crate::landing::LandingNote;
-use crate::made_note::MadeNote;
 use crate::reading::RoadmapReading;
-use crate::step::draft::StepDrafts;
+use crate::removal::RoadmapRemoval;
 
-// A roadmap's end, with every subtree under it, which waits on the phone until its Undo is gone.
+// A roadmap's end, with every subtree under it and all that Coach keeps about them, which waits on the phone until its Undo is gone.
 #[derive(Clone)]
 pub struct DeleteRoadmap {
     tree: TreeId,
@@ -25,28 +20,10 @@ impl DeleteRoadmap {
         DeleteRoadmap { tree }
     }
 
-    // The phone's own rows of it and of what stands under it.
-    pub fn notes(&self, trees: &[Tree]) -> BTreeSet<Box<str>> {
-        let under = Branches::new(trees.iter().collect()).under(self.tree);
-        let ended = [self.tree].into_iter().chain(under);
-
-        ended
-            .flat_map(|tree| {
-                [
-                    LandingNote::key(tree),
-                    MadeNote::key(tree),
-                    StepDrafts::key(tree),
-                ]
-            })
-            .map(Into::into)
-            .collect()
-    }
-
-    // The rows go at once, those of them the phone holds.
     pub fn decision(
         &self,
         trees: &[Tree],
-        notes: &BTreeSet<Box<str>>,
+        removal: &RoadmapRemoval,
     ) -> Result<Decision<()>, Refusal> {
         let held = trees.iter().find(|tree| tree.id() == self.tree && tree.present());
         let Some(held) = held else {
@@ -56,8 +33,8 @@ impl DeleteRoadmap {
             return Err(Refusal::OwnedByStep(self.tree));
         }
 
-        let draft = ListDraft::new().with_deleted(self.tree).into_draft().held();
-        let draft = notes.iter().fold(draft, |draft, note| draft.with_device_row(note, None));
+        let draft = ListDraft::new().with_deleted(self.tree).into_draft();
+        let draft = removal.written(draft).held();
         Ok(Decision::new((), Some((RoadmapScope::Account, draft))))
     }
 }
@@ -68,8 +45,9 @@ impl RoadmapAct for DeleteRoadmap {
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ActError> {
         let mut reading = RoadmapReading::new(desk.store())?;
         let trees = reading.every_tree()?;
-        let notes = reading.held_rows(self.notes(&trees))?;
+        let removal = RoadmapRemoval::new(&[self.tree], &trees);
+        let removal = removal.read_talks(&mut reading)?.read_rows(&mut reading)?;
 
-        Ok(self.decision(&trees, &notes)?)
+        Ok(self.decision(&trees, &removal)?)
     }
 }

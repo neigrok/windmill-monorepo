@@ -13,13 +13,13 @@ import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.StepState
-import works.windmill.roadmap.number
 import works.windmill.roadmap.stepTitle
 
 // How much a plan brings: its steps, and whatever else there is any of.

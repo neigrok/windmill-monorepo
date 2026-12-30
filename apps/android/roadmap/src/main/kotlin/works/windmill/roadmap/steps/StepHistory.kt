@@ -19,7 +19,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import java.time.Clock
 import java.time.Instant
-import java.time.LocalDate
 import works.windmill.design.R as Design
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
@@ -35,11 +34,10 @@ import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.colour
-import works.windmill.roadmap.day
+import works.windmill.roadmap.dates
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.stepTitle
-import works.windmill.roadmap.time
 
 private class Happened(val at: Instant, val words: Int, val symbol: Int)
 
@@ -47,6 +45,7 @@ private class Happened(val at: Instant, val words: Int, val symbol: Int)
 @Composable
 fun StepHistory(step: String, roadmap: OpenRoadmap, clock: Clock, onBack: () -> Unit) {
     val scroll = rememberLazyListState()
+    val dates = dates(clock)
     var page by remember { mutableStateOf<StepPage?>(null) }
     LaunchedEffect(roadmap) { roadmap.page(step)?.let { page = it } }
 
@@ -60,11 +59,10 @@ fun StepHistory(step: String, roadmap: OpenRoadmap, clock: Clock, onBack: () -> 
         },
     ) { inside ->
         val shown = page ?: return@RoomPage
-        val today = LocalDate.now(clock)
         val (now, earlier) = listOfNotNull(
             shown.step.row.doneAt?.let { Happened(it, R.string.completed, Design.drawable.check_circle_filled) },
             shown.addedAt?.let { Happened(it, R.string.added, Design.drawable.add) },
-        ).partition { it.at.atZone(clock.zone).toLocalDate() == today }
+        ).partition { dates.day(it.at) == dates.today }
 
         LazyColumn(
             Modifier.fillMaxSize().padding(inside).fade(scroll),
@@ -72,13 +70,13 @@ fun StepHistory(step: String, roadmap: OpenRoadmap, clock: Clock, onBack: () -> 
             contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
-            for ((head, happened) in listOf(R.string.today to now, R.string.earlier to earlier)) {
+            for ((head, happened) in listOf(Design.string.today to now, R.string.earlier to earlier)) {
                 if (happened.isEmpty()) continue
 
                 item { SectionHead(stringResource(head), voice = HeadVoice.Quiet) }
                 itemsIndexed(happened) { at, each ->
                     ListRow(
-                        RowWords(stringResource(each.words), meta = if (happened == now) time(each.at, clock) else day(each.at, clock)),
+                        RowWords(stringResource(each.words), meta = if (happened == now) dates.time(each.at) else dates.spoken(dates.day(each.at))),
                         voice = RowVoice.Body,
                         place = RowPlace.at(at, happened.size),
                         lead = { Icon(painterResource(each.symbol), contentDescription = null, tint = shown.step.row.kind.hue.colour) },

@@ -7,6 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import works.windmill.roadmap.coach.ChatReading
 import works.windmill.roadmap.graph.GraphReading
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
@@ -49,7 +50,12 @@ class BoardReading {
     var opening by mutableStateOf<Opening?>(null)
         private set
 
+    // The roadmap as it was last read, which stays once it is gone.
+    var last: OpenRoadmap? = null
+        private set
+
     val map = GraphReading()
+    internal val chat = ChatReading()
 
     var tries by mutableIntStateOf(0)
         private set
@@ -60,6 +66,7 @@ class BoardReading {
     suspend fun read(roadmaps: Roadmaps, id: String, query: BoardQuery) {
         val opened = roadmaps.open(id)
         opening = opened
+        if (opened is Opening.Read) last = opened.roadmap
 
         newest = when (opened) {
             is Opening.Read -> DrawnBoard(opened.roadmap, query, opened.roadmap.board(query), roadmaps)

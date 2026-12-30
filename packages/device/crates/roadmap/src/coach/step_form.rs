@@ -23,6 +23,18 @@ pub enum FormField {
 }
 
 impl FormField {
+    // In the order of the form's rows.
+    pub fn all() -> [FormField; 6] {
+        [
+            FormField::Label,
+            FormField::Description,
+            FormField::Kind,
+            FormField::Requires,
+            FormField::Opens,
+            FormField::Links,
+        ]
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             FormField::Label => "label",

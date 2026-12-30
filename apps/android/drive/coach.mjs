@@ -12,15 +12,14 @@
 // in build/drive afterwards.
 
 import { spawn } from 'node:child_process';
-import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, OPTIONS, phone, say, screen, sdk, within } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, keyboardIsUp, OPTIONS, phone, say, screen, sdk, within } from './phone.mjs';
+import { begins, calls, says, Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
-const SERVICES_PORT = 8972;
 const HOME = 3;
 const BACK = 4;
 const JOB = 1;
@@ -35,92 +34,28 @@ const SEND = 'Ask Coach';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
-const event = (id, name, data) => `id: ${id}\nevent: ${name}\ndata: ${JSON.stringify(data)}\n\n`;
-const words = (id, delta) => event(id, 'text', { delta });
-const ended = (id, stop, parts) =>
-  event(id, 'ended', { stop, message: { role: 'assistant', parts, carry: 'wm-carry.v1.one' }, charged: '0.01', allowance: null });
-
-// Each question begins an answer that comes as far as its test needs, and `end` says the rest.
-class Services {
-  sent = [];
-  results = [];
-  reports = [];
-  #open = null;
-  #server = createServer((request, response) => {
-    const chunks = [];
-    request.on('data', (chunk) => chunks.push(chunk));
-    request.on('end', () => this.#answer(request, Buffer.concat(chunks).toString(), response));
-  });
-
-  listen() {
-    return new Promise((resolve, reject) => {
-      this.#server.once('error', reject).listen(SERVICES_PORT, '127.0.0.1', resolve);
-    });
-  }
-
-  close() {
-    this.#server.closeAllConnections();
-    this.#server.close();
-  }
-
-  end(text, whole) {
-    const { response, last } = this.#open;
-    this.#open = null;
-    response.end(words(last + 1, text) + ended(last + 2, 'completed', [{ text: whole }]));
-  }
-
-  #answer(request, body, response) {
-    const json = (status, told) => response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(told));
-    const path = request.url.split('?')[0];
-    if (path === '/v1/ai/installations') return json(201, { allowance: null, bound: false, credential: 'i'.repeat(43) });
-    if (path === '/v1/ai/passes') return json(200, { expiresIn: 600_000, pass: 'pass' });
-
-    if (path === '/v1/feedback') {
-      this.reports.push(JSON.parse(body));
-      return json(202, { ok: true });
-    }
-
-    const [, call, kind] = /^\/v1\/calls\/([^/]+)\/(\w+)$/.exec(path) ?? [];
-    if (!call) return json(404, { error: 'not-found' });
-
-    response.writeHead(200, { 'content-type': 'text/event-stream' });
-    const began = event(1, 'started', { callId: call, served: 'small', maxTokens: 100 });
-    if (kind !== 'text') {
-      this.results.push(call);
-      response.end(began + words(2, 'Big ') + words(3, 'answer') + ended(4, 'completed', [{ text: 'Big answer' }]));
-      return;
-    }
-
-    this.sent.push(call);
-    const said = body.replaceAll(/\\+"/g, '"');
-    if (said.includes('Heavier squat') && !said.includes('Long question')) return response.end(began + this.#proposal(said));
-
-    const beginning = said.includes('Long question') ? LONG : 'Big ';
-    response.write(began + words(2, beginning));
-    this.#open = { response, last: 2 };
-  }
-
-  // Coach reads the routines first, then proposes a change to the one it found, and then says so.
-  #proposal(said) {
-    if (said.includes('Heavier sets')) return words(2, 'Have a look.') + ended(3, 'completed', [{ text: 'Have a look.' }]);
-
-    const routine = /"routines":\[\{.*?"id":"([\w-]{8,64})"/.exec(said)?.[1];
-    const calls = (id, name, input) => ended(2, 'tool_calls', [{ toolCall: { id, name, input } }]);
-    if (!routine) return calls('reads', 'list_routines', { routineId: null });
-
-    const sets = Array.from({ length: 3 }, () => ({ reps: 5, weightKg: 102.5 }));
-    return calls('proposes', 'propose_routine_change', {
-      entries: [{ exerciseId: 'back-squat', sets }],
-      id: 'proposal-one',
-      name: null,
-      removes: [],
-      routineId: routine,
-      summary: 'Heavier sets.',
-    });
-  }
-}
-
 const LONG = Array.from({ length: 40 }, (_, at) => `Part ${at + 1}\n\n`).join('');
+
+// Each question begins an answer that comes as far as its test needs. Asked for a change, Coach reads the routines first, then
+// proposes one to the one it found, and then says so.
+const services = new Services((said) => {
+  if (said.includes('Long question')) return begins(LONG);
+  if (said.includes('Heavier sets')) return says('Have a look.');
+  if (!said.includes('Heavier squat')) return begins('Big ');
+
+  const routine = /"routines":\[\{.*?"id":"([\w-]{8,64})"/.exec(said)?.[1];
+  if (!routine) return calls('reads', 'list_routines', { routineId: null });
+
+  const sets = Array.from({ length: 3 }, () => ({ reps: 5, weightKg: 102.5 }));
+  return calls('proposes', 'propose_routine_change', {
+    entries: [{ exerciseId: 'back-squat', sets }],
+    id: 'proposal-one',
+    name: null,
+    removes: [],
+    routineId: routine,
+    summary: 'Heavier sets.',
+  });
+});
 
 const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
 const hasJob = () => new RegExp(`JOB #\\S+/${JOB}:.*${APP}`).test(phone(`dumpsys jobscheduler ${APP}`));
@@ -130,7 +65,6 @@ const hasJob = () => new RegExp(`JOB #\\S+/${JOB}:.*${APP}`).test(phone(`dumpsys
 const askForJob = () => phone(`cmd jobscheduler run -s ${APP} ${JOB} 2>&1 || true`);
 
 const walk = new Walk('coach');
-const services = new Services();
 
 async function type(question) {
   await walk.tap(FIELD);
@@ -139,11 +73,10 @@ async function type(question) {
 }
 
 async function hideKeyboard() {
-  const isUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
-  if (!isUp()) return;
+  if (!keyboardIsUp()) return;
 
   phone(`input keyevent ${BACK}`);
-  await within(10_000, () => !isUp());
+  await within(10_000, () => !keyboardIsUp());
 }
 
 async function ask(question) {
@@ -158,6 +91,7 @@ async function consent() {
   await walk.keepPicture('greeting');
 
   await type('Big question');
+  await walk.makesRoomForKeyboard(['Notes', 'History', 'Big question']);
   await walk.keepPicture('typed');
   await walk.tap(SEND);
   say(await walk.shows('Turn on Coach?'), 'before the first word goes the person is asked about the AI service');

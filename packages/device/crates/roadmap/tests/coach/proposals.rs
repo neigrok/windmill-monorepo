@@ -3,9 +3,10 @@ use std::process::Command;
 use std::time::Instant;
 use std::{env, process};
 
+use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
 use device_coach::product::{Abilities as _, ProductFailure, TurnRecords as _};
-use device_kit::acts::{Outcome, Unwritten};
+use device_kit::acts::Unwritten;
 use device_roadmap::acts::change_beside::{BesideChange, ChangeBeside};
 use device_roadmap::acts::change_step::ChangeStep;
 use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
@@ -13,10 +14,12 @@ use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::write_left::WriteLeft;
 use device_roadmap::coach::proposals::apply_proposal::ApplyProposal;
 use device_roadmap::coach::proposals::forget_replaced_words::ForgetReplacedWords;
+use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
 use device_roadmap::coach::proposals::reject_proposal::RejectProposal;
 use device_roadmap::coach::proposals::review_proposal::ReviewProposal;
 use device_roadmap::coach::proposals::settle_applying::SettleApplying;
-use device_roadmap::coach::records::record_refusal::RecordRefusal;
+use device_roadmap::coach::records::chat_drafts::Chat;
+use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, StepId};
@@ -61,14 +64,12 @@ fn proposed(name: &str, changes: &str) -> (Asked, ProposalId) {
 }
 
 // How an Apply leaves the proposal, once all of it is written.
-fn applied(phone: &Phone, at: u64, id: &ProposalId) -> Result<ProposalState, RecordRefusal> {
-    let applied = phone.roadmaps.apply(phone.plan(at), id.clone()).unwrap();
+fn applied(phone: &Phone, at: u64, id: &ProposalId) -> Result<ProposalState, ProposalRefusal> {
+    assert_eq!(phone.finish(at), []);
+    let applied = phone.act(at, ApplyProposal::new(id.clone()));
 
-    assert_eq!(applied.unwritten(), []);
-    match applied.acted().outcome() {
-        Outcome::Done(state) => state,
-        Outcome::Refused(_) | Outcome::NotTaken(_) | Outcome::Unreadable(_) => panic!("not acted"),
-    }
+    assert_eq!(phone.finish(at), []);
+    applied
 }
 
 #[test]
@@ -251,11 +252,8 @@ fn an_apply_killed_between_its_commits_is_whole_after_the_next_start() {
         );
         let applying = phone.row(&format!("applying:{}", id.as_str()));
         assert_eq!(applying, None, "{commits}");
-        assert_eq!(
-            phone.proposal(&id).replaced().is_some(),
-            is_applied,
-            "{commits}"
-        );
+        let replaced = phone.row(&format!("replaced:{}", id.as_str()));
+        assert_eq!(replaced.is_some(), is_applied, "{commits}");
     }
 }
 
@@ -267,11 +265,11 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
     phone.write_row(20_000, &format!("made:{}", Phone::TREE), absent);
     let before = phone.drawn();
 
-    let came = phone.roadmaps.apply(phone.plan(21_000), id.clone()).unwrap();
+    let unwritten = phone.finish(21_000);
+    let came = phone.act(21_000, ApplyProposal::new(id.clone()));
 
-    let refused = Err(RecordRefusal::RoadmapNotReady(Phone::tree()));
-    assert_eq!(came.acted().outcome(), Outcome::Done(refused));
-    assert!(matches!(came.unwritten(), [Unwritten::Failed(_)]));
+    assert!(matches!(&unwritten[..], [Unwritten::Failed(_)]));
+    assert_eq!(came, Err(ProposalRefusal::RoadmapNotReady(Phone::tree())));
     assert_eq!(phone.drawn(), before);
     assert_eq!(phone.pending(), Some(id));
 
@@ -295,7 +293,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
     asked.run("propose_roadmap_change", changes);
     let id = phone.pending().unwrap();
 
-    let refused = Err(RecordRefusal::FullRoadmap(Phone::tree()));
+    let refused = Err(ProposalRefusal::FullRoadmap(Phone::tree()));
     assert_eq!(applied(&phone, 20_000, &id), refused);
     assert_eq!(phone.held().labelled("Next task"), 1);
     assert_eq!(phone.pending(), Some(id));
@@ -320,7 +318,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
         DeleteSteps::new(Phone::tree(), vec![StepId::new("step4").unwrap()]),
     );
 
-    let waits = Err(RecordRefusal::RoadmapNotReady(Phone::tree()));
+    let waits = Err(ProposalRefusal::RoadmapNotReady(Phone::tree()));
     assert_eq!(phone.act(24_000, ReviewProposal::new(id.clone())), waits);
     assert_eq!(applied(&phone, 25_000, &id), waits);
     assert_eq!(phone.pending(), Some(id));
@@ -346,9 +344,57 @@ fn a_roadmap_whose_delete_can_be_undone_is_gone_for_coach_and_for_what_it_propos
         "refused: unknown-roadmap"
     );
 
-    let gone = Err(RecordRefusal::GoneRoadmap(Phone::tree()));
+    let gone = Err(ProposalRefusal::Gone(id.clone()));
     assert_eq!(phone.act(21_000, ReviewProposal::new(id.clone())), gone);
     assert_eq!(applied(&phone, 22_000, &id), gone);
+}
+
+// As it stands where another device deleted the roadmap before it knew of the proposal.
+#[test]
+fn a_proposal_that_outlives_its_roadmap_keeps_its_words_and_has_no_steps_to_draw() {
+    let (asked, id) = proposed("outlives", rename());
+    let phone = &asked.phone;
+    assert_eq!(phone.proposal(&id).steps().len(), 2);
+
+    let deleted = format!(r#"[{{"op":"delete","t":"tree","id":"{}"}}]"#, Phone::TREE);
+    phone.write(20_000, "self/roadmap", &deleted);
+
+    let open = phone.proposal(&id);
+    let gone = ProposalRefusal::GoneRoadmap(Phone::tree());
+    assert_eq!(open.review().and_then(Result::err), Some(&gone));
+    assert_eq!(open.recorded().len(), 1);
+    assert_eq!(open.steps().len(), 0);
+}
+
+#[test]
+fn a_deleted_roadmap_takes_along_what_coach_and_the_phone_keep_about_it_and_nothing_else() {
+    let (mut asked, id) = proposed("taken_along", every_part());
+    let end = TurnEnd::new(EndState::Completed, words("Done"), false, None);
+    asked.turn.end(&end).unwrap();
+    let phone = &asked.phone;
+    applied(phone, 20_000, &id).unwrap();
+    phone.ask("Small task?");
+
+    let everywhere = Chat::new(None, None);
+    let typed = ChatDraft::new("Every task?".to_owned(), None);
+    phone.act(21_000, KeepChatDraft::new(everywhere.clone(), typed, None));
+
+    let rows = [
+        Phone::chat().row_key(),
+        format!("picture:{}", Phone::PICTURE),
+        format!("replaced:{}", id.as_str()),
+        everywhere.row_key(),
+    ];
+    let there = || rows.each_ref().map(|row| phone.row(row).is_some());
+    let kept = || (phone.held().conversations, phone.held().proposals);
+    assert_eq!((kept(), there()), ((1, 1), [true; 4]));
+
+    phone.act(22_000, DeleteRoadmap::new(Phone::tree()));
+    assert_eq!((kept(), there()), ((0, 0), [false, false, false, true]));
+
+    // The records come back with the roadmap while that can be, and the phone's own rows went at once.
+    phone.take_back(23_000);
+    assert_eq!((kept(), there()), ((1, 1), [false, false, false, true]));
 }
 
 #[test]

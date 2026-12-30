@@ -16,8 +16,11 @@ import works.windmill.design.R
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.acts.DoorButton
+import works.windmill.design.acts.DoorState
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.acts.RoundDoor
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.CloseButton
 import works.windmill.design.bars.Foot
@@ -70,6 +73,7 @@ private fun Feet() {
     Column {
         Foot { AskCoach("Ask Coach") }
         Foot { AskCoach("Trainingsplanänderungen") }
+        Foot { Doors() }
         Foot { Button("Apply", {}, Modifier.fillMaxWidth(), ButtonStyle.Filled) }
         Foot {
             TwoAnswers(
@@ -90,6 +94,18 @@ private fun Feet() {
 private fun AskCoach(words: String) {
     WideAct({ Button(words, {}) }) {
         IconButton(R.drawable.add, "New step", {}, style = IconButtonStyle.Neutral)
+    }
+}
+
+// What goes on behind them, and what has come.
+@Composable
+private fun Doors() {
+    WideAct({ DoorButton("Reading your roadmap…", R.drawable.forum, {}, state = DoorState.Working) }) {
+        RoundDoor("Ask Coach", R.drawable.forum, {})
+    }
+    WideAct({ DoorButton("Answer ready", R.drawable.forum, {}, state = DoorState.Waiting) }) {
+        RoundDoor("Coach is thinking", R.drawable.forum, {}, DoorState.Working)
+        RoundDoor("Answer ready", R.drawable.forum, {}, DoorState.Waiting)
     }
 }
 

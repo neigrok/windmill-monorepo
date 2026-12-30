@@ -85,8 +85,6 @@
     <string name="ask_coach">Coach-কে জিজ্ঞেস করুন</string>
     <string name="branches">শাখা</string>
     <string name="brick">ইটরঙা</string>
-    <string name="leave_it">বাতিল</string>
-    <string name="deletion_is_final">এটি আর ফেরানো যাবে না।</string>
     <string name="clear_plan">মুছুন</string>
     <string name="complete">সম্পন্ন করুন</string>
     <string name="copy_on_device_unread">এই ডিভাইসের কপিটি পড়া যায়নি।</string>
@@ -281,7 +279,6 @@
         <item quantity="one">আর %1$sটি বাকি</item>
         <item quantity="other">আর %1$sটি বাকি</item>
     </plurals>
-    <string name="today">আজ</string>
     <string name="unlocks">আনলক করে: %1$s</string>
     <string name="unlocks_and_more">আনলক করে: %1$s +%2$s</string>
     <string name="unsaved_words_go">আপনার সেভ না করা লেখাও মুছে যাবে।</string>
@@ -292,7 +289,6 @@
         <item quantity="one">%1$sটি পরবর্তী</item>
         <item quantity="other">%1$sটি পরবর্তী</item>
     </plurals>
-    <string name="yesterday">গতকাল</string>
     <string name="your_roadmaps">আপনার রোডম্যাপ</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
     <string name="added">যোগ হয়েছে</string>
@@ -412,7 +408,7 @@
     <string name="opens_this_roadmap">এই রোডম্যাপটি খোলে</string>
     <string name="stays_and_is_ordinary">%1$s থেকে যায়। এই ধাপটি সাধারণ ধাপ হয়ে যায়।</string>
     <string name="access_ended">এডিট করার অনুমতি শেষ হয়ে গেছে।</string>
-    <string name="copy_change">কপি করুন</string>
+    <string name="copy_words">কপি করুন</string>
     <string name="deleted_elsewhere">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে।</string>
     <string name="discard_change">বাদ দিন</string>
     <string name="discard_all">সব বাদ দিন</string>
@@ -451,4 +447,187 @@
     <string name="no_folder">কোনো ফোল্ডার নয়</string>
     <string name="no_roadmaps_here_yet">এখানে এখনো কোনো রোডম্যাপ নেই</string>
     <string name="rename_folder">ফোল্ডারের নাম বদলান</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">তাতে অন্য রোডম্যাপের %1$sটি ধাপও মুছে যাবে, যেটি ওখানে নিয়ে যায়।</item>
+        <item quantity="other">তাতে অন্য রোডম্যাপের %1$sটি ধাপও মুছে যাবে, যেগুলো ওখানে নিয়ে যায়।</item>
+    </plurals>
+    <string name="delete_folder">ফোল্ডার মুছুন</string>
+    <string name="delete_folder_only">শুধু ফোল্ডার মুছুন</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">%1$sটি রোডম্যাপও মুছুন</item>
+        <item quantity="other">%1$sটি রোডম্যাপও মুছুন</item>
+    </plurals>
+    <string name="roadmap_gone_copy_words">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
+    <string name="folder_gone_copy_words">ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
+    <string name="folder_guide_readers">এখানকার প্রতিটি রোডম্যাপে এটি সবার আগে পড়া হয়। শুধু আপনি আর আপনার এজেন্টরা এটি পড়তে পারেন।</string>
+    <string name="its_guide_goes">এর সঙ্গে গাইডও মুছে যাবে।</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">এর %1$sটি রোডম্যাপ রেখে দিন, নয়তো সেটিও মুছে ফেলুন।</item>
+        <item quantity="other">এর %1$sটি রোডম্যাপ রেখে দিন, নয়তো সেগুলোও মুছে ফেলুন।</item>
+    </plurals>
+    <string name="about_step">বিষয়: %1$s</string>
+    <string name="add_a_subtask">একটি সাবটাস্ক যোগ করুন</string>
+    <string name="adding_a_step">একটি ধাপ যোগ করা হচ্ছে…</string>
+    <string name="answer_ready">উত্তর তৈরি</string>
+    <string name="ask_about_step">%1$s নিয়ে জিজ্ঞেস করুন…</string>
+    <string name="ask_or_change">জিজ্ঞেস করুন বা কিছু বদলান…</string>
+    <string name="changing_a_step">একটি ধাপ বদলানো হচ্ছে…</string>
+    <string name="checking_roadmap">আপনার রোডম্যাপ যাচাই করা হচ্ছে…</string>
+    <string name="coach_could_not_finish">Coach শেষ করতে পারেনি</string>
+    <plurals name="count_of_steps_done">
+        <item quantity="one">%1$sটি ধাপ সম্পন্ন</item>
+        <item quantity="other">%1$sটি ধাপ সম্পন্ন</item>
+    </plurals>
+    <plurals name="count_of_steps_found">
+        <item quantity="one">%1$sটি ধাপ পাওয়া গেছে</item>
+        <item quantity="other">%1$sটি ধাপ পাওয়া গেছে</item>
+    </plurals>
+    <string name="description_changed">বিবরণ বদলানো হয়েছে · %1$s</string>
+    <string name="draft_updated">খসড়া আপডেট হয়েছে · %1$s</string>
+    <string name="every_roadmap">সব রোডম্যাপ</string>
+    <string name="how_do_i_start">কীভাবে শুরু করব?</string>
+    <string name="is_this_realistic">এটি কি বাস্তবসম্মত?</string>
+    <string name="its_guides_and_kinds">এর গাইড আর ধরন</string>
+    <string name="its_line_on_the_board">বোর্ডে এর সারি</string>
+    <string name="link_added">লিংক যোগ হয়েছে · %1$s: পূর্বশর্ত %2$s</string>
+    <string name="linking_two_steps">দুটি ধাপ লিংক করা হচ্ছে…</string>
+    <string name="links_changed">লিংক বদলানো হয়েছে · %1$s</string>
+    <string name="loops_missing_links_smells">লুপ, বাদ পড়া লিংক আর গোলমেলে জায়গা</string>
+    <string name="marked_done">সম্পন্ন চিহ্নিত · %1$s</string>
+    <string name="marked_not_done">অসম্পন্ন চিহ্নিত · %1$s</string>
+    <string name="marking_a_step">একটি ধাপ চিহ্নিত করা হচ্ছে…</string>
+    <string name="new_step_of">%1$s · নতুন ধাপ</string>
+    <string name="problems_in_roadmap">আপনার রোডম্যাপের সমস্যা</string>
+    <string name="read_photo_and_roadmap">ছবিটি পড়েছে · আপনার রোডম্যাপ</string>
+    <plurals name="read_photo_and_steps">
+        <item quantity="one">ছবিটি পড়েছে · আপনার রোডম্যাপ · %1$sটি ধাপ</item>
+        <item quantity="other">ছবিটি পড়েছে · আপনার রোডম্যাপ · %1$sটি ধাপ</item>
+    </plurals>
+    <string name="read_roadmap">আপনার রোডম্যাপ পড়েছে</string>
+    <string name="read_roadmaps">আপনার রোডম্যাপগুলো পড়েছে · %1$s</string>
+    <plurals name="read_steps">
+        <item quantity="one">আপনার রোডম্যাপ পড়েছে · %1$sটি ধাপ</item>
+        <item quantity="other">আপনার রোডম্যাপ পড়েছে · %1$sটি ধাপ</item>
+    </plurals>
+    <string name="reading_progress">আপনার অগ্রগতি পড়া হচ্ছে…</string>
+    <string name="reading_roadmap">আপনার রোডম্যাপ পড়া হচ্ছে…</string>
+    <string name="reading_roadmaps">আপনার রোডম্যাপগুলো পড়া হচ্ছে…</string>
+    <string name="reading_some_steps">কয়েকটি ধাপ পড়া হচ্ছে…</string>
+    <string name="review_links">লিংকগুলো দেখে নিন</string>
+    <string name="roadmap_coach_needs_sign_in">এই ফোন একটি অ্যাকাউন্টের সঙ্গে যুক্ত। Coach-কে জিজ্ঞেস করতে সাইন ইন করুন।</string>
+    <string name="roadmap_still_readable">তবে আপনি আপনার রোডম্যাপ দেখতে পারবেন।</string>
+    <string name="search_of_roadmap">আপনার রোডম্যাপে একটি খোঁজ</string>
+    <string name="searching_roadmap">আপনার রোডম্যাপে খোঁজা হচ্ছে…</string>
+    <string name="step_added">ধাপ যোগ হয়েছে · %1$s</string>
+    <string name="step_added_needs">ধাপ যোগ হয়েছে · %1$s · পূর্বশর্ত: %2$s</string>
+    <string name="step_added_needs_more">ধাপ যোগ হয়েছে · %1$s · পূর্বশর্ত: %2$s +%3$s</string>
+    <string name="step_changed">ধাপ বদলানো হয়েছে · %1$s</string>
+    <string name="step_read_twice_counts_once">একটি ধাপ দুবার পড়লেও একবার গোনা হয়।</string>
+    <string name="step_renamed">নাম বদলানো হয়েছে · %1$s</string>
+    <string name="steps_and_done">%1$s · %2$s</string>
+    <plurals name="steps_and_done_steps">
+        <item quantity="one">%1$sটি ধাপ</item>
+        <item quantity="other">%1$sটি ধাপ</item>
+    </plurals>
+    <plurals name="steps_and_done_done">
+        <item quantity="one">%1$sটি সম্পন্ন</item>
+        <item quantity="other">%1$sটি সম্পন্ন</item>
+    </plurals>
+    <string name="subtask_added">সাবটাস্ক যোগ হয়েছে · %1$s</string>
+    <string name="subtasks">সাবটাস্ক</string>
+    <plurals name="subtasks_added">
+        <item quantity="one">%1$sটি সাবটাস্ক যোগ হয়েছে · %2$s</item>
+        <item quantity="other">%1$sটি সাবটাস্ক যোগ হয়েছে · %2$s</item>
+    </plurals>
+    <string name="undone">ফেরানো হয়েছে</string>
+    <string name="what_does_it_open">এটি কী খোলে?</string>
+    <string name="what_it_needs">যা লাগবে</string>
+    <string name="what_it_opens">যা খোলে</string>
+    <string name="whats_next">এরপর কী?</string>
+    <string name="writing_a_proposal">একটি প্রস্তাব লেখা হচ্ছে…</string>
+    <string name="your_progress">আপনার অগ্রগতি</string>
+    <string name="adds_kind">%1$s ধরনটি যোগ করুন</string>
+    <string name="adds_step">%1$s যোগ করুন</string>
+    <plurals name="and_others">
+        <item quantity="one">আর %1$sটি</item>
+        <item quantity="other">আর %1$sটি</item>
+    </plurals>
+    <string name="becomes">হবে</string>
+    <string name="changed">বদলেছে</string>
+    <string name="changes">পরিবর্তন</string>
+    <plurals name="changes_applied">
+        <item quantity="one">%1$sটি পরিবর্তন প্রয়োগ হয়েছে</item>
+        <item quantity="other">%1$sটি পরিবর্তন প্রয়োগ হয়েছে</item>
+    </plurals>
+    <string name="changes_links_of">লিংক বদলান: %1$s</string>
+    <string name="description_rewritten">বিবরণ নতুন করে লেখা</string>
+    <string name="done_mark_goes">আপনার সম্পন্ন চিহ্নটি সরে যাবে</string>
+    <string name="follows_both">%1$s: দুটিই পূর্বশর্ত</string>
+    <string name="follows_new_step">%1$s: নতুন ধাপটি পূর্বশর্ত</string>
+    <string name="follows_no_step">কোনো পূর্বশর্ত নেই</string>
+    <plurals name="follows_several">
+        <item quantity="one">%1$s: %2$sটি ধাপ পূর্বশর্ত</item>
+        <item quantity="other">%1$s: %2$sটি ধাপ পূর্বশর্ত</item>
+    </plurals>
+    <string name="follows_step">%1$s: পূর্বশর্ত %2$s</string>
+    <string name="follows_steps">পূর্বশর্ত: %1$s</string>
+    <string name="is_marked_done">সম্পন্ন চিহ্নিত</string>
+    <string name="is_marked_not_done">অসম্পন্ন চিহ্নিত</string>
+    <string name="kind_changed">ধরন বদলেছে</string>
+    <string name="kind_recolored">ধরনের রং বদলেছে</string>
+    <string name="kind_renamed">ধরনের নাম বদলেছে</string>
+    <string name="last_change_waits">আপনার শেষ পরিবর্তন এখনো সেভ হয়নি। একটু পরে আবার প্রয়োগ করুন।</string>
+    <string name="link_from">লিংক: %1$s থেকে</string>
+    <string name="link_loses_nothing">এই লিংক সরালে কোনো অগ্রগতি হারায় না।</string>
+    <string name="links_lose_nothing">এই লিংকগুলো সরালে কোনো অগ্রগতি হারায় না।</string>
+    <string name="links_were_changed">লিংক বদলেছে</string>
+    <string name="marks_done">%1$s সম্পন্ন করুন</string>
+    <string name="marks_not_done">%1$s: সম্পন্ন চিহ্ন সরান</string>
+    <string name="merges_step">মেশান: %1$s → %2$s</string>
+    <string name="moves_step">ধরন বদলান: %1$s → %2$s</string>
+    <string name="newer_suggestion">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। কিছুই প্রয়োগ হয়নি।</string>
+    <string name="no_longer_follows">%1$s: %2$s আর পূর্বশর্ত নয়</string>
+    <plurals name="no_longer_follows_several">
+        <item quantity="one">%1$s: %2$sটি ধাপ আর পূর্বশর্ত নয়</item>
+        <item quantity="other">%1$s: %2$sটি ধাপ আর পূর্বশর্ত নয়</item>
+    </plurals>
+    <string name="not_kept">থাকবে না: %1$s-এর %2$s।</string>
+    <string name="progress">অগ্রগতি</string>
+    <string name="recolors">রং বদলান: %1$s</string>
+    <string name="remove_step">ধাপ সরান</string>
+    <string name="removed">সরানো হয়েছে</string>
+    <string name="removes">সরায়</string>
+    <string name="removes_step">%1$s সরান</string>
+    <string name="renames_kind">%1$s ধরনের নাম বদলে %2$s করুন</string>
+    <string name="renames_kind_to">একটি ধরনের নাম বদলে %1$s করুন</string>
+    <string name="renames_step">নাম বদলান: %1$s → %2$s</string>
+    <string name="renames_step_to">একটি ধাপের নাম বদলে %1$s করুন</string>
+    <string name="requires_changed">পূর্বশর্ত বদলেছে</string>
+    <string name="rewrites_description">বিবরণ নতুন করে লিখুন: %1$s</string>
+    <string name="roadmap_arriving">আপনার রোডম্যাপ এখনো এই ফোনে আসছে। একটু পরে আবার প্রয়োগ করুন।</string>
+    <string name="roadmap_changed_since">এর মধ্যে রোডম্যাপটি বদলেছে। কিছুই প্রয়োগ হয়নি।</string>
+    <string name="roadmap_deleted_elsewhere">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। কিছুই প্রয়োগ হয়নি।</string>
+    <plurals name="split_into">
+        <item quantity="one">%1$sটি ধাপে ভাগ</item>
+        <item quantity="other">%1$sটি ধাপে ভাগ</item>
+    </plurals>
+    <plurals name="splits_step">
+        <item quantity="one">%1$s ভাগ করুন %2$sটি ধাপে</item>
+        <item quantity="other">%1$s ভাগ করুন %2$sটি ধাপে</item>
+    </plurals>
+    <string name="step_deleted_since">এই প্রস্তাবের পরে %1$s মুছে ফেলা হয়েছে। Coach-এর কাছে নতুন প্রস্তাব চান।</string>
+    <string name="steps_deleted_since">এই প্রস্তাবের পরে %1$s মুছে ফেলা হয়েছে।</string>
+    <string name="takes_in">যুক্ত করে</string>
+    <string name="takes_in_step">যুক্ত হচ্ছে: %1$s</string>
+    <string name="unlocks_nothing">%1$s সম্পন্ন হলে কিছুই আনলক হয় না।</string>
+    <string name="unlocks_one_step">%1$s সম্পন্ন হলে 1টি ধাপ আনলক হয়।</string>
+    <plurals name="unlocks_several">
+        <item quantity="one">%1$s সম্পন্ন হলে %2$sটি ধাপ আনলক হয়।</item>
+        <item quantity="other">%1$s সম্পন্ন হলে %2$sটি ধাপ আনলক হয়।</item>
+    </plurals>
+    <string name="was">আগে ছিল</string>
+    <string name="was_renamed">নাম বদলেছে</string>
+    <string name="words_before">আগে</string>
+    <string name="words_now">এখন</string>
+    <string name="would_read">রোডম্যাপে দেখাবে %2$sটির মধ্যে %1$sটি সম্পন্ন।</string>
 </resources>

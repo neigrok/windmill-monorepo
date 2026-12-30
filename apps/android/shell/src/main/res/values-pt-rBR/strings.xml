@@ -4,6 +4,7 @@
     <string name="a_page_a_night_words">Termine o dia com uma linha ou uma página, com suas palavras.</string>
     <string name="about_windmill">Sobre o Windmill</string>
     <string name="account">Conta</string>
+    <string name="account_deleted">Sua conta foi excluída</string>
     <string name="account_unread">Não foi possível ler a conta. O que você fez continua neste celular. Tente de novo.</string>
     <string name="add_to_your_account">Adicionar à sua conta?</string>
     <string name="add_work">Adicionar</string>
@@ -28,6 +29,8 @@
     <string name="appearance">Aparência</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple adicionada</string>
+    <string name="apple_charges">A Apple cobra até você cancelar. Cancele no seu iPhone.</string>
+    <string name="apple_charges_no_more">O Windmill One não vai renovar, então a Apple não vai cobrar de novo.</string>
     <string name="apple_in_use">ID Apple já em uso</string>
     <string name="apple_in_use_words">Ele abre outra conta Windmill, com dados próprios. O Windmill não junta contas. Remova a Apple de lá primeiro.</string>
     <string name="apple_needs_browser">Para continuar com a Apple, é preciso um navegador. Use o e-mail.</string>
@@ -35,6 +38,7 @@
     <string name="apple_now_opens">A Apple agora abre %1$s.</string>
     <string name="apple_opens_this_account">A Apple vai abrir esta mesma conta.</string>
     <string name="apple_ran_out">O login com a Apple dura 15 minutos, e este expirou. Nada foi criado.</string>
+    <string name="back_until">Entre antes de %1$s para recuperar.</string>
     <string name="backed_up">Com backup</string>
     <string name="bringing_it_back">Trazendo de volta</string>
     <string name="broken_pages">Não deu para abrir as páginas do seu diário</string>
@@ -43,6 +47,7 @@
     <string name="broken_settings_words">O arquivo está danificado. Você pode deixá-lo de lado e começar com ajustes novos. Seu trabalho não está nele.</string>
     <string name="broken_store_words">O arquivo está danificado. Você pode deixá-lo de lado e começar com um vazio. O que está na sua conta volta assim que você entrar. Nada é apagado, mas o que nunca foi enviado fica no arquivo antigo, e este app não consegue mostrar isso agora.</string>
     <string name="broken_training">Não deu para abrir seus treinos</string>
+    <string name="cancel_deleting">Cancelar</string>
     <string name="cancel_discarding">Cancelar</string>
     <string name="cancel_removing">Cancelar</string>
     <string name="cancel_sign_in">Cancelar o login</string>
@@ -62,6 +67,18 @@
     <string name="dark">Escuro</string>
     <string name="dawn">Um atleta levanta uma barra do chão ao amanhecer.</string>
     <string name="deep_night">Alguém escreve à mesa, à luz de uma vela, sob a lua.</string>
+    <string name="delete_account">Excluir conta</string>
+    <string name="delete_account_now">Excluir sua conta agora?</string>
+    <string name="delete_account_question">Excluir sua conta?</string>
+    <string name="deleted_still_here">Os dados dela ainda estão neste celular.</string>
+    <string name="deletes_everywhere">Isso exclui sua conta e a cópia dela na nuvem, e encerra na hora a sessão em todos os dispositivos e ferramentas conectadas.</string>
+    <string name="deleting">Excluindo…</string>
+    <string name="deletion_can_be_undone">Por 30 dias, entrar de novo recupera tudo; depois, tudo some de vez. Exporte antes uma cópia em windmill.works.</string>
+    <string name="deletion_no_answer">Não foi possível excluir sua conta. Confira sua conexão e tente de novo.</string>
+    <string name="deletion_not_begun">Não foi possível excluir sua conta. Tente de novo.</string>
+    <string name="deletion_not_now">Não foi possível excluir sua conta agora. Tente de novo daqui a pouco.</string>
+    <string name="deletion_takes">Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste celular.</string>
+    <string name="deletion_unconfirmed">Não dá para saber se sua conta foi excluída. Entre de novo para conferir. Se foi, isso traz a conta de volta.</string>
     <string name="discard_all_question">Descartar tudo?</string>
     <string name="discard_question">Descartar %1$s?</string>
     <string name="discard_work">Descartar</string>
@@ -82,6 +99,8 @@
     <string name="google_needs_account">Para continuar com o Google, é preciso uma conta do Google neste celular. Use o e-mail.</string>
     <string name="google_not_finished">Não foi possível continuar com o Google. Tente de novo ou use o e-mail.</string>
     <string name="google_opens_this_account">O Google vai abrir esta mesma conta.</string>
+    <string name="google_play_charges">O Google Play cobra até você cancelar.</string>
+    <string name="google_play_charges_no_more">O Windmill One não vai renovar, então o Google Play não vai cobrar de novo.</string>
     <string name="gym">Treino</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s alteração</item>
@@ -153,6 +172,7 @@
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s e %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Carregando…</string>
     <string name="log_the_set">Registre a série.</string>
     <string name="log_the_set_words">Dois toques por série, e na próxima vez seus números já estão lá.</string>
     <string name="map_what_you_learn">Mapeie o que você está aprendendo.</string>
@@ -187,6 +207,7 @@
     <string name="roadmap">Roteiro</string>
     <string name="same_account_required">Entre na mesma conta para retomar o backup. Suas páginas ficam com esta conta.</string>
     <string name="send_code">Enviar código</string>
+    <string name="set_aside_at_deletion">Ainda há neste celular um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.</string>
     <string name="set_broken_aside">Deixar de lado</string>
     <string name="sign_in">Entrar</string>
     <string name="sign_in_again">Entrar de novo</string>
@@ -195,10 +216,12 @@
     <string name="sign_in_needs_connection_work">Para entrar, é preciso conexão. O que você fez fica neste celular.</string>
     <string name="sign_in_not_now">Não foi possível concluir o login agora. O que você escreveu continua neste celular.</string>
     <string name="sign_in_to_add">Entre de novo para adicionar.</string>
+    <string name="sign_in_to_delete">Entre de novo para excluir sua conta.</string>
     <string name="sign_in_to_remove">Entre de novo para remover.</string>
     <string name="sign_in_with_email">Entrar com e-mail</string>
     <string name="sign_out">Sair</string>
     <string name="sign_out_question">Sair da conta?</string>
+    <string name="signed_in_as">Entrou como %1$s</string>
     <string name="signed_in_with_email">LOGIN COM E-MAIL</string>
     <string name="signing_in">Entrando…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
@@ -213,6 +236,13 @@
     <string name="turn_on_coach">Ativar o Coach?</string>
     <string name="turn_on_echoes">Ativar os ecos?</string>
     <string name="turn_on_talk">Ativar o Talk?</string>
+    <string name="type_email_to_confirm">Digite seu e-mail para confirmar</string>
+    <string name="unknown_plan_charges">Não foi possível carregar seu plano. Qualquer assinatura continua sendo cobrada até você cancelar.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="one">%1$s alteração neste celular ainda não foi confirmada pela sua conta. Ela também é excluída.</item>
+        <item quantity="many">%1$s de alterações neste celular ainda não foram confirmadas pela sua conta. Elas também são excluídas.</item>
+        <item quantity="other">%1$s alterações neste celular ainda não foram confirmadas pela sua conta. Elas também são excluídas.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="one">%1$s alteração ainda não foi confirmada pela sua conta. Mantenha neste celular até entrar de novo, ou descarte deste celular.</item>
         <item quantity="many">%1$s de alterações ainda não foram confirmadas pela sua conta. Mantenha neste celular até entrar de novo, ou descarte deste celular.</item>
@@ -221,11 +251,14 @@
     <string name="update_finishes_sign_in">Seu login termina quando o Windmill for atualizado.</string>
     <string name="update_not_opened">Não foi possível abrir a atualização. Tente de novo.</string>
     <string name="update_required">Atualização necessária</string>
+    <string name="update_to_delete">Atualize o Windmill para excluir sua conta.</string>
     <string name="update_to_sign_in">Atualize o Windmill para entrar. O que você fez está salvo neste celular.</string>
     <string name="update_to_sync">Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste celular.</string>
     <string name="use_my_account">Usar minha conta</string>
     <string name="we_send_a_code">Vamos enviar um código de seis dígitos.</string>
     <string name="we_send_a_code_to_confirm">Vamos enviar um código para confirmar que é seu.</string>
+    <string name="web_charges">windmill.works cobra até você cancelar.</string>
+    <string name="web_charges_no_more">O Windmill One não vai renovar, então windmill.works não vai cobrar de novo.</string>
     <string name="where_to_start">Por onde começar?</string>
     <string name="where_to_start_words">Seu roteiro, seu diário e seus treinos, sem precisar de conta.</string>
     <plurals name="workouts_back">

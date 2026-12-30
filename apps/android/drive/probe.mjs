@@ -17,13 +17,14 @@ import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
 import {
-  adb, allHolds, APP, COLLECTOR_PORT, installProbe, OPTIONS, outputs, phone, say, sdk, within,
+  adb, allHolds, APP, COLLECTOR_PORT, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
 } from './phone.mjs';
 
 const REPORT_PATH = '/report';
 const PERSONS_WORDS = /J(ohn|ane) Doe/;
 const WORDS_OF_THE_PANIC = 'John Doe';
 const CALL_AIM_US = 20;
+const KEPT_REPORTS = `/data/data/${APP}/cache/sentry`;
 
 const { values: asked } = parseArgs({
   options: {
@@ -32,11 +33,12 @@ const { values: asked } = parseArgs({
   },
 });
 
+const clock = (at) => at.toISOString().slice(11, 23);
 const frames = (event) => event.exception.values.flatMap((exception) => exception.stacktrace?.frames ?? []);
 
 // What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
 class Collector {
-  #told = [];
+  #came = [];
   #report = null;
   #server = createServer((request, response) => {
     const chunks = [];
@@ -45,7 +47,7 @@ class Collector {
       const body = Buffer.concat(chunks);
       const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
       if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
-      else this.#told.push(...Collector.told(text));
+      else this.#came.push(...Collector.items(text).map((item) => ({ at: new Date(), ...item })));
       response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
     });
   });
@@ -62,7 +64,15 @@ class Collector {
 
   // A report as it came: what stands around it, and the event in it.
   told(matches, waitMs) {
-    return within(waitMs, () => this.#told.find(({ event }) => matches(event)));
+    return within(waitMs, () => this.#came.find(({ event }) => event !== null && matches(event)));
+  }
+
+  // Everything that came, each by when and what it is.
+  all() {
+    return this.#came.map(({ at, type, event }) => {
+      const names = event?.exception?.values.map((exception) => exception.type).join(', ');
+      return `${clock(at)} ${names ?? type}`;
+    });
   }
 
   report(waitMs) {
@@ -70,10 +80,10 @@ class Collector {
   }
 
   // An envelope is a line of its own, then a line for each item and the item's bytes, as many as the line says.
-  static told(body) {
-    const told = [];
+  static items(body) {
+    const items = [];
     const headEnd = body.indexOf('\n');
-    if (headEnd < 0) return told;
+    if (headEnd < 0) return items;
 
     const envelope = JSON.parse(body.subarray(0, headEnd));
     let at = headEnd + 1;
@@ -82,10 +92,11 @@ class Collector {
       const head = JSON.parse(body.subarray(at, lineEnd));
       const nextLine = body.indexOf('\n', lineEnd + 1);
       const end = head.length === undefined ? (nextLine < 0 ? body.length : nextLine) : lineEnd + 1 + head.length;
-      if (head.type === 'event') told.push({ envelope, event: JSON.parse(body.subarray(lineEnd + 1, end)) });
+      const event = head.type === 'event' ? JSON.parse(body.subarray(lineEnd + 1, end)) : null;
+      items.push({ envelope, type: head.type, event });
       at = end + 1;
     }
-    return told;
+    return items;
   }
 }
 
@@ -143,6 +154,26 @@ function tellOf(process) {
   console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
 }
 
+// What came, what there is still to send, and whether Android lets Sentry try: it does once the net is called VALIDATED.
+function tellOfKeptReports(start) {
+  console.log(`         ${clock(new Date())}, after ${start}, the reports that came: ${collector.all().join('; ') || 'none'}`);
+  if (!isEmulator()) return;
+
+  const files = phone(`su 0 find ${KEPT_REPORTS} -type f -exec ls -ln {} + 2>&1 || true`);
+  console.log(`         what Sentry keeps on the phone:\n${files || '         nothing'}`);
+  console.log(phone('dumpsys connectivity | grep -E "^Active default network|NetworkAgentInfo" | cut -c1-500'));
+}
+
+// A report that still lies on the phone goes out with the next start, and then it is late. One that does not is lost.
+async function lookOnceMore(told) {
+  tellOfKeptReports('the start that did not send it');
+  phone(`am start -S -W -n ${APP}/.MainActivity`);
+
+  const came = await collector.told(told, 30_000);
+  tellOfKeptReports('one more');
+  console.log(`         the report is ${came === null ? 'lost' : 'late'}`);
+}
+
 const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
 
 // A busy emulator now and then waits for the first frame in vain, and answers with no time.
@@ -180,7 +211,7 @@ if (report === null) {
   say(false, 'the probe handed over no report within two minutes');
   tellOf(running());
 } else {
-  console.log(`         ${report.libraryBytes} bytes, loaded in ${report.loadingMs} ms, first answer after ${report.firstAnswerMs} ms`);
+  console.log(`         ${report.libraryBytes} bytes, first answer after ${report.firstAnswerMs} ms`);
   for (const [name, cost] of Object.entries(report.callsUs)) {
     const over = name === 'nothing' && cost.median > CALL_AIM_US ? `, over the aim of ${CALL_AIM_US} µs` : '';
     console.log(`         ${name}: first ${cost.first} µs, then ${cost.median} µs, one in twenty over ${cost.oneInTwenty} µs${over}`);
@@ -270,6 +301,7 @@ for (const { way, told, places, where } of failures) {
   say(came !== null, `${way}: it is told`);
   if (came === null) {
     tellOf(failed);
+    await lookOnceMore(told);
     continue;
   }
   const { envelope, event } = came;

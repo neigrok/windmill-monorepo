@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use device_coach::asked::SentPicture;
-use device_kit::picture_row::PictureRow;
+use device_coach::picture::PictureRow;
 use product_roadmap::coach::CoachMessage;
 use sync_core::json::Json;
 
@@ -14,6 +14,10 @@ impl MessagePictures {
         let listed = listed.filter_map(|listed| Json::parse(listed.as_str().as_bytes()).ok());
 
         MessagePictures(listed.flat_map(|listed| SentPicture::listed(&listed)).collect())
+    }
+
+    pub fn listed(&self) -> &[SentPicture] {
+        &self.0
     }
 
     pub fn ids(&self) -> BTreeSet<String> {

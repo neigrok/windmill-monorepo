@@ -1,9 +1,12 @@
-use product_gym::coach::{Call, CallOutcome, CallRead};
+use device_coach::end::AnswerStanding;
+use product_gym::coach::{Call, CallOutcome, CallRead, MessageState};
 use product_gym::coach_calls::TurnCalls;
 use product_gym::time::EpochMillis;
 use product_gym::values::Name;
 
 use crate::coach::ability::GymAbility;
+use crate::coach::records::coach_message::CoachMessage;
+use crate::coach::records::turn_mark::TurnMark;
 use crate::coach::room::room_records::{Made, RoomRecords};
 use crate::errors::Unreadable;
 
@@ -64,8 +67,22 @@ impl AnswerReading {
         AnswerReading(known.collect())
     }
 
-    pub fn latest(&self) -> Option<GymAbility> {
-        self.0.last().map(|(ability, _)| *ability)
+    pub fn standing(answer: &CoachMessage, mark: &TurnMark) -> AnswerStanding<GymAbility> {
+        let is_run_here = mark.names(answer.message().id());
+
+        match answer.message().state() {
+            MessageState::Running | MessageState::Interrupted if is_run_here => {
+                let ran = AnswerReading::new(&answer.calls().unwrap_or_default());
+                AnswerStanding::Working(ran.0.last().map(|(ability, _)| *ability))
+            }
+            MessageState::Running => AnswerStanding::WorkingElsewhere,
+            MessageState::Interrupted => AnswerStanding::Interrupted,
+            MessageState::Completed if answer.is_truncated() => AnswerStanding::CutShort,
+            MessageState::Completed => AnswerStanding::Whole,
+            MessageState::Declined => AnswerStanding::Declined,
+            MessageState::Failed => AnswerStanding::Failed,
+            MessageState::Stopped => AnswerStanding::Stopped,
+        }
     }
 
     // None where it neither read the log nor made anything.

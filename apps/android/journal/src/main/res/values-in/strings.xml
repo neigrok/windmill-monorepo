@@ -1,21 +1,45 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="cancel">Batal</string>
-    <string name="cannot_be_undone">Ini tidak bisa diurungkan.</string>
+    <string name="answer_not_sent">Pilihanmu tidak bisa disimpan. Coba lagi.</string>
+    <string name="back_to_tonight">Kembali ke malam ini</string>
     <string name="copy">Salin</string>
     <string name="date_line">%1$s, %2$s %3$s</string>
     <string name="delete_page">Hapus halaman</string>
     <string name="delete_page_question">Hapus halaman %1$s?</string>
+    <string name="echoes_closed">Tertutup</string>
+    <string name="echoes_open">Terbuka</string>
+    <string name="from_your_journal">Dari jurnalmu</string>
+    <string name="from_your_voice_note">dari catatan suaramu</string>
     <string name="just_start_typing">Langsung mulai mengetik</string>
     <string name="just_start_typing_on_two_lines">Langsung\nmulai mengetik</string>
+    <string name="not_useful">Tidak membantu</string>
+    <plurals name="months_before">
+        <item quantity="other">%1$s BLN</item>
+    </plurals>
+    <string name="older_lines">Baris lama yang menggemakan tulisanmu hari ini.</string>
+    <string name="open_days">Buka menu</string>
+    <string name="open_page">Buka</string>
     <string name="page_full">Halaman ini penuh. Persingkat untuk menyimpan yang kamu ketik.</string>
     <string name="page_not_backed_up">Tulisanmu masih ada di ponsel ini. Halaman ini belum dicadangkan.</string>
     <string name="page_not_backed_up_on_device">Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.</string>
     <string name="page_not_deleted">Halaman tidak bisa dihapus. Coba lagi.</string>
     <string name="page_not_saved">Halaman ini tidak bisa disimpan. Tulisanmu tetap di editor.</string>
+    <plurals name="passages_written_before">
+        <item quantity="other">%1$s bagian yang pernah kamu tulis</item>
+    </plurals>
     <string name="read_only">%1$s, hanya baca</string>
+    <string name="show_passages">Tampilkan</string>
+    <string name="something_copied">sesuatu yang kamu salin</string>
     <string name="start_anywhere">Mulai dari mana saja.</string>
+    <string name="tonight">Malam ini</string>
     <string name="too_long_for_a_page">Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.</string>
+    <string name="useful">Membantu</string>
+    <plurals name="weeks_before">
+        <item quantity="other">%1$s MGG</item>
+    </plurals>
     <string name="write">Tulis</string>
     <string name="write_tonight">Tulis malam ini</string>
+    <plurals name="years_before">
+        <item quantity="other">%1$s THN</item>
+    </plurals>
 </resources>

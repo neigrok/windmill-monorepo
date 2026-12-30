@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 
 use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
+use device_graph::picture::Picture;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
@@ -17,20 +18,25 @@ use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::discard_set_aside::DiscardSetAside;
 use device_roadmap::acts::file_roadmap::FileRoadmap;
 use device_roadmap::acts::import_steps::ImportSteps;
+use device_roadmap::acts::keep_draft::KeepDraft;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
 use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
 use device_roadmap::acts::settle_folders::SettleFolders;
+use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
+use device_roadmap::coach::proposals::readings::OpenProposal;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
-use device_roadmap::losses::{RoadmapLosses, StepLosses};
+use device_roadmap::losses::{FolderLosses, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::openable::OpenableRoadmaps;
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
+use device_roadmap::step::draft::Typed;
 use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
 use device_roadmap::words::StepWords;
@@ -127,6 +133,12 @@ impl TypedStep {
             .opening(step.roadmap())
             .with_id(step.id().clone()))
     }
+
+    pub(crate) fn keeping(self, tree: TreeId) -> KeepDraft {
+        let draft = self.step.draft(&self.name, &self.description);
+
+        KeepDraft::new(tree, self.step.id().clone(), draft)
+    }
 }
 
 // Each act is done on the roadmaps it was asked from, and goes to nobody else's. What an act leaves to write is written before a next reading, which so finds all of it.
@@ -191,22 +203,60 @@ impl Device {
         earlier: Option<&RoadmapGraph>,
     ) -> (Option<RoadmapGraph>, Turn) {
         let call = CallName::new("roadmap.graph");
-        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
-
-        let graph = match self.entry.run(call, || open.shown().graph(earlier)) {
-            Ok(Ok(graph)) => graph,
-            Ok(Err(Unseated::Circle)) => return (None, failed("graph.circle")),
-            Ok(Err(Unseated::Unfit)) => return (None, failed("graph.unfit")),
-            Err(report) => return (None, Turn::default().with_report(report)),
+        let graph = match self.seated(call, || open.shown().graph(earlier)) {
+            Ok(graph) => graph,
+            Err(turn) => return (None, turn),
         };
 
         let keeps_seats =
             earlier.is_some_and(|earlier| graph.picture().is_seated_as(earlier.picture()));
-        let turn = match graph.picture().layout() {
-            LayoutName::Radial if !keeps_seats => failed("graph.fallback"),
-            LayoutName::Radial | LayoutName::Bubble => Turn::default(),
+        let turn = if keeps_seats {
+            Turn::default()
+        } else {
+            Device::told_layout(call, graph.picture())
         };
         (Some(graph), turn)
+    }
+
+    // The Graph of what a proposal would do, or has done. None where its roadmap is not here, or where the steps cannot be seated.
+    pub fn roadmap_review_graph(&self, open: &Held<OpenProposal>) -> (Option<ReviewGraph>, Turn) {
+        let steps = open.shown().steps();
+        if steps.is_empty() {
+            return (None, Turn::default());
+        }
+
+        let call = CallName::new("roadmap.review_graph");
+        match self.seated(call, || ReviewGraph::new(steps)) {
+            Ok(graph) => {
+                let turn = Device::told_layout(call, graph.picture());
+                (Some(graph), turn)
+            }
+            Err(turn) => (None, turn),
+        }
+    }
+
+    fn seated<G>(
+        &self,
+        call: CallName,
+        seat: impl FnOnce() -> Result<G, Unseated>,
+    ) -> Result<G, Turn> {
+        let failed = |word| Turn::default().with_report(Report::new(call, Cause::word(word)));
+
+        match self.entry.run(call, seat) {
+            Ok(Ok(graph)) => Ok(graph),
+            Ok(Err(Unseated::Circle)) => Err(failed("graph.circle")),
+            Ok(Err(Unseated::Unfit)) => Err(failed("graph.unfit")),
+            Err(report) => Err(Turn::default().with_report(report)),
+        }
+    }
+
+    fn told_layout(call: CallName, picture: &Picture) -> Turn {
+        match picture.layout() {
+            LayoutName::Bubble => Turn::default(),
+            LayoutName::Radial => {
+                Turn::default().with_report(Report::new(call, Cause::word("graph.fallback")))
+            }
+        }
     }
 
     // What goes with some steps, to be told before their delete is asked.
@@ -251,7 +301,24 @@ impl Device {
     // What goes with a roadmap beside its own steps.
     pub fn roadmap_losses(&self, tree: TreeId) -> (Option<RoadmapLosses>, Turn) {
         self.roadmap.read(CallName::new("roadmap.losses"), |roadmaps| {
-            Ok(roadmaps.roadmap_losses(tree)?.into_parts().0.ok())
+            Ok(roadmaps.roadmap_losses(vec![tree])?.into_parts().0.ok())
+        })
+    }
+
+    // What goes with a folder, as the person saw it. None of one that was not listed.
+    pub fn folder_losses(
+        &self,
+        list: &Held<RoadmapList>,
+        folder: FolderId,
+    ) -> (Option<FolderLosses>, Turn) {
+        self.roadmap.read(CallName::new("roadmap.folder_losses"), |roadmaps| {
+            let mut listed = list.shown().folders().iter();
+            let Some(listed) = listed.find(|listed| listed.id() == folder) else {
+                return Ok(None);
+            };
+
+            let losses = roadmaps.roadmap_losses(listed.roadmaps().to_vec())?.into_parts().0;
+            Ok(losses.ok().map(|losses| FolderLosses::new(listed, losses)))
         })
     }
 
@@ -337,15 +404,12 @@ impl Device {
         &self,
         list: &Held<RoadmapList>,
         folder: FolderId,
-        typed_guide: &str,
+        typed: Typed,
     ) -> Answer<Refusal> {
         self.roadmap.act(
             CallName::new("roadmap.write_folder_guide"),
             self.roadmap_plan(list),
-            || {
-                let guide = GuideText::new(typed_guide).map_err(Refusal::Guide)?;
-                Ok(ChangeFolder::new(folder, None, Some(guide)))
-            },
+            || Ok(WriteFolderGuide::new(folder, typed)),
         )
     }
 
@@ -502,7 +566,7 @@ impl Device {
         )
     }
 
-    fn finish_roadmaps(&self) -> Turn {
+    pub(crate) fn finish_roadmaps(&self) -> Turn {
         let finished = self.roadmap.finish(CallName::new("roadmap.finish"), |roadmaps| {
             roadmaps.finish(&self.clock.now())
         });

@@ -114,6 +114,10 @@ pub enum AppEvent {
     },
     // One that is done goes unsaid: whatever its person told leaves with them.
     AuthSignOutRefused,
+    // One that is done goes unsaid here too.
+    AccountDelete {
+        step: DeletionStep,
+    },
     ClientUpdateRequired {
         trigger: UpdateTrigger,
         step: UpdateStep,
@@ -214,6 +218,15 @@ pub enum SignInOutcome {
     Cancelled,
 }
 
+// What became of the page on which an account is deleted.
+#[derive(uniffi::Enum)]
+pub enum DeletionStep {
+    Shown,
+    // Its person left it with the account still there.
+    Cancelled,
+    Failed,
+}
+
 #[derive(uniffi::Enum)]
 pub enum UpdateTrigger {
     Sync,
@@ -283,6 +296,7 @@ pub enum ApiOperation {
     RemoveGoogle,
     RemoveApple,
     CloseAccount,
+    ReadSubscription,
     RequestGoogleNonce,
     SendGoogleStatement,
     SendAppleReturn,
@@ -344,6 +358,14 @@ impl From<AppEvent> for Event {
             }
             AppEvent::AuthSignOutRefused => {
                 Event::new("auth_signed_out", vec![label("outcome", "refused")])
+            }
+            AppEvent::AccountDelete { step } => {
+                let told = match step {
+                    DeletionStep::Shown => label("state", "shown"),
+                    DeletionStep::Cancelled => label("outcome", "cancelled"),
+                    DeletionStep::Failed => label("outcome", "failed"),
+                };
+                Event::new("account_delete", vec![told])
             }
             AppEvent::SignInRestore { stage } => {
                 let stage = match stage {
@@ -547,6 +569,7 @@ impl ApiOperation {
             ApiOperation::RemoveGoogle => ("DELETE", "/v1/me", "auth_google_remove"),
             ApiOperation::RemoveApple => ("DELETE", "/v1/me", "auth_apple_remove"),
             ApiOperation::CloseAccount => ("DELETE", "/v1/me", "account_delete"),
+            ApiOperation::ReadSubscription => ("GET", "/v1/subscription", "subscription_read"),
             ApiOperation::RequestGoogleNonce => ("POST", "/v1/auth", "auth_google_nonce"),
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
             ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
@@ -647,6 +670,21 @@ mod tests {
         ];
         for (step, name) in without_a_property {
             assert_eq!(told(step), Event::new(name, vec![]));
+        }
+    }
+
+    #[test]
+    fn a_deletion_is_told_as_it_is_shown_left_and_not_done() {
+        let steps = [
+            (DeletionStep::Shown, ("state", "shown")),
+            (DeletionStep::Cancelled, ("outcome", "cancelled")),
+            (DeletionStep::Failed, ("outcome", "failed")),
+        ];
+
+        for (step, (name, value)) in steps {
+            let told = Event::from(AppEvent::AccountDelete { step });
+            let said = vec![(name, EventValue::Label(value))];
+            assert_eq!(told, Event::new("account_delete", said));
         }
     }
 

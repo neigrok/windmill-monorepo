@@ -3,6 +3,7 @@ package works.windmill.roadmap
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import java.time.Clock
+import works.windmill.roadmap.coach.Coach
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 
@@ -10,7 +11,8 @@ import works.windmill.roadmap.kept.Roadmaps
 class Roadmap(
     val roadmaps: Roadmaps,
     val work: RoadmapWork,
-    val doors: RoadmapDoors = RoadmapDoors(),
+    // Where there is none, nothing on the screen leads to Coach.
+    val coach: Coach? = null,
     val clock: Clock = Clock.systemDefaultZone(),
 )
 
@@ -20,10 +22,3 @@ class Roadmap(
 internal fun ListInSight(room: Roadmap) {
     LaunchedEffect(room.roadmaps) { room.work.store.refreshList() }
 }
-
-// What the room leads to and does not hold itself. Until a page is built its door is none, and nothing on the screen leads
-// there.
-class RoadmapDoors(
-    // About a step, or about the whole roadmap.
-    val onCoach: ((roadmap: String, step: String?) -> Unit)? = null,
-)

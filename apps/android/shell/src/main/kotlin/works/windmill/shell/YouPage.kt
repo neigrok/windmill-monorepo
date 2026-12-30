@@ -200,7 +200,8 @@ internal fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: (
     }
 }
 
-// Some have no name at the server, and are known by their address alone.
+// Some have no name at the server, and are known by their address alone. In large text the portrait goes, and the words
+// have the whole width.
 @Composable
 private fun Person(person: Owner.Person, onUpdate: (() -> Unit)?) {
     val name = person.name.ifBlank { person.email }
@@ -216,7 +217,7 @@ private fun Person(person: Owner.Person, onUpdate: (() -> Unit)?) {
             RowWords(name, second = standing?.let { stringResource(it) }),
             place = if (person.paused == null && onUpdate == null) RowPlace.Alone else RowPlace.Top,
             acts = RowActs(person.onAccount),
-            lead = { Portrait(name) },
+            lead = if (largeText) null else ({ Portrait(name) }),
         )
         person.paused?.let {
             val place = if (onUpdate == null) RowPlace.Bottom else RowPlace.Middle

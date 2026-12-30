@@ -142,7 +142,7 @@ private fun Passages(at: SheetHeight, isWalking: Boolean = false) {
         }
 
         Box(Modifier.align(Alignment.BottomCenter)) {
-            LoweredBar(isWalking, "14 MAR 2026 · 6 MO", opens = "Show the passages", onOpen = { height = SheetHeight.Half }) {
+            LoweredBar(isWalking, "14 MAR 2026 · 6 MO", "14 March 2026", "Show the passages", { height = SheetHeight.Half }) {
                 Button("Back to tonight", {}, Modifier.fillMaxWidth())
             }
         }

@@ -75,20 +75,22 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `auth_signed_in` | method: email, google, apple; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google or Apple was added to the account that is here (`linked`), or it came to nothing |
 | `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
 | `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
+| `account_delete` | state: shown; outcome: cancelled, failed | the page that deletes the account is opened; its person leaves it and keeps the account; the deletion they asked for did not come to its end, once for each time they asked |
 | `sign_in_restore` | stage: started, room_opened, complete; no counts, names or rooms | a sign-in from *Where to start?* brings back what is counted; the room last written to opens by itself, since its records are in, nothing can come, or nothing lands for 10 s; every room’s records are in |
 | `client_update_required` | trigger; state, with status 426; action: update, keep; outcome: failed | the page about a newer app |
 | `first_run_screen_viewed` | screen | a screen of the account is shown |
 | `first_run_choice` | screen; action | something is chosen there; on `24c`, the question before a provider goes: remove_google, remove_apple, cancel. `24d` says that whoever was chosen at Google or Apple opens another account, and has nothing to choose. Apple’s questions: `23a` whose account it is, `apple_no_account` and `apple_expired`: use_account, create_account, change_email, email, close; `23b` the address that proves an account: back; `23c` that Apple was added has nothing to choose |
-| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, those for how the account is opened, for Google, for deleting it, for the answers about AI, for the installation and for the pass included. A `401` to a deletion that is sent again is an answer and is not told |
+| `api_request_failed` | method, route, operation, failure_kind, status, duration_ms | a door of the account did not do what was asked, those for how the account is opened, for its plan, for Google, for deleting it, for the answers about AI, for the installation and for the pass included. A `401` to a deletion that is sent again is an answer and is not told |
 | `client_error` | operation, failure_kind | the phone could not keep what an account needs |
 | `ai_consent_shown` | feature: coach, talk, echoes | a question about an AI service is shown |
 | `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |
 | `ai_consent_changed` | feature; to: on, off; where: ask, settings | a feature was turned on or off, and the phone has kept it |
 | `ai_consent_dropped` | feature | an answer that waited for one account was let go as another signed in |
-| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Coach is over |
+| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; truncated: whether its answer ended before all was said; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Gym's Coach is over |
 | `coach_ability` | name: an ability of the catalog, or `unoffered`; outcome: ok, or the code it was refused with | with the turn it was called in |
+| `roadmap_coach_turn`, `roadmap_coach_ability` | the same, of Roadmap's Coach and its own catalog | the same |
 | `journal_echo_ink` | action: open, close, back | the sheet of a page's echoes is opened or closed by the person, or they come back out of an earlier page |
-| `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the app comes to the front |
+| `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the journal comes to the front |
 | `journal_echo_reader_opened` | none | the sheet stands over the whole window, with every echo of its page by year |
 | `journal_echo_opened` | none | an echo is followed to the page it comes from |
 | `journal_echo_useful`, `journal_echo_dismissed` | none | *Useful* or *Not useful* is said of a page's echoes, once for all of them |
@@ -104,7 +106,8 @@ both kinds, and a batch of one goes at least half a minute after a batch of the 
 leave is dropped, in the same write that forgets them.
 
 **A sign-out that went well is not told,** since the only id left to tell it under is the signed-out one, and that would put
-a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
+a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason,
+and neither has its `account_delete` with outcome `ok`.
 
 **The share of `cancelled` at Google's door is looked at in the first days that it is open.** Google ends some of its own
 refusals as if the person had closed the sheet, and the app knows only one of them, by its English text

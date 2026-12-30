@@ -1,14 +1,16 @@
-// The way of a finger and an eye through the app, for the drives that train: what stands on the screen is found by its
-// words, waited for, tapped and kept as a picture.
+// The way of a finger and an eye through the app's rooms, for the drives that go there: what stands on the screen is
+// found by its words, waited for, tapped and kept as a picture.
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { APP, open, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { APP, keyboardIsUp, open, phone, picture, pictures, say, screen, within } from './phone.mjs';
 
 // The clocks of a workout beat each second, and a screen that moves is read only once it rests between two beats.
 const WAIT = 40_000;
+
+export const ECHOES_ASKED = 'Turn on echoes?';
 
 export const openApp = () => open(`${APP}/.MainActivity`);
 
@@ -55,6 +57,30 @@ export class Walk {
   async tap(words) {
     const part = await this.place(words);
     phone(`input tap ${part.x} ${part.y}`);
+  }
+
+  // A page makes room for the keyboard once: its field goes up with it and its bar stays. Where the window is moved as well, the
+  // bar goes out at the top. The keyboard takes a moment to rise, and Android tells of it from the first.
+  async makesRoomForKeyboard(words) {
+    const isUp = (await within(WAIT, keyboardIsUp)) !== null;
+    await sleep(1_000);
+    const shown = screen().map(({ said }) => said);
+    const missing = words.filter((each) => !shown.includes(each));
+
+    const why = missing.length === 0 ? '' : `, but ${missing.join(' and ')} went`;
+    say(isUp && missing.length === 0, `${words.join(', ')} stand while the keyboard is up${isUp ? why : ', which it is not'}`);
+  }
+
+  // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive
+  // says where it expects it, and anywhere else it stands in the way.
+  async leaveEchoesOff() {
+    const { x, y } = await this.place(ECHOES_ASKED);
+    phone(`input tap ${x} ${Math.round(y / 2)}`);
+    await sleep(2_000);
+    say(this.find(ECHOES_ASKED) && !keyboardIsUp(), 'the journal asks about echoes first, and a tap on the page under it writes nothing');
+
+    await this.tap('Leave off');
+    say(await this.isGone(ECHOES_ASKED), 'the question goes once it is answered');
   }
 
   // From the first page of an app that has kept nothing, to a routine of one movement in the gym's list.

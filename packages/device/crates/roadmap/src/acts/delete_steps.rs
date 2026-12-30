@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use device_kit::draft::{Draft, RecordWrite};
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::effects::Effects;
@@ -9,10 +7,10 @@ use product_roadmap::roadmap::Roadmap;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::drawn::{DrawnRecord, RoadmapScope};
 use crate::errors::{ActError, Refusal};
 use crate::reading::RoadmapReading;
+use crate::removal::RoadmapRemoval;
 use crate::step::draft::StepDrafts;
 
 // The end of one step or of several, all at once, which waits on the phone until its Undo is gone. Their links stay, and what followed them follows through them.
@@ -37,23 +35,23 @@ impl DeleteSteps {
         }
     }
 
-    // The phone's own rows of every roadmap that goes with one of them.
-    pub fn notes(&self, trees: &[Tree]) -> BTreeSet<Box<str>> {
+    // The roadmaps that they open for themselves alone, which go with them.
+    pub fn owned(&self, trees: &[Tree]) -> Vec<TreeId> {
         let owned = trees.iter().filter(|tree| {
             let place = tree.parent();
             place
                 .is_some_and(|place| place.tree() == self.tree && self.steps.contains(place.step()))
         });
 
-        owned.flat_map(|tree| DeleteRoadmap::new(tree.id()).notes(trees)).collect()
+        owned.map(Tree::id).collect()
     }
 
-    // What nobody saved of a step goes with it, and so do the rows named, those the phone holds.
+    // What nobody saved of a step goes with it, and so do the phone's rows of every roadmap that does. What Coach keeps about one follows it on the server.
     pub fn decision(
         &self,
         roadmap: &Roadmap,
         drafts: &StepDrafts,
-        notes: &BTreeSet<Box<str>>,
+        removal: &RoadmapRemoval,
     ) -> Decision<()> {
         let chosen = roadmap.steps().iter().map(|step| step.id());
         let chosen = chosen.filter(|step| roadmap.has_step(step) && self.steps.contains(step));
@@ -64,8 +62,8 @@ impl DeleteSteps {
             return Decision::new((), None);
         }
 
-        let draft = deletes.into_iter().fold(Draft::new(), Draft::with).held();
-        let draft = notes.iter().fold(draft, |draft, note| draft.with_device_row(note, None));
+        let draft = deletes.into_iter().fold(Draft::new(), Draft::with);
+        let draft = removal.written(draft).held();
         let left = drafts.clone().without_steps(&self.steps);
         let draft = if left == *drafts {
             draft
@@ -86,8 +84,8 @@ impl RoadmapAct for DeleteSteps {
 
         let drafts = reading.drafts(self.tree)?;
         let trees = reading.every_tree()?;
-        let notes = reading.held_rows(self.notes(&trees))?;
-        Ok(self.decision(&roadmap, &drafts, &notes))
+        let removal = RoadmapRemoval::new(&self.owned(&trees), &trees).read_rows(&mut reading)?;
+        Ok(self.decision(&roadmap, &drafts, &removal))
     }
 }
 
@@ -98,7 +96,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_phones_rows_of_a_roadmap_go_with_the_step_that_owns_it() {
+    fn the_roadmap_that_a_step_owns_goes_with_it_and_so_does_every_one_under_that() {
         let tree = |id: &str| TreeId::new(id).unwrap();
         let home = tree("t_000000000000000a");
         let under = tree("t_000000000000000b");
@@ -114,16 +112,8 @@ mod tests {
         ];
 
         let act = DeleteSteps::new(home, vec![StepId::new("big").unwrap()]);
-        let notes = act.notes(&trees);
-        let drafts: Vec<&str> =
-            notes.iter().map(|key| &**key).filter(|key| key.starts_with("stepDrafts")).collect();
+        let removal = RoadmapRemoval::new(&act.owned(&trees), &trees);
 
-        assert_eq!(
-            drafts,
-            [
-                "stepDrafts:t_000000000000000b",
-                "stepDrafts:t_000000000000000c"
-            ]
-        );
+        assert_eq!(removal.trees(), [under, tree("t_000000000000000c")]);
     }
 }

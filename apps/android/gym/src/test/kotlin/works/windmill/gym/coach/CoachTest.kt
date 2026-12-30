@@ -53,6 +53,21 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
+import works.windmill.coach.AnswerReport
+import works.windmill.coach.AwaitedAnswer
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.ComesTo
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.Read
+import works.windmill.coach.ReportTrouble
+import works.windmill.coach.Standing
+import works.windmill.coach.TalkFake
+import works.windmill.coach.TalkWork
+import works.windmill.coach.answered
+import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.question
+import works.windmill.coach.read
+import works.windmill.coach.told
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
@@ -87,16 +102,17 @@ class CoachTest {
         ),
         steps = mapOf(
             "a1" to listOf(
-                ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
-                ReadStep(Ability.ListNotes, StepDetail.Notes(2)),
+                GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
+                GymStep(Ability.ListNotes, StepDetail.Notes(2)),
             ),
         ),
     )
-    private val bigRow = ConversationRow("big", "Big talk", bigTalk.window(3, 1).single().at, ComesTo.Routines(1))
+    private val bigRow = ConversationRow("big", "Big talk", bigTalk.window(3, 1).single().at, ComesTo.Made(CameTo.Routines(1)))
     private val smallRow = ConversationRow("small", "Small talk", bigTalk.window(0, 1).single().at, ComesTo.Answering)
 
     private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
-    private val work by lazy { CoachWork(talks, scope) }
+    private val work by lazy { TalkWork(talks, scope) }
+    private val coachWork by lazy { CoachWork(talks, scope) }
     private var calls by mutableStateOf(CoachCalls())
 
     @Before
@@ -112,7 +128,7 @@ class CoachTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, calls)))
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, coachWork, calls)))
                 }
             }
             waitForIdle()
@@ -351,12 +367,15 @@ class CoachTest {
         tap("Send")
         onNodeWithText("Send").assertIsNotEnabled()
         end(ReportTrouble.NoConnection)
-        assertShows("Reporting needs a connection.")
+        onAllNodesWithText("Reporting needs a connection.").assertCountEquals(1)
         restoration.emulateSaveAndRestore()
         waitForIdle()
         assertShows("It adds up wrong.")
 
-        tap("Send")
+        // Two taps so close that the button could not change between them.
+        val send = onNodeWithText("Send").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        runOnUiThread { repeat(2) { send() } }
+        waitForIdle()
         assertGone("Reporting needs a connection.")
         end(trouble = null)
         assertGone("Report this answer")
@@ -369,8 +388,10 @@ class CoachTest {
         field.performTextInput("Wrong. ".repeat(300))
         assertShows("Too long by 100 characters. The limit is 2,000.")
         onNodeWithText("Send").assertIsNotEnabled()
+        field.performTextReplacement("Wrong. ".repeat(1_200))
+        assertShows("Too long by 6,000 characters. The limit is 2,000.")
         field.performTextReplacement("Wrong. ".repeat(200))
-        assertGone("Too long by 100 characters. The limit is 2,000.")
+        assertGone("Too long by 6,000 characters. The limit is 2,000.")
         tap("Send")
         tap("Cancel")
         end(ReportTrouble.NotTaken)

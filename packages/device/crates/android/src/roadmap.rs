@@ -14,7 +14,7 @@ use device_roadmap::chosen_steps::ChosenSteps;
 use device_roadmap::errors::{Refusal, WordsError};
 use device_roadmap::found_line::FoundLine;
 use device_roadmap::list::{Listing, RoadmapList};
-use device_roadmap::losses::{Openers, OwnedRoadmap, StepLosses};
+use device_roadmap::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::opened_roadmap::OpenedRoadmap;
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
@@ -163,10 +163,7 @@ impl Device {
         let (losses, turn) = self.0.roadmap_losses(tree);
 
         RoadmapLossesReadOut {
-            losses: losses.map(|losses| RoadmapLossesOut {
-                openers: losses.openers().map(OpenersOut::from),
-                loses_words: losses.loses_words(),
-            }),
+            losses: losses.as_ref().map(RoadmapLossesOut::from),
             turn: TurnOut::from(&turn),
         }
     }
@@ -524,6 +521,13 @@ impl HeldRoadmap {
         })
     }
 
+    // Every step by its name, in the roadmap's order, for a text that speaks of them.
+    pub fn names(&self) -> Result<Vec<NamedStepOut>, FailureOut> {
+        FailureOut::or_read("roadmap.names", || {
+            self.held().shown().rows().iter().map(|row| NamedStepOut::from(row.as_ref())).collect()
+        })
+    }
+
     pub fn board(&self, query: BoardQueryIn) -> Result<Arc<HeldBoard>, FailureOut> {
         FailureOut::or_read("roadmap.query", || {
             Arc::new(HeldBoard(self.held().shown().board(&query.query())))
@@ -545,6 +549,22 @@ impl HeldRoadmap {
         FailureOut::or_read("roadmap.read_pasted", || {
             self.held().shown().pasted(&text).map(|pasted| Arc::new(HeldPaste(pasted)))
         })
+    }
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "NamedStep")]
+pub struct NamedStepOut {
+    pub id: String,
+    pub name: String,
+}
+
+impl From<&BoardRow> for NamedStepOut {
+    fn from(row: &BoardRow) -> Self {
+        NamedStepOut {
+            id: row.step().as_str().to_owned(),
+            name: row.label().to_owned(),
+        }
     }
 }
 
@@ -1147,7 +1167,16 @@ pub struct RoadmapLossesOut {
     pub loses_words: bool,
 }
 
-// The steps elsewhere that open a roadmap which goes. They stay, and have nothing to open.
+impl From<&RoadmapLosses> for RoadmapLossesOut {
+    fn from(losses: &RoadmapLosses) -> Self {
+        RoadmapLossesOut {
+            openers: losses.openers().map(OpenersOut::from),
+            loses_words: losses.loses_words(),
+        }
+    }
+}
+
+// The steps elsewhere that open a roadmap which goes. They go too, as soon as the service hears of it.
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "RoadmapOpeners")]
 pub struct OpenersOut {
@@ -1178,7 +1207,7 @@ pub struct TypedStepIn {
 }
 
 impl TypedStepIn {
-    fn typed(self) -> Option<TypedStep> {
+    pub(crate) fn typed(self) -> Option<TypedStep> {
         Some(TypedStep::new(
             self.step.chosen()?,
             self.name,
@@ -1763,7 +1792,7 @@ mod tests {
         let mut graph = device.roadmap_graph(roadmap, None).graph.unwrap();
         println!("the Graph seated in {:?}", started.elapsed());
         let started = Instant::now();
-        let seats = graph.seats().unwrap();
+        let seats = graph.picture().unwrap().seats().unwrap();
         println!(
             "{} bytes of seats in {:?}",
             seats.seats.len(),

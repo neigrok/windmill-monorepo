@@ -17,6 +17,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
@@ -28,7 +29,6 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.log.logDates
 import works.windmill.gym.log.onThisPhone
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.counted
 
 // The head of the log while something waits there: one workout is its own row, and more of them are one row that leads to all.
@@ -78,7 +78,7 @@ internal fun NotTakenListPage(
 
 @Composable
 private fun NotTakenRow(workout: NotTakenWorkout, today: LocalDate, place: RowPlace, onTap: () -> Unit) {
-    Door(RowWords(workout.title(logDates(today), today), workout.reason()), place, onTap)
+    Door(RowWords(workout.title(logDates(today)), workout.reason()), place, onTap)
 }
 
 @Composable

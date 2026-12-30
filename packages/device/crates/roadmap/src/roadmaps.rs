@@ -7,8 +7,7 @@ use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
-use product_roadmap::coach::ProposalState;
-use product_roadmap::ids::{ProposalId, StepId, TreeId};
+use product_roadmap::ids::{StepId, TreeId};
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -18,10 +17,8 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::acts::act::{Acting, RoadmapAct};
 use crate::acts::drop_left::DropLeft;
 use crate::acts::write_left::WriteLeft;
-use crate::coach::proposals::apply_proposal::ApplyProposal;
 use crate::coach::proposals::readings::ReadApplying;
 use crate::coach::proposals::settle_applying::SettleApplying;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::errors::{Refusal, Unreadable};
 use crate::list::RoadmapList;
 use crate::losses::{RoadmapLosses, StepLosses};
@@ -32,22 +29,6 @@ use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
 };
 use crate::set_aside::known_names::KnownNames;
-
-// What an Apply came to: how the proposal stands, or why it was not applied, and what of its parts or of an earlier act's is not written yet.
-pub struct Applied {
-    acted: Acted<Refusal, Unreadable, Result<ProposalState, RecordRefusal>>,
-    unwritten: Vec<Unwritten<Unreadable>>,
-}
-
-impl Applied {
-    pub fn acted(&self) -> &Acted<Refusal, Unreadable, Result<ProposalState, RecordRefusal>> {
-        &self.acted
-    }
-
-    pub fn unwritten(&self) -> &[Unwritten<Unreadable>] {
-        &self.unwritten
-    }
-}
 
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
@@ -148,9 +129,9 @@ impl Roadmaps {
 
     pub fn roadmap_losses(
         &self,
-        tree: TreeId,
+        trees: Vec<TreeId>,
     ) -> Result<Observed<Result<RoadmapLosses, Unreadable>>, StoreError> {
-        self.store.read(ReadRoadmapLosses::new(tree))
+        self.store.read(ReadRoadmapLosses::new(trees))
     }
 
     pub fn openable(
@@ -202,15 +183,6 @@ impl Roadmaps {
             known.is_none().then_some(unwritten)
         });
         Ok(new.chain(unsettled).collect())
-    }
-
-    // The person applies a proposal. What earlier acts left is written first, for the proposal is judged over all of the roadmap, and what this one leaves is written after it. What is not written then is told of, and stays noted for the next start.
-    pub fn apply(&self, plan: WritePlan, proposal: ProposalId) -> Result<Applied, StoreError> {
-        let mut unwritten = self.finish(plan.moment())?;
-
-        let acted = self.act(plan.clone(), ApplyProposal::new(proposal))?;
-        unwritten.extend(self.finish(plan.moment())?);
-        Ok(Applied { acted, unwritten })
     }
 
     // Each proposal whose Apply stands whole says so from then on, on every device.
@@ -1094,7 +1066,8 @@ mod tests {
         assert_eq!((both.steps(), both.keeps_start()), (2, true));
         assert_eq!(both.beside(), beside(1, 3));
 
-        let whole = phone.roadmaps.roadmap_losses(tree(home)).unwrap().into_parts().0.unwrap();
+        let whole =
+            phone.roadmaps.roadmap_losses(vec![tree(home)]).unwrap().into_parts().0.unwrap();
         assert!(!whole.loses_words());
         let whole = whole.openers().unwrap();
         assert_eq!(whole.steps(), 1);
@@ -1312,7 +1285,7 @@ mod tests {
             losses.into_parts().0.unwrap().loses_words()
         };
         let whole = || {
-            let losses = phone.roadmaps.roadmap_losses(tree).unwrap();
+            let losses = phone.roadmaps.roadmap_losses(vec![tree]).unwrap();
             losses.into_parts().0.unwrap().loses_words()
         };
         assert_eq!((loses("big"), whole()), (false, false));
@@ -1329,10 +1302,59 @@ mod tests {
         );
 
         phone.act(7000, DeleteSteps::new(tree, vec![id("big")]));
+        let late = KeepDraft::new(tree, id("big"), words("Late words"));
+        assert!(!phone.act(7000, late).has_written());
         let left = StepDrafts::default().with_draft(id("small"), words("Small words"));
         assert_eq!(phone.held_drafts(tree), left.row());
+
         phone.act(8000, DeleteRoadmap::new(tree));
+        let late = KeepDraft::new(tree, id("small"), words("Late words"));
+        assert!(!phone.act(8000, late).has_written());
         assert_eq!(phone.held_drafts(tree), None);
+    }
+
+    // The first opens the second, and a third that stays opens the first.
+    #[test]
+    fn roadmaps_that_go_together_lose_no_opener_among_them_and_the_words_of_each() {
+        let phone = Phone::new("go_together");
+        let first = "t_000000000000000a";
+        let second = "t_000000000000000b";
+        let third = "t_000000000000000c";
+        let id = |tree: &str| TreeId::new(tree).unwrap();
+        for (tree, title) in [
+            (first, "First roadmap"),
+            (second, "Second roadmap"),
+            (third, "Third roadmap"),
+        ] {
+            phone.make(5000, tree, title, vec![step("next", "Next roadmap", "a0")]);
+        }
+        phone.point(6000, first, "next", second);
+        phone.point(6000, third, "next", first);
+
+        let words = Typed::new("Big words".to_owned(), String::new());
+        let draft = StepDraft::default().with_note(Some(words));
+        phone.act(
+            7000,
+            KeepDraft::new(id(second), StepId::new("next").unwrap(), draft),
+        );
+
+        let losses = |trees: &[&str]| {
+            let trees = trees.iter().map(|tree| id(tree)).collect();
+            let losses = phone.roadmaps.roadmap_losses(trees).unwrap();
+            let losses = losses.into_parts().0.unwrap();
+            let holders = losses.openers().unwrap().roadmaps().to_vec();
+            (
+                holders.into_iter().flatten().collect::<Vec<_>>(),
+                losses.loses_words(),
+            )
+        };
+        assert_eq!(losses(&[second]), (vec!["First roadmap".to_owned()], true));
+        assert_eq!(
+            losses(&[first, second]),
+            (vec!["Third roadmap".to_owned()], true)
+        );
+        assert_eq!(losses(&[first]), (vec!["Third roadmap".to_owned()], false));
+        assert_eq!(losses(&[]), (vec![], false));
     }
 
     #[test]
@@ -1654,7 +1676,8 @@ mod tests {
             reasons,
             [LeadsBack::This, LeadsBack::Opens, LeadsBack::Opens].map(Some)
         );
-        let losses = phone.roadmaps.roadmap_losses(id(ring[0])).unwrap().into_parts().0.unwrap();
+        let losses =
+            phone.roadmaps.roadmap_losses(vec![id(ring[0])]).unwrap().into_parts().0.unwrap();
         assert_eq!(losses.openers().unwrap().steps(), 1);
 
         let parted = phone.act(8000, PointStep::new(id(ring[2]), next.clone(), None));

@@ -5,12 +5,12 @@ use device_ai::service::{MediaType, Picture};
 use device_ai::words::Words;
 use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
 use device_coach::end::{EndCode, EndState, TurnEnd};
+use device_coach::picture::PictureRow;
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
     RoundMark, TurnRecords,
 };
 use device_coach::told::SeatKind;
-use device_kit::picture_row::PictureRow;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::MessageState;
 use product_gym::ids::{MessageId, ThreadId};
@@ -113,11 +113,11 @@ impl GymTurn {
 
     // Whether anything but the words of the answer was written since this was asked last.
     pub fn take_store_change(&mut self) -> bool {
-        self.store.take_change()
+        self.store.take_product_change()
     }
 
     pub fn text_writes(&self) -> u32 {
-        self.store.text_writes()
+        self.store.changes().text_writes()
     }
 
     // What went wrong since this was asked last, for the app to report.

@@ -133,7 +133,7 @@ internal fun RoadmapListPage(
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             itemsIndexed(folders, key = { _, listed -> listed.folder.id }) { at, listed ->
-                FolderRow(listed, RowPlace.at(at, folders.size), pages, Modifier.animateItem())
+                FolderRow(listed, RowPlace.at(at, folders.size), work, pages, Modifier.animateItem())
             }
             itemsIndexed(found, key = { _, listing -> listing.id }) { at, listing ->
                 val apart = if (at == 0 && folders.isNotEmpty()) Modifier.padding(top = Space.side - RowGap) else Modifier

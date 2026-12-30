@@ -1,5 +1,7 @@
 use sync_core::json::{Json, ObjectBuilder};
 
+use crate::picture::PictureBytes;
+
 // What a person typed to a Coach in one chat and has not sent, with the picture beside it. It holds their words, so it is never printed.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ChatDraft {
@@ -57,6 +59,60 @@ impl ChatDraft {
             text,
             picture: self.picture.or(later.picture),
         }
+    }
+}
+
+// What is typed in a chat and not sent, with the picture beside it as the person chose it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct TypedQuestion {
+    draft: ChatDraft,
+    // None of a draft that names a picture where this phone has it no more.
+    picture: Option<PictureBytes>,
+}
+
+impl TypedQuestion {
+    pub fn new(draft: ChatDraft, picture: Option<PictureBytes>) -> TypedQuestion {
+        TypedQuestion { draft, picture }
+    }
+
+    pub fn draft(&self) -> &ChatDraft {
+        &self.draft
+    }
+
+    pub fn picture(&self) -> Option<&PictureBytes> {
+        self.picture.as_ref()
+    }
+}
+
+// The field a person types to a Coach in, as a chat of the product's keeps it.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ChatField<C> {
+    chat: C,
+    // None where nothing is typed.
+    typed: Option<TypedQuestion>,
+    // Whether nothing is, and something waits to stand there.
+    is_due: bool,
+}
+
+impl<C> ChatField<C> {
+    pub fn new(chat: C, typed: Option<TypedQuestion>, is_due: bool) -> ChatField<C> {
+        ChatField {
+            chat,
+            typed,
+            is_due,
+        }
+    }
+
+    pub fn chat(&self) -> &C {
+        &self.chat
+    }
+
+    pub fn typed(&self) -> Option<&TypedQuestion> {
+        self.typed.as_ref()
+    }
+
+    pub fn is_due(&self) -> bool {
+        self.is_due
     }
 }
 

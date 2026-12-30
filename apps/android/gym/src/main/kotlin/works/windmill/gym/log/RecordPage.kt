@@ -22,6 +22,7 @@ import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowGap
@@ -34,7 +35,6 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.equipmentName
 import works.windmill.gym.workout.words
@@ -108,11 +108,11 @@ internal fun RecordPage(
                     BigNumber(numbers.load(headline.kg), stringResource(line, dates.full(headline.day)))
                 }
             }
-            record.strength?.let { item("strength") { StrengthOverTime(it, shown, numbers, dates, today, acts.onWindow) } }
+            record.strength?.let { item("strength") { StrengthOverTime(it, shown, numbers, dates, acts.onWindow) } }
 
             if (record.rows.isNotEmpty()) item("records") { SectionHead(stringResource(R.string.records), voice = HeadVoice.Quiet) }
             itemsIndexed(record.rows) { at, row ->
-                val day = dates.spokenDay(row.day, today)
+                val day = dates.spoken(row.day)
                 DatedRow(
                     row.lift.words(numbers),
                     if (row.isHeaviest) stringResource(R.string.heaviest, day) else day,
@@ -149,13 +149,12 @@ private fun StrengthOverTime(
     shown: RecordShown,
     numbers: Numbers,
     dates: LogDates,
-    today: LocalDate,
     onWindow: (ChartWindow) -> Unit,
 ) {
     val words = ChartWords(
         title = stringResource(R.string.estimated_strength_chart),
         readings = strength.estimates.map { it.estimate }.map {
-            stringResource(R.string.estimated_kg_on, numbers.load(it.kg), dates.spokenDay(it.day, today), it.lift.unbroken(numbers))
+            stringResource(R.string.estimated_kg_on, numbers.load(it.kg), dates.spoken(it.day), it.lift.unbroken(numbers))
         },
         earlier = stringResource(R.string.earlier_workout),
         later = stringResource(R.string.later_workout),

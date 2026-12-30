@@ -1,5 +1,6 @@
 package works.windmill.gym.workout
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -52,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.drop
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -65,6 +67,7 @@ import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
+import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.isTablet
@@ -134,11 +137,11 @@ internal fun WorkoutPage(
 }
 
 @Composable
-internal fun NotRead(onAgain: () -> Unit) {
-    StatePage(StateSymbol.Unread, stringResource(if (isTablet) R.string.gym_not_read_on_device else R.string.gym_not_read)) {
-        Button(stringResource(Design.string.try_again), onAgain, size = ButtonSize.Small)
-    }
-}
+internal fun NotRead(onAgain: () -> Unit) = UnreadPage(stringResource(gymNotRead), onAgain)
+
+@get:StringRes
+internal val gymNotRead: Int
+    @Composable get() = if (isTablet) R.string.gym_not_read_on_device else R.string.gym_not_read
 
 // A page that has nothing of the workout to show.
 @Composable
@@ -200,7 +203,7 @@ private fun WorkoutBar(workout: Workout, isFinishing: Boolean, acts: WorkoutActs
 
     Box {
         TopBar(workout.routine ?: stringResource(R.string.free_workout), onTitle = { isMenuOpen = true }) {
-            acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(R.string.coach), it) }
+            acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(OfCoach.string.coach), it) }
             IconButton(Design.drawable.assignment, stringResource(R.string.this_workout), acts.onList)
             Button(
                 stringResource(R.string.finish),

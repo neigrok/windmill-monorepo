@@ -5,7 +5,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import works.windmill.gym.coach.AskedPicture
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.FieldKey
 import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteRefusal
@@ -43,15 +44,15 @@ class CoachKeeperTest {
         val chosen = AskedPicture.Chosen("a-photo-of-a-big-program", "image/png", byteArrayOf(1, 2), byteArrayOf(3))
         fun keeper() = phoneDevice(phone.root).let { CoachKeeper(StoredCoach(it), NewestGym(StoredGym(it), NothingOutside), LibraryWorkoutRules(it)::now) }
 
-        val field = checkNotNull(keeper().question(conversation = null))
+        val field = checkNotNull(keeper().question(FieldKey()))
         assertEquals(true, field.keep("Big goal", chosen))
         assertEquals(true, field.keep("Bigger goal", AskedPicture.Kept(chosen.id)))
 
-        val again = checkNotNull(keeper().question(conversation = null))
+        val again = checkNotNull(keeper().question(FieldKey()))
         assertEquals("Bigger goal" to listOf<Byte>(1, 2), again.text to again.picture?.bytes?.toList())
         assertEquals(true, again.keep("", picture = null))
 
-        val emptied = checkNotNull(keeper().question(conversation = null))
+        val emptied = checkNotNull(keeper().question(FieldKey()))
         assertEquals("" to null, emptied.text to emptied.picture)
     }
 }

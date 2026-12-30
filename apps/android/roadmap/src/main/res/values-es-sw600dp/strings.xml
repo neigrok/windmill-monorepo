@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="roadmap_coach_needs_sign_in">Este dispositivo está vinculado a una cuenta. Inicia sesión para preguntar a Coach.</string>
+    <string name="roadmap_arriving">Tu hoja de ruta aún se está cargando en este dispositivo. Vuelve a aplicar en un momento.</string>
+</resources>
