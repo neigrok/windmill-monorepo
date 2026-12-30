@@ -54,20 +54,35 @@ data class OpenAbout(
 
 enum class AboutPage { Guide, Kinds }
 
-// All roadmaps: the words that one is looked for by, the folder whose page stands over them, the roadmap that a folder is
-// chosen for, and a folder's name while it is typed. A folder is held as it was last seen.
+// All roadmaps: the words that one is looked for by, the folder whose page stands over them, the guide of one, the roadmap
+// that a folder is chosen for, and a folder's name while it is typed. A folder is held as it was last seen.
 @Serializable
 data class OpenList(
     val words: String = "",
     val folder: Folder? = null,
+    val guide: OpenGuide? = null,
     val moving: String? = null,
     val naming: FolderNaming? = null,
 ) {
     fun following(roadmaps: Roadmaps) = copy(
         folder = folder?.let(roadmaps::standing),
+        guide = guide?.following(roadmaps),
         moving = moving?.takeIf { roadmaps.listing(it) != null },
         naming = naming?.following(roadmaps),
     )
+}
+
+// A folder's guide, and what is written over it until that is saved or let go.
+@Serializable
+data class OpenGuide(val folder: Folder, val draft: Typed? = null, val isGone: Boolean = false) {
+    // Once the folder is deleted elsewhere it stays only for words that would be lost with it.
+    fun following(roadmaps: Roadmaps): OpenGuide? {
+        val standing = roadmaps.standing(folder) ?: return copy(isGone = true).takeIf { draft?.isChange == true }
+
+        return copy(folder = standing, isGone = false)
+    }
+
+    val withoutDraft get() = copy(draft = null).takeIf { !isGone }
 }
 
 // What a person has open of one roadmap, and all that was typed there. Beneath it lies the roadmap that one of whose steps
@@ -371,6 +386,22 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeFolder() {
         open = open.copy(list = open.list?.copy(folder = null))
+    }
+
+    fun openGuide(folder: Folder) {
+        open = open.copy(list = open.list?.copy(guide = OpenGuide(folder)))
+    }
+
+    fun writeFolderGuide(words: Typed) {
+        open.list?.guide?.let { guide -> open = open.copy(list = open.list?.copy(guide = guide.copy(draft = words))) }
+    }
+
+    fun closeFolderGuideDraft() {
+        open = open.copy(list = open.list?.run { copy(guide = guide?.withoutDraft) })
+    }
+
+    fun closeFolderGuide() {
+        open = open.copy(list = open.list?.copy(guide = null))
     }
 
     fun move(roadmap: String) {

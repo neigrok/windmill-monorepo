@@ -148,9 +148,9 @@ impl Roadmaps {
 
     pub fn roadmap_losses(
         &self,
-        tree: TreeId,
+        trees: Vec<TreeId>,
     ) -> Result<Observed<Result<RoadmapLosses, Unreadable>>, StoreError> {
-        self.store.read(ReadRoadmapLosses::new(tree))
+        self.store.read(ReadRoadmapLosses::new(trees))
     }
 
     pub fn openable(
@@ -1094,7 +1094,8 @@ mod tests {
         assert_eq!((both.steps(), both.keeps_start()), (2, true));
         assert_eq!(both.beside(), beside(1, 3));
 
-        let whole = phone.roadmaps.roadmap_losses(tree(home)).unwrap().into_parts().0.unwrap();
+        let whole =
+            phone.roadmaps.roadmap_losses(vec![tree(home)]).unwrap().into_parts().0.unwrap();
         assert!(!whole.loses_words());
         let whole = whole.openers().unwrap();
         assert_eq!(whole.steps(), 1);
@@ -1312,7 +1313,7 @@ mod tests {
             losses.into_parts().0.unwrap().loses_words()
         };
         let whole = || {
-            let losses = phone.roadmaps.roadmap_losses(tree).unwrap();
+            let losses = phone.roadmaps.roadmap_losses(vec![tree]).unwrap();
             losses.into_parts().0.unwrap().loses_words()
         };
         assert_eq!((loses("big"), whole()), (false, false));
@@ -1333,6 +1334,50 @@ mod tests {
         assert_eq!(phone.held_drafts(tree), left.row());
         phone.act(8000, DeleteRoadmap::new(tree));
         assert_eq!(phone.held_drafts(tree), None);
+    }
+
+    // The first opens the second, and a third that stays opens the first.
+    #[test]
+    fn roadmaps_that_go_together_lose_no_opener_among_them_and_the_words_of_each() {
+        let phone = Phone::new("go_together");
+        let first = "t_000000000000000a";
+        let second = "t_000000000000000b";
+        let third = "t_000000000000000c";
+        let id = |tree: &str| TreeId::new(tree).unwrap();
+        for (tree, title) in [
+            (first, "First roadmap"),
+            (second, "Second roadmap"),
+            (third, "Third roadmap"),
+        ] {
+            phone.make(5000, tree, title, vec![step("next", "Next roadmap", "a0")]);
+        }
+        phone.point(6000, first, "next", second);
+        phone.point(6000, third, "next", first);
+
+        let words = Typed::new("Big words".to_owned(), String::new());
+        let draft = StepDraft::default().with_note(Some(words));
+        phone.act(
+            7000,
+            KeepDraft::new(id(second), StepId::new("next").unwrap(), draft),
+        );
+
+        let losses = |trees: &[&str]| {
+            let trees = trees.iter().map(|tree| id(tree)).collect();
+            let losses = phone.roadmaps.roadmap_losses(trees).unwrap();
+            let losses = losses.into_parts().0.unwrap();
+            let holders = losses.openers().unwrap().roadmaps().to_vec();
+            (
+                holders.into_iter().flatten().collect::<Vec<_>>(),
+                losses.loses_words(),
+            )
+        };
+        assert_eq!(losses(&[second]), (vec!["First roadmap".to_owned()], true));
+        assert_eq!(
+            losses(&[first, second]),
+            (vec!["Third roadmap".to_owned()], true)
+        );
+        assert_eq!(losses(&[first]), (vec!["Third roadmap".to_owned()], false));
+        assert_eq!(losses(&[]), (vec![], false));
     }
 
     #[test]
@@ -1654,7 +1699,8 @@ mod tests {
             reasons,
             [LeadsBack::This, LeadsBack::Opens, LeadsBack::Opens].map(Some)
         );
-        let losses = phone.roadmaps.roadmap_losses(id(ring[0])).unwrap().into_parts().0.unwrap();
+        let losses =
+            phone.roadmaps.roadmap_losses(vec![id(ring[0])]).unwrap().into_parts().0.unwrap();
         assert_eq!(losses.openers().unwrap().steps(), 1);
 
         let parted = phone.act(8000, PointStep::new(id(ring[2]), next.clone(), None));

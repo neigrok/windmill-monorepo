@@ -32,22 +32,34 @@ internal fun DeletionQuestion(work: RoadmapWork) {
         is Deletion.OfStep -> stringResource(R.string.delete_question, stepTitle(deletion.title))
         is Deletion.OfSteps -> counted(R.plurals.delete_steps_question, deletion.chosen.count)
         is Deletion.OfRoadmap -> stringResource(R.string.delete_question, roadmapTitle(deletion.title))
+        is Deletion.OfFolder -> stringResource(R.string.delete_question, deletion.folder.name)
     }
     val yes = when (deletion) {
         is Deletion.OfStep -> stringResource(R.string.delete_step)
         is Deletion.OfSteps -> counted(R.plurals.delete_steps, deletion.chosen.count)
         is Deletion.OfRoadmap -> stringResource(R.string.delete_roadmap)
+        is Deletion.OfFolder -> if (deletion.roadmaps.isEmpty()) {
+            stringResource(R.string.delete_folder)
+        } else {
+            counted(R.plurals.delete_roadmaps_too, deletion.roadmaps.size)
+        }
     }
+    val confirm = { chosen: Deletion ->
+        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        work.confirm(chosen)
+    }
+
+    // The roadmaps of a folder can stay.
+    val lesser = (deletion as? Deletion.OfFolder)?.takeIf { it.roadmaps.isNotEmpty() }?.folderOnly
+    val other = lesser?.let { Answer(stringResource(R.string.delete_folder_only)) { confirm(it) } }
 
     Dialog(
         title = title,
-        yes = Answer(yes, destroys = true) {
-            haptics.performHapticFeedback(HapticFeedbackType.Confirm)
-            work.confirm()
-        },
+        yes = Answer(yes, destroys = true) { confirm(deletion) },
         onNo = work::cancel,
         text = cost(deletion),
         no = stringResource(R.string.leave_it),
+        other = other,
     )
 }
 
@@ -58,11 +70,20 @@ private fun cost(deletion: Deletion): String {
         is Deletion.OfStep -> listOf(belongings(deletion.belongings))
         is Deletion.OfSteps -> listOf(roadmaps(deletion))
         is Deletion.OfRoadmap -> listOf(deletion.openers?.let { "${alsoRemoved(it)}." })
+        is Deletion.OfFolder -> {
+            val roadmaps = deletion.roadmaps.size
+            val openers = deletion.openers ?: 0
+            listOf(
+                if (deletion.hasGuide) stringResource(R.string.its_guide_goes) else null,
+                if (roadmaps > 0) counted(R.plurals.keep_roadmaps_or_not, roadmaps) else null,
+                if (openers > 0) counted(R.plurals.also_removes_steps_elsewhere, openers) else null,
+            )
+        }
     }
     val words = if (deletion.losesWords) stringResource(R.string.unsaved_words_go) else null
     val left = when (deletion) {
         is Deletion.OfStep -> deletion.openers?.let { leftWithout(it) }
-        is Deletion.OfSteps, is Deletion.OfRoadmap -> null
+        is Deletion.OfSteps, is Deletion.OfRoadmap, is Deletion.OfFolder -> null
     }
 
     return (goes + words + left + stringResource(R.string.deletion_is_final)).filterNotNull().joinToString(" ")
