@@ -110,9 +110,9 @@ class PicturesTest {
         refused("bengali", bengali),
         refused("day", day, lostSet),
         refused("german-text-200", Phone(360, 724, language = "de", textScale = 2f), lostSet),
-        list("menu", day, sameEverywhere = false) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
-        list("question", night, sameEverywhere = false) { askToDelete() },
-        list("question-german", german, sameEverywhere = false) { askToDelete() },
+        list("menu", day, layers = 1) { act(hasText("Arms"), SemanticsActions.OnLongClick) },
+        list("question", night, layers = 1) { askToDelete() },
+        list("question-german", german, layers = 1) { askToDelete() },
 
         routine("night", night),
         routine("day", day),
@@ -130,8 +130,8 @@ class PicturesTest {
         editor("text-200", largeText),
         editor("history-german", german) { scrollToEnd() },
         editor("history-text-200", largeText) { scrollToEnd() },
-        editor("menu", day, sameEverywhere = false) { act(squat, SemanticsActions.OnLongClick) },
-        editor("dragged", day, sameEverywhere = false) {
+        editor("menu", day, layers = 1) { act(squat, SemanticsActions.OnLongClick) },
+        editor("dragged", day, layers = 1) {
             onNode(squat).performTouchInput {
                 down(Offset(right - 20f, centerY))
                 repeat(10) { moveBy(Offset(0f, 5f)) }
@@ -154,8 +154,8 @@ class PicturesTest {
         form("text-200", largeText, squat),
         form("german-text-200", Phone(320, 640, language = "de", textScale = 2f), startsWith("Dumbbell Press")),
         form("wrong", day, squat) { typeAt(3, "5000") },
-        form("open-plan", day, startsWith("Leg Curl"), sameEverywhere = false),
-        form("bodyweight", day, startsWith("Chin-up"), sameEverywhere = false),
+        form("open-plan", day, startsWith("Leg Curl"), layers = 1),
+        form("bodyweight", day, startsWith("Chin-up"), layers = 1),
         form("varied", night, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
         form("varied-german", german, startsWith("Dumbbell Press")) { act(hasText("16 × 10"), SemanticsActions.OnClick) },
         form("varied-text-200", largeText, startsWith("Dumbbell Press")) {
@@ -165,11 +165,11 @@ class PicturesTest {
     )
     private val pictures = Pictures(all)
 
-    private fun list(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
-        Picture("list", name, phone, sameEverywhere = sameEverywhere, lead = lead) { Room(routines) }
+    private fun list(name: String, phone: Phone, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}) =
+        Picture("list", name, phone, layers = layers, lead = lead) { Room(routines) }
 
     private fun refused(name: String, phone: Phone, change: RefusedChange = RefusedChange("1", WhyRefused.WorkoutChanged)) =
-        Picture("refused", name, phone, sameEverywhere = false) { Room(routines, change) }
+        Picture("refused", name, phone, layers = 1) { Room(routines, change) }
 
     private fun routine(name: String, phone: Phone) =
         Picture("routine", name, phone, lead = { openLegs() }) { Room(routines) }
@@ -179,8 +179,8 @@ class PicturesTest {
         WindmillTheme(Palette.Gym) { RoutinePage(routine = null, program.program, program.limits, onEdit = {}, onBack = {}) }
     }
 
-    private fun editor(name: String, phone: Phone, sameEverywhere: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) =
-        Picture("editor", name, phone, sameEverywhere = sameEverywhere, lead = { editLegs(); lead() }) { Room(routines) }
+    private fun editor(name: String, phone: Phone, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}) =
+        Picture("editor", name, phone, layers = layers, lead = { editLegs(); lead() }) { Room(routines) }
 
     private fun picker(name: String, phone: Phone, lead: ComposeUiTest.() -> Unit = {}) = Picture(
         "picker",
@@ -197,13 +197,13 @@ class PicturesTest {
         name: String,
         phone: Phone,
         line: SemanticsMatcher,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
     ) = Picture(
         "form",
         name,
         phone,
-        sameEverywhere = sameEverywhere,
+        layers = layers,
         lead = { editLegs(); act(line, SemanticsActions.OnClick); lead() },
     ) { Room(routines) }
 

@@ -888,9 +888,9 @@ its name and its certificates, which stay.
 
 - Pictures run on Robolectric, which draws Compose on a JVM with Android 17's own code, and Roborazzi takes and compares
   them. Every machine draws the same picture to the byte, so nothing is allowed to differ and no picture is taken for a
-  machine of its own. Six sheets are the exception: the menus, the dialogs, the fade and the snackbar may come out one
-  step of 255 otherwise on another processor, on fewer than one pixel in four thousand. They are marked, and there one
-  pixel in a thousand may be a step off, counted; one that is off by two fails, as does any difference elsewhere.
+  machine of its own. Half-transparent layers are the exception: each rounds a colour once more, and another processor
+  may round it one step of 255 otherwise. So a picture says how many of them lie on each other: a sheet over a page is
+  one, a dialog over that sheet two. Each lets a pixel be one step off in every channel, and any other difference fails.
   Google's own tool for pictures is being moved into the Android build plugin, and the form that stands alone is no
   longer kept up [S27]; it is looked at again when it is stable.
 - What the shared vectors prove on Android: that this Rust and the Swift and JS answer alike. There is no Kotlin

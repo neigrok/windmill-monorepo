@@ -52,7 +52,7 @@ class TalkPicturesTest {
     private val pictures = Pictures(all)
 
     private fun alone(name: String, phone: Phone, content: @Composable () -> Unit) =
-        Picture("talk", name, phone, sameEverywhere = false) {
+        Picture("talk", name, phone, layers = 1) {
             WindmillTheme(Palette.Gym) {
                 Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
             }
