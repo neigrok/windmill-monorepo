@@ -974,9 +974,9 @@ confirm them.
   a large part of the second above, and is to be looked at before the closed test opens (step 35).
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
-  12 ms and 2,000 take 28 ms: no earlier message is read again, but all are gone through. Hardly anybody has such a
-  conversation, and none of it is on the screen's thread, so it is left. `long_conversation.rs` in
-  `packages/device/crates/testing` measures it.
+  8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
+  earlier message is read again, but all are gone through. Hardly anybody has such a conversation, and none of it is on
+  the screen's thread, so it is left. `long_conversation.rs` in `packages/device/crates/testing` measures it.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
@@ -1234,7 +1234,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 26 | **A Coach turn**, for no product. | Every turn story: the gate, a lost connection, a refused pass, a kill in each round. | 3 to begin, 8 to end | — |
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
-| 29 | **Echoes.** | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
+| 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. **Left:** nothing of it has run on a phone yet. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
 | 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**

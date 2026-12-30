@@ -96,7 +96,8 @@ private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
-// The echoes of a page are read under it, on a sheet that leaves the pages in use.
+// The echoes of a page are read under it, on a sheet that leaves the pages in use. A person who follows one stands on the
+// page it came from, with a bar in the sheet's place that leads back to tonight.
 // Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
 // offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes.
 @Composable
@@ -115,6 +116,7 @@ fun JournalPage(
 ) = Box {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
     val list = rememberLazyListState(earlier.count, initialFirstVisibleItemScrollOffset = TO_THE_FOOT)
+    val walk = rememberSaveable(saver = Walk.Saver) { Walk() }
     val slidingBar = remember { SlidingBar() }
     val said = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -147,10 +149,26 @@ fun JournalPage(
                 onSeen = lookingBack::arrivalSeen,
                 onPress = {
                     if (field.isWritten) endWriting()
+                    walk.end()
                     lookingBack.pressCount(day, tonight = writing.given.day)
                 },
             )
         }
+    }
+
+    val comeTo = { day: LocalDate, by: Echo? ->
+        scope.launch {
+            val page = earlier.indexOf(day) ?: return@launch
+            list.animateScrollToItem(page, -list.layoutInfo.viewportSize.height / 3)
+            walk.arrive(day, by)
+        }
+        Unit
+    }
+    val goBackToTonight = {
+        walk.end()
+        lookingBack.goBack()
+        scope.launch { list.animateScrollToFoot(tonight = earlier.count) }
+        Unit
     }
 
     // The place that the list kept is of another height, and tonight may lie below it.
@@ -180,10 +198,15 @@ fun JournalPage(
             lookingBack.acknowledge()
         }
     }
-    // The keyboard comes in the sheet's place.
+    // The keyboard comes in the sheet's place, and whoever writes is back at tonight.
     LaunchedEffect(field.isWritten) {
-        if (field.isWritten) lookingBack.close()
+        if (field.isWritten) {
+            lookingBack.close()
+            walk.end()
+        }
     }
+    LaunchedEffect(earlier) { walk.keepTo { earlier.indexOf(it) != null } }
+    BackHandler(enabled = walk.isOn, onBack = goBackToTonight)
     WhileInFront(lookingBack::watch)
     WritingEnds(writing, field, endWriting)
     DeletionQuestion(deletion, tonight = writing.given.day)
@@ -199,18 +222,32 @@ fun JournalPage(
             )
         },
         bottomBar = {
-            Foot(Modifier.padding(top = Space.close)) {
-                IconButton(
-                    works.windmill.design.R.drawable.edit_square,
-                    stringResource(R.string.write),
-                    onClick = {
-                        scope.launch {
-                            list.animateScrollToFoot(tonight = earlier.count)
-                            field.write(window)
-                        }
+            Box(contentAlignment = Alignment.BottomCenter) {
+                if (!walk.isOn) {
+                    Foot(Modifier.padding(top = Space.close)) {
+                        IconButton(
+                            works.windmill.design.R.drawable.edit_square,
+                            stringResource(R.string.write),
+                            onClick = {
+                                scope.launch {
+                                    list.animateScrollToFoot(tonight = earlier.count)
+                                    field.write(window)
+                                }
+                            },
+                            modifier = Modifier.align(Alignment.End),
+                            style = IconButtonStyle.Neutral,
+                        )
+                    }
+                }
+                WalkBar(
+                    walk,
+                    lookingBack,
+                    onTonight = goBackToTonight,
+                    onStop = { stop ->
+                        walk.goBackTo(stop)
+                        lookingBack.goBack()
+                        comeTo(stop, null)
                     },
-                    modifier = Modifier.align(Alignment.End),
-                    style = IconButtonStyle.Neutral,
                 )
             }
         },
@@ -226,8 +263,9 @@ fun JournalPage(
             else -> Space.part
         }
         val underTonight by animateDpAsState(restsAt, MaterialTheme.motionScheme.defaultSpatialSpec())
-        LaunchedEffect(lookingBack.day, isUnderSheet) {
-            val key = if (lookingBack.day == writing.given.day) TONIGHT else lookingBack.day.toString()
+        val read = if (walk.isOn) walk.stops.last() else lookingBack.day
+        LaunchedEffect(read, isUnderSheet) {
+            val key = if (read == writing.given.day) TONIGHT else read.toString()
             if (isUnderSheet) list.standClear(key, with(density) { restsAt.roundToPx() })
         }
 
@@ -248,6 +286,7 @@ fun JournalPage(
                 onWrite = { if (!isWaiting) field.write(window) },
                 onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
+                walk,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
                     .weight(1f)
@@ -283,7 +322,11 @@ fun JournalPage(
         }
     }
 
-    EchoSheet(lookingBack, tonight = writing.given.day)
+    EchoSheet(lookingBack, tonight = writing.given.day) { echo ->
+        walk.follow(echo, from = checkNotNull(lookingBack.day), tonight = writing.given.day)
+        lookingBack.follow(echo)
+        comeTo(echo.day, echo)
+    }
 }
 
 @Composable
@@ -329,6 +372,7 @@ private fun Pages(
     onWrite: () -> Unit,
     onCopy: (words: String) -> Unit,
     onDelete: (LocalDate) -> Unit,
+    walk: Walk,
     room: PaddingValues,
     modifier: Modifier,
     echoCount: @Composable (LocalDate) -> Unit,
@@ -370,6 +414,9 @@ private fun Pages(
                         page,
                         isBackedUp = page.day !in refusedDays,
                         onCopy,
+                        comesHere = page.day == walk.arrivedAt,
+                        lit = walk.lit?.takeIf { it.day == page.day && it.place.last < page.words.length }?.place,
+                        onDim = walk::dim,
                         onDelete = { onDelete(page.day) },
                     ) { echoCount(page.day) }
                 }

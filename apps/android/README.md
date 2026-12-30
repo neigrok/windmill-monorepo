@@ -37,7 +37,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, what may stand on each colour, and what puts a sheet away |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
-| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read and answered |
+| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read, answered and followed to their pages |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :system:testDebugUnitTest` | what a request to a service of ours says, over a socket of this machine: whose it is, what counts as an answer, that no redirect is followed and that nothing leaves without TLS |
