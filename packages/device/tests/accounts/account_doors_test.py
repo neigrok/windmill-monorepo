@@ -235,7 +235,7 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
         self.assertEqual(self.phone("subscription", bearer=john.session), (
             read(200),
             'Ok((Renews { at: EpochMillis(1799568000000), price: Some(Price { amount: "12.00", currency: "USD" }),'
-            " shop: GooglePlay }, Some(GoesOn([GooglePlay, AppStore]))))")))
+            " shop: GooglePlay }, Some(GoesOn([GooglePlay, AppStore]))))"))
 
         self.assertEqual(self.phone("subscription"), (read(401), "Err(Refused)"))
 
