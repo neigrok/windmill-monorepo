@@ -123,7 +123,7 @@ impl AccountRepository {
         SaveError::unless_one(Self::TABLE, erased.rows_affected())
     }
 
-    // The C++ server refuses a code or a token of before the last close, by the generation.
+    // A rollback's server refuses a code or a token of before the last close, by the generation.
     pub async fn save(connection: &mut PgConnection, account: &Account) -> Result<(), SaveError> {
         let closed_at = account.close().map(|close| close.closed_at().get());
         let final_at = account.close().map(|close| close.final_at().get());
@@ -168,7 +168,7 @@ impl From<AccountRow> for Account {
         let close = row.closed_ms.map(|closed_ms| {
             let closed_at = EpochMillis::new(closed_ms);
             let final_at = row.final_ms.map(EpochMillis::new);
-            Close::new(closed_at, final_at.unwrap_or(closed_at.after(Close::GRACE)))
+            Close::stored(closed_at, final_at.unwrap_or(closed_at.after(Close::GRACE)))
         });
 
         Account::stored(

@@ -1972,7 +1972,7 @@ nobody replaces again, or forgets, keeps what it has.
 
 ### §9.4 Accounts
 
-Accounts belong to the platform, and the C++ backend owns them. A product service holds only what
+Accounts belong to the platform, and the accounts service owns them. A product service holds only what
 its engine needs: each owner's display name for a page's `header` and a key for `owner`. Its
 operations keep that copy, each called through the product service's internal door
 (roadmap-service.md §8.5):

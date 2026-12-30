@@ -126,7 +126,7 @@ mod tests {
     fn an_account_whose_close_is_final_opens_to_nobody_and_owes_its_erasure() {
         let closed_at = EpochMillis::new(1_000);
         let arrival = john_arrives();
-        let closed = Account::new(arrival.new_account, john(), None).closed(closed_at);
+        let closed = Account::new(arrival.new_account, john(), None).closed(Close::new(closed_at));
         let mut expected = Batch::new();
         expected.owe(Owing::AccountEnded {
             account: closed.id(),
