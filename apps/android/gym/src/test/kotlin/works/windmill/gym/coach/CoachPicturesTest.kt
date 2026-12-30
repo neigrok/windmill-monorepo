@@ -1,16 +1,8 @@
 package works.windmill.gym.coach
 
 import android.content.pm.PackageManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,7 +19,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
@@ -39,9 +30,9 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
-import works.windmill.design.words.rememberDates
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.coach.field.pictureBytes
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.PlanLine
@@ -138,11 +129,6 @@ class CoachPicturesTest {
         talk("made-routines", day, listOf(again, late("Two routines are ready.", made = listOf(Made.OfRoutine(legs), Made.OfRoutine(arms)))), sameEverywhere = false),
         talk("made-others", night, listOf(again, late("Done.", made = others())), sameEverywhere = false),
         talk("no-photo", day, listOf(question("q3", "What is this?", "2030-06-15T10:00:00", "other-photo"), late("I cannot tell.")), sameEverywhere = false),
-        alone("needs-account", day) {
-            val conversation = TalkFake("Big talk", listOf(again, late("Your account has more.", needsAccount = true)))
-            Alone(conversation, canSignIn = true, onSignIn = {})
-        },
-
         talk("held-question", day, folder = "coach-over", sameEverywhere = false) { hold("How do I plan my week?") },
         talk("held-answer", day, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
         talk("selecting", day, folder = "coach-over", sameEverywhere = false) {
@@ -157,23 +143,6 @@ class CoachPicturesTest {
             act(photo)
             waitFor(photo and hasNoClickAction())
         },
-        alone("report", day) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
-        },
-        alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, onSend = {}, onNo = {})
-        },
-        alone("report-sending", night) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, onSend = {}, onNo = {})
-        },
-        alone("report-not-sent", german) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
-        },
-        alone("report-german-text-200", germanLargeText) {
-            val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
-            ReportDialog(words, trouble = null, isSending = false, onSend = {}, onNo = {})
-        },
-
         history("night", night),
         history("day", day),
         history("german", german),
@@ -308,30 +277,6 @@ class CoachPicturesTest {
                 )
             }
         }
-    }
-
-    // What the room does not ask for yet, for want of an account.
-    private fun alone(name: String, phone: Phone, content: @Composable () -> Unit) =
-        Picture("coach-over", name, phone, sameEverywhere = false) {
-            WindmillTheme(Palette.Gym) {
-                Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
-            }
-        }
-
-    @Composable
-    private fun Alone(conversation: Conversation<GymPart>, canSignIn: Boolean, onSignIn: () -> Unit) {
-        val items = remember { checkNotNull(Transcript().items(conversation, conversation.count, selecting = null, canSignIn)) }
-        val acts = TranscriptActs({}, {}, {}, {}, {}, {}, onSignIn = onSignIn)
-
-        TranscriptList(
-            conversation,
-            items,
-            selecting = null,
-            TalksFake().talks,
-            rememberDates(LocalDate.parse("2030-06-15")),
-            rememberLazyListState(),
-            acts,
-        ) {}
     }
 
     private fun ComposeUiTest.act(

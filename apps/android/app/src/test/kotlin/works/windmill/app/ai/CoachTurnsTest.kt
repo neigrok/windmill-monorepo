@@ -204,6 +204,7 @@ class CoachTurnsTest {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
         server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
+        server.says += whole()
         server.says += events(isLeftOpen = true) { started(it) + text(2, "Small ") }
         val app = Process(folder.root, server, this)
         app.turnsCoachOn()
@@ -218,6 +219,12 @@ class CoachTurnsTest {
         rest.complete(ended(3))
         until { app.turns.running == null }
         assertEquals(null, app.calls(app.gym).refusal)
+
+        // The next answer there holds up nothing that was asked during this one.
+        assertTrue(app.asks("Next task"))
+        assertEquals(LaneName.ROADMAP to null, app.turns.running?.lane to app.calls(app.gym).refusal)
+        app.turns.finish()
+
         assertTrue(app.sends(app.gym) != null)
 
         app.types("Last task")

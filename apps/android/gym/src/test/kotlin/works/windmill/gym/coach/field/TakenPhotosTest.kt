@@ -14,12 +14,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 
-// Android attaches it once, as the app starts, and it then holds the folder that app has. Here each test has one of its own.
-internal fun attachTakenPhotos(app: Application) {
-    val info = app.packageManager.resolveContentProvider("${app.packageName}.taken-photos", PackageManager.GET_META_DATA)
-    TakenPhotoProvider().attachInfo(app, checkNotNull(info))
-}
-
 @RunWith(RobolectricTestRunner::class)
 class TakenPhotosTest {
     private val app: Application = RuntimeEnvironment.getApplication()

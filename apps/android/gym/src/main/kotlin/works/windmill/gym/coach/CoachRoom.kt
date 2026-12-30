@@ -21,7 +21,6 @@ import works.windmill.design.pages.PageColumn
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.RowPlace
 import works.windmill.gym.R
-import works.windmill.gym.coach.answer.words
 import works.windmill.gym.coach.field.FirstSteps
 import works.windmill.gym.coach.field.Greeting
 import works.windmill.gym.coach.field.PhotoSource

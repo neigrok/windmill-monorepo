@@ -44,7 +44,6 @@ import works.windmill.gym.coach.CoachStands
 import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.answer
-import works.windmill.gym.coach.pictureBytes
 import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine

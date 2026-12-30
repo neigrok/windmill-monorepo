@@ -1,10 +1,5 @@
 package works.windmill.gym.coach
 
-import android.graphics.Bitmap
-import android.graphics.Color
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import java.io.ByteArrayOutputStream
 import java.time.LocalDateTime
 import java.time.ZoneId
 import kotlinx.coroutines.sync.Mutex
@@ -84,13 +79,3 @@ fun <P : AnswerPart> answered(
     parts: List<P> = emptyList(),
     needsAccount: Boolean = false,
 ) = Message.Answer(id, text, moment(at), standing, read, parts, needsAccount)
-
-// A plain picture, wider than it is high, with a lighter lower half.
-fun pictureBytes(): ByteArray {
-    val picture = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
-    for (y in 0 until 300) {
-        for (x in 0 until 400) picture.setPixel(x, y, if (y < 150) Color.rgb(60, 90, 120) else Color.rgb(180, 200, 210))
-    }
-
-    return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-}
