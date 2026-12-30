@@ -175,8 +175,15 @@ jobs:
         with:
           rust-target: x86_64-linux-android
 
+      # Android comes up while the app is built, and has the longer to settle.
+      - name: Begin with the emulator
+        run: |
+          { ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 300; echo $? >start.ended; } >start.log 2>&1 &
+
       - name: The probe, for the emulator's processor
-        run: ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+        run: |
+          ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+          echo "took: the build $SECONDS s"
 
       - name: What the probe holds
         run: ./check-app.sh probe x86_64
@@ -184,8 +191,12 @@ jobs:
       # Each walk goes on after one that failed, and none begins without an emulator to walk on.
       - name: Start the emulator
         id: emulator
-        timeout-minutes: 10
-        run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
+        timeout-minutes: 15
+        run: |
+          until [[ -f start.ended ]]; do sleep 1; done
+          cat start.log
+          echo "took: the wait for the emulator after the build $SECONDS s"
+          exit "$(cat start.ended)"
 
       - name: Go through the app
         timeout-minutes: 10

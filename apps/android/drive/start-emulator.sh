@@ -9,6 +9,7 @@ set -euo pipefail
 
 image=$1
 allowed=$2
+began=$(date +%s)
 
 tools="$ANDROID_HOME/cmdline-tools/latest/bin"
 adb="$ANDROID_HOME/platform-tools/adb"
@@ -92,3 +93,5 @@ phone svc power stayon true
 
 # Android 17 writes 300 lines a second with nobody at it, and the log of a failure has to go back to the drive's beginning.
 phone logcat -G 16M
+
+echo "took: the start of the emulator, its image included, $(( $(date +%s) - began )) s"
