@@ -916,7 +916,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.8 MB; passing it stops the work for a look. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.9 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1086,7 +1086,7 @@ The budget was 7 MB until step 18, whose driver brings the whole of the sync cli
 
 So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
 
-Roadmap's Coach (step 28) is why it is 7.8 MB. Without it the library was 6.69 MB, and with it 7.64 MB, or 3.61 and 4.13 MB
+Roadmap's Coach (step 28) is why it went past that. Without it the library was 6.69 MB, and with it 7.64 MB, or 3.61 and 4.13 MB
 with gzip. Of the 0.94 MB 0.75 MB is code, and the rest the constants and tables that go with it:
 
 | What it is for | Code |
@@ -1104,8 +1104,32 @@ turn, the call to the service and the picture are shared with Gym's Coach alread
 else is left out is something that a person would miss, or that the iPhone has. `z` for `device_roadmap` stays refused, since
 the Board is made there, and the pieces of code kept once stay the reserve until a phone has confirmed them.
 
-7.8 MB leaves 0.16 MB. The folders (step 17b), whose acts are counted in the 7.64 MB already, and the end of an account
-(step 22) were put at 0.13 MB together.
+By 2026-12-30 the folders (step 17b), the end of an account and Echoes' part below the screens had come beside it. The limit
+is set for what is built and for what is being built:
+
+| What the library holds | KB |
+|---|---|
+| All of the above, measured in one build | 7,791 |
+| The page that deletes an account (step 22), measured on its own branch | 6 |
+| Echoes on a page of the journal (step 29), 1 KB as measured on its own branch, and one small call and a record that are still to come: an estimate | 10 |
+| The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
+| Air, for mends | 50 |
+
+Rounded up to the next 50 KB that is 7.9 MB.
+
+**A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
+growth that nobody planned still stops the work. The parts, each by what a like step took:
+
+| Still to come | KB | Like |
+|---|---|---|
+| Sharing and links (step 23) | 100 | the folders, 98 |
+| Talk (step 30), whose call and pass are there already | 100 | the folders |
+| Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
+| The plan, seen (step 31) | 30 | the same |
+| The sale (step 33) | 30 | the same |
+
+That is 290 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
 

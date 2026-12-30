@@ -288,7 +288,7 @@ class DeviceTest {
         val roadmap = device(backedUp, leftOut).use { device ->
             val list = device.roadmaps().list()
             val id = (device.mintRoadmapId(list).made() as RoadmapMade.Roadmap).id
-            device.createRoadmap(list, id, readPlan("# Original roadmap\n\n- Big task\n"), name = "")
+            device.createRoadmap(list, id, readPlan("# Original roadmap\n\n- Big task\n"), name = "", folder = null)
 
             val field = checkNotNull(device.roadmapQuestion(id, step = null).question)
             val chosen = QuestionPicture.Chosen(picture, "image/png", original, model = byteArrayOf(4))
