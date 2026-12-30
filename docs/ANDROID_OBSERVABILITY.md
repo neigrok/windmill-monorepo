@@ -95,6 +95,12 @@ leave is dropped, in the same write that forgets them.
 **A sign-out that went well is not told,** since the only id left to tell it under is the signed-out one, and that would put
 a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
 
+**The share of `cancelled` at Google's door is looked at in the first days that it is open.** Google ends some of its own
+refusals as if the person had closed the sheet, and the app knows only one of them, by its English text
+([android.md](foundation/android.md), §7.1). Any other, or that one in new words, is counted here as `cancelled` and
+reported nowhere. A share far above that of Apple's door means a fault of ours at Google, such as a certificate that its
+console does not know, before it means people who changed their minds.
+
 The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
 They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
 goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
