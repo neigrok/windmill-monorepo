@@ -123,7 +123,7 @@ impl AccountRepository {
         SaveError::unless_one(Self::TABLE, erased.rows_affected())
     }
 
-    // The C++ server refuses a code or a token of before the last close, by the generation.
+    // A rollback's server refuses a code or a token of before the last close, by the generation.
     pub async fn save(connection: &mut PgConnection, account: &Account) -> Result<(), SaveError> {
         let closed_at = account.close().map(|close| close.closed_at().get());
         let final_at = account.close().map(|close| close.final_at().get());

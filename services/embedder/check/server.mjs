@@ -1,4 +1,4 @@
-// Spawns server.js on a scratch port and drives it as the C++ backend does.
+// Spawns server.js on a scratch port and drives it as the journal service does.
 
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';

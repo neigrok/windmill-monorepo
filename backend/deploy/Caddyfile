@@ -6,13 +6,13 @@
 # Single origin: the app and its own backend share $DOMAIN_APP —
 # the SPA is served statically, store and AI doors, the agents' /mcp and each product's own paths go to
 # their services' public ports, and the rest of /v1, /oauth and the OAuth well-knowns are path-routed to
-# windmill_server. $DOMAIN_API is kept as a transitional alias while the deployed frontend build is
+# the server. $DOMAIN_API is kept as a transitional alias while the deployed frontend build is
 # flipped to same-origin; retire it once nothing points at it.
 # test/deploy/caddyfile_routes_test.py drives this file against stand-ins for each upstream.
 {
 	email {$ACME_EMAIL}
 	# A body still arriving after this long is ended, however steadily it trickles. No honest upload meets it: the largest
-	# body a door takes is 8 MiB (windmill_server, a call to the AI service), which at 1 Mbit/s is 8 * 1.048576 * 8 = 67.1 s.
+	# body a door takes is 8 MiB (the server, a call to the AI service), which at 1 Mbit/s is 8 * 1.048576 * 8 = 67.1 s.
 	servers {
 		timeouts {
 			read_body 70s
@@ -59,7 +59,7 @@
 # days, when the certificate expires. On the app host the path carries no data and no session — it
 # serves a token Caddy itself just minted, and anything else under it falls to the file server,
 # which has no such directory and 404s. On the API host, whose only terminal block is the proxy, an
-# exempted request does reach windmill_server, where drogon has no route under that prefix and 404s
+# exempted request does reach the server, which has no route under that prefix and answers 404
 # it; nothing behind it is reachable, and a traversal cannot escape the carve-out because Caddy
 # cleans the path before matching (`/.well-known/acme-challenge/../../v1/me` is refused, measured).
 # Caddy's path matcher is case-insensitive, so the exemption is wider than it reads — `/.WELL-KNOWN/…`
@@ -97,7 +97,7 @@
 }
 
 # The store doors: every path under /v1/stores/ belongs to the subscription service, on both hosts,
-# and windmill_server never sees one. Only the public listener, 8082, is named; the internal one,
+# and the server never sees one. Only the public listener, 8082, is named; the internal one,
 # 8083, has no route through this file, so no path rule here can expose a backend door
 # (docs/foundation/subscriptions.md §5). Import it after the gate and before any `/v1/*` handle.
 #
@@ -149,14 +149,14 @@
 
 # The agents' one address, and each product's own paths, which belong to its service, on both hosts: each has its matcher
 # and its handle here, and nowhere else (docs/foundation/roadmap-service.md §8.1). Import it before the `handle` that sends
-# windmill_server the rest.
+# the server the rest.
 #
 # Agents reach every product through the gateway alone (docs/foundation/agents-gateway.md). While its container is replaced
 # Caddy goes on trying to connect to it, so an agent waits and is not refused; a request it has taken is never sent twice.
 # The same holds for the account server where an agent finds it, registers and each hour renews its access token: refused
 # there, it would ask its person to sign in, and its refresh token is good for one renewal.
 #
-# Cookie and Authorization pass untouched: a service reads the session cookie as windmill_server does, and the gateway
+# Cookie and Authorization pass untouched: a service reads the session cookie as the server does, and the gateway
 # passes on MCP's bearer. Only a service's public listener is named; the internal one, which answers the gateway's /mcp,
 # binds no network Caddy is on.
 #
@@ -200,7 +200,7 @@
 
 # The single origin: static SPA + same-origin backend (so there is no CORS between them). The
 # frontend (windmill repo) is a Vite SPA rsync'd into ./web by its own deploy; everything under
-# the backend paths is reverse-proxied to windmill_server on the same host.
+# the backend paths is reverse-proxied to the server on the same host.
 {$DOMAIN_APP} {
 	import cloudflare_only
 	import maintenance

@@ -102,19 +102,13 @@ class AiInfrastructureTest(unittest.TestCase):
         # The address arrives only with the secret, so the analytics service holds both or neither.
         self.assertIn("      AI_INTERNAL_URL: ${AI_READER_SECRET:+http://ai:8085}\n", blocks["analytics"])
 
-    def test_the_amounts_the_backend_quotes_are_the_tier_tables(self):
+    def test_the_amount_windmill_one_is_sold_with_is_the_tier_tables(self):
         root = Path(__file__).resolve().parents[3]
         tiers = tomllib.loads((root / "services/ai/config/tiers.toml").read_text())
-        quoted = (root / "backend/platform/ai_service/AiTiers.h").read_text()
-        usd = lambda name: Decimal(re.search(rf"inline constexpr long long {name} = ([0-9']+);", quoted)[1]
-                                   .replace("'", "")) / Decimal(1_000_000_000)
-        self.assertEqual({"anonymous": usd("kAnonymousAiAllowanceNanos"), "free": usd("kFreeAiAllowanceNanos"),
-                          "one": usd("kWindmillOneAiAllowanceNanos")},
-                         {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"]})
+        funded = {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"]}
 
         sold = (root / "services/accounts/crates/domain/src/membership.rs").read_text()
-        self.assertEqual(Decimal(re.search(r'pub const AI_ALLOWANCE_USD: &str = "([0-9.]+)";', sold)[1]),
-                         usd("kWindmillOneAiAllowanceNanos"))
+        self.assertEqual(Decimal(re.search(r'pub const AI_ALLOWANCE_USD: &str = "([0-9.]+)";', sold)[1]), funded["one"])
 
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]

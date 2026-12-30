@@ -1238,13 +1238,12 @@ request answers 500 `{"error":"internal"}` while the listener keeps answering.
 
 ### Run
 
-[backend/RUNNING.md](../../backend/RUNNING.md#the-subscription-service) runs it locally beside the
-backend, with the test root, posts it a notification the test signer signs, and claims it against an Apple
-the run serves itself.
+[RUNBOOK.md](RUNBOOK.md#run-it-on-this-machine) runs it on this machine with the test root, posts it a notification the test
+signer signs, and claims it against an Apple the run serves itself, directly and through the accounts service.
 
 Its internal doors answer 401 until `SUBSCRIPTIONS_INTERNAL_TOKEN` names a secret, such as
-`openssl rand -hex 32` makes. The backend follows the feed once its `.env` holds the same secret and
-`SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083`.
+`openssl rand -hex 32` makes. The accounts service follows the feed once it holds the same secret and this
+service's internal address ([its settings](../accounts/RUNBOOK.md#configuration)).
 
 The image builds from this directory and sets both addresses itself; `SENTRY_RELEASE`, a build
 argument, is the commit Backend CI builds it from. A container reaches the host's Postgres over TCP,

@@ -24,7 +24,7 @@ import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
-// The demo as `backend/db/schema.sql` seeds it: its kinds, and its steps in the rooms' order (by id), each with what it
+// The demo as production holds it: its kinds, and its steps in the rooms' order (by id), each with what it
 // follows.
 const KINDS = [['build', 'terracotta', 'Milestones', 'The days you’ll remember'], ['learn', 'olive', 'Practice', 'Hands on the boat — drills until they’re reflex'],
   ['milestone', 'gold', 'Theory', 'What you learn ashore — wind, rules, weather']];

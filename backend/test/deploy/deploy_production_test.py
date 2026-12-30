@@ -57,8 +57,8 @@ GATEWAY_UP = ["compose", "up", "-d", "--no-deps", "--pull", "never", GATEWAY]
 LAST_UP = [*(command for commands in PRODUCT_UP.values() for command in commands), GATEWAY_UP]
 
 
-# A deploy to the modeled host, and what every case below asks of it. Each class of cases is a ctest test of its own, so
-# they run side by side.
+# A deploy to the modeled host, and what every case below asks of it. Each class of cases is a job of its own in
+# Backend CI, so they run side by side.
 class ModeledDeployTest(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory(prefix="deploy-production-test-")
@@ -1464,10 +1464,10 @@ class DeployWorkflowTest(unittest.TestCase):
             git("add", "-A")
             git("commit", "-qm", message)
             return git("rev-parse", "HEAD")
-        tracked = ("backend/platform/server.cpp", "backend/README.md", "backend/deploy/Caddyfile",
+        tracked = ("backend/README.md", "backend/deploy/Caddyfile",
                    "backend/deploy/docker-compose.yml", "backend/deploy/ai-db/pg_hba.conf",
                    "backend/deploy/product_settings.py", "backend/test/deploy/ai_db_test.py",
-                   "backend/test/platform/server_test.cpp", "services/embedder/server.js",
+                   "services/embedder/server.js",
                    "services/accounts/crates/server/src/main.rs", "services/accounts/migrations/0001_schema.sql",
                    "services/accounts/ARCHITECTURE.md",
                    "services/subscriptions/src/main.rs", "services/subscriptions/ARCHITECTURE.md", "services/ai/src/main.rs",
@@ -1511,8 +1511,6 @@ class DeployWorkflowTest(unittest.TestCase):
             ("services/roadmap/RUNBOOK.md", set()), ("packages/sync/ARCHITECTURE.md", set()),
             ("services/accounts/crates/server/src/main.rs", {"BACKEND"}), ("services/accounts/migrations/0001_schema.sql", {"BACKEND"}),
             ("services/accounts/ARCHITECTURE.md", set()),
-            ("backend/platform/server.cpp", set()),
-            ("backend/test/platform/server_test.cpp", set()),
             ("services/embedder/server.js", {"BACKEND"}),
             ("packages/api-contract/gym/sync/gym.registry.json", {"GYM"}),
             ("packages/api-contract/sync/corpus/case.json", set()),
@@ -2137,20 +2135,34 @@ esac
                                              "WINDMILL_OWNER_EMAILS": owners})
                 self.assertEqual((result.returncode, result.stdout + result.stderr), outcome)
 
-    def test_every_class_of_deploys_is_a_ctest_test(self):
-        suites = (SCRIPT.parents[1] / "CMakeLists.txt").read_text()
-        registered = re.findall(r"deploy_production_test\.py (\w+)\)", suites)
-        self.assertEqual(sorted(registered), sorted(case.__name__ for case in ModeledDeployTest.__subclasses__()))
+    def test_backend_ci_runs_every_class_of_deploys(self):
+        workflow = (SCRIPT.parents[2] / ".github/workflows/backend.yml").read_text()
+        run = re.search(r"^        cases: \[(.+)\]$", workflow, re.M)[1].split(", ")
+        self.assertEqual(sorted(run), sorted(case.__name__ for case in ModeledDeployTest.__subclasses__()))
 
-    def test_backend_image_context_contains_the_helpers_these_tests_run(self):
-        backend = SCRIPT.parents[1]
-        rules = (backend / ".dockerignore").read_text().splitlines()
-        exclusion = rules.index("deploy/*")
-        helpers = set(re.findall(r'python3 "\$\(dirname "\$0"\)/(\w+\.py)"', SCRIPT.read_text()))
-        self.assertEqual(helpers, {"product_settings.py"})
-        for helper in helpers:
-            self.assertGreater(rules.index("!deploy/" + helper), exclusion)
-            self.assertTrue(SCRIPT.with_name(helper).is_file())
+    # A service reads the session cookie and the bearer it was sent. The AI service alone is spared the cookie, since it
+    # takes nothing but its own pass.
+    def test_the_edge_rewrites_no_credential_but_the_cookie_it_keeps_from_the_ai_service(self):
+        caddyfile = re.sub(r"#.*", "", SCRIPT.with_name("Caddyfile").read_text())
+        self.assertIn("reverse_proxy", caddyfile)
+        credential = re.compile(r"[-+>]?(authorization|cookie|set-cookie)", re.I)
+        wildcard = re.compile(r"\s*(header_up|header_down|request_header|header)\s+\S*\*")
+        rewriting = [line.strip() for line in caddyfile.splitlines()
+                     if wildcard.match(line) or any(credential.fullmatch(word.strip('"')) for word in line.split())]
+        self.assertEqual(rewriting, ["header_up -Cookie"])
+        self.assertIn("header_up -Cookie", re.search(r"^\(ai_doors\) \{\n(.*?)^\}", caddyfile, re.M | re.S)[1])
+
+    def test_the_server_is_given_longer_to_stop_than_it_may_take(self):
+        read = lambda path: (SCRIPT.parents[2] / path).read_text()
+        seconds = lambda path, name: int(re.search(rf"const {name}: Duration = Duration::from_secs\((\d+)\);", read(path))[1])
+        connections = seconds("packages/sync/crates/http/src/connections.rs", "STOP")
+        reports = (seconds("packages/service/crates/process/src/telemetry.rs", "FLUSH")
+                   + seconds("packages/service/crates/process/src/telemetry.rs", "SEND"))
+
+        server = re.split(r"\n  (?! )", read("backend/deploy/docker-compose.yml").split("\n  server:\n", 1)[1], maxsplit=1)[0]
+        grace = int(re.search(r"^    stop_grace_period: (\d+)s$", server, re.M)[1])
+
+        self.assertGreater(grace, connections + reports + 1)
 
 
 if __name__ == "__main__":

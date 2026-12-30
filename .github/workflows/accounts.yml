@@ -1,10 +1,10 @@
 name: Accounts CI
 
-# The accounts service (services/accounts), which took the place of the C++ server under backend/: the dependency rule,
-# formatting, Clippy with warnings denied, the tests on PostgreSQL, and the wire the C++ server answered, judged by the
-# same tests (docs/foundation/accounts-service.md §5); then the image, built and run once beside a Postgres. Backend CI
-# publishes the image as the server's once every job passes. It builds against the crates every service shares in
-# packages/service and the sync-server library's listener in packages/sync.
+# The accounts service (services/accounts): the dependency rule, formatting, Clippy with warnings denied, the tests on
+# PostgreSQL, and its wire, judged by tests that start the program and speak HTTP to it, a paid month's grant on the AI
+# service itself among them (services/ai); then the image, built and run once beside a Postgres. Backend CI publishes the
+# image as the server's once every job passes. It builds against the crates every service shares in packages/service and
+# the sync-server library's listener in packages/sync.
 
 on:
   push:
@@ -13,21 +13,23 @@ on:
       - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/db/schema.sql'
+      - 'services/ai/**'
       - '.github/workflows/accounts.yml'
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
+      - '!services/ai/**/*.md'
   pull_request:
     paths:
       - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/db/schema.sql'
+      - 'services/ai/**'
       - '.github/workflows/accounts.yml'
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
+      - '!services/ai/**/*.md'
   workflow_dispatch:
   workflow_call:
 
@@ -69,15 +71,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: services/accounts
+          workspaces: |
+            services/accounts
+            services/ai
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
         run: ./check-dependencies.sh
-
-      # The C++ server's image, which a rollback runs, and the analytics reader's tests build their database from the first.
-      - name: The first migration is the schema as the C++ server knew it
-        run: cmp ../../backend/db/schema.sql migrations/0001_schema.sql
 
       - name: Formatting
         run: cargo fmt --check
@@ -91,9 +91,16 @@ jobs:
       - name: Build the service
         run: cargo build --locked --bin windmill-accounts
 
+      - name: Build the AI service, which funds a paid month
+        working-directory: services/ai
+        run: |
+          rustup toolchain install
+          cargo build --locked --bin windmill-ai
+
       - name: Judge the service by its wire
         working-directory: services/accounts/tests/wire
         run: |
+          WINDMILL_AI="$GITHUB_WORKSPACE/services/ai/target/debug/windmill-ai" \
           ACCOUNTS_SERVER="$GITHUB_WORKSPACE/services/accounts/target/debug/windmill-accounts" \
             python3 -m unittest discover -v -p '*_test.py'
 

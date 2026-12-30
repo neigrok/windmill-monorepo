@@ -20,7 +20,7 @@ container and how a deploy treats it belong to the
 Run from `services/analytics`. Rustup reads the pinned toolchain. The storage, source and service tests need a
 disposable PostgreSQL 16 in `ANALYTICS_TEST_DATABASE_URL`, whose role is a superuser, as CI's `postgres` is: it
 creates, alters and drops databases, ends sessions and creates `windmill_analytics_reader`. Each test makes databases
-of its own and drops them. The backend source's tests build the backend's database from `backend/db/schema.sql` and
+of its own and drops them. The backend source's tests build the backend's database from `services/accounts/migrations` and
 provision the reader on it with `backend/deploy/analytics-db/reader.sql`, both through `psql`, which must be on the
 `PATH`; the reader's role and its two sessions belong to the whole server, so those tests take turns.
 
@@ -34,7 +34,7 @@ ANALYTICS_TEST_DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:<port>/po
 `python3 backend/test/deploy/analytics_db_test.py`, from the repository root, provisions
 `windmill_analytics` beside the subscription and AI ledgers on the production compose file's Postgres and
 needs Docker with compose. `python3 backend/test/deploy/analytics_reader_test.py` builds the backend's database from
-`backend/db/schema.sql` there, provisions the reader on it and calls every function as the reader, as Analytics CI's
+`services/accounts/migrations` there, provisions the reader on it and calls every function as the reader, as Analytics CI's
 `backend-reader` job does.
 
 ## What it logs

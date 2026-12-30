@@ -53,6 +53,9 @@ bash tests/operations/image_smoke.sh windmill-ai:local
 The image probe creates and removes its own network and containers, publishes no host port, and
 keeps caller admission closed. CI runs this same script.
 
+The rules that keep every other role out of `windmill_ai` in production are checked from the repository
+root, with Docker: `python3 backend/test/deploy/ai_db_test.py -v`.
+
 The wire corpus and pass vectors live in `packages/api-contract/ai`. From the repository root, run
 `python3 packages/api-contract/ai/passes/generate.py --check`,
 `python3 packages/api-contract/ai/wire/generate.py --check` and
@@ -62,8 +65,15 @@ separately from serialization tests.
 ## Start locally
 
 Create a separate `windmill_ai` database and login role; do not point the service at the product or
-subscription database. Migrations run before the listeners open. Store local configuration in
-the ignored `.env.local`, load it into the environment, then run:
+subscription database:
+
+```sh
+createuser -h /tmp windmill_ai
+createdb -h /tmp -O windmill_ai windmill_ai
+```
+
+`AI_DATABASE_URL` is then `postgresql:///windmill_ai?host=/tmp&user=windmill_ai`. Migrations run before the
+listeners open. Store local configuration in the ignored `.env.local`, load it into the environment, then run:
 
 ```sh
 cargo run --locked -p ai-server --bin windmill-ai

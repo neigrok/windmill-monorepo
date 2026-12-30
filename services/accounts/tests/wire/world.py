@@ -105,8 +105,8 @@ class Outside:
         self.server.server_close()
 
 
-# One accounts server, the program ACCOUNTS_SERVER names, on a database of its own. It is judged by its wire and by the rows
-# other programs read, so the same cases hold whatever it is written in.
+# One accounts service, the program ACCOUNTS_SERVER names, on a database of its own, which it makes its tables in. It is
+# judged by its wire and by the rows other programs read, so the same cases hold for the binary and for the image.
 class WireTest(unittest.TestCase):
     # What the server is told beside the usual, or how it is worded with the address of the outside.
     settings = {}
@@ -121,9 +121,7 @@ class WireTest(unittest.TestCase):
         name = "wm_accounts_wire_" + uuid.uuid4().hex[:12]
         cls.psql(cls.maintenance, f"create database {name} template template0 encoding 'UTF8'")
         cls.closing.append(lambda: cls.psql(cls.maintenance, f"drop database {name} with (force)"))
-        cls.database = re.sub(r"(//[^/]*/)[^?]*", rf"\g<1>{name}", cls.maintenance, count=1)
-        schema = (REPOSITORY / "backend/db/schema.sql").read_text()
-        cls.psql(cls.database, schema)
+        cls.database = cls.beside(name)
 
         cls.outside = Outside()
         cls.closing.append(cls.outside.close)
@@ -153,6 +151,11 @@ class WireTest(unittest.TestCase):
         cls.server = subprocess.Popen([program], stdout=cls.log, stderr=subprocess.STDOUT, env=environment)
         cls.closing.append(cls.stop)
         cls.wait(lambda: cls.listening(), "the server listens")
+
+    # The database of that name in the cluster the tests are given.
+    @classmethod
+    def beside(cls, name):
+        return re.sub(r"(//[^/]*/)[^?]*", rf"\g<1>{name}", cls.maintenance, count=1)
 
     # What the outside plays from before the server's first call.
     @classmethod

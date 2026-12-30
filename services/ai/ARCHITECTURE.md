@@ -1,7 +1,7 @@
 # AI service
 
 The [service contract](../../docs/foundation/ai-service.md) defines the wire, accounting rules and
-limits. This workspace implements that contract independently of the C++ backend. Existing product
+limits. This workspace implements that contract independently of the accounts service. Existing product
 callers still use the backend; their migration is outside this service.
 
 ## Boundaries

@@ -86,25 +86,6 @@ adoption, which waits for hello. The report has every transaction's writer hold 
 and the model server's own time by phase (`serverMs`). `SYNC_ROADMAP_SCALE_SCENARIO` selects one
 case; Gradle does not see the environment, so `--rerun` runs the test again.
 
-## C++ server over Postgres
-
-Configure a private optimized backend build (`Release` or `RelWithDebInfo`) and build the opt-in target
-`windmill_sync_scale` with two workers. Apply `backend/db/schema.sql` and `backend/db/probe.sql` to an
-isolated database whose name contains `_scale_`. The runner resets sync and probe data in that database.
-It requires a separate URL and an explicit reset switch; it never uses the application's database URL.
-
-```sh
-WM_PG_TEST=1 WM_SCALE_ALLOW_RESET=1 WM_SCALE_DATABASE_URL=postgresql://localhost/wm_roadmap_scale_local \
-SYNC_BENCH_SOURCE_HEAD="$(git rev-parse HEAD)" \
-/tmp/windmill-scale/build/windmill_sync_scale /tmp/windmill-scale/fixtures /tmp/windmill-scale/cpp.jsonl
-```
-
-The server report times real `SyncService.hello`, paged `pull`, and `push` calls through Postgres.
-Fixture loading is excluded. Large/many cases pull all seeded product/tree/overlay scopes and admit
-one tag update. The pending case pulls the empty product, then admits its governing create and first
-three-row tree intent. The remaining pending queue is not uploaded. HTTP/TLS, client reopen, client
-read and client adoption are not server equivalents and are not included in those numbers.
-
 ## Budgets and figures
 
 The budgets each engine meets at roadmap's size

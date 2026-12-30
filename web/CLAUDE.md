@@ -282,8 +282,8 @@ python3 tools/web-e2e/web_stack.py --scratch <empty folder> --web web/dist
 
 `serve-built.mjs` binds `127.0.0.1`, serves the existing files without rebuilding and proxies `/v1`,
 `/oauth` and `/og/` on the same origin. The backend argument is an HTTP(S) origin without credentials,
-path, query or fragment. WebSocket upgrades use fresh upstream connections because Drogon can
-reject an upgrade on a connection reused after an HTTP request. Missing assets return 404; `/app`
+path, query or fragment. WebSocket upgrades use fresh upstream connections, never one
+that has carried an HTTP request. Missing assets return 404; `/app`
 and its extensionless descendants and `/t/:id` use the built index. Shared-tree paths verify the
 frontend, not backend-rendered metadata; `/gallery` serves the built `gallery.html` when present.
 The process exits after 30 minutes by default or on SIGINT/SIGTERM, closing HTTP and upgraded

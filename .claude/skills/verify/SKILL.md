@@ -1,6 +1,6 @@
 ---
 name: verify
-description: Run the whole of Windmill locally (the C++ server, the roadmap, gym, journal and AI services, the agents' gateway and the web app behind one origin) and drive it end-to-end, including MCP edits against a live browser page.
+description: Run the whole of Windmill locally (the accounts, roadmap, gym, journal and AI services, the agents' gateway and the web app behind one origin) and drive it end-to-end, including MCP edits against a live browser page.
 ---
 
 # Verifying Windmill locally
@@ -36,8 +36,7 @@ Postgres must be up (`pg_isready`); every program gets a throwaway database of i
 
 ```sh
 # 1. Build what changed; a stale program silently lacks newer wiring
-cmake -S backend -B backend/build && cmake --build backend/build --target windmill_server -j 8
-for service in roadmap gym journal ai agents-gateway; do (cd services/$service && cargo build --bin windmill-$service); done   # each on its own toolchain
+for service in accounts roadmap gym journal ai agents-gateway; do (cd services/$service && cargo build --bin windmill-$service); done   # each on its own toolchain
 
 # 2. Run it, with the web app on vite (or `--web <the folder of a built one>`)
 python3 tools/local-stack/local_stack.py --scratch <empty folder> --web vite
@@ -47,69 +46,33 @@ It prints `serving` with what the recipes below use, and serves until TERM, INT,
 drops its databases:
 
 - `WM_STACK_ORIGIN`, `http://127.0.0.1:18600`: the web app and every door, `/roadmap/…`, `/gym/…` and `/journal/…` of the three
-  services, `/mcp` of the agents' gateway in front of them, `/v1/calls` and the AI service's others, and everything else the server's.
+  services, `/mcp` of the agents' gateway in front of them, `/v1/calls` and the AI service's others, and everything else the accounts service's.
 - `WM_STACK_SESSION`: a file `{account, token, email}` of `john@example.com`, signed in and holding Windmill One.
 - `WM_STACK_MAIL`: the played mail provider, which answers the last link an address was sent.
 
 The programs listen on the 18 ports from `--first-port`, in the order `LISTENERS` lists them; ask one alone only to see past the
 origin. A second stack needs a `--first-port` and a `--database-prefix` of its own. `--programs <folder>` takes the six programs
-from one folder instead of where the checkout builds them. Each program's log is in the scratch folder, by its name.
+from one folder instead of where the checkout builds them. Each program's log is in the scratch folder, by its name; the
+accounts service is `server` there, as in production's compose.
 
-- Stop the stack, a server or a test run **by the process id you started**. Never `pkill -f windmill_server`: several agents
-  share this machine and it takes all of theirs too. A stack killed with SIGKILL leaves its programs and its databases: stop them
+- Stop the stack, a server or a test run **by the process id you started**. Never `pkill -f windmill-accounts` or another name:
+  several agents share this machine and it takes all of theirs too. A stack killed with SIGKILL leaves its programs and its databases: stop them
   by port (`lsof -ti tcp:<port> -sTCP:LISTEN | xargs kill`) and `dropdb -h /tmp` each one of its prefix.
-- The subscription service is not in the stack, which answers its doors 502: [RUNNING.md](../../../backend/RUNNING.md#the-subscription-service)
-  runs it. To run one program with a setting of your own, start it by hand as RUNNING.md says.
+- The subscription service is not in the stack, which answers its doors 502: [its runbook](../../../services/subscriptions/RUNBOOK.md)
+  runs it. To run one program with a setting of your own, start it by hand as its service's `RUNBOOK.md` says.
 
-## Backend suites
+## A service's own suites
 
-Run each recipe from the repository root. The first runs without Postgres, even if the shell has
-database settings; the second creates and removes an isolated database. Both run serially.
-
-The agent that launches a gate waits for its exit before handing work back. Keep the checked commit,
-command, exit code and log in task scratch; an active process session id is not completion evidence.
-
-Build a commit checked out into a reused worktree in a fresh build directory
-(`cmake -S backend -B backend/build-<sha>`). A build directory carried across many commits can link
-a `windmill_server` that corrupts its own memory while every suite still passes.
+Each service's checks are Cargo's, run in its folder, and its `RUNBOOK.md` names the disposable Postgres they need. The accounts
+service is judged by its wire too: tests that start the built program, each file on a database of its own, so they run side by side.
 
 ```sh
-cmake -S backend -B backend/build
-cmake --build backend/build -j8
-env -u WM_PG_TEST -u DATABASE_URL \
-  ctest --test-dir backend/build --parallel 1 -V
+cd services/accounts/tests/wire
+ACCOUNTS_SERVER="$PWD/../../target/debug/windmill-accounts" python3 -m unittest discover -p '*_test.py'
 ```
 
-The four C++ suites are `domain`, `adapters`, `period_grants` and `carried_answer`;
-the script checks beside them are listed in `backend/RUNNING.md` §7.
-
-Each binary ends with `N/M cases passed, X stopped before the end, Y skipped, Z assertion(s)
-failed`. Read all four numbers: *skipped* is never a pass, and a case a `REQUIRE` cut short counts
-as *stopped before the end*. `--output-on-failure` prints nothing while green, so use `-V` when the
-skip count is what you came for.
-
-Postgres cases in `adapters` and `period_grants`, and the script checks that start the server, skip without
-`WM_PG_TEST`. They require a fresh database, `DATABASE_URL` with `schema.sql`, share its tables and must run serially. Set
-`WM_VERIFY_DB` to choose its name; the default includes the shell's process id.
-
-```sh
-(
-  set -eu
-  cmake -S backend -B backend/build
-  cmake --build backend/build -j8
-  WM_VERIFY_DB=${WM_VERIFY_DB:-wm_verify_$$}
-  createdb -h /tmp "$WM_VERIFY_DB"
-  trap 'dropdb -h /tmp "$WM_VERIFY_DB"' EXIT
-  DATABASE_URL="postgresql:///$WM_VERIFY_DB?host=/tmp"
-  psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f backend/db/schema.sql
-  WM_PG_TEST=1 DATABASE_URL="$DATABASE_URL" ctest --test-dir backend/build --parallel 1 -V
-)
-```
-
-The Docker build runs the first gate without a database; backend CI then runs the C++ suites
-with Postgres cases in that image against Postgres 16. A change to a repository,
-write door or table gets its full run there, on the pull request; run the Postgres recipe here to chase
-a case that failed. The subshell removes its database on success or failure.
+`WINDMILL_AI`, naming a built `windmill-ai`, adds the paid month funded at the AI service itself. The agent that launches a gate
+waits for its exit before handing work back, and keeps the checked commit, command, exit code and log in its scratch folder.
 
 ## Signing in
 

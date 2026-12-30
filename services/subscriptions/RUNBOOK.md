@@ -389,3 +389,134 @@ once an hour for each Issue, by email to the Issue's owners or, when it has none
 Sentry's default rule, *Send a notification for high priority issues*, also emails the project's
 recently active members when an Issue is new or escalates at high priority, so an Error of alert 1, 4
 or 5 can arrive twice. The stall's Issue is titled `accounts.ledger stalled`.
+
+## Run it on this machine
+
+The commands here run from `services/subscriptions/`, against a PostgreSQL on this machine. The service migrates its ledger
+as it starts, so it needs a role and an empty database:
+
+```sh
+createuser -h /tmp windmill_subscriptions
+createdb -h /tmp -O windmill_subscriptions windmill_subscriptions
+```
+
+`SUBSCRIPTIONS_APP_STORE_TEST_ROOT` makes the notification door trust the test chain beside Apple's root, so it believes what
+`app_store_test_signer` signs. The service refuses that variable unless `SENTRY_ENVIRONMENT` is `local`, `development`,
+`test` or `ci`.
+
+```sh
+TOKEN=$(openssl rand -hex 32)
+SUBSCRIPTIONS_PUBLIC_ADDRESS=127.0.0.1:8082 SUBSCRIPTIONS_INTERNAL_ADDRESS=127.0.0.1:8083 \
+  SUBSCRIPTIONS_DATABASE_URL="postgresql:///windmill_subscriptions?host=/tmp&user=windmill_subscriptions" \
+  SUBSCRIPTIONS_APP_STORE_TEST_ROOT=tests/fixtures/app_store/test-chain/root.cer \
+  SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" SENTRY_ENVIRONMENT=local cargo run --bin subscriptions
+```
+
+In a second terminal, with the same `TOKEN`, sign one of the example notifications and post it as Apple does:
+
+```sh
+SIGNED=$(cargo run -q -p app_store_test_signer < tests/fixtures/app_store/test-payloads/started.json)
+curl -s -w '%{http_code}\n' localhost:8082/v1/stores/app-store/notifications \
+  -H 'content-type: application/json' -d "{\"signedPayload\":\"$SIGNED\"}"              # 200
+psql -h /tmp -U windmill_subscriptions windmill_subscriptions \
+  -c 'select environment, outcome from inbox' -c 'select seq, type from events order by seq'
+```
+
+The inbox holds the notification `applied`, and the events are `started`, `bound` and `period_recorded`. The feed serves them
+to the bearer on the internal port, and the public port has no such door:
+
+```sh
+curl -s "localhost:8083/internal/v1/feed?after=0&limit=500" -H "authorization: Bearer $TOKEN"
+curl -s -o /dev/null -w '%{http_code}\n' "localhost:8082/internal/v1/feed?after=0&limit=500"   # 404
+```
+
+The same `SIGNED` posted again answers `200` and adds nothing. A service started without the test root answers it
+`400 {"error":"refused"}` and keeps nothing ([ARCHITECTURE.md](ARCHITECTURE.md#the-app-store-notification-door)).
+
+### A claim and a refresh
+
+Both take the subscription's state from Apple's server API, so they need an In-App Purchase key and an Apple to call; without
+the key they answer `503 {"code":"store_api_unavailable"}`. Here a folder plays Apple: it holds the status Apple would
+answer, signed under the test chain. Sign the status first, so the notification posted after it is the newer statement. In a
+third terminal:
+
+```sh
+APPLE=$(mktemp -d) && mkdir -p "$APPLE/inApps/v1/subscriptions"
+jq 'del(.statusResponse.data[0].lastTransactions[0][].appAccountToken?)' \
+  tests/fixtures/app_store/test-payloads/subscription-status.json \
+  | cargo run -q -p app_store_test_signer > "$APPLE/inApps/v1/subscriptions/2000000000000001"
+python3 -m http.server 8084 --bind 127.0.0.1 --directory "$APPLE"
+```
+
+Drop the database and create it again, and start the service as above with these beside the other variables. That Apple
+checks no token, so any P-256 key does:
+
+```sh
+SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID=local SUBSCRIPTIONS_APP_STORE_API_KEY_ID=local \
+  SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY="$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256)" \
+  SUBSCRIPTIONS_APP_STORE_API_TEST_URL=http://127.0.0.1:8084
+```
+
+Post the purchase without the account it names, then claim it for one:
+
+```sh
+SIGNED=$(jq 'del(.notification.data[].appAccountToken?)' tests/fixtures/app_store/test-payloads/started.json \
+  | cargo run -q -p app_store_test_signer)
+curl -s localhost:8082/v1/stores/app-store/notifications -H 'content-type: application/json' \
+  -d "{\"signedPayload\":\"$SIGNED\"}"
+TRANSACTION=$(jq 'del(.transaction.appAccountToken)' tests/fixtures/app_store/test-payloads/purchase-transaction.json \
+  | cargo run -q -p app_store_test_signer)
+ACCOUNT=$(uuidgen | tr A-Z a-z)
+curl -s localhost:8083/internal/v1/app-store/claims -H "authorization: Bearer $TOKEN" \
+  -H 'content-type: application/json' -d "{\"accountId\":\"$ACCOUNT\",\"signedTransaction\":\"$TRANSACTION\"}"
+```
+
+It answers `{"seq":4,"entitlement":…}`: the feed holds `started` and `period_recorded` under no account, then `bound` and
+`period_recorded` under `ACCOUNT`. The same claim again answers the same `seq`; another account's answers
+`409 {"code":"bound_to_another_account"}`. The account is also owed to Apple in `store_hints`, and stays owed here: this
+Apple answers its `PUT` with `501`, and each try logs `store.hint` `write_failed`. A refresh pulls the status again,
+`SUBSCRIPTION_ID` being the feed's `subscriptionId`:
+
+```sh
+curl -s -X POST "localhost:8083/internal/v1/subscriptions/$SUBSCRIPTION_ID/refresh" -H "authorization: Bearer $TOKEN"
+```
+
+Each writes one line, `store.claim` or `store.refresh` ([ARCHITECTURE.md](ARCHITECTURE.md#the-claim-and-refresh-doors)).
+
+### A claim through the accounts service
+
+A phone claims at the accounts service, which forwards the transaction for the account signed in and answers from its own
+copy of the ledger ([subscriptions.md](../../docs/foundation/subscriptions.md) §5.3). With this service running as above and
+the purchase posted but not claimed, start [the accounts service](../accounts/RUNBOOK.md#run-it-on-this-machine) with these
+beside its other variables. The AI service need not run, since a sandbox purchase funds nothing there:
+
+```sh
+SUBSCRIPTIONS_INTERNAL_URL=http://127.0.0.1:8083 SUBSCRIPTIONS_INTERNAL_TOKEN="$TOKEN" \
+  AI_INTERNAL_URL=http://127.0.0.1:8085 AI_FUNDING_SECRET="$(openssl rand -hex 32)"
+```
+
+Sign in there as that runbook does, and claim the same `TRANSACTION`:
+
+```sh
+curl -s localhost:8088/v1/subscription/app-store/claims -H "authorization: Bearer $SESSION" \
+  -H 'content-type: application/json' -d "{\"signedTransaction\":\"$TRANSACTION\"}"
+curl -s localhost:8088/v1/subscription -H "authorization: Bearer $SESSION"
+```
+
+Both answer `200` with `windmillOne` true, in `sandbox`; the claim answers `202` where the copy did not reach it within 5 s.
+
+### An erasure
+
+The accounts service tells this one of each account it erases ([subscriptions.md](../../docs/foundation/subscriptions.md)
+§6.4). The door answers `204` the first time and every time after:
+
+```sh
+curl -s -o /dev/null -w '%{http_code}\n' -X DELETE "localhost:8083/internal/v1/accounts/$ACCOUNT" \
+  -H "authorization: Bearer $TOKEN"                                                                   # 204
+psql -h /tmp -U windmill_subscriptions windmill_subscriptions \
+  -c 'select account_id is null as unbound from subscriptions' -c 'select left_with_no_one from periods'
+```
+
+The feed ends with `unbound` under the account, and the periods it paid for stay with no one. Each call writes one
+`account.unbind` line. While this service is down the accounts service keeps the word in its table
+`owed_subscription_unbinds` and tries again.

@@ -15,7 +15,7 @@ use crate::credentials::credential::{
 use crate::credentials::platform_client::PlatformClient;
 use crate::errors::PlatformError;
 
-// The C++ backend's credentials through its resolve door; no report names a token.
+// The accounts service's credentials through its resolve door; no report names a token.
 pub struct PlatformCredentials {
     platform: Arc<PlatformClient>,
 }

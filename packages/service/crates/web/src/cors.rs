@@ -6,7 +6,7 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use service_process::environment::{VariableError, Variables, WebOrigin};
 
-// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the C++ backend does.
+// The app's origin and those WINDMILL_ALLOWED_ORIGINS adds, each as a browser sends it, read as the accounts service does.
 #[derive(Clone)]
 pub struct AllowedOrigins {
     app: WebOrigin,

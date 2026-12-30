@@ -5,8 +5,7 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** Built, and running in production without traffic. It goes live together with gym's and journal's services (§11).
-Until then the C++ backend on `main` serves roadmap. The build tree is opened by the step
+**Status:** Live, as gym's and journal's services are (§11). The build tree is opened by the step
 `rewrite-roadmap-s-backend` of the Windmill tree (`t_9362d9bc883e0a1e`), and each of its nodes lands as one pull
 request. The parity survey and the owner's decisions of 2026-12-12 are in the doc
 [Roadmap feature parity](https://claude.ai/artifact/XrkQHYADzq8CYsCwArYukP).
@@ -90,7 +89,7 @@ Roadmap's words are roadmap-on-the-engine.md's: roadmap, subtree, step, edge, ki
 opening, reach, guide, branch and Coach thread. This document adds:
 - **Rails:** a product's own sync deployment, meaning its service, database, registry and replica on
   each device.
-- **Credential resolution:** the service asks the C++ backend, which owns sessions, whose a credential
+- **Credential resolution:** the service asks the accounts service, which owns sessions, whose a credential
   is (§8.2).
 - **Projection:** a product table written in the admitting transaction (sync-server.md §5.3).
 
@@ -524,7 +523,7 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
 **What the service gives the doors** (sync-server.md §7.5, §8.1):
 - **Two pools:** 4 connections for the engine, which makes 4 workers, and 4 for hello and the doors' own
   reads. PostgreSQL allows 100 connections (the compose file sets no other number), 3 of them kept for a
-  superuser. In use at most: the C++ backend 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
+  superuser. In use at most: the accounts service 20, subscriptions 9 (its pool of 8 and its health check), AI 8,
   analytics 8 (one for each loop that asks the database, and one that reads the backend's). This service
   holds 9: its two pools, and the session that holds its claim on the store (sync-server.md §9.2), which
   no pool lends since the claim lives as long as that session. That is 54 of 97, and 67 with gym's 7 and journal's 6.
@@ -541,7 +540,7 @@ The web's landing page at `/roadmap/` stays with the static site. Caddy forwards
   needs room for the answers being made (at worst one of 68 MiB for each worker) and for
   the connections' buffers (128 MiB at worst). With 8 workers the worst of it measured 934 MiB for the whole
   container (sync-server.md §11), with 63 MiB of the 256 not taken, and neither live sockets nor this service's
-  own routes in it, so 1 GiB leaves them no room. The host also carries PostgreSQL, the C++ backend, the AI
+  own routes in it, so 1 GiB leaves them no room. The host also carries PostgreSQL, the accounts service, the AI
   service (1 280 MiB) and the others, so a smaller container takes fewer workers, not less room for each. The
   service has 4 workers and a container of 768 MiB; 8 workers do not fit beside the AI service at its limit
   ([RUNBOOK.md](../../services/roadmap/RUNBOOK.md#memory) has the sums and what was measured).
@@ -592,7 +591,7 @@ backend owns sessions, so the service resolves each token through it:
     SHA-256, and never serves it past the credential's expiry. A failed resolution is never cached.
   - Credentials and unknown tokens are cached under bounds of their own, 16 384 each, and past its bound the
     oldest answer goes. So a flood of tokens no one holds pushes out only other unknown tokens.
-- **Revocation.** Every deletion of a session or MCP credential in the C++ backend, whatever its cause,
+- **Revocation.** Every deletion of a session or MCP credential in the accounts service, whatever its cause,
   goes through one path:
   1. In one transaction it marks the credential unusable, so resolution answers unknown at once, and
      records durably the revocation it owes the service. It answers the deleting request then.
@@ -689,7 +688,7 @@ answers `500`.
 ### §8.5 Internal doors
 
 Both services' internal listeners sit on the `internal-doors` network only, and each request carries
-the shared secret of the service it calls. This service's is `ROADMAP_INTERNAL_SECRET`, which the C++ backend sends
+the shared secret of the service it calls. This service's is `ROADMAP_INTERNAL_SECRET`, which the accounts service sends
 as `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` to every door below but `/health`; the service compares it in
 constant time, and answers a request without it, or with another, `401` before the door reads it, changing nothing; a path no door has is
 behind it too. A body past 2 MiB is refused `413` `bad-body`.
@@ -699,7 +698,7 @@ beside its status. The platform reads `code` only where one status holds several
 platform's line: a refusal says what was refused, a `503` only that the service is busy and a `500` only that it
 failed, never what failed, which the service reports itself.
 
-The C++ backend calls these doors on the roadmap service:
+The accounts service calls these doors on the roadmap service:
 
 | Door | Does |
 |---|---|
@@ -709,14 +708,14 @@ The C++ backend calls these doors on the roadmap service:
 | `POST /internal/signup-forks` | plants the fork in the account, keyed `signup-<source>`, idempotent |
 | `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
 
-The roadmap service calls these doors on the C++ backend:
+The roadmap service calls these doors on the accounts service:
 
 | Door | Does |
 |---|---|
 | `POST /internal/credentials/resolve` | what a token is for the audience that asks: a session, an MCP key or an OAuth token, or unknown (§8.2, below) |
 | `PUT /internal/sessions/{sid}/replicas/roadmap` | records the session's roadmap replica (§8.2) |
 
-**The resolve door's wire.** `cpp-doors` builds the C++ side from this text, and
+**The resolve door's wire.** The accounts service builds its side from this text, and
 `packages/service/crates/shell/src/credentials/platform.rs` is the services'.
 - **Request.** `POST /internal/credentials/resolve` with `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and
   `Content-Type: application/json`:
@@ -774,7 +773,7 @@ The roadmap service calls these doors on the C++ backend:
   a resolved key or OAuth grant stamps its last use under its 60 s throttle, so an account active in roadmap alone
   stays signed in, all within the deadline. A session asked about for `mcp` is only read: MCP refuses it.
 
-**The session-replica door's wire.** `cpp-doors` builds the C++ side from this text, and
+**The session-replica door's wire.** The accounts service builds its side from this text, and
 `packages/service/crates/shell/src/credentials/session_replicas.rs` is the services'.
 - **Request.** `PUT /internal/sessions/{sid}/replicas/roadmap` with
   `Authorization: Bearer <ROADMAP_PLATFORM_SECRET>` and `Content-Type: application/json`:
@@ -788,7 +787,7 @@ The roadmap service calls these doors on the C++ backend:
 - **Deadline.** 2 s for the whole exchange.
 - A platform URL that cannot name these doors under it stops the service at its start.
 
-**The account doors' wire.** `cpp-doors` builds the C++ side from this text, and `internal/routes/` is the
+**The account doors' wire.** The accounts service builds its side from this text, and `internal/routes/` is the
 service's.
 - **Requests.** Each carries `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`. `{id}` is the account's id in
   engine.md §9.1's form, as resolution names it, percent-encoded as one path segment (`/` as `%2F`):
@@ -835,12 +834,12 @@ service's.
     service keeps a name only over one of a lower order: the late old name is answered `204` and dropped. A name
     kept before orders existed, or brought by the copy (§9), holds order 0, below every name the platform sends.
   - A sign-in that meets an account whose `DELETE` is owed is refused `503` with `Retry-After: 1` and spends nothing
-    it came with: the account holds its address until the service erased it (backend/AUTH.md). So is one whose clock
+    it came with: the account holds its address until the service erased it (services/accounts/AUTH.md). So is one whose clock
     read the close as not yet final: a revive reads whether the `DELETE` is owed under the account's row, which every
     owing of one holds, so no account stands whose roadmaps the service was told to erase.
-  - The platform owes nothing while `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET` are unset: credentials go
-    at once and no call is recorded (backend/RUNNING.md §4). Turned on at the cut-over, it covers what changes from
-    then: an account named before it owes no `PUT`, so the copy (§9) carries every account's name.
+  - The accounts service does not start without `ROADMAP_INTERNAL_URL` and `ROADMAP_INTERNAL_SECRET`
+    (services/accounts/RUNBOOK.md, Configuration), so every change is owed. An account named before the cut-over owes no
+    `PUT`, so the copy (§9) carries every account's name.
 - **Deadline.** 2 s for a `PUT`, one row. 30 s for a `DELETE`, whose three acts take a transaction a tree. The service
   runs one erasure of an account at a time: a call the deadline cut off runs to its end, and the next call, given a
   place under the erasure ceiling (below), waits for it outside the engine's threads, then finds the account erased
@@ -852,7 +851,7 @@ service's.
   erasure's work on the engine's threads, so an erasure the deadline cut off keeps it until it ends. With the
   fork ceiling, no path of the service's own holds every thread, whatever its callers do.
 
-**The revoke door's wire.** `cpp-doors` builds the C++ side from this text, and
+**The revoke door's wire.** The accounts service builds its side from this text, and
 `internal/routes/revoke_credential.rs` is the service's.
 - **Request.** `POST /internal/credentials/{id}/revoke` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>` and
   no body. `{id}` is the credential's as resolution named it, a session's, an MCP key's or an OAuth grant's,
@@ -865,7 +864,7 @@ service's.
   called again across restarts, from 1 s doubling to at most 5 min, until a `204`.
 - **Deadline.** 2 s: the door clears memory alone, waiting at most for a socket's one write already under way.
 
-**The sign-up fork doors' wire.** `cpp-doors` builds the C++ side from this text, and
+**The sign-up fork doors' wire.** The accounts service builds its side from this text, and
 `internal/routes/signup_forks_describe.rs` and `internal/routes/signup_forks.rs` are the service's. Each failure's
 `code` is named beside its status below.
 - **Describe.** `POST /internal/signup-forks/describe` with `Authorization: Bearer <ROADMAP_INTERNAL_SECRET>`
@@ -884,7 +883,7 @@ service's.
   - `404` `no-source` when the source is no open root that stands: absent, private, dead, or a subtree.
   - `400` `invalid` for a body that is no such object or a source that is no tree id; `503` `busy` for a store
     busy for now; `500` `internal` for one that failed.
-  - **What the platform does with them.** The C++ backend asks for the magic-link request on a worker of its own (4
+  - **What the platform does with them.** The accounts service asks for the magic-link request on a worker of its own (4
     threads, 4 more waiting at most), never on an IO thread, and waits 2 s. Only a `200` with both strings describes the
     fork; `404`, `400`, `503`, `500`, any other status, no connection and no whole answer within the deadline each mean
     no description, logged in one line (`roadmap call=describe-signup-fork answer=<status or fault> outcome=none`), and
@@ -951,7 +950,7 @@ service's.
     byte for byte on every attempt. One plant an account and source, so a resend or a second follow owes nothing new.
   - Owed held by its sign-in, for the plant's lease (its deadline plus 10 s). The sign-in's answer then makes the
     call once itself, as the sweep makes every attempt: claim, call, finish. A `200` ends the row and the answer names
-    the copy (`forkedTree`, backend/AUTH.md). Anything else answers a plain sign-in, the row ended or left owed by the
+    the copy (`forkedTree`, services/accounts/AUTH.md). Anything else answers a plain sign-in, the row ended or left owed by the
     status classes above; a copy still owed arrives by sync once the plant lands.
   - A `409` ends the plant logged at its code's level: `fork-failed` as an error, a bug of ours; `source-moved` and
     `copy-gone` as warnings, since the person gets no copy; the rest as info.
@@ -964,7 +963,7 @@ service's.
   - No order with the account's `PUT` is needed: the plant takes any account id and reads no name. The account's
     owed `DELETE` drops its owed plants in its own transaction, and a plant that lands after the erasure writes
     nothing, since every write of an erased account is refused (sync-server.md §9.4).
-- **Deadline.** The sign-in's request waits on the plant 5 s at most, and no IO thread waits on it: the C++ backend
+- **Deadline.** The sign-in's request waits on the plant 5 s at most, and no IO thread waits on it: the accounts service
   makes it on a pool of its own (4 threads, 16 more waiting at most) and answers the sign-in when the attempt ends or
   the 5 s pass, whichever is first. A pool too full to take it answers a plain sign-in at once, the plant left to the
   sweep. A stop answers every sign-in still waiting plain, before the server stops its loops, and leaves its plant owed.
@@ -972,7 +971,7 @@ service's.
   the same plant sent again answers `503` `busy` while it runs, then what it stored.
 - **Rollback.** An image before this plant neither knows its kind nor drops owed plants at an erasure, and with the
   service configured it plants through its own `ForkSignup` into the store the service replaced, so the cut-over moves
-  the deploy's image floor to the plant's merge (backend/RUNNING.md §4).
+  the deploy's image floor to the plant's merge.
 
 ## §9 The copy
 
@@ -1040,7 +1039,7 @@ sign-in, OAuth, agent keys, events, mail), and the clients of §10. `main` serve
 - **R-3 Projections over scans.** Gallery, fork counts and activity are tables written by admission.
 - **R-4 Per-tree OG media burned.** No app uploads it. The share page uses the site's card.
 - **R-5 Credentials resolved by the platform.** The service accepts the platform's own credentials and
-  resolves them through the C++ backend, with a short cache that revocation clears. A session is
+  resolves them through the accounts service, with a short cache that revocation clears. A session is
   deleted only after the service has acknowledged its revocation. Short-lived passes were rejected: a
   browser on the same origin sends its cookie anyway (engine.md §9.1), the shipped apps call the REST
   routes with their sessions, and a pass outlives a deletion unless the service keeps revocations of

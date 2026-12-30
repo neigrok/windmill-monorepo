@@ -508,7 +508,7 @@ under it are `service_process`'s. This crate is what roadmap adds.
 Unit tests pin each decision in its module, the sign-up fork doors' status classes and failure bodies over a fake
 `SignupForks` among them; the credentials vectors of
 `packages/api-contract/sync/corpus/envelope/credentials.json` are claimed over HTTP on the mounted hello,
-against a fake C++ resolve door (`tests/api/public/sync.rs`), beside a roadmap and its step pushed and pulled
+against a fake resolve door of the accounts service's (`tests/api/public/sync.rs`), beside a roadmap and its step pushed and pulled
 back through the doors. The functional tests in
 `tests/api`, laid out as the routes are, start the service as its binary does on a scratch database beside
 `ROADMAP_TEST_DATABASE_URL`'s (`roadmap_pg_test_*`, dropped even when a test fails), and are ignored without it.
@@ -527,7 +527,7 @@ each page's line, the two faults at error level, and finds the roadmaps' identif
 long fork on an engine of two workers holds the one fork place, so a second account's fork is busy, and its caller's
 one turn, so his own pushes wait it out, while another account's pushes go on beside it, each in under a quarter of
 the fork's time; the second account asks once a push of the forker's stalls on his held turn.
-`tests/api/internal` drives each internal door's happy path against a fake C++ resolve door: a put, a rename and a
+`tests/api/internal` drives each internal door's happy path against a fake resolve door of the accounts service's: a put, a rename and a
 late older put that leaves the newer name, an erasure twice that closes the account's live socket and leaves every
 table the catalog lists in `sync` and `roadmap`, read by primary key, holding the other account's rows and the
 erasure's mark alone, then a fork's death that leaves no refresh of the erased source; two erasures holding the

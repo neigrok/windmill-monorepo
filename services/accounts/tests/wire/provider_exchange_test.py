@@ -7,7 +7,6 @@ import tempfile
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from world import ORIGIN, WireTest, digest, now
@@ -27,9 +26,7 @@ def openssl(*arguments, given=None):
     return subprocess.run(["openssl", *arguments], input=given, capture_output=True, check=True, timeout=60).stdout
 
 
-# Apple's and Google's part played whole, their tokens signed as they sign them. The C++ server names both vendors' addresses
-# itself, so it is not judged here.
-@unittest.skipIf(Path(os.environ["ACCOUNTS_SERVER"]).name == "windmill_server", "the C++ server asks the real vendors")
+# Apple's and Google's part played whole, their tokens signed as they sign them.
 class ProviderExchangeTest(WireTest):
     @classmethod
     def setUpClass(cls):

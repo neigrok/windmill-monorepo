@@ -217,19 +217,16 @@ services:
       DATABASE_URL: postgresql://windmill:${POSTGRES_PASSWORD}@db:5432/windmill
       PORT: "8080"
       RESEND_API_KEY: ${RESEND_API_KEY:-}
-      # Verified Resend sender, and the one key here with no fallback on purpose. Every other empty value
-      # below turns its feature honestly dark; Resend's shared `onboarding@resend.dev` would instead keep
-      # sign-in mail working for exactly one recipient — the account owner — and reject every stranger,
-      # which is an outage that passes every check the owner can run. Empty fails for everyone or not at
-      # all; the deploy guard keeps it from ever rendering empty here.
+      # The verified Resend sender. Empty → `Windmill <login@windmill.works>`; the deploy guard keeps it from rendering
+      # empty here. Never Resend's shared `onboarding@resend.dev`: its mail reaches the account's owner and no stranger.
       RESEND_FROM: ${RESEND_FROM:-}
       AI_PASS_PRIVATE_SEED: ${AI_PASS_PRIVATE_SEED:-}
       AI_PASS_KID: ${AI_PASS_KID:-}
       AI_PASS_MIN_VERSIONS: ${AI_PASS_MIN_VERSIONS:-}
       AI_PASS_ENVIRONMENT: production
       # The AI service's internal listener and its grants door's bearer, which the server's grant sweep calls to fund
-      # each paid period's grant there (docs/foundation/ai-service.md I-7). The URL is set only with the secret: with the
-      # secret empty both arrive empty, which the server reads as unset, and each grant is recorded owed and waits.
+      # each paid period's grant there (docs/foundation/ai-service.md I-7). The URL is set only with the secret. The
+      # server starts with both, and both of SUBSCRIPTIONS_INTERNAL_* below, or with none of the four.
       AI_INTERNAL_URL: ${AI_FUNDING_SECRET:+http://ai:8085}
       AI_FUNDING_SECRET: ${AI_FUNDING_SECRET:-}
       AI_INSTALLATIONS_ENABLED: ${AI_INSTALLATIONS_ENABLED:-false}
@@ -239,17 +236,17 @@ services:
       AI_INSTALLATION_GENERATIONS_PER_HOUR: ${AI_INSTALLATION_GENERATIONS_PER_HOUR:-30}
       # The people building this, comma-separated: they hold Windmill One. Empty → nobody is an owner.
       WINDMILL_OWNER_EMAILS: ${WINDMILL_OWNER_EMAILS:-}
-      # The account a store's reviewer signs in to and its code (AUTH.md, The reviewer's account). Both empty → none.
+      # The account a store's reviewer signs in to and its code (services/accounts/AUTH.md, The reviewer's account). Both empty → none.
       WINDMILL_REVIEWER_EMAIL: ${WINDMILL_REVIEWER_EMAIL:-}
       WINDMILL_REVIEWER_CODE: ${WINDMILL_REVIEWER_CODE:-}
       # Windmill One (docs/foundation/subscriptions.md §5.3). The stores GET /v1/subscription offers a buy control for
-      # (app_store, play_store); empty → the paid line is closed on every store, and any other name stays closed and is
-      # reported at start.
+      # (app_store, play_store); empty → the paid line is closed on every store, and with any other name the server does
+      # not start.
       SUBSCRIPTIONS_PURCHASABLE_STORES: ${SUBSCRIPTIONS_PURCHASABLE_STORES:-}
-      # Observability: uncaught server exceptions AND every LOG_* line ship to Sentry (empty DSN →
-      # both no-op; stdout is never affected, so `docker logs` stays whole either way). LOG_LEVEL is
-      # the volume knob, ENVIRONMENT keeps a non-prod run out of the environment you page on, and
-      # RELEASE is the commit the server's image was built from. Funnel events forward to Amplitude
+      # Observability: each ERROR line and panic is a report in Sentry (empty DSN → none; stdout is never affected, so
+      # `docker logs` stays whole either way). ENVIRONMENT keeps a non-prod run out of the environment you page on,
+      # RELEASE is the commit the server's image was built from, and LOG_LEVEL is read only by a rollback's image from
+      # before the accounts service. Funnel events forward to Amplitude
       # with the resolved user_id (empty key → skipped); HOST picks the region.
       SENTRY_DSN: ${SENTRY_DSN:-}
       SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
@@ -258,8 +255,8 @@ services:
       AMPLITUDE_API_KEY: ${AMPLITUDE_API_KEY:-}
       AMPLITUDE_HOST: ${AMPLITUDE_HOST:-api2.amplitude.com}
       # How long the three telemetry tables keep a row (days). Empty ⇒ the binary's defaults —
-      # events 180, feedback 365, server errors 180 — and a value of 0 or less keeps that table
-      # forever, skipping it whole. No other table is within the retention store's reach.
+      # events 180, feedback 365, server errors 180 — 0 keeps that table forever, and with anything but a
+      # whole number the server does not start. No other table is within the retention store's reach.
       WINDMILL_EVENTS_RETENTION_DAYS: ${WINDMILL_EVENTS_RETENTION_DAYS:-}
       WINDMILL_FEEDBACK_RETENTION_DAYS: ${WINDMILL_FEEDBACK_RETENTION_DAYS:-}
       WINDMILL_SERVER_ERROR_RETENTION_DAYS: ${WINDMILL_SERVER_ERROR_RETENTION_DAYS:-}
@@ -270,14 +267,13 @@ services:
       WINDMILL_APP_URL: https://${DOMAIN_APP}
       WINDMILL_COOKIE_DOMAIN: ${DOMAIN_APP}
       # Every Domain the session cookie was set in before DOMAIN_APP, comma-separated: each sign-in and
-      # sign-out expires the cookie there too (AUTH.md). None so far.
+      # sign-out expires the cookie there too (services/accounts/AUTH.md). None so far.
       WINDMILL_COOKIE_RETIRED_DOMAINS: ${WINDMILL_COOKIE_RETIRED_DOMAINS:-}
       # Single origin: the app IS the API host. This is the OAuth issuer, and the origin of the one MCP resource.
       WINDMILL_API_URL: https://${DOMAIN_APP}
       # Windmill One's entitlement copy: the server follows the subscription service's feed on internal-doors
       # once SUBSCRIPTIONS_INTERNAL_TOKEN is set (README.md, "Windmill One: the entitlement copy"). The URL is
-      # set only with the token: with the token empty both arrive empty, which the server reads as unset, and the
-      # follower stays off.
+      # set only with the token. With neither, and no AI_FUNDING_SECRET, the follower stays off.
       SUBSCRIPTIONS_INTERNAL_URL: ${SUBSCRIPTIONS_INTERNAL_TOKEN:+http://subscriptions-internal:8083}
       SUBSCRIPTIONS_INTERNAL_TOKEN: ${SUBSCRIPTIONS_INTERNAL_TOKEN:-}
       # The server's own internal listener, where the product services have credentials resolved. It binds the server's
