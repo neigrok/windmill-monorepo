@@ -420,6 +420,30 @@ class AppleWalkKeeperTest {
     }
 
     @Test
+    fun `whoever wants something else goes to Apple's page anew, and not on with the walk that rests`() = played {
+        val phone = app()
+        server.isThere = false
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+        phone.keeper.hear(link(server.code))
+        phone.stands(AppleStand.Rests(ProviderRefusal.NO_ANSWER))
+
+        // Signed in by email meanwhile.
+        server.isThere = true
+        phone.vault.keep(Session("John Doe", Credential("johns-token"), "John", "john@example.com"))
+        phone.account = "John Doe"
+        phone.keeper.press(AppleWish.ADD)
+        phone.stands(AppleStand.Away(null))
+        assertEquals(AppleWish.ADD, phone.keeper.wish)
+        assertEquals(2, phone.opened.distinct().size)
+
+        phone.keeper.hear(link(server.code))
+        phone.until { phone.keeper.ended == AppleWalkEnd(AppleWish.ADD, AppleEnd.Added) }
+        assertEquals(listOf("/v1/auth/apple/browser by null", "/v1/auth/apple/browser by johns-token"), server.asked)
+        assertEquals(emptyList<String>(), phone.signedIn)
+    }
+
+    @Test
     fun `whoever leaves while an account is made is not signed in by it, and its session is ended`() = played {
         val phone = app()
         phone.keeper.press(AppleWish.PICK_UP)

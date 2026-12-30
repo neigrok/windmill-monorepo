@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -463,7 +464,10 @@ class SignInTest {
             waitUntilSo { onAllNodes(hasText(WRONG)).fetchSemanticsNodes().isNotEmpty() }
             typeCode("123456")
             waitUntilSo { onAllNodes(hasText("Apple now opens john@example.com.")).fetchSemanticsNodes().isNotEmpty() }
+            waitUntilSo { app.account.whose is Whose.Persons }
+            val signedInAt = SystemClock.uptimeMillis()
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            assertEquals(true, SystemClock.uptimeMillis() - signedInAt > 1000)
             assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(false, app.signIn.isOffering)
 
@@ -638,7 +642,7 @@ class SignInTest {
         }
 
     @Test
-    fun `whoever closes Apple's question finds the doors again, and whoever goes by email makes an account by it`() =
+    fun `whoever closes Apple's question finds the doors again, and whoever goes by email is done with Apple's page`() =
         played(Page.WhereToStart) { app, _ ->
             tap("Sign in")
             walk(app)
@@ -646,6 +650,8 @@ class SignInTest {
             runOnIdle { app.signIn.leaveDoors() }
             waitUntilSo { count("Already on Windmill?") == 0 }
 
+            tap("Continue with Apple")
+            waitUntilSo { app.apple.stand == AppleStand.Away(null) }
             tap("Continue with email")
             waitUntilSo { count("New here? This also creates your account.") == 1 }
             assertEquals(null, app.apple.wish)
@@ -690,6 +696,8 @@ class SignInTest {
             waitUntilSo { stand() == listOf("Update required") }
             app.apple.press(AppleWish.PICK_UP)
             waitUntilSo { app.signIn.isOffering }
+            waitForIdle()
+            assertEquals(listOf("Update required"), stand())
             app.apple.hear("https://windmill.works/signin/apple?code=${"a".repeat(43)}")
             waitUntilSo { app.signIn.appleQuestion != null }
             waitForIdle()
