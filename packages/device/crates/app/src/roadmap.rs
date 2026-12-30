@@ -349,16 +349,16 @@ impl Device {
         )
     }
 
-    // Into a folder, or out of every one.
-    pub fn file_roadmap(
+    // Into a folder, or out of every one, as the person saw it: in the list, or as the roadmap that is open.
+    pub fn file_roadmap<T>(
         &self,
-        list: &Held<RoadmapList>,
+        seen: &Held<T>,
         tree: TreeId,
         folder: Option<FolderId>,
     ) -> Answer<Refusal> {
         self.roadmap.act(
             CallName::new("roadmap.file"),
-            self.roadmap_plan(list),
+            self.roadmap_plan(seen),
             || Ok(FileRoadmap::new(tree, folder)),
         )
     }
@@ -378,21 +378,22 @@ impl Device {
     }
 
     // Makes one of the folders that two phones made under one name, and writes nothing where there are none.
-    pub fn settle_folders(&self, list: &Held<RoadmapList>) -> Answer<Refusal, bool> {
+    pub fn settle_folders(&self, list: &Held<RoadmapList>) -> Answer<Refusal> {
         let settle = || {
             let call = CallName::new("roadmap.settle_folders");
             self.roadmap.act(call, self.roadmap_plan(list), || Ok(SettleFolders))
         };
         let filed = settle();
 
-        match filed.end() {
+        let settled = match filed.end() {
             End::Done(true) => {
                 let ended = settle();
                 let turn = filed.turn().clone().followed_by(ended.turn().clone());
                 Answer::new(ended.end().clone(), turn)
             }
             End::Done(false) | End::Refused(_) | End::NotWritten | End::NotKnown => filed,
-        }
+        };
+        settled.without_made()
     }
 
     pub fn rename_roadmap(&self, open: &Held<OpenRoadmap>, typed_name: &str) -> Answer<Refusal> {

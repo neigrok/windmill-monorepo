@@ -497,7 +497,13 @@
     <string name="folder_deleted_elsewhere">La carpeta se eliminó en otro lugar.</string>
     <string name="folder_name_taken">Ya tienes una carpeta llamada %1$s.</string>
     <string name="full_of_folders">No caben más carpetas. Elimina una para hacer sitio.</string>
+    <string name="folder">Carpeta</string>
+    <string name="make_or_move_one_here">Crea una con + o mueve una aquí desde Todas las hojas de ruta.</string>
+    <string name="move">Mover</string>
+    <string name="move_to_folder">Mover a carpeta</string>
     <string name="new_folder">Nueva carpeta</string>
+    <string name="new_folder_and_more">Nueva carpeta…</string>
+    <string name="no_folder">Sin carpeta</string>
     <string name="no_roadmaps_here_yet">Aún no hay hojas de ruta aquí</string>
     <string name="rename_folder">Cambiar nombre de la carpeta</string>
 </resources>

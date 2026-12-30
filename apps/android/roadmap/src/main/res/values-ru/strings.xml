@@ -552,7 +552,13 @@
     <string name="folder_deleted_elsewhere">Папку удалили в другом месте.</string>
     <string name="folder_name_taken">У тебя уже есть папка «%1$s».</string>
     <string name="full_of_folders">Больше папок не поместится. Удали одну, чтобы освободить место.</string>
+    <string name="folder">Папка</string>
+    <string name="make_or_move_one_here">Создай карту через + или перенеси сюда из списка «Все карты».</string>
+    <string name="move">Перенести</string>
+    <string name="move_to_folder">Перенести в папку</string>
     <string name="new_folder">Новая папка</string>
+    <string name="new_folder_and_more">Новая папка…</string>
+    <string name="no_folder">Без папки</string>
     <string name="no_roadmaps_here_yet">Здесь пока нет карт</string>
     <string name="rename_folder">Переименовать папку</string>
 </resources>

@@ -12,6 +12,9 @@ data class RoadmapAbout(
     val kinds: List<LegendKind> = emptyList(),
     // What one more kind would wear, or none where there is no room for it.
     val nextHue: Hue? = null,
+    // The folders it can be moved to, by name, and the id of the one it is in. None of one that a step owns.
+    val folders: List<Folder> = emptyList(),
+    val folder: String? = null,
 ) {
     fun kind(key: KindKey): LegendKind? = kinds.find { if (key.id != null) it.id == key.id else it.kind.hue == key.hue }
 
@@ -40,6 +43,9 @@ data class KindKey(val id: String?, val hue: Hue)
 // What a person changes of a roadmap at once.
 sealed interface RoadmapChange {
     data class Rename(val title: String) : RoadmapChange
+
+    // Into the folder with this id, or out of every one.
+    data class File(val folder: String?) : RoadmapChange
 
     // An empty guide is none.
     data class WriteGuide(val words: Typed) : RoadmapChange

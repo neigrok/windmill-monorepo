@@ -47,8 +47,9 @@ import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.RoadmapWork
 
-// What a person seldom asks of a roadmap: its name, its guide and its kinds, the order of its steps, steps from elsewhere
-// and a file of it, and its end. One that a step owns is named and deleted where that step stands.
+// What a person seldom asks of a roadmap: its name and its folder, once there is one, its guide and its kinds, the order of
+// its steps, steps from elsewhere and a file of it, and its end. One that a step owns is named and deleted where that step
+// stands, and is wherever its roadmap is.
 @Composable
 internal fun RoadmapDetails(
     roadmap: OpenRoadmap,
@@ -77,12 +78,20 @@ internal fun RoadmapDetails(
                 ) { name, onEnd -> work.change(roadmap.id, RoadmapChange.Rename(name), onEnd) }
             }
 
+            if (about.folders.isNotEmpty()) {
+                ChoiceRow(
+                    R.string.folder,
+                    choices = about.folders.map { it.id to it.name } + (null to stringResource(R.string.no_folder)),
+                    chosen = about.folder,
+                ) { work.change(roadmap.id, RoadmapChange.File(it)) }
+            }
+
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 GuideRow(about.above.size) { pages.openAbout(AboutPage.Guide) }
                 ActRow(R.string.kinds, Design.drawable.palette, RowPlace.Bottom) { pages.openAbout(AboutPage.Kinds) }
             }
 
-            OrderRow(pages.open.order, pages::arrange)
+            ChoiceRow(R.string.order, BoardOrder.entries.map { it to stringResource(orderName(it)) }, pages.open.order, pages::arrange)
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
                 ActRow(R.string.paste_steps, Design.drawable.content_paste, RowPlace.Top) {
@@ -138,13 +147,14 @@ private fun ActRow(
     }
 }
 
+// Says what is chosen, and opens on all there is to choose from.
 @Composable
-private fun OrderRow(order: BoardOrder, onPick: (BoardOrder) -> Unit) {
+private fun <T> ChoiceRow(title: Int, choices: List<Pair<T, String>>, chosen: T, onPick: (T) -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
 
     Box {
         ListRow(
-            RowWords(stringResource(R.string.order), second = stringResource(orderName(order))),
+            RowWords(stringResource(title), second = choices.find { (choice) -> choice == chosen }?.second),
             voice = RowVoice.Body,
             place = RowPlace.Alone,
             acts = RowActs(onTap = { isOpen = true }),
@@ -152,13 +162,13 @@ private fun OrderRow(order: BoardOrder, onPick: (BoardOrder) -> Unit) {
         )
 
         Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
-            for (each in BoardOrder.entries) {
+            for ((choice, name) in choices) {
                 MenuChoice(
-                    stringResource(orderName(each)),
-                    chosen = each == order,
+                    name,
+                    chosen = choice == chosen,
                     onClick = {
                         isOpen = false
-                        onPick(each)
+                        if (choice != chosen) onPick(choice)
                     },
                 )
             }

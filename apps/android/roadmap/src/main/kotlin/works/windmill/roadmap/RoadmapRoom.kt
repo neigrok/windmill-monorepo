@@ -42,6 +42,7 @@ import works.windmill.roadmap.details.RoadmapDetails
 import works.windmill.roadmap.folders.FolderNameDialog
 import works.windmill.roadmap.folders.FolderPage
 import works.windmill.roadmap.folders.FoldersInSight
+import works.windmill.roadmap.folders.MoveSheet
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Listing
@@ -147,6 +148,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     AnswersOf(work, pages, tell)
     DeletionQuestion(work)
     FoldersInSight(roadmap.roadmaps, pages, tell)
+    MoveSheet(roadmap.roadmaps, work, pages)
     open.list?.naming?.let { FolderNameDialog(it, work, pages) }
 
     val frame = BoardFrame(
@@ -372,7 +374,11 @@ internal fun <T : Any> whileOpen(shown: T?): T? {
 private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
     val answer = work.answer
     val haptics = LocalHapticFeedback.current
-    val refusal = (answer as? RoadmapWork.Answer.Refused)?.let { refusalWords(it.why) }
+    val refusal = when (answer) {
+        is RoadmapWork.Answer.Refused -> refusalWords(answer.why)
+        is RoadmapWork.Answer.NameRefused -> refusalWords(answer.why)
+        else -> null
+    }
 
     LaunchedEffect(answer) {
         if (answer == null) return@LaunchedEffect
@@ -393,6 +399,22 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
             RoadmapWork.Answer.FolderNamed -> {
                 haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                 pages.closeFolderNaming()
+                pages.closeMoving()
+            }
+
+            is RoadmapWork.Answer.NameRefused -> {
+                val naming = pages.open.list?.naming
+                // The list may have been read since the tap, and has told of it then.
+                val isTold = answer.why == Refusal.FolderGone && naming == null
+
+                when {
+                    isTold || refusal == null -> Unit
+                    naming != null && answer.why != Refusal.FolderGone -> pages.nameFolder(naming.copy(refusal = answer.why))
+                    else -> {
+                        pages.closeFolderNaming()
+                        tell(refusal)
+                    }
+                }
             }
 
             is RoadmapWork.Answer.Deleted -> when (val gone = answer.deletion) {
@@ -409,14 +431,10 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
             is RoadmapWork.Answer.Refused -> {
                 val step = pages.open.step
                 val pasted = pages.open.pasted
-                val naming = pages.open.list?.naming
-                val hasNoFolder = naming != null && answer.why == Refusal.FolderGone
-                if (hasNoFolder) pages.closeFolderNaming()
 
                 when {
                     step != null -> pages.change(step.copy(refusal = answer.why))
                     pasted != null -> pages.paste(pasted.copy(refusal = answer.why))
-                    naming != null && !hasNoFolder -> pages.nameFolder(naming.copy(refusal = answer.why))
                     refusal != null -> tell(refusal)
                 }
             }

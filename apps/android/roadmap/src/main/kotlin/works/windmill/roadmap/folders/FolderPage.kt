@@ -50,6 +50,7 @@ import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.Middle
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Folder
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.filed
@@ -93,7 +94,13 @@ internal fun FolderPage(
         snackbar = snackbar,
     ) { inside ->
         if (filed.isEmpty()) {
-            Middle(inside) { StatePage(Design.drawable.folder, stringResource(R.string.no_roadmaps_here_yet)) }
+            Middle(inside) {
+                StatePage(
+                    Design.drawable.folder,
+                    stringResource(R.string.no_roadmaps_here_yet),
+                    words = stringResource(R.string.make_or_move_one_here),
+                )
+            }
             return@RoomPage
         }
 
@@ -137,9 +144,10 @@ private fun FolderMenu(folder: Folder, isOpen: Boolean, onClose: () -> Unit, pag
 
 // A folder among the roadmaps, with how many it holds. TalkBack says that as a sentence.
 @Composable
-internal fun FolderRow(folder: Folder, place: RowPlace, pages: RoadmapPages, modifier: Modifier) {
+internal fun FolderRow(listed: ListedFolder, place: RowPlace, pages: RoadmapPages, modifier: Modifier) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
-    val says = "${folder.name}, ${counted(R.plurals.count_of_roadmaps, folder.roadmaps)}"
+    val folder = listed.folder
+    val says = "${folder.name}, ${counted(R.plurals.count_of_roadmaps, listed.roadmaps)}"
     val rename = CustomAccessibilityAction(stringResource(R.string.rename)) {
         pages.nameFolder(FolderNaming(folder))
         true
@@ -147,7 +155,7 @@ internal fun FolderRow(folder: Folder, place: RowPlace, pages: RoadmapPages, mod
 
     Box(modifier) {
         ListRow(
-            RowWords(folder.name, meta = number(folder.roadmaps), shortened = true),
+            RowWords(folder.name, meta = number(listed.roadmaps), shortened = true),
             Modifier.semantics {
                 contentDescription = says
                 customActions = listOf(rename)

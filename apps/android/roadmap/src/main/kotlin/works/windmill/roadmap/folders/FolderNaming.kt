@@ -23,20 +23,26 @@ import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.listing
 import works.windmill.roadmap.refusalWords
 import works.windmill.roadmap.steps.oneLine
 
-// The name of a folder as it is typed: of a new one, or of the one that is renamed.
+// The name of a folder as it is typed: of the one that is renamed, or of a new one, which may be made for a roadmap.
 @Serializable
-data class FolderNaming(val folder: Folder? = null, val typed: String = folder?.name.orEmpty(), val refusal: Refusal? = null) {
+data class FolderNaming(
+    val folder: Folder? = null,
+    val roadmap: String? = null,
+    val typed: String = folder?.name.orEmpty(),
+    val refusal: Refusal? = null,
+) {
     val canBeSaved get() = typed.isNotBlank()
 
     // What was wrong with a name is said until another one is typed.
     fun with(words: String) = if (words == typed) this else copy(typed = words, refusal = null)
 
-    // None once the folder is deleted.
+    // None once the folder is deleted. A new one whose roadmap is deleted is made empty.
     fun following(roadmaps: Roadmaps): FolderNaming? {
-        if (folder == null) return this
+        if (folder == null) return copy(roadmap = roadmap?.takeIf { roadmaps.listing(it) != null })
 
         return roadmaps.standing(folder)?.let { copy(folder = it) }
     }
@@ -49,7 +55,11 @@ internal fun FolderNameDialog(naming: FolderNaming, work: RoadmapWork, pages: Ro
     val isNew = naming.folder == null
     val save = {
         val typed = naming.with(name.text.toString())
-        if (typed.canBeSaved) work.name(typed.folder, typed.typed)
+        when {
+            !typed.canBeSaved -> Unit
+            typed.folder == null -> work.createFolder(typed.typed, typed.roadmap)
+            else -> work.renameFolder(typed.folder, typed.typed)
+        }
     }
 
     LaunchedEffect(Unit) {

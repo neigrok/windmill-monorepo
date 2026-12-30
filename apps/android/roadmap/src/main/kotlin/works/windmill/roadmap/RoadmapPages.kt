@@ -20,6 +20,7 @@ import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.Typed
+import works.windmill.roadmap.kept.listing
 import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.steps.PastedText
 import works.windmill.roadmap.steps.StepDraft
@@ -53,12 +54,20 @@ data class OpenAbout(
 
 enum class AboutPage { Guide, Kinds }
 
-// All roadmaps: the words that one is looked for by, the folder whose page stands over them, and a folder's name while it
-// is typed. A folder is held as it was last seen.
+// All roadmaps: the words that one is looked for by, the folder whose page stands over them, the roadmap that a folder is
+// chosen for, and a folder's name while it is typed. A folder is held as it was last seen.
 @Serializable
-data class OpenList(val words: String = "", val folder: Folder? = null, val naming: FolderNaming? = null) {
-    fun following(roadmaps: Roadmaps) =
-        copy(folder = folder?.let(roadmaps::standing), naming = naming?.following(roadmaps))
+data class OpenList(
+    val words: String = "",
+    val folder: Folder? = null,
+    val moving: String? = null,
+    val naming: FolderNaming? = null,
+) {
+    fun following(roadmaps: Roadmaps) = copy(
+        folder = folder?.let(roadmaps::standing),
+        moving = moving?.takeIf { roadmaps.listing(it) != null },
+        naming = naming?.following(roadmaps),
+    )
 }
 
 // What a person has open of one roadmap, and all that was typed there. Beneath it lies the roadmap that one of whose steps
@@ -362,6 +371,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeFolder() {
         open = open.copy(list = open.list?.copy(folder = null))
+    }
+
+    fun move(roadmap: String) {
+        open = open.copy(list = open.list?.copy(moving = roadmap))
+    }
+
+    fun closeMoving() {
+        open = open.copy(list = open.list?.copy(moving = null))
     }
 
     fun nameFolder(naming: FolderNaming) {

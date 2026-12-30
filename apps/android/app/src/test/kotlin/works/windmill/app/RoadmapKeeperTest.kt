@@ -45,6 +45,7 @@ import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -399,32 +400,95 @@ class RoadmapKeeperTest {
     fun `folders hold what was made in them, and go on under a new name`() = runBlocking {
         val shelf = phone.shelf()
         val keeper = keeper(shelf)
-        assertEquals(listOf(done, done), listOf(" Work ", "Health").map { keeper.createFolder(it) })
-        val (health, work) = keeper.roadmaps.folders
+        assertEquals(listOf(done, done), listOf(" Work ", "Health").map { keeper.createFolder(it, roadmap = null) })
+        val (health, work) = keeper.roadmaps.folders.map { it.folder }
         val id = checkNotNull(keeper.newRoadmapId())
         assertEquals(done, keeper.create(NewRoadmap(id, "Big roadmap", plan = null, folder = work.id)))
         keeper.plant("Small roadmap", "")
 
         assertEquals(done, keeper.renameFolder(work.id, "Office"))
-        val renamed = Folder(work.id, "Office", roadmaps = 1)
-        assertEquals(listOf(health, renamed), keeper.roadmaps.folders)
+        val renamed = Folder(work.id, "Office")
+        assertEquals(listOf(ListedFolder(health, roadmaps = 0), ListedFolder(renamed, roadmaps = 1)), keeper.roadmaps.folders)
         assertEquals(mapOf("Big roadmap" to work.id, "Small roadmap" to null), keeper.roadmaps.listed.associate { it.title to it.folder })
         assertEquals(listOf("Big roadmap" to work.id), keeper.roadmaps.find("big").map { it.title to it.folder })
         assertEquals(renamed, keeper.roadmaps.standing(work))
-        assertEquals(health, keeper.roadmaps.standing(Folder("f_00000000000000aa", "health", roadmaps = 0)))
-        assertNull(keeper.roadmaps.standing(Folder("f_00000000000000aa", "Work", roadmaps = 1)))
+        assertEquals(health, keeper.roadmaps.standing(Folder("f_00000000000000aa", "health")))
+        assertNull(keeper.roadmaps.standing(Folder("f_00000000000000aa", "Work")))
 
-        assertEquals(refused(Refusal.FolderNameTaken("Office")), keeper.createFolder("office"))
+        assertEquals(refused(Refusal.FolderNameTaken("Office")), keeper.createFolder("office", roadmap = null))
         assertEquals(refused(Refusal.FolderNameTaken("Health")), keeper.renameFolder(work.id, "HEALTH"))
 
         shelf.isKnown = false
         shelf.writes = false
-        assertEquals(Ended.NotWritten, keeper.createFolder("Reading"))
+        assertEquals(Ended.NotWritten, keeper.createFolder("Reading", roadmap = null))
         assertEquals(Ended.NotWritten, keeper.renameFolder(work.id, "Health"))
         shelf.writes = true
-        assertEquals(done, keeper.createFolder(" Reading "))
+        assertEquals(done, keeper.createFolder(" Reading ", roadmap = null))
         assertEquals(done, keeper.renameFolder(work.id, " Work "))
-        assertEquals(listOf("Health", "Reading", "Work"), keeper.roadmaps.folders.map { it.name })
+        assertEquals(listOf("Health", "Reading", "Work"), keeper.roadmaps.folders.map { it.folder.name })
+    }
+
+    @Test
+    fun `a roadmap is moved from the list, from its own details and into a new folder, and both tell where it is`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val id = keeper.plant("Big roadmap", "")
+        suspend fun places(): List<String?> {
+            keeper.refreshList()
+            val about = checkNotNull(keeper.open(id).about())
+            val folders = keeper.roadmaps.folders.map { it.folder }
+            assertEquals(folders, about.folders)
+            return listOf(keeper.roadmaps.listed.single().folder, about.folder).map { id -> folders.find { it.id == id }?.name }
+        }
+
+        assertEquals(done, keeper.createFolder("Work", roadmap = id))
+        assertEquals(listOf("Work", "Work"), places())
+        assertEquals(done, keeper.createFolder("Health", roadmap = null))
+        val (health, work) = keeper.roadmaps.folders.map { it.folder.id }
+
+        assertEquals(done, keeper.file(id, health))
+        assertEquals(listOf("Health", "Health"), places())
+        assertEquals(done, keeper.change(id, RoadmapChange.File(folder = null)))
+        assertEquals(listOf(null, null), places())
+        assertEquals(refused(Refusal.FolderGone), keeper.file(id, "f_00000000000000aa"))
+        assertEquals(refused(Refusal.FolderGone), keeper.change(id, RoadmapChange.File("f_00000000000000aa")))
+
+        shelf.isKnown = false
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.file(id, work))
+        assertEquals(Ended.NotWritten, keeper.change(id, RoadmapChange.File(work)))
+        shelf.writes = true
+        assertEquals(done, keeper.file(id, work))
+        assertEquals(done, keeper.change(id, RoadmapChange.File(health)))
+        assertEquals(listOf("Health", "Health"), places())
+    }
+
+    @Test
+    fun `folders of one name are settled as the list shows them, and not again after a try that failed`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        suspend fun readTwins() {
+            shelf.hasTwins = true
+            keeper(shelf.shelf).plant("Another roadmap", "")
+            keeper.readAgain()
+            keeper.refreshList()
+            untilAtRest()
+        }
+
+        readTwins()
+        assertEquals(listOf(1, false), listOf(shelf.settlings, shelf.hasTwins))
+        readTwins()
+        assertEquals(listOf(2, false), listOf(shelf.settlings, shelf.hasTwins))
+
+        shelf.isKnown = false
+        shelf.writes = false
+        readTwins()
+        assertEquals(listOf(3, true), listOf(shelf.settlings, shelf.hasTwins))
+
+        shelf.isKnown = true
+        shelf.writes = true
+        readTwins()
+        assertEquals(listOf(3, true), listOf(shelf.settlings, shelf.hasTwins))
     }
 
     @Test

@@ -27,7 +27,7 @@ import works.windmill.core.LeadsBack
 import works.windmill.core.LinkChange
 import works.windmill.core.LinkedSide as StoredSide
 import works.windmill.core.LinkedStep as StoredLinked
-import works.windmill.core.ListedFolder
+import works.windmill.core.ListedFolder as StoredFolder
 import works.windmill.core.ListedRoadmap
 import works.windmill.core.NewLink
 import works.windmill.core.NewStep as StoredNewStep
@@ -76,6 +76,7 @@ import works.windmill.roadmap.kept.KindKey
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
 import works.windmill.roadmap.kept.Listing
@@ -137,7 +138,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         val listed = lane.ask { held.listed(words = "") }.map(::shownListing)
         val folders = lane.ask { held.folders() }.map(::shownFolder)
-        return ReadList(held, listed, folders, first.id, lane.ask { held.setAside() }.map(::shownAside))
+        val setAside = lane.ask { held.setAside() }.map(::shownAside)
+        return ReadList(held, listed, folders, first.id, setAside, lane.ask { held.hasTwinsToSettle() })
     }
 
     override suspend fun open(roadmap: String): Asked {
@@ -177,15 +179,16 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     private inner class ReadList(
         private val held: HeldRoadmaps,
         override val listed: List<Listing>,
-        override val folders: List<Folder>,
+        override val folders: List<ListedFolder>,
         override val first: String?,
         override val setAside: List<AsideGroup>,
+        override val hasTwins: Boolean,
     ) : ListMoment {
         override val awaits = held.awaits()?.let(::shownAwaits)
 
         override fun find(words: String) = held.listed(wellFormed(words)).map(::shownListing)
 
-        override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)
+        override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)?.folder
 
         override suspend fun isOutdated() = isOutdated { it.areRoadmapsOutdated(held) }
 
@@ -208,9 +211,13 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun delete(roadmap: String) = done { it.deleteRoadmap(held, roadmap) }
 
-        override suspend fun createFolder(name: String) = done { it.createFolder(held, wellFormed(name)) }
+        override suspend fun file(roadmap: String, folder: String?) = done { it.fileRoadmap(held, roadmap, folder) }
+
+        override suspend fun createFolder(name: String, roadmap: String?) = done { it.createFolder(held, wellFormed(name), roadmap) }
 
         override suspend fun renameFolder(folder: String, name: String) = done { it.renameFolder(held, folder, wellFormed(name)) }
+
+        override suspend fun settleFolders() = done { it.settleFolders(held) }
 
         override suspend fun discard(changes: Set<String>) = done { it.discardSetAside(held, changes.toList()) }
     }
@@ -306,6 +313,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         private fun stored(change: RoadmapChange, device: Device): RoadmapAnswer = when (change) {
             is RoadmapChange.Rename -> device.renameRoadmap(held, wellFormed(change.title))
+            is RoadmapChange.File -> device.fileOpenRoadmap(held, change.folder)
             is RoadmapChange.WriteGuide -> device.writeGuide(held, storedTyped(change.words))
             is RoadmapChange.MakeKind -> device.createKind(held, storedHue(change.hue), TypedKind(name = null, description = null))
             is RoadmapChange.NameKind -> stored(change.kind, TypedKind(wellFormed(change.name), description = null), device)
@@ -539,7 +547,7 @@ internal fun shownDeed(deed: StoredDeed) = when (deed) {
 private fun shownListing(held: ListedRoadmap) =
     Listing(held.id, held.title?.ifBlank { null }, held.counts?.let(::shownCounts), held.isOnItsWay, held.folder)
 
-private fun shownFolder(held: ListedFolder) = Folder(held.id, held.name, held.roadmaps.toInt())
+private fun shownFolder(held: StoredFolder) = ListedFolder(Folder(held.id, held.name), held.roadmaps.toInt())
 
 internal fun shownAwaits(awaits: StoredAwaits): Awaits = when (awaits) {
     StoredAwaits.ANSWERS -> Awaits.Answers
@@ -559,6 +567,8 @@ private fun shownAbout(held: StoredDetails) = RoadmapAbout(
         LegendKind(it.id, kind, it.description, it.steps.toInt(), it.isRemovable)
     },
     nextHue = held.nextHue?.let(::shownHue),
+    folders = held.folders.map { Folder(it.id, it.name) },
+    folder = held.folder,
 )
 
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })

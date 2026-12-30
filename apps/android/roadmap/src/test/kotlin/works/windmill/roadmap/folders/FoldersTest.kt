@@ -3,11 +3,8 @@ package works.windmill.roadmap.folders
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsActions
-import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -22,6 +19,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.runAndroidComposeUiTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,6 +35,7 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.roadmap.does
+import works.windmill.roadmap.folder
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.FakeFolder
@@ -45,6 +44,8 @@ import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.openFolder
+import works.windmill.roadmap.rows
 import works.windmill.roadmap.tap
 import works.windmill.roadmap.tapSymbol
 import works.windmill.roadmap.type
@@ -84,22 +85,6 @@ class FoldersTest {
         steps(restoration)
     }
 
-    // What TalkBack says of each row, from the top down. A field is held too, to choose among its words.
-    private fun AndroidComposeUiTest<ComponentActivity>.rows(): List<String> =
-        onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsActions.OnLongClick) and !hasSetTextAction()).fetchSemanticsNodes()
-            .sortedBy { it.boundsInRoot.top }
-            .map { row ->
-                val described = row.config.getOrNull(SemanticsProperties.ContentDescription)
-                (described ?: row.config[SemanticsProperties.Text].map { it.text }).joinToString(" | ")
-            }
-
-    private fun folder(says: String) = hasContentDescription(says) and hasClickAction()
-
-    private fun AndroidComposeUiTest<ComponentActivity>.openFolder(says: String) {
-        onNode(folder(says)).performSemanticsAction(SemanticsActions.OnClick)
-        waitForIdle()
-    }
-
     @Test
     fun `folders stand by name over the roadmaps in none, and one opens on all that are in it`() = inList {
         assertEquals(listOf("Health, 0 roadmaps", "Work, 2 roadmaps", "Loose roadmap | 0 of 1 done"), rows())
@@ -113,6 +98,7 @@ class FoldersTest {
         goBack()
         openFolder("Health, 0 roadmaps")
         onNodeWithText("No roadmaps here yet").assertIsDisplayed()
+        onNodeWithText("Make one with +, or move one here from All roadmaps.").assertIsDisplayed()
 
         goBack()
         openFolder("Work, 2 roadmaps")
@@ -272,6 +258,45 @@ class FoldersTest {
 
         onNode(hasSetTextAction()).assertDoesNotExist()
         onNodeWithText("The folder was deleted elsewhere.").assertIsDisplayed()
+    }
+
+    @Test
+    fun `whoever has put the dialog away is told that the name was not saved`() = inList {
+        does(act = "Rename", folder("Health, 0 roadmaps"))
+        type("Garden", "Name")
+        val answered = CompletableDeferred<Unit>()
+        store.held = answered
+        store.writes = false
+        tap("Rename")
+        tap("Cancel")
+
+        answered.complete(Unit)
+        waitForIdle()
+        onNodeWithText("That wasn’t saved. Try again.").assertIsDisplayed()
+    }
+
+    // The words pass after ten seconds, unless they are said again.
+    @Test
+    fun `whoever has sent the name of a folder that is gone meanwhile is told once`() = inList {
+        openFolder("Work, 2 roadmaps")
+        tapSymbol("Open the menu")
+        tap("Rename")
+        type("Office", "Name")
+
+        val answered = CompletableDeferred<Unit>()
+        store.held = answered
+        store.refusal = Refusal.FolderGone
+        tap("Rename")
+        store.changeFolders { folders -> folders.filter { it.id != "work" } }
+        waitForIdle()
+        onNodeWithText("The folder was deleted elsewhere.").assertIsDisplayed()
+
+        mainClock.advanceTimeBy(6_000)
+        answered.complete(Unit)
+        waitForIdle()
+        mainClock.advanceTimeBy(6_000)
+        waitForIdle()
+        onNodeWithText("The folder was deleted elsewhere.").assertDoesNotExist()
     }
 
     @Test

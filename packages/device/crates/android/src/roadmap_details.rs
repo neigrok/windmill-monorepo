@@ -6,11 +6,12 @@ use device_roadmap::details::{GuideAbove, RoadmapDetails};
 use device_roadmap::export::ExportedRoadmap;
 use device_roadmap::open::LegendRow;
 use device_roadmap::step::draft::Typed;
-use product_roadmap::ids::KindId;
+use product_roadmap::ids::{FolderId, KindId};
 use product_roadmap::records::Hue;
 
 use crate::device::Device;
 use crate::roadmap::{HeldRoadmap, RoadmapAnswerOut, RoadmapHue};
+use crate::roadmap_folders::RoadmapFolderOut;
 use crate::roadmap_step::TypedWordsIo;
 use crate::turn::FailureOut;
 
@@ -135,6 +136,10 @@ pub struct RoadmapDetailsOut {
     pub kinds: Vec<RoadmapKindOut>,
     // What one more kind would wear, or none where there is no room for it.
     pub next_hue: Option<RoadmapHue>,
+    // Those it can be moved to, by name. None of one that a step owns.
+    pub folders: Vec<RoadmapFolderOut>,
+    // The one it is in, or none.
+    pub folder: Option<String>,
 }
 
 impl From<&RoadmapDetails> for RoadmapDetailsOut {
@@ -145,6 +150,8 @@ impl From<&RoadmapDetails> for RoadmapDetailsOut {
             guides_above: details.guides_above().iter().map(GuideAboveOut::from).collect(),
             kinds: details.kinds().iter().map(RoadmapKindOut::from).collect(),
             next_hue: details.next_hue().map(RoadmapHue::from),
+            folders: details.folders().iter().map(RoadmapFolderOut::from).collect(),
+            folder: details.folder().map(FolderId::text),
         }
     }
 }

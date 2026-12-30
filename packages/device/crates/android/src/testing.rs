@@ -7,6 +7,12 @@ use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
+use device_roadmap::acts::act::{Decision as RoadmapDecision, RoadmapAct};
+use device_roadmap::acts::list_draft::ListDraft;
+use device_roadmap::errors::ActError;
+use device_roadmap::roadmaps::Roadmaps;
+use product_roadmap::folders::{Folders, SentFolderName};
+use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -63,6 +69,19 @@ impl Folder {
         let planted = gym.coach_act(plan, Planted(draft)).unwrap();
         assert_eq!(planted.outcome(), Outcome::Done(()));
     }
+
+    // Two folders under one name, as two phones make them.
+    pub fn plant_twins(&self, name: &str) {
+        let place = DataPlace::new(&self.0, &self.0);
+        let roadmaps = Roadmaps::new(&place, Presence::new(true)).unwrap();
+        let list = roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
+        let clock = ClockReading::new(9000, 1000, "first boot");
+        let plan = WritePlan::new(list.binding().cloned(), clock);
+
+        let twins = PlantedTwins(SentFolderName::new(name).unwrap());
+        let planted = roadmaps.act(plan, twins).unwrap();
+        assert_eq!(planted.outcome(), Outcome::Done(()));
+    }
 }
 
 impl Drop for Folder {
@@ -81,5 +100,21 @@ impl CoachAct for Planted {
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         Ok(Decision::new((), self.0))
+    }
+}
+
+#[derive(Clone)]
+struct PlantedTwins(SentFolderName);
+
+impl RoadmapAct for PlantedTwins {
+    type Made = ();
+
+    // Neither phone knows of the other's.
+    fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<RoadmapDecision<()>, ActError> {
+        let others = Folders::default();
+        let twins = [1, 2].map(|id| others.creation(FolderId::derived(id), &self.0, None).unwrap());
+
+        let draft = twins.iter().fold(ListDraft::new(), ListDraft::with_folder);
+        Ok(RoadmapDecision::new((), draft.into_written()))
     }
 }

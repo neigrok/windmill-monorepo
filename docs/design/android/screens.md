@@ -25,7 +25,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | File | Same | Android's way | Android only | Later | Not at all | Rows |
 |---|---:|---:|---:|---:|---:|---:|
 | Shell | 57 | 32 | 3 | 2 | 3 | 97 |
-| Roadmap | 85 | 24 | 1 | 2 | 7 | 119 |
+| Roadmap | 86 | 25 | 1 | 2 | 7 | 121 |
 | Gym | 56 | 23 | 4 | 2 | 4 | 89 |
 | Journal | 25 | 6 | 2 | 2 | 2 | 37 |
 
@@ -314,6 +314,8 @@ to: the ring carries the meaning.
 | RM-117 | A folder's menu | both | [FI.4](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84616) | `Roadmap/Folders/FolderPage.swift` | **Android's way** | Also on the held row of the folder, and its acts are TalkBack's too. |
 | RM-118 | New folder, Rename, and a name already taken | both | [FI.8](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85569) | `Roadmap/Folders/RoomFolders.swift` | **Android's way** | What is wrong with a name is said under the field, as every Android form says it. |
 | RM-119 | Find looks through every folder | both | [FI.11](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-86086) | `Roadmap/Roadmaps/RoadmapsList.swift` | **Same** | |
+| RM-120 | Move to Folder | both | [FI.5](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-84797), [FI.7](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85379) | `Roadmap/Folders/MoveRoadmap.swift` | **Android's way** | A swipe to the right, across from Delete's to the left, and a line in the held row's menu. The sheet has no cross. |
+| RM-121 | Roadmap Details, the folder | both | [FI.10](https://www.figma.com/design/HM4d8YWzJZg5clVRJKNuDr?node-id=2294-85620) | `Roadmap/Details/RoadmapDetails.swift` | **Same** | |
 
 ### 4 · The step
 

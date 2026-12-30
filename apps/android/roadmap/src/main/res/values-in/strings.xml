@@ -387,7 +387,13 @@
     <string name="folder_deleted_elsewhere">Folder ini dihapus di tempat lain.</string>
     <string name="folder_name_taken">Kamu sudah punya folder bernama %1$s.</string>
     <string name="full_of_folders">Sudah tidak bisa menambah folder. Hapus satu dulu.</string>
+    <string name="folder">Folder</string>
+    <string name="make_or_move_one_here">Buat dengan +, atau pindahkan ke sini dari Semua roadmap.</string>
+    <string name="move">Pindahkan</string>
+    <string name="move_to_folder">Pindahkan ke folder</string>
     <string name="new_folder">Folder baru</string>
+    <string name="new_folder_and_more">Folder baru…</string>
+    <string name="no_folder">Tanpa folder</string>
     <string name="no_roadmaps_here_yet">Belum ada roadmap di sini</string>
     <string name="rename_folder">Ganti nama folder</string>
 </resources>
