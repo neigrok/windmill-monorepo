@@ -164,7 +164,7 @@ async fn the_service_migrates_takes_the_lock_reports_ready_and_stops_cleanly_on_
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
                        "product": "analytics", "release": "0123abcd", "sentry": false, "ai": false, "backend": false,
-                       "telegram": false, "report": false, "rules": 5}),
+                       "telegram": false, "report": false, "rules": 6}),
                 json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                        "product": "analytics", "outcome": "ok"}),
                 json!({"level": "INFO", "message": "holds the lock", "operation": "lock.held",
@@ -260,7 +260,7 @@ async fn a_sigterm_while_the_migration_waits_on_its_lock_stops_the_service_withi
             lines: vec![
                 json!({"level": "INFO", "message": "started", "operation": "service.start",
                        "product": "analytics", "sentry": false, "ai": false, "backend": false,
-                       "telegram": false, "report": false, "rules": 5}),
+                       "telegram": false, "report": false, "rules": 6}),
                 json!({"level": "INFO", "message": "stopped", "operation": "service.stop",
                        "product": "analytics", "signal": "SIGTERM"}),
             ],
@@ -342,7 +342,7 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     let started = |backend: bool, report: bool| {
         json!({"level": "INFO", "message": "started", "operation": "service.start",
                "product": "analytics", "sentry": false, "ai": false, "backend": backend,
-               "telegram": false, "report": report, "rules": 5})
+               "telegram": false, "report": report, "rules": 6})
     };
     let migrated = json!({"level": "INFO", "message": "migrated", "operation": "store.migrate",
                           "product": "analytics", "outcome": "ok"});
@@ -353,10 +353,10 @@ async fn the_backend_is_read_only_while_both_the_readers_address_and_the_time_zo
     let unreachable = json!({"level": "ERROR", "message": "failed", "operation": "source.read",
                              "product": "analytics", "door": "poll", "source": "backend",
                              "outcome": "failed", "cause": "connect", "stale": true});
-    // The shipped rules judge even a failed reading: the refund's rule, of a stale source, answers unknown.
+    // The shipped rules judge even a failed reading: the backend's two rules, of a stale source, answer unknown.
     let judged = json!({"level": "INFO", "message": "evaluated", "operation": "rules.evaluate",
                         "product": "analytics", "door": "poll", "source": "backend", "outcome": "ok",
-                        "judged": 1, "unknown": 1});
+                        "judged": 2, "unknown": 2});
     let cases = [
         (
             reader,

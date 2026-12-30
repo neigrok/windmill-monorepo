@@ -1,5 +1,5 @@
 use analytics_domain::{
-    Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Judgement, Kind, Metric, Pool,
+    Alert, AlertId, BACKEND_READ_EVERY, Change, DAY_SETTLE, Judgement, Kind, Metric, Pool, Product,
     Provider, ReadState, Reads, Rule, RuleId, Rules, Sample, Severity, Shares, Source, UnixMillis,
 };
 use analytics_service::rules_file::{self, Place, Problem, RulesFileError};
@@ -151,6 +151,15 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
                 },
                 vec![Metric::OnePeriodsRefunded]
             ),
+            rule(
+                "drill.gym_active",
+                Kind::Count {
+                    window: Duration::from_secs(2 * 86_400),
+                    reaches: 1,
+                    severity: Severity::Critical,
+                },
+                vec![Metric::AccountsActive(Product::Gym)]
+            ),
         ])
         .unwrap())
     );
@@ -167,6 +176,7 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
             ("ai.background_month.level", Source::Ai),
             ("ai.fuse.open", Source::Ai),
             ("one.refund", Source::Backend),
+            ("drill.gym_active", Source::Backend),
         ]
         .map(|(id, source)| (id.to_owned(), source))
     );
@@ -198,8 +208,11 @@ fn the_shipped_rules_file_holds_the_five_rules_of_the_catalog_each_judged_after_
                 since: minute(-11),
             },
             Reads {
-                metrics: vec![Metric::OnePeriodsRefunded],
-                since: minute(-24 * 60),
+                metrics: vec![
+                    Metric::OnePeriodsRefunded,
+                    Metric::AccountsActive(Product::Gym)
+                ],
+                since: minute(-2 * 24 * 60),
             },
         ]
     );
