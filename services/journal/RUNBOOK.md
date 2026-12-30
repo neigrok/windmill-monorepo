@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/journal-service.md)
 the doors, the store and Echoes. Production runs it on a database of its own, and Caddy routes journal's paths to it. How it
 is deployed, its secrets and its database are in
-[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services). What every product's service does the same
+[deploy/README.md](../../deploy/README.md#the-product-services). What every product's service does the same
 way is said once, in [roadmap's runbook](../roadmap/RUNBOOK.md): the start and the stop, the health check, the doors of the
 accounts and the credentials, and the public layer. Read `journal` there for `roadmap`, 8090 for 8086 and 8091 for 8087.
 
@@ -49,9 +49,9 @@ docker build --build-context sync=packages/sync --build-context service=packages
 | `JOURNAL_DOORS_HELD_MIB` | `256` | the MiB requests may hold, all of it the doors', since journal serves no agents. `68` or more, the longest answer. Production sets `128` ([Memory](#memory)) |
 | `WINDMILL_APP_URL` | required | the app's origin, the first the CORS layer lists |
 | `WINDMILL_ALLOWED_ORIGINS` | none | more origins, comma-separated, each as a browser sends it |
-| `JOURNAL_PLATFORM_URL` | required | the C++ backend's internal listener, such as `http://server:8081`: sessions, and a pass for each paid call |
+| `JOURNAL_PLATFORM_URL` | required | the accounts service's internal listener, such as `http://server:8081`: sessions, and a pass for each paid call |
 | `JOURNAL_PLATFORM_SECRET` | required | the shared secret those doors take, sent as `Authorization: Bearer` |
-| `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the C++ backend |
+| `JOURNAL_INTERNAL_SECRET` | required | the shared secret this service's internal doors take from the accounts service |
 | `JOURNAL_AI_SERVICE_URL` | required | the AI service's public listener, such as `http://ai:8084`, which cuts pages and judges them |
 | `JOURNAL_EMBEDDER_URL` | required | Windmill's embedder, such as `http://embedder:8081`, which places passages |
 | `JOURNAL_ADMIN_TOKEN` | none | what the owner sends beside their session to have a page explained. Without it the door is closed to everyone. The deploy takes 64 lowercase hex characters alone |
@@ -66,7 +66,7 @@ In production the service holds at most 6 connections: the two pools and the ses
 ## Memory
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store. So
-the numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together. The most they can take is a
+the numbers in [docker-compose.yml](../../deploy/docker-compose.yml) are chosen together. The most they can take is a
 sum, in MiB:
 
 | | As deployed |
@@ -82,7 +82,7 @@ sum, in MiB:
 | **the most** | **489** |
 | `mem_limit` | 512 |
 
-`backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
+`deploy/test/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
 connection and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which bounds what
 the kernel holds of them alike; the same section says what it means when live sockets run out. Journal has no tools, so its
 internal connections are a few. One page is compared at a time, whoever asks, and its passages are let go before the
@@ -170,7 +170,7 @@ from journal.echo_accounts where account = '<account>';
 
 ### The person's answer
 
-The C++ backend tells whether a person has Echoes on, and owes the call until it is acknowledged:
+The accounts service tells whether a person has Echoes on, and owes the call until it is acknowledged:
 
 ```sh
 curl -fsS -X PUT -H "Authorization: Bearer $JOURNAL_INTERNAL_SECRET" -H 'Content-Type: application/json' \

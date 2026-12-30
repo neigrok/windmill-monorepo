@@ -162,7 +162,7 @@ impl Served {
         format!("http://{}{path}", self.internal)
     }
 
-    // A request to an internal door, carrying the internal secret as the C++ backend does.
+    // A request to an internal door, carrying the internal secret as the accounts service does.
     pub fn internal(&self, method: Method, path: &str) -> RequestBuilder {
         let client = reqwest::Client::new();
         client.request(method, self.internal_url(path)).bearer_auth("Big internal secret")
@@ -329,7 +329,7 @@ pub async fn wait_for_listings(connection: &mut PgConnection) {
     panic!("the listing worker left stale listings for 10 s");
 }
 
-// The C++ backend's doors as tests play them: each token a session of its account until marked unusable, asks counted.
+// The accounts service's doors as tests play them: each token a session of its account until marked unusable, asks counted.
 pub struct Platform {
     url: String,
     sessions: Arc<Mutex<BTreeMap<String, String>>>,

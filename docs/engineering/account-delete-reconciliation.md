@@ -1,7 +1,7 @@
 # Account deletion reconciliation
 
-The backend half of the recoverable deletion contract in [AUTH](../../backend/AUTH.md#recoverable-deletion).
-It was built for the Android app since removed; the web and the iPhone use the account-only deletion.
+The backend half of a recoverable deletion that was built for the Android app since removed. Its contract stood in AUTH
+(`git show 1adff34d1c:backend/AUTH.md`); the web, the iPhone and the new Android app use the account-only deletion.
 `DELETE /v1/me` accepts the confirmed account, operation UUID, private proof and original request
 instant. `POST /v1/account-deletion/result` reads that operation after session revocation. Legacy
 account-only deletion retains its response shape and 30-day grace.

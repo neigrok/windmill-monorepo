@@ -170,7 +170,7 @@ test('an agent nobody knows signs in by what its first answer tells it, and call
 
   await agent.transport.finishAuth(await allow(address));
   await agent.connect();
-  assert.deepEqual(await agent.tools(), { roadmap: 19, gym: 24 });
+  assert.deepEqual(await agent.tools(), { roadmap: 19, gym: 26 });
   assert.ok(!(await agent.call('roadmap_list_trees')).isError);
   assert.ok(!(await agent.call('gym_list_routines')).isError);
 
@@ -183,7 +183,7 @@ test('one allowed Gym alone is given its tools, and is told in words why it has 
   await agent.signIn('Roadmap');
   await agent.connect();
 
-  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
+  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 26 });
 
   agent.met = [];
   const { isError, content: [{ text }] } = await agent.call('roadmap_list_trees');
@@ -233,7 +233,7 @@ test('one signed in again for Gym alone is narrowed in the tokens it already had
 
   agent.provider.saveTokens(first);
   await agent.connect();
-  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
+  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 26 });
 });
 
 // An agent whose access token has just run out. It lives an hour, so a stack shortens this one's life to a few seconds, in
@@ -276,7 +276,7 @@ test('one disconnected in Settings is turned away at its next call and may be al
 
   await agent.transport.finishAuth(await allow(address, 'Roadmap'));
   await agent.connect();
-  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 24 });
+  assert.deepEqual(await agent.tools(), { roadmap: 0, gym: 26 });
 });
 
 test('one whose renewal finds the server being replaced waits for the new one, and nobody is asked', {

@@ -40,7 +40,7 @@ A mail is kept before it is sent. One that cannot be sent answers `502`, and the
 ## A request
 
 1. `PublicLayer` of `service_web` answers a preflight and counts the client's address, which the edge names.
-2. `routes/request_line.rs` writes one line for each request, with its route, outcome, status and time.
+2. `request_line.rs` writes one line for each request, with its route, outcome, status and time.
 3. A route takes `Visitor` where it serves a person. That reads the credentials as every service does
    (`SentCredentials`) and rolls the session forward, once a minute at most.
 4. A body's fields are read by type, and one of the wrong type is a missing one.
@@ -59,7 +59,7 @@ proven `Identity` opens the account its door was made for, and otherwise the one
 With neither, Google makes an account, and Apple leaves a ticket: its person says whether they have one already. Accounts
 never merge, so a door that opens another is refused.
 
-Apple's refresh token is kept sealed (`Seal`), in the boxes the C++ server writes, one for each identifier of ours at Apple
+Apple's refresh token is kept sealed (`Seal`), one box for each identifier of ours at Apple
 that its person signed in under (`AppleTokens`), since Apple forgets a token only under its own. When its door goes, a
 trigger owes Apple the revoke of each (`AppleRevoke`), and `AppleRevokes` asks every ten seconds until Apple has forgotten
 it. Why a provider's answer proved nobody is in the request's line; the person is told only that it failed.
@@ -169,6 +169,9 @@ heard, by the same id. The attempts of its row are its version.
 saved, so a key or a sign-in made meanwhile makes the close begin again and is ended too. A sign-in within 30 days opens
 the account, and brings none of those back.
 
+The close ends the session that asked for it, so one asked again, its first answer lost, comes signed out. It names the
+account, and a closing account is answered as the first time, whoever asks. An open one still takes its own session.
+
 After that the close is final. The next sign-in there, or the hourly `Upkeep`, owes the erasure to every product service
 (`OweErasures`); until all three have done it, a sign-in at the address is told to come back. Then `CompleteErasures` takes the
 account's row, with what cascades from it, and its events, feedback and errors, and the address is free.
@@ -190,4 +193,4 @@ cd ../.. && ACCOUNTS_SERVER="$PWD/services/accounts/target/debug/windmill-accoun
 
 Without the variable the PostgreSQL tests are not built. `windmill-accounts --check-settings` reads the settings, names
 one the service does not start on, and ends; a deploy asks it before it replaces anything. `tests/wire` starts the program it is given and judges it by HTTP
-and by the rows other programs read. It judges the C++ server and this service by the same cases.
+and by the rows other programs read. It judges the binary and the image by the same cases.

@@ -169,7 +169,7 @@ and nothing tells the person (R-7; [open problems](local-first-open-problems.md)
   session it was served through, the cookie's when the request sends one, else the bearer's. `GET /v1/me` reads its caller
   from the same header lines by the same rule (engine §9.1), so it answers that session's replica of each product, as
   `roadmapReplica`, `gymReplica` and `journalReplica`, each `null` until the session's first accepted push of that product
-  ([backend/AUTH.md](../../backend/AUTH.md)). A new sign-in is a new session, so all three start at `null`.
+  ([services/accounts/AUTH.md](../../services/accounts/AUTH.md#get-v1me)). A new sign-in is a new session, so all three start at `null`.
 - **What is not a clear.** A re-identify gives the active replica a new id within one session (a push answered
   `replica-forked`, `replica-foreign` or `gap`, and an epoch change; engine §7.11), and the product's field names the old id
   until the new one's first accepted push. So a store counts a clear only when its product's field is none of the

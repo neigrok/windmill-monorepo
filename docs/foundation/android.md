@@ -761,7 +761,7 @@ receipt. The accounts service takes it no more. The plain request carries no tim
 refuse it, and it can be asked again for as long as the account is closing.
 
 **The installation that Coach asks with stays**, and stays bound to the deleted account, also once that is erased
-(`backend/AUTH.md`). Signed out, Coach then asks for a sign-in, as after every sign-out; whoever signs in asks on their
+(`services/accounts/AUTH.md`). Signed out, Coach then asks for a sign-in, as after every sign-out; whoever signs in asks on their
 own allowance. Letting it go would give a free allowance to whoever deletes an account.
 
 ## §8 Around the app
@@ -1712,10 +1712,8 @@ that makes a new line true.
 
 **Left without a user, and kept until its step.** Each is used in the step named, or goes in it.
 
-- *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. A test
-  of the backend pins the order.
-- *Recoverable deletion of an account* (`backend/AUTH.md`). Step 22 was to use it and does not: like the web and the
-  iPhone it sends the plain request (§7.3), so no app of ours calls it.
+- *Step 18.* The live cookie written first in an answer (engine.md §9.1): only the first app read an answer so. The
+  accounts service still writes it first (`services/accounts/AUTH.md`).
 
 **Still to go.** Gym's page (`gym.landing.runs.paragraph` and `gym.landing.runs.androidText`) and the front page
 (`shell.brandLanding.runs`) speak in eight languages of phone apps in beta, Android's among them. The change that says
@@ -1731,7 +1729,7 @@ signing key is **kept** until the name is registered (§10).
   `sync/reference/`: shared.
 - The word `android` as a kind of client: in the registries' `surfaces` and their schema,
   `packages/sync/crates/core/src/declarations/products.rs`, `services/ai`, `packages/api-contract/ai/check.py`,
-  `backend/platform/ai_passes`, the events' door and its Amplitude adapter. The new app is that client.
+  `services/accounts` for its passes, the events' door and its Amplitude adapter. The new app is that client.
 - The rules engine.md and `mobile/gym_coach.md` give for any client on Android: the fork guard's file outside every
   backup, when a sender may run, one account change over all stores.
 - `web/src/shell/settings/format.js`, which names a browser on Android in the list of sessions.

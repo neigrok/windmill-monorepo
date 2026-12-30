@@ -66,7 +66,7 @@ async function handleEmbed(req, res) {
 
   const passages = parsed?.passages;
   if (!Array.isArray(passages)) return reply(res, 400, { error: 'passages must be an array' });
-  // An empty array back is indistinguishable from a failure on the C++ side, which retries.
+  // An empty array back is indistinguishable from a failure on the journal service's side, which retries.
   if (passages.length === 0) return reply(res, 400, { error: 'passages is empty' });
   if (passages.length > MAX_PASSAGES) return reply(res, 400, { error: `over ${MAX_PASSAGES} passages` });
   if (!passages.every((p) => typeof p === 'string')) return reply(res, 400, { error: 'passages must be strings' });
