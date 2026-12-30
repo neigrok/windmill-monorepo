@@ -38,7 +38,8 @@ pub enum GoogleStep {
 pub enum SheetAnswer {
     Statement(Secret),
     Closed,
-    // The phone has no Google account or no Google services, or the sheet failed.
+    // The phone has no Google account or no Google services.
+    NotOnPhone,
     Failed,
 }
 
@@ -73,6 +74,9 @@ impl GoogleDoor {
         self.step = match answer {
             SheetAnswer::Statement(statement) => GoogleStep::SendsStatement(statement),
             SheetAnswer::Closed => GoogleStep::Over(GoogleEnd::Closed),
+            SheetAnswer::NotOnPhone => {
+                GoogleStep::Over(GoogleEnd::Refused(ProviderRefusal::NotOnPhone))
+            }
             SheetAnswer::Failed => {
                 GoogleStep::Over(GoogleEnd::Refused(ProviderRefusal::ProviderFailed))
             }
@@ -288,8 +292,13 @@ mod tests {
     }
 
     #[test]
-    fn a_sheet_that_was_closed_or_failed_sends_nothing() {
-        let mut sheets = [SheetAnswer::Closed, SheetAnswer::Failed].map(|answer| {
+    fn a_sheet_without_a_statement_sends_nothing_and_tells_why() {
+        let answers = [
+            SheetAnswer::Closed,
+            SheetAnswer::NotOnPhone,
+            SheetAnswer::Failed,
+        ];
+        let mut sheets = answers.map(|answer| {
             let mut door = GoogleDoor::new(GoogleWish::SignIn);
             door.hear_sheet(SheetAnswer::Statement(Secret::new("too early")));
             assert_eq!(door.step(), &GoogleStep::AsksNonce);
@@ -306,13 +315,11 @@ mod tests {
             let late = door.hear_call(AccountAnswer::new(Some((200, b"{}"))));
             (door.step().clone(), late)
         });
-        let refused = GoogleEnd::Refused(ProviderRefusal::ProviderFailed);
-        assert_eq!(
-            ends,
-            [
-                (GoogleStep::Over(GoogleEnd::Closed), None),
-                (GoogleStep::Over(refused), None),
-            ]
-        );
+        let expected = [
+            GoogleEnd::Closed,
+            GoogleEnd::Refused(ProviderRefusal::NotOnPhone),
+            GoogleEnd::Refused(ProviderRefusal::ProviderFailed),
+        ];
+        assert_eq!(ends, expected.map(|end| (GoogleStep::Over(end), None)));
     }
 }

@@ -80,6 +80,7 @@
     <string name="google" translatable="false">Google</string>
     <string name="google_in_use">Google account already in use</string>
     <string name="google_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Google there first.</string>
+    <string name="google_needs_account">Continuing with Google needs a Google account on this phone. Use email instead.</string>
     <string name="google_not_finished">Couldn’t continue with Google. Try again, or use email instead.</string>
     <string name="google_opens_this_account">Google will open this same account.</string>
     <string name="gym">Gym</string>

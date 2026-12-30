@@ -6,6 +6,7 @@
     <string name="discards_it">এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_them">এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_these">%1$s এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
+    <string name="google_needs_account">Google দিয়ে চালিয়ে যেতে এই ডিভাইসে একটি Google অ্যাকাউন্ট লাগে। ইমেইল ব্যবহার করুন।</string>
     <string name="join_it_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এটি যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
     <string name="join_them_question">সাইন ইন করার আগের %1$s এই ডিভাইসে আছে। আপনার অ্যাকাউন্টে আগে থেকেই %2$s আছে। এগুলো যোগ করুন, অথবা এই ডিভাইস থেকে বাদ দিন।</string>
     <string name="keep_working_here">এই ডিভাইসে কাজ চালিয়ে যান</string>

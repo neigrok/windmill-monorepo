@@ -486,8 +486,19 @@ What Android does, and what the design makes of it:
     in again first. `409 identity-taken` is SH-39.
   - `DELETE /v1/me/sign-in-methods/google`: `204`, and a `404` is gone too, as was asked.
   - Only `attached: true` has added Google. A session in its place is an answer that cannot be read: its token is not
-    kept and nobody changes accounts by it. A phone without a Google account or without Google's services says the same
-    as a sheet that failed (SH-17), with the email beside it.
+    kept and nobody changes accounts by it.
+  - `CredentialManagerSheet`, in `system`, shows the sheet over the activity that stands there and hands its answer on
+    unread. Closed says nothing. Where the phone has no Google account or none of Google's services nothing went wrong,
+    so a quiet sentence under the doors says what this one needs, and that email does not. Whatever else ends the sheet
+    is SH-17, and we are told.
+  - Whoever leaves while the statement is on its way is signed in by nothing that comes after, and the session that it
+    opened is ended. The walk stays in the app, so a process that dies on it leaves nothing to take up.
+  - As an account leaves the phone, by a sign-out or by a sign-in turned away, the sheet forgets whom it knew
+    (`clearCredentialState`), so that the next person is not taken for them.
+  - `windmill.googleClient`, a property of the build, is the name that Google knows the accounts service by. It is no
+    secret, but it is set only with the switch to the Rust accounts service, together with a client in Google's console
+    for each certificate that signs the app: Google answers no app that it does not know by both. Empty, as in every
+    build until then, offers nobody this door.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
@@ -998,7 +1009,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
-| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
@@ -1026,7 +1037,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.

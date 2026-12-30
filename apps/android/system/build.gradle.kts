@@ -15,6 +15,9 @@ android {
 dependencies {
     api(libs.androidx.activity)
     implementation(libs.androidx.browser)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play)
+    implementation(libs.googleid)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
 

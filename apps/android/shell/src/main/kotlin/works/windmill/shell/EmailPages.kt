@@ -72,6 +72,8 @@ enum class SignInRefusal(@StringRes internal val words: Int, internal val isFail
     NotKept(R.string.account_unread),
     AppleFailed(R.string.apple_not_finished),
     AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
+    GoogleFailed(R.string.google_not_finished),
+    GoogleNeedsAccount(R.string.google_needs_account, isFailure = false),
 }
 
 const val CODE_DIGITS = 6

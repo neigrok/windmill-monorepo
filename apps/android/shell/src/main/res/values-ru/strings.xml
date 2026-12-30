@@ -79,6 +79,7 @@
     <string name="golden_hour">Путница идёт по извилистой тропе к ветряной мельнице на закате.</string>
     <string name="google_in_use">Аккаунт Google уже используется</string>
     <string name="google_in_use_words">Этот аккаунт Google открывает другой аккаунт Windmill со своими данными. Windmill не объединяет аккаунты. Сначала отвяжи Google там.</string>
+    <string name="google_needs_account">Чтобы продолжить с Google, нужен аккаунт Google на этом телефоне. Используй почту.</string>
     <string name="google_not_finished">Не удалось продолжить с Google. Попробуй ещё раз или используй почту.</string>
     <string name="google_opens_this_account">Google будет открывать этот же аккаунт.</string>
     <string name="gym">Тренировки</string>

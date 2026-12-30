@@ -52,6 +52,7 @@ enum class Leaving { Not, UnderWay, Refused }
 // Why a provider was not added or not removed, as its person is told.
 enum class MethodRefusal(@StringRes internal val words: Int, internal val isFailure: Boolean = true) {
     GoogleFailed(R.string.google_not_finished),
+    GoogleNeedsAccount(R.string.google_needs_account, isFailure = false),
     AppleFailed(R.string.apple_not_finished),
     AppleNeedsBrowser(R.string.apple_needs_browser, isFailure = false),
     SignInToAdd(R.string.sign_in_to_add),
@@ -145,7 +146,7 @@ private fun Ways(ways: SignInWays) {
             ways.onAddGoogle?.let { add ->
                 val place = if (ways.onAddApple == null) RowPlace.Bottom else RowPlace.Middle
                 ListRow(place, padding = PaddingValues(horizontal = Space.side, vertical = Space.close)) {
-                    GoogleButton(isResting, onTap = add)
+                    GoogleButton(ButtonSize.Small, isResting, onTap = add)
                 }
             }
             ways.onAddApple?.let { add ->
