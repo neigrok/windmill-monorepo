@@ -53,6 +53,7 @@ mod tests {
     use super::*;
     use crate::device::DeviceStart;
     use crate::report::{Cause, Report};
+    use crate::store_on_phone::{StoreOnPhone, Tried};
 
     struct Phone(PathBuf);
 
@@ -87,8 +88,43 @@ mod tests {
 
         assert_eq!(device.keep_last_room(Room::Gym), Turn::default());
         assert_eq!(device.keep_appearance(Appearance::Dark), Turn::default());
-        let kept = Shell::new(true, Appearance::Dark, Some(Room::Gym));
+        let kept = Shell::new(true, Appearance::Dark, Some(Room::Gym), false);
         assert_eq!(phone.start().shell(), (kept, Turn::default()));
+    }
+
+    // The app asks again after an opening that failed, and keeps the one that did not for as long as it lives.
+    #[test]
+    fn a_file_that_opens_at_a_later_try_still_says_that_it_was_copied_and_says_it_until_the_next_start()
+     {
+        let old = Phone::new("copied_from");
+        assert_eq!(old.start().keep_last_room(Room::Gym), Turn::default());
+
+        let new = Phone::new("copied_to");
+        let place = DataPlace::new(&new.0, &new.0);
+        let kept = DataPlace::new(&old.0, &old.0).store("phone");
+        fs::copy(kept, place.made_store("phone").unwrap()).unwrap();
+
+        // Nothing is written where a folder stands in the way.
+        fs::create_dir(place.guard("phone")).unwrap();
+        let device = new.start();
+        assert_eq!(device.shell().0, Shell::default());
+        assert_eq!(device.try_store(StoreOnPhone::Phone).0, Tried::Shut);
+
+        fs::remove_dir(place.guard("phone")).unwrap();
+        assert_eq!(
+            device.try_store(StoreOnPhone::Phone),
+            (Tried::Opens, Turn::default())
+        );
+        let copied = Shell::new(false, Appearance::default(), Some(Room::Gym), true);
+        assert_eq!(device.shell(), (copied, Turn::default()));
+        assert_eq!(
+            device.set_store_aside(StoreOnPhone::Phone),
+            (Tried::Opens, Turn::default())
+        );
+        assert_eq!(device.shell(), (copied, Turn::default()));
+
+        let next = Shell::new(false, Appearance::default(), Some(Room::Gym), false);
+        assert_eq!(new.start().shell(), (next, Turn::default()));
     }
 
     #[test]

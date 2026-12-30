@@ -31,6 +31,8 @@ pub enum KeptSignOut {
 // What belongs to the phone and to no product, in a file of its own beside the stores.
 pub struct PhoneFile {
     table: KeyedTable,
+    // This opening of the file found it copied from another phone.
+    is_copied: bool,
 }
 
 impl PhoneFile {
@@ -71,30 +73,31 @@ impl PhoneFile {
 
     pub fn new(place: &DataPlace) -> Result<PhoneFile, StoreError> {
         let table = KeyedTable::new(&place.made_store(PhoneFile::FILES)?)?;
-        let phone = PhoneFile { table };
+        let guard = GuardFile::new(place.guard(PhoneFile::FILES));
+        let is_copied = PhoneFile::keep_guard(&table, &guard)?;
 
-        phone.keep_guard(&GuardFile::new(place.guard(PhoneFile::FILES)))?;
-        Ok(phone)
+        Ok(PhoneFile { table, is_copied })
     }
 
-    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, and what was said of its notifications. The guard outside is written first, so a process that dies between the two finds a copy again.
-    fn keep_guard(&self, outside: &GuardFile) -> Result<(), StoreError> {
-        let kept = self.table.value(PhoneFile::GUARD)?;
+    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, and what was said of its notifications. The guard outside is written first, so a process that dies between the two finds a copy again. It answers whether the file was copied.
+    fn keep_guard(table: &KeyedTable, outside: &GuardFile) -> Result<bool, StoreError> {
+        let kept = table.value(PhoneFile::GUARD)?;
         let here = outside.read()?;
         let is_at_home = here.is_some_and(|here| kept.as_deref() == Some(here.as_str().as_bytes()));
         if is_at_home {
-            return Ok(());
+            return Ok(false);
         }
 
+        let is_copied = kept.is_some();
         let mut writes = Vec::new();
-        if kept.is_some() {
+        if is_copied {
             let of_that_phone = [
                 PhoneFile::NOTICE_ASKED_IN,
                 PhoneFile::NOTICE_ANSWERED,
                 PhoneFile::NOTICE_OFF_IN,
                 PhoneFile::SHUT_DOOR,
             ];
-            writes = self.events().forgotten_phone()?;
+            writes = EventQueue::new(table).forgotten_phone()?;
             writes.extend(of_that_phone.map(|key| EntryWrite::Delete { key: key.to_vec() }));
         }
 
@@ -104,7 +107,8 @@ impl PhoneFile {
         outside.write(&guard)?;
         let guard = Entry::new(PhoneFile::GUARD, guard.as_str().as_bytes());
         writes.push(EntryWrite::Put(guard));
-        Ok(self.table.write(&writes)?)
+        table.write(&writes)?;
+        Ok(is_copied)
     }
 
     // A value of a newer build's is read as none, and stays in the file until a person chooses again.
@@ -124,6 +128,7 @@ impl PhoneFile {
             introduction_seen,
             appearance.unwrap_or_default(),
             last_room,
+            self.is_copied,
         ))
     }
 
@@ -524,6 +529,8 @@ mod tests {
         let kept = new.table.value(b"guard").unwrap().unwrap();
         assert_eq!(fs::read(&guard).unwrap(), kept);
         assert_eq!(new.workout_notice(), Ok(WorkoutNotice::default()));
+        assert!(new.shell().unwrap().is_copied());
+        assert!(!folder.shell().is_copied());
 
         fs::remove_file(&guard).unwrap();
         assert!(opened(&new));
@@ -594,13 +601,13 @@ mod tests {
         let phone_file = folder.opened();
         assert_eq!(
             phone_file.shell(),
-            Ok(Shell::new(true, Appearance::System, None))
+            Ok(Shell::new(true, Appearance::System, None, false))
         );
 
         phone_file.keep_appearance(Appearance::Dark).unwrap();
         assert_eq!(
             phone_file.shell(),
-            Ok(Shell::new(true, Appearance::Dark, None))
+            Ok(Shell::new(true, Appearance::Dark, None, false))
         );
         assert_eq!(table.value(b"shell/appearance"), Ok(Some(b"dark".to_vec())));
         assert_eq!(table.value(b"shell/last_room"), Ok(Some(vec![0xff])));

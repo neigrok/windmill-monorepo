@@ -31,4 +31,5 @@ runs:
       with:
         workspaces: packages/device
         key: ${{ inputs.rust-target }}
-        save-if: ${{ github.event_name != 'pull_request' }}
+        # The caches share 10 GB, and nobody waits for the job named release.
+        save-if: ${{ github.event_name != 'pull_request' && github.job != 'release' }}

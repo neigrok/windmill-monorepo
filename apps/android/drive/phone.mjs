@@ -202,15 +202,19 @@ async function bringToRest() {
   throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : why}`);
 }
 
-// Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.
-export async function installProbe({ abi, built }) {
-  if (!built) {
-    const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
-    const build = [':app:assembleProbe', `-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
-    const ended = spawnSync(join(project, 'gradlew'), build, { cwd: project, stdio: 'inherit' });
-    if (ended.status !== 0) process.exit(1);
-  }
+// Builds the app as one of its builds, unless it is taken as it was last built. Its reports go to the other end of the cable.
+export function build(name, { abi, built }) {
+  if (built) return;
 
+  const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
+  const task = `:app:assemble${name[0].toUpperCase()}${name.slice(1)}`;
+  const options = [`-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
+  const ended = spawnSync(join(project, 'gradlew'), [task, ...options], { cwd: project, stdio: 'inherit' });
+  if (ended.status !== 0) process.exit(1);
+}
+
+// Waits for a phone that runs what was built, and says which one came.
+export function meetPhone({ abi }) {
   console.log('Waiting for a phone on the cable, with debugging allowed on it.');
   // A person may still be looking for the cable, so this alone is waited for without an end.
   wire(['wait-for-device'], 'utf8', 0);
@@ -224,12 +228,23 @@ export async function installProbe({ abi, built }) {
     console.error(`This phone does not run ${abi}. Name one of its own with --abi: ${processors}`);
     process.exit(1);
   }
+}
 
-  // Android opens an app again that it renews in front of a person, and ends that one a moment later, with the one the drive
-  // has started by then. So none stands open.
+// Android opens an app again that it renews in front of a person, and ends that one a moment later, with the one the drive
+// has started by then. So none stands open.
+export async function install(app) {
   phone(`am force-stop ${APP}`);
-  adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
+  adb('install', '-r', app);
   await bringToRest();
+}
+
+export const PROBE = join(outputs, 'apk/probe/app-probe.apk');
+
+// Puts the probe on a phone, which is the release with the probe's own page beside it.
+export async function installProbe(asked) {
+  build('probe', asked);
+  meetPhone(asked);
+  await install(PROBE);
 }
 
 // What each thread of the app is at, in its own words, after those Android asked for where the app gave no answer. An

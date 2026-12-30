@@ -19,11 +19,18 @@
 
     <application
         android:name=".WindmillApplication"
-        android:allowBackup="false"
+        android:allowBackup="true"
+        android:dataExtractionRules="@xml/copied_to_a_new_phone"
         android:enableOnBackInvokedCallback="true"
+        android:fullBackupContent="@xml/copied_to_a_new_phone_on_android_11"
         android:icon="@mipmap/icon"
         android:label="@string/windmill"
         android:theme="@style/Theme.Windmill">
+
+        <!-- Android starts the app without WindmillApplication while it copies its files or puts them back. It would otherwise open the stores and write to them under the copy. From Android 16 on that has to be asked for. -->
+        <property
+            android:name="android.app.backup.PROPERTY_USE_RESTRICTED_BACKUP_MODE"
+            android:value="true" />
 
         <!-- Failures are reported as FailureReports sets it up, and never by the library's own start. -->
         <meta-data

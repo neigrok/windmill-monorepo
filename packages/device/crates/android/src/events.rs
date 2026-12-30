@@ -96,6 +96,7 @@ pub enum AppEvent {
     // What a start found of the account that was signed in.
     AuthRestore {
         outcome: RestoreOutcome,
+        is_new_phone: bool,
     },
     AuthCodeRequested,
     AuthCodeSent {
@@ -330,8 +331,13 @@ impl From<AppEvent> for Event {
         let by_email = label("method", "email");
 
         match event {
-            AppEvent::AuthRestore { outcome } => {
-                Event::new("auth_restore", vec![label("outcome", outcome.word())])
+            AppEvent::AuthRestore {
+                outcome,
+                is_new_phone,
+            } => {
+                let phone = if is_new_phone { "new" } else { "same" };
+                let outcome = label("outcome", outcome.word());
+                Event::new("auth_restore", vec![outcome, label("phone", phone)])
             }
             AppEvent::AuthCodeRequested => Event::new("auth_code_requested", vec![by_email]),
             AppEvent::AuthCodeSent { is_sent } => {
