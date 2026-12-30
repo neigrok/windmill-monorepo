@@ -67,9 +67,12 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
     under one another in a dialog end at its right edge, and so does each line of one that breaks. A count that does not
     fit stands alone as its number. The labels of the bar at the foot stay whole and break only at a space: where the
     longest word has no room for that, all of them grow a little less. The rail widens with them. Two choices side by
-    side do the same, each in one line. What sets a value in a form goes under its name where the longest word of the
-    name has no room beside it. With the keyboard up a sheet ends under the status bar and scrolls inside, its button in
-    sight.
+    side do the same, each in one line, and so does the name of a row. A page's title stands beside the acts where it is
+    whole there in at most two lines, though it may grow a little less for that, and on an upright phone otherwise on a
+    line of its own under them, at its full size, in two lines at most and in one on the workout. On a phone on its side
+    height is what lacks, so there it stays beside the acts and is cut at its end.
+    What sets a value in a form goes under its name where the longest word of the name has no room beside it. With the
+    keyboard up a sheet ends under the status bar and scrolls inside, its button in sight.
 12. The sample phone speaks English (United States): "Nov 3", "6:20 PM".
 13. **Contrast**: 4.5 to 1 for words, and 3 to 1 for words from 24 sp, or from 19 sp in bold, and for a sign that says
     something. So a few of our colours do not stand on every ground, whatever a screen would like. The number behind each

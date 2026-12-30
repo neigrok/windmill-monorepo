@@ -263,7 +263,8 @@ readers, and says what changed.
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
   introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
   AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
-  over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
+  over, and the name and the address of whoever is signed in. It is a plain keyed table that `sync_replica_sqlite` opens
+  and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -271,7 +272,8 @@ readers, and says what changed.
   store stands in its place, and the account fills it. Nothing is deleted, and the sheet says the cost: work that was never
   sent stays in the old file. Where the *seat* was the broken one the phone is signed out, and the others leave with Keep.
   `phone.db` goes the same way without that sentence, and an answered sign-out may go with it: where the seat has left,
-  the others leave with Keep, never with Discard. What was set aside goes when an account is deleted here (§7.3).
+  the others leave with Keep, never with Discard. The name and the address of whoever is signed in go with it too, so
+  You shows none until they sign in again. What was set aside goes when an account is deleted here (§7.3).
   Builds before this one laid the files beside `stores/`. One that lies there is not read, not moved and not deleted: the
   app starts with an empty store, which the account fills. Nobody but us had such a build, so nothing moves them.
 - **The library brings its own SQLite** (`rusqlite` with SQLite compiled in). The system's differs from one Android to
@@ -615,9 +617,41 @@ is the server's to say.
   phone whose person was signed out opens signed out.
 - **The stores go too,** so a signed-out person loses nothing either. All four files are in the device-to-device
   transfer and in the cloud copy, the cloud copy only where it is encrypted end to end, a flag Android has for this
-  [S12]. The tokens, the installation's credential and the fork guard are in neither (`noBackupFilesDir`), so the copy
-  knows that it is a copy, takes a new replica id (engine.md §7.11) and drops the events the old phone still sends. A
-  file goes with its write-ahead log; Android closes the app while it copies [S12].
+  [S12]. The tokens, the installation's credential and the guards are in neither (`noBackupFilesDir`), so the copy knows
+  that it is a copy. A file goes with its write-ahead log; Android closes the app while it copies [S12].
+- **Each of the four files finds out for itself that it was copied**, by its guard: a random word that stands in the file
+  and once more outside every copy. Where the second is missing or another's, a product's store takes a new replica id
+  (engine.md §7.11), and `phone.db` drops what the old phone alone goes on with: its events, the ids they went under, what
+  was said of its notifications and a door of the AI service that was shut to it. What a person chose or made stays.
+- **Without the key a signed-in phone opens paused.** It has everything, under its person's name and address (SH-33), and
+  what they write waits. It asks no service for anything before they sign in again (SH-25), and then sends what waited,
+  also what the old phone has sent already: the services know it by its ids. This is what the first half looks like until
+  the key exists, and afterwards wherever the key did not come over.
+- **The name and the address stand in `phone.db`, and nowhere else.** The vault holds an account's id and its credential.
+  A sign-in writes them before any store hears of it, so whoever a store names can be shown; a sign-in that is turned away
+  takes them back. They go in one write with the rest that is the person's when the account leaves, by a sign-out or a
+  deletion, and no event, report or log carries them.
+- **What was under way on the old phone** is its own to end, and the new one goes by what it can know:
+
+  | On the old phone | On the new one |
+  |---|---|
+  | work that no service has | it goes from both, and stands once |
+  | a workout under way | it goes on. The notification is asked for anew |
+  | a deletion asked for, whose answer nobody heard | it is asked for once in each start, without a session (§7.3) |
+  | a deletion that was confirmed | it goes on to its end |
+  | a sign-in cut short | it ends there, and the person signs in again. What was made stays |
+  | an answer of Coach that is being written | signed in, the old phone ends it, and the new one looks on. Signed out nobody else ever would, so it is *interrupted* here |
+  | a file that was set aside | it stays on the old phone |
+  | a file of a newer version of the app | it does not open and is not touched, as in §5.1. The newer app finds a copy still |
+
+- **A limit: words of a page join, and are never dropped.** What the copy had not sent of a page is sent again once its
+  person signs in, though the old phone has sent it too. It stands once where the page still says it, or was only added to;
+  it stands beside the page's words where the old phone wrote over it since; and it is back where the old phone erased it
+  since, because nobody can tell it there from new writing (engine.md §6.11). Routines, steps and sets that were deleted
+  stay deleted.
+- **A copy from before the account was deleted** still names it. Once the account is erased nobody can sign in to it, and
+  the same address makes another account. For this phone that is somebody else, so the old one is signed out first, with
+  the question of every sign-out about what no service has, and the new account sees nothing of it.
 - Android's cloud copy ends at 25 MB for an app [S12]. A phone whose files are larger has the direct transfer alone.
   This is a limit we state and do not work around.
 - The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
@@ -681,9 +715,13 @@ account back.
 
 No other refusal proves anything: it may come from what stands before the service, after an answer that was lost. Only
 the `200` of `GET /v1/me` proves that the account is open, and then the note goes. After a `401` to the request nobody
-can say which of the two it is, and a phone that has no session left does not ask. The page then says that it is not
-confirmed, and that signing in shows it. Whoever signs in has the account, as always within the thirty days, and the note
+can say which of the two it is. The page then says that it is not confirmed, and that signing in shows it. Whoever signs in has the account, as always within the thirty days, and the note
 goes: signing in brings a closed account back.
+
+**A phone that has no session left asks once,** each time it starts: one that was set up from a phone on which the
+deletion was under way (§7.2), or whose credentials were lost. It sends the request without a session, which closes
+nothing: the service answers it for an account that is closing already, and with `401` for every other. After that `401`
+the phone asks no more until its next start. No answer, or a `503`, is asked again as above.
 
 **Signing in to the same account while the phone still removes it** lets the removal end first, on what the phone held
 before, with no service asked meanwhile. The sign-in then goes on into empty stores, and the account fills them. Where
@@ -965,7 +1003,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.9 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.91 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1164,20 +1202,20 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, by which it is raised.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
-| Sharing and links (step 23) | 100 | the folders, 98 |
+| The rest of sharing and links (step 23) | 89 | the folders, 98 |
 | Talk (step 30), whose call and pass are there already | 100 | the folders |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The plan, seen (step 31) | 30 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 290 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 279 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
@@ -1231,7 +1269,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, in the library. **Left:** Android's rules of what is copied; the key. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 31. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |

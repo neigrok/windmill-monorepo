@@ -202,7 +202,8 @@ private fun WorkoutBar(workout: Workout, isFinishing: Boolean, acts: WorkoutActs
     }
 
     Box {
-        TopBar(workout.routine ?: stringResource(R.string.free_workout), onTitle = { isMenuOpen = true }) {
+        // The rack needs the height.
+        TopBar(workout.routine ?: stringResource(R.string.free_workout), onTitle = { isMenuOpen = true }, ownLines = 1) {
             acts.onCoach?.let { IconButton(Design.drawable.forum, stringResource(OfCoach.string.coach), it) }
             IconButton(Design.drawable.assignment, stringResource(R.string.this_workout), acts.onList)
             Button(

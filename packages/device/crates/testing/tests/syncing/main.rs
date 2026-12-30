@@ -9,6 +9,7 @@ mod hours_without_a_service;
 mod kept_readings;
 mod kills;
 mod long_conversation;
+mod new_phone;
 mod not_taken;
 mod pages;
 mod placed_steps;

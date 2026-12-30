@@ -407,7 +407,7 @@ pub struct DoorSession(OpenedSession);
 #[uniffi::export]
 impl DoorSession {
     pub fn account(&self) -> String {
-        self.0.account.as_str().to_owned()
+        self.0.person.account().as_str().to_owned()
     }
 
     pub fn credential(&self) -> String {
@@ -415,11 +415,11 @@ impl DoorSession {
     }
 
     pub fn name(&self) -> String {
-        self.0.name.clone()
+        self.0.person.name().to_owned()
     }
 
     pub fn email(&self) -> String {
-        self.0.email.clone()
+        self.0.person.email().to_owned()
     }
 }
 

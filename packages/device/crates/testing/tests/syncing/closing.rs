@@ -8,6 +8,7 @@ use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::turn::Lane;
 use device_kit::day::EpochMillis;
+use device_kit::store::DataPlace;
 use rusqlite::Connection;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
@@ -28,7 +29,7 @@ fn not_closed(why: NotClosed) -> Progress {
 }
 
 fn phone_file(folder: &Folder) -> PhoneFile {
-    PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap()
+    PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap()
 }
 
 // John is signed in, with a page that the journal's service has.
@@ -196,17 +197,26 @@ fn whoever_signs_in_or_out_is_done_with_a_deletion_that_nobody_confirmed() {
         let mut phone = johns_phone(&folder, &services);
         phone.reach = Reach::Unreached;
         phone.deletes("John Doe");
-        assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
+        assert_eq!(
+            phone.device.signed_in().0,
+            Some(SignedIn::Account(WholePhone::person(john())))
+        );
         phone.reach = Reach::Answers;
         services.accounts.ends_session("John Doe");
         for _ in 0..2 {
             assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
-            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
+            assert_eq!(
+                phone.device.signed_in().0,
+                Some(SignedIn::Paused(WholePhone::person(john())))
+            );
         }
 
         if signs_in {
             assert_eq!(phone.signs_in("John Doe"), rests());
-            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
+            assert_eq!(
+                phone.device.signed_in().0,
+                Some(SignedIn::Account(WholePhone::person(john())))
+            );
             assert!(!services.accounts.is_closed("John Doe"));
             phone.makes_routine("Small day");
             assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
@@ -249,7 +259,10 @@ fn an_ended_session_deletes_nothing_and_confirms_nothing() {
         not_closed(NotClosed::Unconfirmed)
     );
     assert_eq!(*services.accounts.asked.borrow(), [""; 0]);
-    assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
+    assert_eq!(
+        phone.device.signed_in().0,
+        Some(SignedIn::Paused(WholePhone::person(john())))
+    );
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
 }
 

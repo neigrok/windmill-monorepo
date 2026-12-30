@@ -56,6 +56,13 @@ impl TurnMessage {
         mark.ok_or(RecordRefusal::Final(self.id.clone()))
     }
 
+    // Whether another replica began the turn, and it runs as far as is known here.
+    pub fn runs_elsewhere(&self) -> bool {
+        self.coach().is_ok_and(|message| {
+            message.state() == MessageState::Running && message.replica() != Some(&self.replica)
+        })
+    }
+
     // Whether this phone writes the turn: its replica began it, and it runs, or another device called it interrupted while this one still marks it.
     pub fn is_ours(&self) -> bool {
         let Ok(message) = self.coach() else {
