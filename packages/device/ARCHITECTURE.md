@@ -576,7 +576,8 @@ product's too (`written_plan`).
   and runs an act.
 - **RoadmapReading** (`reading.rs`): the questions of one turn. One roadmap is read with those its steps open and those it
   stands under, by the server's own `Neighbourhood`. Signed in, a second question asks what the server received of each
-  record, since a view keeps no receipt.
+  record, since a view keeps no receipt. It asks of the whole scope, as the first does: by their names, hundreds of
+  records take several times as long.
 - **DrawnRecord** (`drawn.rs`): a stored record read into the product's values. **HeldRecords** (`held.rs`): the records
   of one roadmap, whether they are all of it, and its dates. Both answer the `roadmap` cases of `replica.json`.
 - **RoadmapList** (`list.rs`): the person's own top-level roadmaps, the last changed first, by the `list` and `listing`
@@ -673,8 +674,10 @@ read without the kept views. A screen therefore reads the list when it is opened
 takes some 4 ms of such a roadmap, the steps it can be linked to 2 ms, a kept draft under 1 ms, and a save some 15 ms,
 or 33 ms to the new rows. With fifty roadmaps inside, three deep, the first opening takes some 135 ms and a mark some 35
 ms to the Board or the Graph: only the open roadmap is read from the views the store keeps, since four of them cannot
-hold fifty more, and each of the others costs half a millisecond. A window of 50 rows takes microseconds, and a query a
-fraction of a millisecond. The ignored tests of `device_roadmap` and `device_android` tell these times.
+hold fifty more, and each of the others costs half a millisecond. Signed in, what the server received is read beside each
+view and kept by nobody, so a roadmap of 5,000 steps takes some 47 ms after a mark, one of 250 some 3, and a list of
+twenty of them, that large one among them, some 150. A window of 50 rows takes microseconds, and a query a
+fraction of a millisecond. The ignored tests of `device_roadmap`, `device_testing` and `device_android` tell these times.
 
 ## `device_graph`
 

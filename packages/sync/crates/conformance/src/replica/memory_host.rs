@@ -153,7 +153,7 @@ impl<'r> MemoryHost<'r> {
     }
 
     // One query inside one read transaction, by the same loop: a read lacks as a decision does, and writes nothing.
-    pub fn read(&self, query: &Query) -> Result<Answer, HostError> {
+    pub fn read<Q: TypedQuery>(&self, query: &Q) -> Result<Q::Answer, HostError> {
         self.read_over(None, query)
     }
 
@@ -162,7 +162,11 @@ impl<'r> MemoryHost<'r> {
         self.read_over(Some(act), query)
     }
 
-    fn read_over(&self, act: Option<&CommitAct>, query: &Query) -> Result<Answer, HostError> {
+    fn read_over<Q: TypedQuery>(
+        &self,
+        act: Option<&CommitAct>,
+        query: &Q,
+    ) -> Result<Q::Answer, HostError> {
         let mut rounds = Rounds::new(query.name());
         let mut loaded = Slice::default();
 

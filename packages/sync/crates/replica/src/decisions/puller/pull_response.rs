@@ -140,11 +140,8 @@ impl PullResponse {
         batch: &mut Batch,
     ) -> Decided {
         work.offload(batch);
-        let decided = Decided::new().with_change(work.change());
-        let decided = decided.with_arrived(work.followed().arrived());
-        let decided = decided.with_telemetry(work.telemetry().to_vec());
         let answer = DecidedAnswer::Pulled(PullTaken::Pages(outcomes));
-        decided.with_answer(answer).with_instance(instance)
+        work.decided().with_answer(answer).with_instance(instance)
     }
 
     // The random bytes every sleep this answer begins is drawn from.

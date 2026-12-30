@@ -233,9 +233,8 @@ impl PushResponse {
 
     fn decided(&self, work: &Work<'_>, sender: Sender, batch: &mut Batch) -> Decided {
         work.offload(batch);
-        let decided = Self::taken().with_change(work.change());
-        let decided = decided.with_telemetry(work.telemetry().to_vec());
-        decided
+        work.decided()
+            .with_answer(DecidedAnswer::PushTaken(PushTaken::Whole))
             .with_next(Next::new().with_ask(sender.ask()))
             .with_instance(self.instance_with(sender))
     }

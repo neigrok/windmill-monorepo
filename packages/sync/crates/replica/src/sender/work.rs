@@ -17,7 +17,7 @@ use crate::model::notice::{Notice, NoticeContent};
 use crate::model::outbox_entry::{DeltaPlace, EntryState, IntentEvent, OutboxEntry};
 use crate::model::references::{Mapping, RecordName};
 use crate::model::replica_meta::ReplicaMeta;
-use crate::outcome::{StoreChange, Telemetry};
+use crate::outcome::{Decided, StoreChange, Telemetry};
 use crate::queue::ending::Ending;
 use crate::queue::outbox::{Followers, Outbox};
 use crate::queue::refused_fold::RefusedFold;
@@ -130,10 +130,6 @@ impl<'r> Work<'r> {
         scope: &ScopeRef,
     ) -> Result<(), Stopped> {
         self.covering().end_scope(reader, scope)
-    }
-
-    pub fn telemetry(&self) -> &[Telemetry] {
-        &self.telemetry
     }
 
     pub fn report(&mut self, word: Telemetry) {
@@ -612,8 +608,16 @@ impl<'r> Work<'r> {
         Ok(())
     }
 
+    // A decision that tells all the steps moved, whoever asked for them.
+    pub(crate) fn decided(&self) -> Decided {
+        Decided::new()
+            .with_change(self.change())
+            .with_arrived(self.followed.arrived())
+            .with_telemetry(self.telemetry.clone())
+    }
+
     // What the steps moved in the active replica, named.
-    pub fn change(&self) -> StoreChange {
+    fn change(&self) -> StoreChange {
         let mut change = StoreChange::new().with_ended(self.outbox.ended());
         for entry in self.outbox.changed() {
             change = change.with_entry(entry.local_id());

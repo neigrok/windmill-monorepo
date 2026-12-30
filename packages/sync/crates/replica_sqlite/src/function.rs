@@ -20,7 +20,7 @@ use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::queries::view::ViewQuery;
-use sync_replica::views::pulled_scope::PulledScope;
+use sync_replica::queries::whole::WholeQuery;
 use sync_replica::views::view::{View, ViewKind};
 
 use crate::entropy::Entropy;
@@ -170,28 +170,20 @@ impl<'l, 't> LentStore<'l, 't> {
         self.heed(drawn)
     }
 
-    // Whether all of a scope is here. Its own rows do not tell: until its first pull ended, more may be on its way. With nobody signed in there is no more.
+    // Whether all of a scope is here, as a `WholeQuery` answers it.
     pub fn is_whole(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
-        Ok(self.is_signed_out()? || self.pulled(scope)?.is_first_complete())
+        self.read(&WholeQuery::new(scope.clone()))
     }
 
     // The same, with no write of the server's known to be missing since.
     pub fn has_caught_up(&mut self, scope: &ScopeRef) -> Result<bool, TurnError> {
-        if self.is_signed_out()? {
+        let binding = self.read(&BindingQuery)?;
+        if binding.is_none_or(|binding| binding.account().is_none()) {
             return Ok(true);
         }
 
-        let pulled = self.pulled(scope)?;
+        let pulled = self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))?;
         Ok(pulled.is_first_complete() && pulled.clean_seq().is_some())
-    }
-
-    fn is_signed_out(&mut self) -> Result<bool, TurnError> {
-        let binding = self.read(&BindingQuery)?;
-        Ok(binding.is_none_or(|binding| binding.account().is_none()))
-    }
-
-    fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
-        self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))
     }
 
     fn up_to_date(&self, whole: &ViewQuery) -> Result<Arc<View>, TurnError> {
