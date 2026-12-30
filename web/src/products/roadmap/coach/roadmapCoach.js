@@ -3,7 +3,6 @@
 // the AI service; it recovers or ends what a closed tab left running, ends what a sign-out cuts off, and keeps each direct
 // write's Undo while the room holds it. A screen reads its snapshot and the person's records; `coach/README.md` says how.
 
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { refusalOf, Witnessed } from '../../../platform/agent/access.js';
 import { preparePicture } from '../../../platform/agent/pictures.js';
 import { browserRuntime } from '../../../platform/agent/runtime.js';
@@ -14,7 +13,7 @@ import { HttpAiTransport } from '../../../platform/ai/wire.js';
 import { pageAiServices } from '../../../platform/ai-services/aiServices.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { TextSpec, precondition } from '../../../platform/domain-kit/values.js';
+import { TextSpec, lengthIn, precondition } from '../../../platform/domain-kit/values.js';
 import { API_BASE } from '../../../shell/apiBase.js';
 import { SettleApplying } from '../domain/apply.js';
 import { CoachMessage, CoachPictureRow, CoachThread, CoachTurnBounds, EndTurn, OpenTurn, SweepPictures } from '../domain/conversation.js';
@@ -99,7 +98,7 @@ export class RoadmapCoach {
   // The seat the page draws: the engine's binding, which a sign-in in place changes and a re-identify keeps; and as the
   // engine's turn names it, an account's (`bound`) or the browser's own signed out (`anon`).
   get binding() { return this.engine.activeBinding(); }
-  get seat() { return { kind: this.engine.device.activeReplica.meta.state === 'bound' ? 'bound' : 'anon', key: this.binding }; }
+  get seat() { return { kind: this.engine.getSnapshot().state === 'bound' ? 'bound' : 'anon', key: this.binding }; }
 
   // The person's records under the seat the page draws now: what a screen reads a conversation and History through, and
   // what a proposal's Apply, Reject, review and Undo run their acts on.
@@ -362,7 +361,7 @@ export class RoadmapCoach {
   async readingOfEveryRoadmap(binding) {
     if (this.everyRoadmap?.binding !== binding) {
       const engine = this.engine;
-      const snapshot = { engine, ready: true, error: false, online: true, signedIn: engine.device.activeReplica.meta.state === 'bound' };
+      const snapshot = { engine, ready: true, error: false, online: true, signedIn: engine.getSnapshot().state === 'bound' };
       const reading = new ReplicaReading({ treeId: null, timers: this.timers, session: { getSnapshot: () => snapshot, subscribe: () => () => {} } });
       this.everyRoadmap = { binding, reading, read: reading.readEveryRoadmap({ signal: new AbortController().signal }) };
     }

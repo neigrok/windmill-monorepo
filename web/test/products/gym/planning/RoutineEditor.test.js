@@ -28,7 +28,7 @@ test('a stale save compares both versions and Keep both preserves the saved rout
 
   await button(screen.tree, 'Save routine').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), [], 'the save over a routine that moved is refused whole');
+  assert.deepEqual(await gym.owed(), [], 'the save over a routine that moved is refused whole');
   assert.equal(findByClass(screen.tree, 'gym-plan-versions').length, 1);
   assert.equal(button(screen.tree, 'Save routine'), undefined);
   assert.equal(findByClass(screen.tree, 'gym-plan-version-columns').length, 1);
@@ -42,7 +42,7 @@ test('a stale save compares both versions and Keep both preserves the saved rout
   await settle();
   const routines = (await createGymApi(gym.engine).routines()).map(({ id, name, position, entries }) => ({ id, name, position, entries }));
   const copy = routines.find((routine) => routine.id !== 'routinePushA');
-  assert.deepEqual(gym.owed(), [`ready create routine ${copy.id} entries name position`]);
+  assert.deepEqual(await gym.owed(), [`ready create routine ${copy.id} entries name position`]);
   assert.deepEqual(routines, [
     { id: 'routinePushA', name: 'Saved elsewhere', position: 0, entries: [{ position: 1, exerciseId: 'bench-press', sets: [{ reps: 8, weightKg: 60 }] }] },
     { id: copy.id, name: 'My retained draft', position: 0, entries: [{ position: 1, exerciseId: 'bench-press', sets: [{ reps: 8, weightKg: 62.5 }] }] },
@@ -68,7 +68,7 @@ test('a sync update leaves the draft and its original save guard together', asyn
   // writing over it.
   await button(screen.tree, 'Save routine').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), [], 'nothing is written over the phone’s edit');
+  assert.deepEqual(await gym.owed(), [], 'nothing is written over the phone’s edit');
   assert.equal(textOf(findByClass(screen.tree, 'gym-plan-kicker')[0]), 'Read version', 'the versions are compared against the read the draft began from');
   assert.deepEqual(differences(screen.tree), [
     'NameRead version → Retained draftYours',
@@ -86,8 +86,8 @@ test('a save over a routine nobody else moved writes only the draft’s changes,
 
   await button(screen.tree, 'Save routine').props.onClick();
   await settle();
-  assert.deepEqual(gym.owed(), ['ready update routine routinePushA name']);
-  assert.deepEqual(gym.engine.device.activeReplica.entries()[0].intent.guard.map(({ t: type, id, field }) => `${type} ${id} ${field}`),
+  assert.deepEqual(await gym.owed(), ['ready update routine routinePushA name']);
+  assert.deepEqual((await gym.intents())[0].guard.map(({ t: type, id, field }) => `${type} ${id} ${field}`),
     ['routine routinePushA name']);
   assert.equal(window.location.hash, ROUTINES_HREF);
 });

@@ -1,11 +1,12 @@
 use std::collections::BTreeSet;
 
+use sync_core::codes::RefusalCode;
 use sync_core::id::{RecordId, RecordKey};
 
 use crate::admission::identity::Op;
 use crate::admission::working::Working;
 use crate::ports::store::RowAddress;
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Step 10's engine rule: the parent each created or updated record names in its scope, alive.
 pub struct Parents {

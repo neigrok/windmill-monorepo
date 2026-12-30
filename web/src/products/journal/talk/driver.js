@@ -1084,8 +1084,8 @@ export function talkDriverOf(engine) {
   const telemetry = new TalkTelemetry();
   const client = new AiClient({ transport: new HttpAiTransport({ base: API_BASE }), telemetry: telemetry.ai });
   const session = () => {
-    const meta = engine.device?.activeReplica.meta;
-    return meta?.state === 'bound' ? { account: meta.account, paused: meta.authPaused === true } : null;
+    const { state, account, authPaused } = engine.getSnapshot();
+    return state === 'bound' ? { account, paused: authPaused === true } : null;
   };
   const store = {
     session,

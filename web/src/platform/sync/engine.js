@@ -6,6 +6,7 @@ import { HttpTransport, LiveChannel } from './transport.js';
 import { syncTelemetry } from './telemetry.js';
 import { CONSTANTS } from '../../../../packages/api-contract/sync/reference/core/constants.js';
 import { RowHashes } from '../../../../packages/api-contract/sync/reference/core/digest.js';
+import { mintId } from '../../../../packages/api-contract/sync/reference/core/derive.js';
 import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { bodyBytes, Cursor } from '../../../../packages/api-contract/sync/reference/core/wire.js';
 import { Stamp } from '../../../../packages/api-contract/sync/reference/core/stamp.js';
@@ -33,6 +34,13 @@ function secureDraw(bound) {
 
 const replicaId = () => `rp_${crypto.randomUUID().replace(/-/g, '')}`;
 const actorId = () => `r_${Array.from({ length: 12 }, () => '0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'[secureDraw(62)]).join('')}`;
+
+// What entries write, each once: their scopes, and their records as `{scope, t, id}`.
+function writtenBy(entries) {
+  const effects = entries.flatMap((entry) => effectsOf(entry));
+  const records = new Map(effects.flatMap(({ scope, d }) => d.map(({ t, id }) => [`${scope}|${recordKey(t, id)}`, { scope, t, id }])));
+  return { scopes: [...new Set(effects.map(({ scope }) => scope))], records: [...records.values()] };
+}
 
 // A tab whose store a newer bundle's upgrade closed reloads only between gestures: the page hidden, or no input this long.
 const RELOAD_IDLE_MS = 3000;
@@ -64,6 +72,9 @@ class ProductHookFailure extends Error {
 const hooked = (hook) => (...args) => {
   try { return hook(...args); } catch (cause) { throw new ProductHookFailure(cause); }
 };
+
+// A gesture the engine cannot write; its `kind` says why.
+export { CommitError };
 
 // A commit or an act issued (or planned) under one binding, landing after a sign-in or a sign-out changed it, as one the
 // back/forward cache held while another tab moved the seat does (engine.md §7.1 Ordered local acts). It writes nothing;
@@ -104,6 +115,18 @@ export class PushAnswer {
   }
 }
 
+// The outcome of a commit, null where its body wrote no gesture, with when the gesture goes where it is held (`releaseAt`), as
+// an act's outcome says.
+function withRelease(replica, outcome) {
+  if (outcome === null || outcome.refused !== undefined) return outcome;
+
+  const entry = replica.entry(outcome.localIds[0]);
+  return { ...outcome, releaseAt: entry?.state === 'held' ? entry.releaseAt : null };
+}
+
+// The sign-out's session, the server's wait, the upgrade stop, the owed cleanup, the browser's session and the push-result
+// hook are this engine's own, in rows of its own shape, until it runs the client library (docs/foundation/sync-client.md
+// §12); the corpus pins them as pure steps of the reference (engine.md §2.5 A shared store).
 export class BrowserSyncEngine {
   constructor({ store, registry, transport, telemetry, leadership, navigator = globalThis.navigator,
     document = globalThis.document, window = globalThis.window, timers = globalThis, now = Date.now,
@@ -111,7 +134,7 @@ export class BrowserSyncEngine {
     draw = secureDraw, limits = CONSTANTS, appVersion = import.meta.env?.VITE_RELEASE ?? '1', liveHint = () => false,
     pendingDeviceWork = () => [], adoptDeviceRows = () => undefined, rewriteDeviceValue = (product, key, value) => value,
     renameDeviceKey = (product, key) => key, mergeDeviceRow = (product, key, kept) => kept, onPushResult = () => {},
-    endSession, base, storeName }) {
+    endSession, base, storeName, boot = crypto.randomUUID() }) {
     // The products its `registry` carries to the web, in the registry's order (engine.md §7.9).
     this.products = Object.keys(registry.products).filter((product) => registry.products[product].surfaces.includes('web'));
     Object.assign(this, { registry, navigator, document, window, timers, now, monotonic,
@@ -121,8 +144,7 @@ export class BrowserSyncEngine {
     this.limits = { ...CONSTANTS, ...limits };
     this.telemetry = syncTelemetry({ ...telemetry, rails: storeName.rails });
     this.actor = newActor();
-    this.boot = crypto.randomUUID();
-    this.reading = () => ({ wall: Math.floor(now()), mono: monotonic(), boot: this.boot });
+    this.reading = () => ({ wall: Math.floor(now()), mono: monotonic(), boot });
     this.transport = transport ?? new HttpTransport({ schema: registry.version, base, reading: this.reading, timers, limits: this.limits,
       scopedCommands: [...registry.commands.values()].filter((command) => command.scopedEffects).map((command) => command.name) });
     this.leadershipOptions = leadership;
@@ -366,6 +388,8 @@ export class BrowserSyncEngine {
   // An opaque string that changes whenever the active replica or the account it is bound to does (engine.md §7.12), or
   // null before the engine's first publication. A caller planning an act across awaits passes it as `commitAct`'s.
   activeBinding() { return this.device ? bindingOf(this.device.activeReplica) : null; }
+  // The commit's own clock: the device's, corrected by the server's offset (engine.md §10.4).
+  physNow() { return this.now() + this.device.activeReplica.meta.serverOffsetMs; }
   getSnapshot = () => this.snapshot;
   observeEngine = (listener) => { this.listeners.add(listener); return () => this.listeners.delete(listener); };
   onEvent(listener) { this.eventListeners.add(listener); return () => this.eventListeners.delete(listener); }
@@ -581,7 +605,7 @@ export class BrowserSyncEngine {
 
   // Confirmed rows and reconciliation metadata must come from the same replica as a commit's views. A confirmed row is
   // copied when a reader asks for it, so a read of a large scope costs what it reads; it keeps the row's `seq`, `rc`
-  // and `ru`, the server's order and receipt times of it.
+  // and `ru`, the server's order and receipt times of it, and the `rev` of each text it holds.
   readMetadata(scope, replica = this.device.activeReplica, actor = this.actor) {
     const record = replica.cursorOf(scope);
     const cursor = Cursor.decode(record.cursor);
@@ -592,7 +616,8 @@ export class BrowserSyncEngine {
         const row = replica.confirmed[scope]?.[key];
         if (row === undefined) return undefined;
         const server = Object.fromEntries(['seq', 'rc', 'ru'].filter((part) => row[part] !== undefined).map((part) => [part, row[part]]));
-        return structuredClone({ ...viewRecord(row), ...server });
+        const rev = Object.fromEntries(Object.entries(row.x ?? {}).map(([name, text]) => [name, text.rev]));
+        return structuredClone({ ...viewRecord(row), ...server, ...(row.x ? { rev } : {}) });
       } },
       freshness: this.freshness(scope, replica),
       spent: replica.spentRows(scope),
@@ -633,7 +658,8 @@ export class BrowserSyncEngine {
           return prepared;
         }
         : changes;
-      return commit(replica, ctx, scope, read, opts);
+      const committed = commit(replica, ctx, scope, read, opts);
+      return typeof changes === 'function' ? { ...committed, outcome: withRelease(replica, committed.outcome) } : withRelease(replica, committed);
     }, [scope], { binding });
     this.requestPersistence();
     this.kick();
@@ -716,7 +742,15 @@ export class BrowserSyncEngine {
     this.kick();
   }
 
-  dismissNotice(id) { return this.write(null, (device) => dismiss(device.activeReplica, this.registry, id)); }
+  // Every notice of `ids` the replica holds is dismissed in one write (engine.md D-17); true iff any was. With `when`, only
+  // while it holds of the metadata of `scope` as the write reads it.
+  dismissNotices(ids, { scope, when } = {}) {
+    return this.write(null, ({ activeReplica: replica }) => {
+      if (when && !when(this.readMetadata(scope, replica))) return false;
+      const dismissed = ids.filter((id) => dismiss(replica, this.registry, id));
+      return dismissed.length > 0;
+    }, scope === undefined ? [] : [scope]);
+  }
 
   // The active replica's device rows of `product`, as the engine published them: frozen, and the same object while they
   // stand (engine.md §2.5).
@@ -742,15 +776,27 @@ export class BrowserSyncEngine {
   // scopes it holds rows of or its entries write, and the records `{scope, t, id}` they write. Empty without an anon replica.
   anonymousRecords() {
     const anon = this.device.anonReplica();
-    const effects = (anon?.entries() ?? []).flatMap((entry) => effectsOf(entry));
-    const records = new Map(effects.flatMap(({ scope, d }) => d.map(({ t, id }) => [`${scope}|${recordKey(t, id)}`, { scope, t, id }])));
-    const scopes = new Set([...Object.keys(anon?.confirmed ?? {}), ...effects.map(({ scope }) => scope)]);
-    return { scopes: [...scopes], records: [...records.values()] };
+    const { scopes, records } = writtenBy(anon?.entries() ?? []);
+    return { scopes: [...new Set([...Object.keys(anon?.confirmed ?? {}), ...scopes])], records };
   }
 
-  // Whether the device keeps a replica of `account`, bound or dormant: a sign-out's Discard deletes it (engine.md §7.10).
-  hasReplicaOf(account) {
-    return this.device.replicas.some((replica) => replica.meta.account === account);
+  // What each entry a sign-in or a sign-out question counts writes, in the order the device committed them: its gesture, its
+  // scopes and its records `{scope, t, id}`. `localIds` are a question's `counted`; one the active replica no longer holds
+  // is not among them.
+  countedWrites(localIds) {
+    const counted = new Set(localIds);
+    return this.device.activeReplica.entries().filter((entry) => counted.has(entry.localId))
+      .map((entry) => ({ gestureId: entry.gestureId, ...writtenBy([entry]) }));
+  }
+
+  // An id of `type` by its registry `mint` (engine.md D-8), drawn again while `taken` has it. A caller inside a commit or an
+  // act passes the ids of the view it was handed, which its scope and the act so far already bind.
+  recordId(type, taken) {
+    const definition = this.registry.type(type);
+    if (!definition?.mint) throw new CommitError(`${type} mints no ids`);
+    let id = mintId(definition, this.draw);
+    while (taken.has(id)) id = mintId(definition, this.draw);
+    return id;
   }
 
   armHolds() {
@@ -1035,7 +1081,7 @@ export class BrowserSyncEngine {
       if (!ready) {
         again = true;
         if (!current(this.device)) return;
-        this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint(this.device.activeReplica) });
+        this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint() });
         this.helloRetryAt = Math.max(this.wait.until, this.monotonic() + this.limits.BACKOFF_BASE_MS,
           this.monotonic() + Math.max(0, hello.response.status === 503 ? hello.response.body?.retryAfterMs ?? 0 : 0));
         return;
@@ -1073,7 +1119,7 @@ export class BrowserSyncEngine {
           this.now() + Math.max(0, response.body?.retry?.retryAfterMs ?? response.body?.retryAfterMs ?? 0));
       });
       const time = this.monotonic();
-      const hint = { liveHint: this.liveHint(this.device.activeReplica) };
+      const hint = { liveHint: this.liveHint() };
       if (response.status === 503) this.wait.unavailable(time, Math.max(0, response.body?.retryAfterMs ?? 0), this.draw, hint);
       else if (response.status === 200) {
         this.wait.results(response.body.results.map((result) => result.code ?? 'ok'), time, this.draw, hint);
@@ -1085,7 +1131,7 @@ export class BrowserSyncEngine {
       if (this.canSync()) {
         if (error instanceof ProductHookFailure || error instanceof DeviceHookError) this.telemetry.failure('hook');
         else if (!(error instanceof CommitError && error.kind === 'store')) this.telemetry.failure('transport');
-        this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint(this.device.activeReplica) });
+        this.wait.backoff(this.monotonic(), this.draw, { liveHint: this.liveHint() });
       }
     } finally {
       this.sending = false;
@@ -1439,6 +1485,23 @@ export class BrowserSyncEngine {
     return device.meta.session?.state === 'owed' ? device.meta.session.id : null;
   }
 
+  // The account of the session the browser still holds as this store knows it, or null.
+  sessionAccount() {
+    const { session } = this.device.meta;
+    return session?.state === 'held' ? session.account : null;
+  }
+
+  // Who holds this store once no account change is under way in it: `{ kind: 'account', id }`, or `{ kind: 'anonymous' }`,
+  // the person at the device signed out. Null while it is closed or between accounts.
+  settledHolder() {
+    const { signOut, deviceCleanup, closingAccount } = this.device.meta;
+    if (this.closed || this.signingOut || signOut || deviceCleanup || closingAccount || this.owedSession() !== null) return null;
+
+    const { state, account } = this.device.activeReplica.meta;
+    if (state === 'bound') return { kind: 'account', id: account };
+    return state === 'anon' ? { kind: 'anonymous' } : null;
+  }
+
   // The signed-out work this store holds in each product of `holdsRecords`, as the questions a sign-in asks of it, in this
   // write alone: it says no hello and binds nothing.
   async signInWork(holdsRecords) {
@@ -1661,12 +1724,28 @@ export class BrowserSyncEngine {
     ctx.telemetry.push({ event: 'sync-store-cleared' });
   }
 
-  // The product cleanup a finished sign-out recorded (`finishSignOut`'s `deviceCleanup`) is done: its marker goes, unless a
-  // later sign-out recorded another.
-  async clearDeviceCleanup({ previous, generation }) {
+  // Which tab holds the sign-out that stands in this store: this one ('here') or another that lives ('elsewhere'). Null where
+  // none stands, or the tab that began it is gone.
+  async signOutHolder() {
+    if (this.releaseSignOut) return 'here';
+    const { signOut } = this.device.meta;
+    if (!signOut) return null;
+
+    const { held } = await this.navigator.locks.query();
+    return held.some(({ name }) => name === signOut.lock) ? 'elsewhere' : null;
+  }
+
+  // The product cleanup a finished sign-out of `account` owes (`finishSignOut`'s `deviceCleanup`), `{ account, token }`, or null.
+  cleanupOwed(device = this.device) {
+    const owed = device.meta.deviceCleanup;
+    return owed ? { account: owed.previous, token: String(owed.generation) } : null;
+  }
+
+  // The cleanup `cleanupOwed` answered is done: its marker goes, unless a later sign-out recorded another.
+  async clearDeviceCleanup({ account, token }) {
     await this.write(null, (device) => {
-      const owed = device.meta.deviceCleanup;
-      if (owed?.previous === previous && owed?.generation === generation) delete device.meta.deviceCleanup;
+      const owed = this.cleanupOwed(device);
+      if (owed?.account === account && owed?.token === token) delete device.meta.deviceCleanup;
     });
   }
 
@@ -1678,6 +1757,12 @@ export class BrowserSyncEngine {
         throw new CommitError('account changed during closure');
       device.meta.closingAccount = { account, sessionId };
     });
+  }
+
+  // The closure of an account this store keeps a note of, `{ account, sessionId }`, or null. The note is the shell's, and
+  // leaves the store with the client library (docs/foundation/sync-client.md §11).
+  accountClosure() {
+    return this.device.meta.closingAccount ?? null;
   }
 
   async clearAccountClosure(sessionId) {

@@ -86,8 +86,12 @@ jobs:
           # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
           save-if: ${{ github.ref == 'refs/heads/main' }}
 
-      # Reads cargo metadata only, so a broken rule fails here before anything compiles.
+      # Reads cargo metadata only, so a broken rule fails here before anything compiles. It asks cargo of each
+      # workspace that stands on this one whether its lock file still holds, and this runner has the library's
+      # crates alone, so cargo may fetch theirs.
       - name: The dependency rule
+        env:
+          CARGO_NET_OFFLINE: "false"
         run: ./check-dependencies.sh
 
       - name: Formatting

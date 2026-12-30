@@ -1,9 +1,10 @@
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::digest::PayloadDigest;
 
 use crate::admission::result::{Admitted, IntentResult};
 use crate::ports::store::{Batch, Request, RequestKey, RequestPart, RequestState};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // A server-origin call as its request names it: the key, the digest, and where the call stands with it.
 #[derive(Clone, Debug, PartialEq)]

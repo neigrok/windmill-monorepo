@@ -1,11 +1,12 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { between, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction, UndoRecipe, UndoTarget } from '../../../platform/domain-kit/plans.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation } from '../../../platform/domain-kit/values.js';
-import { between, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
 import { DropList } from './records.js';
 import { GENESIS_KINDS, HeldRecord, Restore, RoadmapChecks, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, UNSET, full, gone, restoring, writeIn } from './roadmapRules.js';
 import { RoadmapStep } from './steps.js';

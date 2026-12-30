@@ -10,7 +10,7 @@ use futures_util::future::BoxFuture;
 use models::ai_service::AiServiceClient;
 use models::embedder::EmbedderClient;
 use models::platform::PlatformClient;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use service_shell::running::Worker;
 use storage::echo_tables::PgEchoTables;
 use sync_postgres::store::PgStore;

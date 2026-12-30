@@ -1,0 +1,54 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.99.1"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+unwrap_used = "warn"
+expect_used = "warn"
+panic = "warn"
+indexing_slicing = "warn"
+wildcard_enum_match_arm = "warn"
+match_wildcard_for_single_variants = "warn"
+self_named_module_files = "warn"
+redundant_else = "warn"
+manual_let_else = "warn"
+redundant_test_prefix = "warn"
+
+# A panic unwinds, so a call that fails answers. The lines are for reading a crash: the app's build keeps them beside it.
+# A phone downloads this library, so it is built small (android.md, Budgets). What a person waits for over 5,000 steps is built fast, and each of those says which figure it holds: the time against a build that is fast throughout.
+[profile.release]
+panic = "unwind"
+lto = "fat"
+codegen-units = 1
+debug = "line-tables-only"
+opt-level = "s"
+
+# A roadmap opened after a mark: 1.03, and 1.16 where this too is small.
+[profile.release.package.product_roadmap]
+opt-level = 3
+
+# A push of a full queue taken in: 1.04, and 1.09 where this too is small.
+[profile.release.package.sync_core]
+opt-level = 3
+
+# The binding and the calls it makes only hand over what the crates below them made, once for each of some two hundred calls. They are built smallest.
+[profile.release.package.device_android]
+opt-level = "z"
+
+[profile.release.package.device_app]
+opt-level = "z"
+
+[profile.release.package.uniffi_core]
+opt-level = "z"
+
+# The zone tables' reader. A year of the gym, whose every day is one of a zone: 1.005.
+[profile.release.package.jiff]
+opt-level = "z"

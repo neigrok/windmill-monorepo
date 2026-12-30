@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::types::TypeDecl;
 use sync_core::id::{ScopeKey, TypeId};
 use sync_core::json::{Json, Object};
@@ -8,7 +9,7 @@ use sync_core::number::Number;
 
 use crate::admission::working::{HeldRow, Working};
 use crate::errors::{FaultCause, StoreFault};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Each scope's alive count per capped type after the admission, in the order it touched them.
 #[derive(Debug)]

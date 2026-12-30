@@ -1,7 +1,7 @@
 use actions::delete_workout::DeleteWorkoutAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::WorkoutId;
+use product_gym::ids::WorkoutId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

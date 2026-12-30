@@ -1,11 +1,11 @@
 use actions::create_node::CreateNode as Creating;
 use actions::edits::{Landed, Replies, Sending};
-use domain::errors::{LinksMode, PlanError};
+use product_roadmap::errors::{LinksMode, PlanError};
 
-use domain::plans::create_node::{NewNode, NodeCreated};
-use domain::plans::planned::HueChoice;
-use domain::records::Hue;
-use domain::values::{Links, StepDescription, StepIcon, StepLabel};
+use product_roadmap::plans::create_node::{NewNode, NodeCreated};
+use product_roadmap::plans::planned::HueChoice;
+use product_roadmap::records::Hue;
+use product_roadmap::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

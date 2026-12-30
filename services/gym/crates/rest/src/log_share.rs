@@ -1,6 +1,6 @@
-use domain::addresses::AppOrigin;
-use domain::share::{LogShare, ShareScope};
-use domain::time::Period;
+use product_gym::addresses::AppOrigin;
+use product_gym::share::{LogShare, ShareScope};
+use product_gym::time::Period;
 use serde::Serialize;
 
 // What a link opens of a log and for how long, as anyone who has the link may know it.

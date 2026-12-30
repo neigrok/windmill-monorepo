@@ -22,15 +22,15 @@ const EMPTY = { draft: '', turn: null, stopping: false, calling: null, refusal: 
 const pictureRows = (a) => a.runner.read(RoadmapScopes.account, (read) => Object.keys(read.devices('picture:')));
 // The seat leaves with no hook run first, as a session ended elsewhere leaves it.
 async function seatLeaves(a) {
-  a.engine.online = false;
+  a.env.connect(false);
   await a.engine.beginSignOut();
   return a.engine.finishSignOut({ choice: 'keep' });
 }
 async function seatReturns(a) {
-  a.engine.online = true;
+  a.env.connect(true);
   assert.equal((await signIn(a.engine, 'A')).complete, true);
 }
-const newSeat = (a, coach) => ({ messages: a.drawn(CoachMessage).length, threads: a.drawn(CoachThread).length, marks: marks(a), unsent: a.engine.device.activeReplica.entries().length,
+const newSeat = async (a, coach) => ({ messages: a.drawn(CoachMessage).length, threads: a.drawn(CoachThread).length, marks: marks(a), unsent: (await a.env.device()).activeReplica.entries().length,
   snapshot: coach.getSnapshot() });
 const nothingThere = (a) => ({ messages: 0, threads: 0, marks: [], unsent: 0, snapshot: { ...EMPTY, seat: a.engine.activeBinding() } });
 
@@ -43,7 +43,7 @@ test('a seat that leaves between rounds: the call after it runs nothing, nothing
   coach.setDraft('Mark the dock done');
   const turn = await coach.send({ question: 'Mark the dock done', about: { treeId: tree } });
   await settle(coach);
-  assert.deepEqual({ ...newSeat(a, coach), rounds: ai.requests.length }, { ...nothingThere(a), rounds: 1 });
+  assert.deepEqual({ ...await newSeat(a, coach), rounds: ai.requests.length }, { ...nothingThere(a), rounds: 1 });
   await seatReturns(a);
   const back = { state: messageOf(a, turn.coach).state, marks: marks(a).length, done: done(a, tree, steps.dock) };
   coach.start();
@@ -70,7 +70,7 @@ test('a seat that leaves as an ability writes, and as the end is written: nothin
     await leaving;
     await wait(30);
     await settle(coach);
-    assert.deepEqual(newSeat(a, coach), nothingThere(a), point);
+    assert.deepEqual(await newSeat(a, coach), nothingThere(a), point);
     await seatReturns(a);
     coach.start();
     await until(() => messageOf(a, turn.coach).state !== 'running', 'the turn ended');
@@ -85,10 +85,10 @@ test('a seat that leaves during recovery: the turn read back writes nothing unde
   committed(await a.runner.runAct(new BeginRound(new Id(left.coach, CoachMessage), { callId: 'call000000000000000009', text: '' })));
   const recovering = coachOver(a, playedAi([], { result: async ({ onText }) => { await seatLeaves(a); await onText('Read the wind.'); return ended('completed', [{ text: 'x' }]); } }));
   recovering.coach.start();
-  await until(() => a.engine.device.activeReplica.meta.state !== 'bound', 'the seat leaving');
+  await until(() => a.engine.getSnapshot().state !== 'bound', 'the seat leaving');
   await wait(30);
   await settle(recovering.coach);
-  assert.deepEqual(newSeat(a, recovering.coach), nothingThere(a));
+  assert.deepEqual(await newSeat(a, recovering.coach), nothingThere(a));
 
 });
 
@@ -110,7 +110,7 @@ test('a question taken back as the seat leaves reaches no other seat\'s field', 
     await leaving;
     await wait(30);
     await settle(coach);
-    assert.deepEqual(newSeat(second.a, coach), nothingThere(second.a), `awaited ${awaited}`);
+    assert.deepEqual(await newSeat(second.a, coach), nothingThere(second.a), `awaited ${awaited}`);
   }
 });
 
@@ -182,12 +182,11 @@ test('recovery: a mark naming an ended message or a message gone is let go; an a
   // A mark whose message its writer ended elsewhere (the end and the mark's row in two writes), and one whose message is gone.
   const endedTurn = await left('ended', null);
   const goneTurn = await left('gone', null);
-  const rows = a.engine.device.activeReplica.device.roadmap;
-  const endedMark = rows[`runningTurn:${endedTurn.record}`];
+  const endedMark = a.engine.readDeviceRows('roadmap')[`runningTurn:${endedTurn.record}`];
   committed(await a.runner.runAct(new EndTurn(endedTurn, { state: 'completed', text: 'Ended.' })));
   await a.sync();
   const { coach, told } = coachOver(a, playedAi([], { result: (options) => answers[options.callId](options) }));
-  await a.engine.write(null, (device) => { device.activeReplica.device.roadmap[`runningTurn:${endedTurn.record}`] = endedMark; device.activeReplica.device.roadmap['runningTurn:zzzzzzzzzzzzzzzz'] = { callId: null, bytesBefore: 0 }; });
+  await a.engine.commit(RoadmapScopes.account, [], { local: { [`runningTurn:${endedTurn.record}`]: endedMark, 'runningTurn:zzzzzzzzzzzzzzzz': { callId: null, bytesBefore: 0 } } });
   void goneTurn;
   coach.start();
   const state = (id) => messageOf(a, id).state;
@@ -243,7 +242,7 @@ test('an Undo asked after the seat left takes nothing back under the new seat an
   await a.sync();
   const [write] = coach.getSnapshot().writes;
   await seatLeaves(a);
-  assert.deepEqual({ offered: coach.getSnapshot().writes, asked: await coach.undo(write), fates: a.drawn(CoachWriteFate).length, unsent: a.engine.device.activeReplica.entries().length },
+  assert.deepEqual({ offered: coach.getSnapshot().writes, asked: await coach.undo(write), fates: a.drawn(CoachWriteFate).length, unsent: (await a.env.device()).activeReplica.entries().length },
     { offered: [], asked: null, fates: 0, unsent: 0 });
 });
 
@@ -330,8 +329,8 @@ test('a roadmap the device has not finished bringing: its row says so, and a rea
   await other.sync();
   const row = committed(await other.runner.runAct(new CreateRoadmap('Learn to row', { steps: [{ key: 'oar', label: 'Hold an oar' }], links: [] })));
   // The other device sends it, and this one pulls its list alone: the roadmap's own scope has not arrived.
-  for (let pushes = 0; pushes < 20 && await other.senderStep(); pushes += 1);
-  for (let pages = 0; pages < 20 && await a.pullerStep(); pages += 1);
+  await other.send();
+  await a.hear();
   let results = null;
   const ai = playedAi([
     async () => ended('tool_calls', [called('list_trees', {}, 'c1'), called('get_tree', { treeId: row.tree }, 'c2'),

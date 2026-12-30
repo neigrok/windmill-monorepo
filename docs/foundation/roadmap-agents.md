@@ -45,7 +45,7 @@ A *step* is what MCP calls a node.
 
 ## §3 What a step's state means
 
-`StepStanding::new(&Account, &Agent, tree, step)` is one pure function in the service's `domain`. It answers the first
+`StepStanding::new(&Account, &Agent, tree, step)` is one pure function in `product_roadmap`. It answers the first
 line that holds:
 
 | Standing | The tree says | For the agent that holds it |

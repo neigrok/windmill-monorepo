@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::dismiss_proposal::DismissProposal as DismissRoutineProposal;
-use domain::intent::Named;
-use domain::proposal::RoutineProposal;
-use domain::routine::Routine;
+use product_gym::commands::dismiss_proposal::DismissProposal as DismissRoutineProposal;
+use product_gym::intent::Named;
+use product_gym::proposal::RoutineProposal;
+use product_gym::routine::Routine;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 

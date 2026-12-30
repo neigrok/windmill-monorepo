@@ -1,13 +1,13 @@
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
 
-use domain::errors::{IdError, ValueError};
-use domain::ids::{MovementId, SetId, WorkoutId};
-use domain::plan::{PlanEntry, SetTarget, Targets};
-use domain::proposal::RoutineIntent;
-use domain::time::{Day, EpochMillis};
-use domain::values::{Load, Reps, RestSeconds, TargetReps, Words};
-use domain::workout::{LoggedSet, NotedSet};
+use product_gym::errors::{IdError, ValueError};
+use product_gym::ids::{MovementId, SetId, WorkoutId};
+use product_gym::plan::{PlanEntry, SetTarget, Targets};
+use product_gym::proposal::RoutineIntent;
+use product_gym::time::{Day, EpochMillis};
+use product_gym::values::{Load, Reps, RestSeconds, TargetReps, Words};
+use product_gym::workout::{LoggedSet, NotedSet};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 
 use crate::refusals::Refusal;

@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::ids::MovementId;
-use domain::movement::Seeds;
+use product_gym::ids::MovementId;
+use product_gym::movement::Seeds;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::RecordKey;

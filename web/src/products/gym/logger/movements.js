@@ -6,7 +6,7 @@ import { agoLabel, setLoadLabel } from '../log.js';
 export const PICKER_MATCHES = 7;
 export const PICKER_FEATURED = 6;
 
-// The eyebrow over the six — the bytes both phones already draw over theirs. It names the shortcut
+// The eyebrow over the six — the bytes the iPhone already draws over its own. It names the shortcut
 // and counts it; it asserts no ranking over a log this page has not read. The catalogue follows it
 // under no label of its own, set apart by the gap the stylesheet gives a second list.
 export const FEATURED_HEAD = t('gym.picker.featuredHead');
@@ -59,7 +59,7 @@ export function trainedCounts(sessions = []) {
   return counted;
 }
 
-// The six ids Android opens its own picker on (`MovementPicker.kt`): a
+// The six ids the iPhone opens its own picker on (`MovementPicker.swift`): a
 // client constant, never a server concept. Web ranks the account's own log first and fills what is
 // left from these, so a section headed `The six` holds six of them and an account with no log yet is
 // offered the same opener every surface offers.

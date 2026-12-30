@@ -4,7 +4,7 @@ use actions::errors::WriteFailure;
 use actions::writes::{DoorAnswer, WriteAction, Writes};
 use binding::declarations::Declarations;
 use binding::door::write_action::DoorAdmits;
-use domain::ids::AccountId;
+use product_gym::ids::AccountId;
 use service_shell::engine::calls::ToolCalls;
 use service_shell::engine::turns::AccountTurns;
 use service_shell::errors::Unturned;

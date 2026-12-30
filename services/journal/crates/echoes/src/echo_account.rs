@@ -1,5 +1,5 @@
-use pages::clock::EpochMillis;
-use pages::day::Month;
+use product_journal::clock::EpochMillis;
+use product_journal::day::Month;
 
 use crate::answers::Refusal;
 use crate::ids::{AccountId, Version};

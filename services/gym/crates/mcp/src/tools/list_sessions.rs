@@ -1,10 +1,10 @@
 use actions::list_workouts::ListWorkoutsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::WorkoutId;
-use domain::reads::history::{PageCursor, PageLimit};
-use domain::reads::receipt::ReadReceipt;
-use domain::time::EpochMillis;
+use product_gym::ids::WorkoutId;
+use product_gym::reads::history::{PageCursor, PageLimit};
+use product_gym::reads::receipt::ReadReceipt;
+use product_gym::time::EpochMillis;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

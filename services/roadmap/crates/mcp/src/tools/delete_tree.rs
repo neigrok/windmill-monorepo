@@ -1,7 +1,7 @@
 use actions::delete_tree::DeleteTree as Deleting;
 use actions::edits::{Landed, Replies, Sending, TreeEdit};
-use domain::ids::{StepId, TreeId};
-use domain::plans::delete_tree::RoadmapRemoval;
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::plans::delete_tree::RoadmapRemoval;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

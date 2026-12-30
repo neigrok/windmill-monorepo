@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { hasWorkToSend, onPushResponse, ResponseError, SenderWait } from '../../client/sender.js';
 import { Replica } from '../../client/replica.js';
+import { keepWait } from '../../client/shared-store.js';
 import { registry } from '../../vectors/fixtures.js';
 
 test('a malformed authenticated success cannot reset an epoch or mutate the replica', () => {
@@ -51,6 +52,26 @@ test('§7.4: a 503 sleeps at least its retryAfterMs; a kick wakes the sender no 
   assert.deepEqual([wait.k, wait.until, wait.floor], [2, 9000, 7500]);
   wait.kick(8000);
   assert.deepEqual([wait.k, wait.until, wait.due(8000)], [0, 8000, true]);
+});
+
+test('§7.4: each lone entry refused in a row waits longer, past every kick and in the store, until a push is taken', () => {
+  const wait = new SenderWait();
+  const replica = Replica.fresh({ replica: 'rp_00000000000000000000000000000001', state: 'bound', account: 'A' });
+  const refuse = () => {
+    const now = wait.until;
+    keepWait(replica, { deviceNow: 100_000 + now }, wait.refusedAlone(now, longest));
+    wait.kick(now);
+    assert.equal(replica.meta.pushRetryAt, 100_000 + wait.until);
+    return wait.until - now;
+  };
+  assert.deepEqual(Array.from({ length: 11 }, refuse),
+    [1000, 2000, 4000, 8000, 16_000, 32_000, 64_000, 128_000, 256_000, 300_000, 300_000]);
+
+  assert.equal(wait.leaveMayPush(wait.until - 1), false);
+  wait.backoff(wait.until, longest);
+  assert.equal(refuse(), 300_000);
+  wait.results(['ok'], wait.until, longest);
+  assert.equal(refuse(), 1000);
 });
 
 test('§7.3 and §7.4: a leave pushes during any backoff, a clock-skew one included, but not during a server-requested wait', () => {

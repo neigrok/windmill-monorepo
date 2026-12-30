@@ -2,6 +2,7 @@ use std::slice;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 use sync_core::number::Number;
@@ -10,7 +11,7 @@ use sync_server::ports::product::{
     CommandCall, CommandDelta, CommandOutcome, Commands, Declared, Discovery, Effects, Locked,
     OwnScope, ServerDelta, WriteEntry, WriteStamp,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::commands::arguments::Arguments;
 use crate::errors::ProbeError;

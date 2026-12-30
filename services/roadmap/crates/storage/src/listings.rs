@@ -1,10 +1,10 @@
-use domain::PRODUCT;
-use domain::account::Counts;
-use domain::gallery::{Cover, Listing, RankCursor, Ranking};
-use domain::ids::{AccountId, TreeId};
-use domain::records::{Hue, Visibility};
-use domain::repositories::ListingRepository;
-use domain::time::EpochMillis;
+use product_roadmap::PRODUCT;
+use product_roadmap::account::Counts;
+use product_roadmap::gallery::{Cover, Listing, RankCursor, Ranking};
+use product_roadmap::ids::{AccountId, TreeId};
+use product_roadmap::records::{Hue, Visibility};
+use product_roadmap::repositories::ListingRepository;
+use product_roadmap::time::EpochMillis;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_postgres::errors::{UnreadColumn, store_fault};

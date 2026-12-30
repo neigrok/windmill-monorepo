@@ -85,7 +85,7 @@ const SESSIONS = [
 
 test('the six are counted off the log this page holds, and an untrained log is offered none', () => {
   assert.equal(PICKER_FEATURED, 6);
-  // The bytes both phones draw over their own six. It names the shortcut and asserts no ranking.
+  // The bytes the iPhone draws over its own six. It names the shortcut and asserts no ranking.
   assert.equal(FEATURED_HEAD, 'The six');
   assert.deepEqual([...trainedCounts(SESSIONS).entries()], [
     ['Back Squat', 3], ['Bench Press', 2], ['Chin-up', 1], ['Barbell Row', 1], ['Overhead Press', 1],
@@ -94,7 +94,7 @@ test('the six are counted off the log this page holds, and an untrained log is o
   assert.deepEqual(mostTrained(CATALOG, SESSIONS).map((each) => each.id), [
     'back-squat', 'bench-press', 'chin-up', 'overhead-press', 'barbell-row',
   ]);
-  // An account with no log yet is offered the same opener both phones offer, in their order — the
+  // An account with no log yet is offered the same opener the iPhone offers, in its order — the
   // section is always six, so the head that names it is true.
   assert.deepEqual(mostTrained(CATALOG, []).map((each) => each.id), [
     'back-squat', 'bench-press', 'overhead-press', 'barbell-row', 'chin-up',

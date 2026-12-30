@@ -1,8 +1,8 @@
-use domain::PRODUCT;
-use domain::ids::TreeId;
-use domain::refresh::{ListingRefresh, RefreshState, Staleness, Version};
-use domain::repositories::RefreshRepository;
-use domain::time::EpochMillis;
+use product_roadmap::PRODUCT;
+use product_roadmap::ids::TreeId;
+use product_roadmap::refresh::{ListingRefresh, RefreshState, Staleness, Version};
+use product_roadmap::repositories::RefreshRepository;
+use product_roadmap::time::EpochMillis;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_postgres::errors::{UnreadColumn, store_fault};

@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::gallery::Source;
-use domain::ids::TreeId;
+use product_roadmap::gallery::Source;
+use product_roadmap::ids::TreeId;
 use sync_core::id::RecordKey;
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 

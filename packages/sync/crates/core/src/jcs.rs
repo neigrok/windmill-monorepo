@@ -294,13 +294,14 @@ impl Canonical {
     // A string's characters as canonical text writes them between its quotes: each run between escapes as it is.
     pub fn write_escaped(text: &str, out: &mut String) {
         let mut run_start = 0;
-        for (at, character) in text.char_indices() {
-            let Some(escape) = Self::escape(character) else {
+        // What is escaped is ASCII, so a text is looked through by its bytes, and one with nothing to escape is one run.
+        for (at, byte) in text.bytes().enumerate() {
+            let Some(escape) = Self::escape(char::from(byte)) else {
                 continue;
             };
             out.push_str(&text[run_start..at]);
             out.push_str(escape);
-            run_start = at + character.len_utf8();
+            run_start = at + 1;
         }
         out.push_str(&text[run_start..]);
     }

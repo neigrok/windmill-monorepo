@@ -13,6 +13,12 @@ pub const GOLDEN_CORPUS: &str = concat!(
     "/../../../api-contract/sync/corpus"
 );
 
+// The vectors of one account change over several stores, beside the golden corpus and in its form.
+pub const ACCOUNT_CHANGES: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../api-contract/sync/account-changes"
+);
+
 pub struct Corpus {
     root: PathBuf,
 }

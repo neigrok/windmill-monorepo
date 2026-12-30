@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::coach::{Held, MessageRegister};
-use domain::intent::{Guard, Intent, Maker, Origin, ServerField, Write, Written};
-use domain::proposal::{RoutineProposal, WorkoutProposal};
+use product_gym::coach::{Held, MessageRegister};
+use product_gym::intent::{Guard, Intent, Maker, Origin, ServerField, Write, Written};
+use product_gym::proposal::{RoutineProposal, WorkoutProposal};
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_core::row::Row;

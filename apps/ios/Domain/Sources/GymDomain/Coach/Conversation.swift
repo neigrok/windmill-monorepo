@@ -216,8 +216,8 @@ public enum CoachRules {
   public static let mediaType = TextSpec("message.pictures.mediaType", unit: .bytes, min: 1, max: 255, trim: false, nfc: false)
   public static let question = "message.question"
 
-  // The Coach entities and rules, a book of their own beside GymRules.book until every gym implementation carries them:
-  // packages/api-contract/gym/domain/rules.json pins the shared book for Android too.
+  // The Coach entities and rules, a book of their own beside GymRules.book, the one that
+  // packages/api-contract/gym/domain/rules.json pins.
   public static let book = RuleBook(registry: Gym.registry, entities: [CoachThread.self, CoachMessage.self], rules: [
     .local(title), .local(role), .local(replica), .local(text), .local(pictures), .local(pictureId), .local(mediaType),
     .local("message.receipt", subject: CoachMessage.type), .local("message.calls", subject: CoachMessage.type),

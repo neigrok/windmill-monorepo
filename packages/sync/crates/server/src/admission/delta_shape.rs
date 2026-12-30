@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::{FieldDecl, Writer};
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::{ScopeKind, TypeDecl};
@@ -9,7 +10,7 @@ use sync_core::record::LifeState;
 
 use crate::admission::identity::Op;
 use crate::ports::product::{ServerDelta, Stamped, WriteStamp};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // What a delta into one kind of scope must hold, whether an intent wrote it or a command or check generated it.
 pub struct DeltaShape<'r> {

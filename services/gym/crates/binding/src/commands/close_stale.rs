@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use domain::commands::close_stale_workouts::close_stale_workouts;
+use product_gym::commands::close_stale_workouts::close_stale_workouts;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 

@@ -3,9 +3,9 @@ use std::sync::Arc;
 
 use binding::codec::RecordCodec;
 use binding::stored_sources::StoredSources;
-use domain::gallery::{Asker, Fork, Gallery, GalleryAsk};
-use domain::reads::reader::Reader;
-use domain::repositories::{ForkRepository, ListingRepository};
+use product_roadmap::gallery::{Asker, Fork, Gallery, GalleryAsk};
+use product_roadmap::reads::reader::Reader;
+use product_roadmap::repositories::{ForkRepository, ListingRepository};
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
 

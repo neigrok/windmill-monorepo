@@ -1,4 +1,3 @@
-use crate::declarations::domain::Shape;
 use crate::declarations::fields::{FieldDecl, FieldKind, Writer};
 use crate::declarations::identity::{IdSpace, Identity, IdentityKind};
 use crate::declarations::leaves::Leaf;
@@ -211,9 +210,7 @@ impl TypeDecl {
                 &field_names,
             )?;
 
-            let ordered =
-                declared.domain().is_some_and(|domain| matches!(domain.shape(), Shape::FracKey));
-            if ordered && !born {
+            if declared.orders_records() && !born {
                 return Err(RegistryError::new(
                     &field_place,
                     Violation::OrderFieldUnborn,
@@ -385,9 +382,9 @@ impl TypeDecl {
         &self.fields
     }
 
+    // One after another: a type has few fields, and a name of another length is told apart without reading either.
     pub fn field(&self, name: &str) -> Option<&FieldDecl> {
-        let found = self.fields.binary_search_by(|field| field.name().cmp(name));
-        found.ok().map(|index| &self.fields[index])
+        self.fields.iter().find(|field| field.name() == name)
     }
 
     // Fields take their ids in name order, so the same list is sorted by id too.

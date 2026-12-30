@@ -8,9 +8,8 @@
 // nobody until the person applies it.
 
 import limits from '../../../../../../packages/api-contract/roadmap/limits.json' with { type: 'json' };
-import { between, isOrderKey } from '../../../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { jcs, jcsBytes } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { compareText, sameJson } from '../../../../platform/domain-kit/entities.js';
+import { between, isOrderKey } from '../../../../platform/domain-kit/core/fracindex.js';
+import { compareText, jcs, jcsBytes, sameJson } from '../../../../platform/domain-kit/core/jcs.js';
 import { precondition } from '../../../../platform/domain-kit/values.js';
 import { RoadmapTree } from '../records.js';
 import { EffectsRead, LegendRead } from '../reads.js';

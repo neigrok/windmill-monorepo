@@ -40,13 +40,9 @@ impl Played {
         (played, format!("http://{address}").parse().unwrap())
     }
 
-    // An address where nothing listens.
-    pub async fn nowhere() -> Url {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
-
-        format!("http://{address}").parse().unwrap()
+    // An address where nothing listens: no system hands port 1 out, so no other test can come to stand there.
+    pub fn nowhere() -> Url {
+        "http://127.0.0.1:1".parse().unwrap()
     }
 
     // An address that lets go of its first request once a byte of it has come, and where nothing listens after it.

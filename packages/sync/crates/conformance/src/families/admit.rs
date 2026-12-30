@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::{Json, Object};
@@ -25,7 +26,6 @@ use sync_server::ports::product::{
     Binding, Commands, Elsewhere, NothingElsewhere, Origin, Projection, Rules,
 };
 use sync_server::ports::store::Store;
-use sync_server::refusal::RefusalCode;
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;

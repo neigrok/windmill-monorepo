@@ -180,15 +180,16 @@ test('Apply lands whole as the person\'s own act: the card reads Applied, the ba
   await band.filter({ hasText: 'Applied · 3 changes' }).waitFor();
   await card(page).locator('.st-coach-proposal-outcome', { hasText: 'Applied' }).waitFor();
   await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor();
-  const applied = { band: await band.innerText(), card: await cardSays(page), bar: await bar(page).count(), columns: await boardColumns(page),
-    row: await page.evaluate(() => Object.keys(window.engine.device.activeReplica.readDeviceRows?.('roadmap', 'applying') ?? {}).length) };
+  const applied = { band: await band.innerText(), card: await cardSays(page), bar: await bar(page).count(), columns: await boardColumns(page) };
+  // The Apply is settled, and the device's own note of it gone.
+  await page.waitForFunction(() => Object.keys(window.engine.readDeviceRows('roadmap')).every((key) => !key.startsWith('applying:')));
 
   await band.getByRole('button', { name: 'Undo', exact: true }).click();
   await card(page).locator('.st-coach-proposal-outcome', { hasText: 'Undone' }).waitFor();
   await band.filter({ hasText: 'Undone' }).waitFor();
   await page.locator('.st-board-card-title', { hasText: 'Sail with an instructor' }).waitFor({ state: 'detached' });
   assert.deepEqual({ applied, undone: { band: await band.innerText(), card: await cardSays(page), columns: await boardColumns(page) }, events: await told(page, 'roadmap_proposal'), failures: page.failures }, {
-    applied: { band: 'Applied · 3 changes\nUndo', bar: 0, row: 0,
+    applied: { band: 'Applied · 3 changes\nUndo', bar: 0,
       card: { head: ['Learn to sail', '3 suggested changes'], lines: ['Add Sail with an instructor', 'Sail solo follows the new step', 'Rewrite Rig the boat’s description'],
         more: null, buttons: [], outcome: 'Applied', thumbnail: 1 },
       columns: WITH_THE_NEW_STEP },
@@ -281,7 +282,7 @@ test('two tabs pressing Apply write once: one applies, the other finds it decide
   const page = await room.ownersRoom(t);
   await proposed(page);
   // The other tab reaches the conversation through History, which tags it with its roadmap and its pending changes.
-  const second = await room.open(page.context(), { account: 'u_owner' });
+  const second = await room.open(page.context(), { account: 'A' });
   await second.locator('[data-room-action="coach"]').click();
   await second.getByRole('button', { name: 'History', exact: true }).click();
   const tagged = await second.locator('.st-coach-row-detail').innerText();
@@ -347,17 +348,14 @@ test('a card about another roadmap brings that roadmap up first, Coach open on i
     await window.engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id }]);
     await window.engine.commit('tree/' + id, [{ op: 'write', t: 'meta', id: 'meta', f: { title: 'Learn to row' } },
       { op: 'create', t: 'node', id: 'oar', f: { label: 'Hold an oar', color: 'sky', ord: 'a0' } }], { atomic: true });
-    for (let turn = 0; window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'); turn++) {
-      if (turn === 400) throw new Error('the second roadmap never reached the server');
-      await new Promise((settle) => setTimeout(settle, 50));
-    }
+    await window.sent();
   }, other);
-  const rowing = await room.open(page.context(), { account: 'u_owner', address: `#/app/${other}` });
+  const rowing = await room.open(page.context(), { account: 'A', address: `#/app/${other}` });
   await proposed(rowing, { treeId: other, changes: [{ op: 'rename', nodeId: 'oar', label: 'Hold both oars' }] }, { answer: 'One oar is half a boat.' });
   await rowing.close();
 
   // From the room of Learn to sail the conversation is reached through History; its card names the other roadmap.
-  const sailing = await room.open(page.context(), { account: 'u_owner' });
+  const sailing = await room.open(page.context(), { account: 'A' });
   await sailing.locator('[data-room-action="coach"]').click();
   await sailing.getByRole('button', { name: 'History', exact: true }).click();
   await sailing.locator('.st-coach-row-open', { hasText: 'Learn to row' }).click();
@@ -401,7 +399,7 @@ test('while a turn runs, the field\'s step line names what Coach is doing by the
 
 // The device's rows naming an Apply that landed and is not settled yet.
 const applyingRows = (page) => page.evaluate(() => Object.keys(window.engine.readDeviceRows('roadmap')).filter((key) => key.startsWith('applying:')).length);
-const sent = (page) => page.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+const sent = (page) => page.evaluate(() => window.sent());
 const proposalsOnServer = () => room.serverRows('').filter((row) => row.t === 'coachProposal').map((row) => `${row.f?.state?.[0]}${row.f?.undone?.[0] ? ' undone' : ''}`);
 // The Apply's own settle held until `window.settleApply()`, as a tab that closes before it settles leaves it.
 const holdTheSettle = (page) => page.evaluate(() => {
@@ -579,7 +577,7 @@ test('a proposal rejected on another device while Preview stands ends the drawin
   await sent(page);
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
-  const second = await room.open(context, { account: 'u_owner' });
+  const second = await room.open(context, { account: 'A' });
   await page.getByRole('button', { name: 'Review', exact: true }).click();
   await bar(page).waitFor();
   await page.locator('.st-board-card.is-proposed-added').waitFor();
@@ -590,7 +588,7 @@ test('a proposal rejected on another device while Preview stands ends the drawin
   await sent(second);
   // The host's engine has no live socket: the page pulls until the rejection has reached it.
   await page.waitForFunction(() => {
-    window.engine.kickPull();
+    window.hear();
     return document.querySelector('.st-coach-proposal-outcome')?.textContent === 'Rejected';
   }, null, { polling: 500 });
   await page.locator('.st-board-card.is-proposed').first().waitFor({ state: 'detached' });

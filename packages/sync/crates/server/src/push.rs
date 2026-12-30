@@ -5,6 +5,7 @@ use std::slice;
 use std::time::Duration;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::ErrorCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ReplicaId;
 use sync_core::jcs::{Canonical, ObjectWriter};
@@ -13,7 +14,6 @@ use sync_core::limits::{ByteCount, TRANSIENT_RETRY};
 use sync_core::seq::IntentNumber;
 
 use crate::admission::widest_answer::{NumberedResult, WidestAnswer};
-use crate::envelope::ErrorCode;
 use crate::errors::{AdmitError, FaultCount, PushRequestError};
 use crate::ports::store::{Epoch, Replica};
 

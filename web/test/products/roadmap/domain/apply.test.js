@@ -6,7 +6,6 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { ActDecision } from '../../../../src/platform/domain-kit/acts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
@@ -22,6 +21,7 @@ import { CreateStep, RoadmapStep } from '../../../../src/products/roadmap/domain
 import { RoadmapProduct } from '../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { RoadmapRules } from '../../../../src/products/roadmap/domain/ruleBook.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
+import { openEngine } from '../../../platform/sync/face.js';
 import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
 import { roadmapBook, roadmapRegistry, runAction } from './vectors.js';
 
@@ -74,17 +74,17 @@ test('two tabs pressing Apply at once write the proposal once: one tab\'s act, a
   try {
     const { tree, ids, turn } = await roadmapOn(a, [['a', 'Leave the dock'], ['b', 'Tie a bowline']]);
     const { proposal } = await proposed(a.runner, tree, turn, [{ op: 'rename', nodeId: ids.b, label: 'Tie a bowline in the dark' }]);
-    other = await BrowserSyncEngine.open(a.options);
-    for (const scope of a.scopes) other.observe(scope);
+    other = await openEngine(a.env.tab().options);
+    for (const scope of a.world.scopes) other.observe(scope);
     const tab = new ActionRunner(new EngineReplica(other), roadmapRegistry, a.world.zone);
     const [first, second] = /** @type {Outcome[]} */ (await Promise.all([a.runner.runAct(new ApplyProposal(proposal)), tab.runAct(new ApplyProposal(proposal))]));
     const settled = /** @type {Outcome[]} */ (await Promise.all([a.runner.runAct(new SettleApplying()), tab.runAct(new SettleApplying())]));
     other.close();
     // A tab opened after reads what the two wrote, from the device's store.
-    other = await BrowserSyncEngine.open(a.options);
-    for (const scope of a.scopes) other.observe(scope);
+    other = await openEngine(a.env.tab().options);
+    for (const scope of a.world.scopes) other.observe(scope);
     const later = new ActionRunner(new EngineReplica(other), roadmapRegistry, a.world.zone);
-    const gestures = new Set(other.device.activeReplica.entries().filter((/** @type {any} */ entry) => entry.scope === RoadmapScopes.tree(tree))
+    const gestures = new Set((await a.env.device()).activeReplica.entries().filter((/** @type {any} */ entry) => entry.scope === RoadmapScopes.tree(tree))
       .map((/** @type {any} */ entry) => entry.gestureId));
     assert.deepEqual({ kinds: [first?.kind, second?.kind].sort(), results: [first?.result, second?.result], settled: settled.map((each) => each.kind).sort(),
       labels: labels(later, tree), record: recordOf(later, proposal), gestures: gestures.size }, {
@@ -105,7 +105,7 @@ test('an engine started again between an Apply and its settling releases the act
     const applied = /** @type {Outcome} */ (await a.runner.runAct(new ApplyProposal(proposal)));
     assert.notEqual(applied.receipt.releaseAt, null, 'an Apply that removes a step is held');
     await a.restart();
-    const held = a.engine.device.activeReplica.entries().filter((/** @type {any} */ entry) => entry.state === 'held');
+    const held = (await a.env.device()).activeReplica.entries().filter((/** @type {any} */ entry) => entry.state === 'held');
     const before = recordOf(a.runner, proposal);
     const settled = /** @type {Outcome} */ (await a.runner.runAct(new SettleApplying()));
     await a.sync();
@@ -132,7 +132,7 @@ test('a proposal too large for one intent travels as several, under one gesture,
     const { proposal } = await proposed(a.runner, tree, turn, [{ op: 'merge', nodeId: ids.n, removeId: ids.r }]);
     const applied = /** @type {Outcome} */ (await a.runner.runAct(new ApplyProposal(proposal)));
     await a.runner.runAct(new SettleApplying());
-    const intents = a.engine.device.activeReplica.entries().filter((/** @type {any} */ entry) => entry.gestureId === applied.receipt.gestureId);
+    const intents = (await a.env.device()).activeReplica.entries().filter((/** @type {any} */ entry) => entry.gestureId === applied.receipt.gestureId);
     const links = () => a.runner.read(RoadmapScopes.tree(tree), (read) => read.views.visible('drawn', 'edge').map((record) => String(/** @type {string[]} */ (record.id)[1])))
       .reduce((/** @type {Record<string, number>} */ count, to) => ({ ...count, [to]: (count[to] ?? 0) + 1 }), {});
     const appliedLinks = links();

@@ -4,11 +4,11 @@ use binding::binding::GymTables;
 use binding::log_tables::{SetTable, WorkoutTable};
 use binding::receipts::{Receipt, ReceiptKind, ReceiptTable};
 use binding::share_tables::LogShareTable;
-use domain::ids::{MovementId, SetId, WorkoutId};
-use domain::reads::history::PageCursor;
-use domain::time::EpochMillis;
-use domain::values::{HeldLoad, Reps};
-use domain::workout::{LoggedSet, NotedSet};
+use product_gym::ids::{MovementId, SetId, WorkoutId};
+use product_gym::reads::history::PageCursor;
+use product_gym::time::EpochMillis;
+use product_gym::values::{HeldLoad, Reps};
+use product_gym::workout::{LoggedSet, NotedSet};
 #[cfg(postgres_tests)]
 use storage::sets::PgSets;
 #[cfg(postgres_tests)]

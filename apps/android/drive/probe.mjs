@@ -1,0 +1,329 @@
+// Waits for a phone on the cable, runs the probe on it and says what only a phone can show: that the products' shared
+// cases hold on its processor, how fast the app starts, what a call into the library costs, that the look's parts draw,
+// and that a crash in Kotlin, a panic in Rust and a crash of the library each reach us with names, and with nothing of
+// the person or the phone.
+//
+//   node drive/probe.mjs [--starts 20] [--abi arm64-v8a] [--built]
+//
+// --built takes the app as it was last built. A figure over its aim is marked and fails nothing; anything else does.
+
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { parseArgs } from 'node:util';
+import { gunzipSync } from 'node:zlib';
+
+import {
+  adb, allHolds, APP, COLLECTOR_PORT, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
+} from './phone.mjs';
+
+const REPORT_PATH = '/report';
+const PERSONS_WORDS = /J(ohn|ane) Doe/;
+const WORDS_OF_THE_PANIC = 'John Doe';
+const CALL_AIM_US = 20;
+const KEPT_REPORTS = `/data/data/${APP}/cache/sentry`;
+
+const { values: asked } = parseArgs({
+  options: {
+    ...OPTIONS,
+    starts: { type: 'string', default: '20' },
+  },
+});
+
+const clock = (at) => at.toISOString().slice(11, 23);
+const frames = (event) => event.exception.values.flatMap((exception) => exception.stacktrace?.frames ?? []);
+
+// What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
+class Collector {
+  #came = [];
+  #report = null;
+  #server = createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      const body = Buffer.concat(chunks);
+      const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
+      if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
+      else this.#came.push(...Collector.items(text).map((item) => ({ at: new Date(), ...item })));
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  });
+
+  listen() {
+    return new Promise((resolve, reject) => {
+      this.#server.once('error', reject).listen(COLLECTOR_PORT, '127.0.0.1', resolve);
+    });
+  }
+
+  close() {
+    this.#server.close();
+  }
+
+  // A report as it came: what stands around it, and the event in it.
+  told(matches, waitMs) {
+    return within(waitMs, () => this.#came.find(({ event }) => event !== null && matches(event)));
+  }
+
+  // Everything that came, each by when and what it is.
+  all() {
+    return this.#came.map(({ at, type, event }) => {
+      const names = event?.exception?.values.map((exception) => exception.type).join(', ');
+      return `${clock(at)} ${names ?? type}`;
+    });
+  }
+
+  report(waitMs) {
+    return within(waitMs, () => this.#report);
+  }
+
+  // An envelope is a line of its own, then a line for each item and the item's bytes, as many as the line says.
+  static items(body) {
+    const items = [];
+    const headEnd = body.indexOf('\n');
+    if (headEnd < 0) return items;
+
+    const envelope = JSON.parse(body.subarray(0, headEnd));
+    let at = headEnd + 1;
+    while (at < body.length) {
+      const lineEnd = body.indexOf('\n', at);
+      const head = JSON.parse(body.subarray(at, lineEnd));
+      const nextLine = body.indexOf('\n', lineEnd + 1);
+      const end = head.length === undefined ? (nextLine < 0 ? body.length : nextLine) : lineEnd + 1 + head.length;
+      const event = head.type === 'event' ? JSON.parse(body.subarray(lineEnd + 1, end)) : null;
+      items.push({ envelope, type: head.type, event });
+      at = end + 1;
+    }
+    return items;
+  }
+}
+
+// The kept symbols of the library and the shrinker's map, by which a report is read.
+class KeptNames {
+  #folder = mkdtempSync(join(tmpdir(), 'windmill-symbols-'));
+  #library = join(this.#folder, asked.abi, 'libdevice_android.so.dbg');
+  #classes = new Map();
+
+  constructor() {
+    execFileSync('unzip', ['-q', join(outputs, 'native-debug-symbols/probe/native-debug-symbols.zip'), '-d', this.#folder]);
+    for (const line of readFileSync(join(outputs, 'mapping/probe/mapping.txt'), 'utf8').split('\n')) {
+      const renamed = /^(\S+) -> (\S+):$/.exec(line);
+      if (renamed) this.#classes.set(renamed[2], renamed[1]);
+    }
+  }
+
+  #run(tool, words) {
+    const host = process.platform === 'darwin' ? 'darwin-x86_64' : 'linux-x86_64';
+    const tools = join(sdk, 'ndk/30.0.16248370/toolchains/llvm/prebuilt', host, 'bin');
+    return execFileSync(join(tools, tool), words, { encoding: 'utf8', stdio: 'pipe' });
+  }
+
+  kotlinClasses(event) {
+    return frames(event).map((frame) => this.#classes.get(frame.module) ?? frame.module);
+  }
+
+  // Where in Rust the frames stand. A function that is inlined has a frame of its own here, by its short name.
+  rustPlaces(event) {
+    const buildId = /Build ID: (\w+)/.exec(this.#run('llvm-readelf', ['--notes', this.#library]))[1];
+    const library = event.debug_meta.images.find((image) => image.code_id === buildId);
+    if (!library) return [];
+
+    const first = BigInt(library.image_addr);
+    const last = first + BigInt(library.image_size);
+    const addresses = frames(event)
+      .map((frame) => BigInt(frame.instruction_addr))
+      .filter((address) => address >= first && address < last)
+      .map((address) => `0x${(address - first).toString(16)}`);
+    const named = this.#run('llvm-symbolizer', [`--obj=${this.#library}`, '--output-style=JSON', ...addresses]);
+    const places = named.trim().split('\n').flatMap((line) => JSON.parse(line)).flatMap((address) => address.Symbol);
+    return places.map((place) => `${place.FunctionName} in ${place.FileName}:${place.Line}`);
+  }
+
+  forget() {
+    rmSync(this.#folder, { recursive: true });
+  }
+}
+
+const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
+
+// What the phone knows of a process that did not do what it was started for.
+function tellOf(process) {
+  console.log(process ? `         its process ${process} still ran, and said:` : '         its process was gone. Of crashes the phone says:');
+  console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
+}
+
+// What came, what there is still to send, and whether Android lets Sentry try: it does once the net is called VALIDATED.
+function tellOfKeptReports(start) {
+  console.log(`         ${clock(new Date())}, after ${start}, the reports that came: ${collector.all().join('; ') || 'none'}`);
+  if (!isEmulator()) return;
+
+  const files = phone(`su 0 find ${KEPT_REPORTS} -type f -exec ls -ln {} + 2>&1 || true`);
+  console.log(`         what Sentry keeps on the phone:\n${files || '         nothing'}`);
+  console.log(phone('dumpsys connectivity | grep -E "^Active default network|NetworkAgentInfo" | cut -c1-500'));
+}
+
+// A report that still lies on the phone goes out with the next start, and then it is late. One that does not is lost.
+async function lookOnceMore(told) {
+  tellOfKeptReports('the start that did not send it');
+  phone(`am start -S -W -n ${APP}/.MainActivity`);
+
+  const came = await collector.told(told, 30_000);
+  tellOfKeptReports('one more');
+  console.log(`         the report is ${came === null ? 'lost' : 'late'}`);
+}
+
+const share = (sorted, part) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * part))];
+
+// A busy emulator now and then waits for the first frame in vain, and answers with no time.
+async function coldStart() {
+  let answer = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    answer = phone(`am start -S -W -n ${APP}/.MainActivity`);
+    const time = /TotalTime: (\d+)/.exec(answer);
+    if (time !== null) return Number(time[1]);
+    console.log('         a start was not timed, so it is made again');
+    await sleep(3_000);
+  }
+  throw new Error(`Android timed none of three starts:\n${answer}`);
+}
+
+await installProbe(asked);
+
+const collector = new Collector();
+await collector.listen();
+adb('reverse', `tcp:${COLLECTOR_PORT}`, `tcp:${COLLECTOR_PORT}`);
+
+console.log('\nThe start, cold, from the tap to the first frame');
+const starts = [];
+for (let start = 0; start < Number(asked.starts); start += 1) {
+  starts.push(await coldStart());
+  await sleep(500);
+}
+starts.sort((one, other) => one - other);
+console.log(`         ${starts.length} starts: ${share(starts, 0.5)} ms, one in twenty over ${share(starts, 0.95)} ms`);
+
+console.log('\nThe library on this processor');
+phone(`am start -S -n ${APP}/.probe.ProbeActivity --es report http://127.0.0.1:${COLLECTOR_PORT}${REPORT_PATH}`);
+const report = await collector.report(120_000);
+if (report === null) {
+  say(false, 'the probe handed over no report within two minutes');
+  tellOf(running());
+} else {
+  console.log(`         ${report.libraryBytes} bytes, first answer after ${report.firstAnswerMs} ms`);
+  for (const [name, cost] of Object.entries(report.callsUs)) {
+    const over = name === 'nothing' && cost.median > CALL_AIM_US ? `, over the aim of ${CALL_AIM_US} µs` : '';
+    console.log(`         ${name}: first ${cost.first} µs, then ${cost.median} µs, one in twenty over ${cost.oneInTwenty} µs${over}`);
+  }
+  for (const file of report.files) {
+    say(file.claimed > 0 && file.failures.length === 0, `${file.path}: ${file.claimed} cases`);
+    for (const failure of file.failures) console.log(`         ${failure}`);
+  }
+  const kept = '[John Doe by trial token], readable false, then 0, [vault.lost]';
+  say(report.sessions === kept, `the phone's own key closes the sessions, and nothing opens them without it: ${report.sessions}`);
+}
+
+console.log('\nThe look, shrunk as a release is');
+phone(`am start -S -W -n ${APP}/works.windmill.gallery.GalleryActivity`);
+await sleep(3_000);
+say(/ResumedActivity.*GalleryActivity/.test(phone('dumpsys activity activities')), 'the gallery stands open');
+
+console.log('\nThe ways to fail, each told at the next start');
+const names = new KeptNames();
+const MAY_LEAVE = {
+  envelope: ['event_id', 'sdk', 'trace', 'sent_at'],
+  sdk: ['name', 'version', 'packages', 'integrations'],
+  package: ['name', 'version'],
+  trace: ['trace_id', 'public_key', 'release', 'environment', 'sample_rand'],
+  event: [
+    'event_id', 'timestamp', 'level', 'release', 'environment', 'platform', 'sdk', 'threads', 'exception', 'debug_meta',
+    'contexts',
+  ],
+  exception: ['type', 'module', 'thread_id', 'stacktrace', 'mechanism'],
+  frame: [
+    'filename', 'function', 'raw_function', 'symbol', 'module', 'package', 'lineno', 'colno', 'platform', 'in_app', 'native',
+    'instruction_addr', 'symbol_addr', 'image_addr', 'addr_mode',
+  ],
+  app: ['app_identifier', 'app_name', 'app_version', 'app_build'],
+  device: ['manufacturer', 'model', 'archs'],
+  os: ['name', 'version', 'build', 'kernel_version'],
+};
+const beyond = (part, held) =>
+  Object.keys(held ?? {}).filter((field) => !MAY_LEAVE[part]?.includes(field)).map((field) => `${part}.${field}`);
+// A field may be on the list and hold what it should not: a part of Sentry's library is a word of its own, and the fraction a number.
+const strange = ({ sdk, trace }) => [
+  ...(sdk?.integrations ?? []).filter((part) => !/^[A-Z][A-Za-z]+(V2)?$/.test(part)).map((part) => `the part ${part}`),
+  ...[trace?.sample_rand].filter((drawn) => drawn !== undefined && !(/^[01](\.\d+)?$/.test(drawn) && Number(drawn) <= 1))
+    .map((drawn) => `the fraction ${drawn}`),
+];
+const unwanted = ({ envelope, event }) => [
+  ...strange(envelope),
+  ...beyond('envelope', envelope),
+  ...beyond('sdk', envelope.sdk),
+  ...(envelope.sdk?.packages ?? []).flatMap((held) => beyond('package', held)),
+  ...beyond('trace', envelope.trace),
+  ...beyond('event', event),
+  ...event.exception.values.flatMap((exception) => beyond('exception', exception)),
+  ...frames(event).flatMap((frame) => beyond('frame', frame)),
+  ...Object.entries(event.contexts ?? {}).flatMap(([context, held]) => beyond(context, held)),
+];
+const failures = [
+  {
+    way: 'kotlin',
+    told: (event) => event.exception?.values.some((exception) => exception.type === 'IllegalStateException'),
+    places: (event) => names.kotlinClasses(event),
+    where: (place) => place === `${APP}.probe.ProbeActivity`,
+  },
+  {
+    way: 'panic',
+    told: (event) => event.exception?.values.some((exception) => exception.type === 'RustPanic'),
+    places: (event) => [frames(event).map((frame) => frame.function ?? `${frame.filename}:${frame.lineno}`).join(' in ')],
+    where: (place) => /^probe\.fail in crates\/android\/src\/probe\.rs:\d+$/.test(place),
+  },
+  {
+    way: 'native',
+    told: (event) => event.exception?.values.some((exception) => exception.type === 'SIGABRT'),
+    places: (event) => names.rustPlaces(event),
+    where: (place) => /(?:^|::)crash in .*crates\/android\/src\/probe\.rs:\d+$/.test(place),
+  },
+];
+adb('logcat', '-c');
+const traces = [];
+const fractions = [];
+for (const { way, told, places, where } of failures) {
+  phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail ${way}`);
+  await sleep(3_000);
+  const failed = running();
+  phone(`am start -S -W -n ${APP}/.MainActivity`);
+
+  const came = await collector.told(told, 30_000);
+  say(came !== null, `${way}: it is told`);
+  if (came === null) {
+    tellOf(failed);
+    await lookOnceMore(told);
+    continue;
+  }
+  const { envelope, event } = came;
+  if (envelope.trace) traces.push(envelope.trace.trace_id);
+  if (envelope.trace?.sample_rand) fractions.push(envelope.trace.sample_rand);
+
+  const named = places(event);
+  say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);
+
+  const extra = unwanted(came);
+  say(!PERSONS_WORDS.test(JSON.stringify(came)), `${way}: it repeats no words of the failure`);
+  say(extra.length === 0, `${way}: it holds only what may leave${extra.length ? `, and here also ${extra.join(', ')}` : ''}`);
+}
+
+// Each came from a start of its own, so what they share of a trace would tell the installation.
+say(new Set(traces).size === traces.length, 'no two starts share a trace');
+say(new Set(fractions).size === fractions.length, `no two starts share a fraction: ${fractions.join(', ')}`);
+
+// Android itself writes a Kotlin crash into the phone's log, words and all. A panic's words are ours to keep out of it.
+say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not in the phone\'s log');
+
+names.forget();
+adb('reverse', '--remove', `tcp:${COLLECTOR_PORT}`);
+collector.close();
+process.exit(allHolds() ? 0 : 1);

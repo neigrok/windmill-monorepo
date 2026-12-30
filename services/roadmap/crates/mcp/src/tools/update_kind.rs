@@ -1,8 +1,8 @@
 use actions::edits::{Landed, Replies, Sending};
 use actions::update_kind::UpdateKind as Updating;
-use domain::plans::update_kind::{KindEdit, KindUpdated};
-use domain::records::Hue;
-use domain::values::{KindDescription, KindLabel};
+use product_roadmap::plans::update_kind::{KindEdit, KindUpdated};
+use product_roadmap::records::Hue;
+use product_roadmap::values::{KindDescription, KindLabel};
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

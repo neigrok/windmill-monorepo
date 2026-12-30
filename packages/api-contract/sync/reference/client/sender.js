@@ -13,7 +13,8 @@ import { applyInverseResult, checkInverseResult, passesBarrier, resolveReference
 import { retainOutcome, stepPreimagesOver } from './journal.js';
 import { epochChange, reidentify, renewActor } from './lifecycle.js';
 import { resolveIfCovered } from './puller.js';
-import { applyAcceptedVersions, applyWriteMap, joinedPredictions, joinedScopes, onRefused, refuseOutgrown } from './refusal.js';
+import { DeviceHookError } from './commit.js';
+import { applyAcceptedVersions, applyWriteMap, decodesAsNotice, joinedPredictions, joinedScopes, onRefused, refuseOutgrown } from './refusal.js';
 import { effectsOf, mergePredictions } from './projections.js';
 
 // §7.4 held back: the ready entries that depend (§7.7 step 3) on a held or held-back entry or on an
@@ -123,7 +124,9 @@ function pushRequest(meta, intents) {
 // emits sync-push-malformed. After a 409 or an epoch change the instance takes a new actor (§7.11). A 401,
 // or a 200 or 409 served as anyone but the replica's account, pauses sync with nothing applied (§9.1). With `dieAfter`, the process dies
 // once that many results are recorded: the rest stay sent and ackThrough holds. A changed epoch
-// records safe successes and resets together, before ordinary result batches.
+// records safe successes and resets together, before ordinary result batches. `batched` hears each transaction
+// of a 200 as it commits, the answer's check with its clock sample first and then each ordinary batch, so a caller
+// knows what a later one's failure leaves recorded.
 export class ResponseError extends Error {}
 
 export function validatePushEnvelope({ status, body }) {
@@ -160,7 +163,7 @@ export function validatePushReceipts(replica, registry, body) {
   return unreadable;
 }
 
-export function onPushResponse(replica, ctx, request, response, timing, { dieAfter = Infinity } = {}) {
+export function onPushResponse(replica, ctx, request, response, timing, { dieAfter = Infinity, batched = () => {} } = {}) {
   const { meta } = replica;
   const { status, body } = response;
   const unauthenticated = replica.isUnauthenticated(response);
@@ -172,6 +175,7 @@ export function onPushResponse(replica, ctx, request, response, timing, { dieAft
     return undefined;
   }
   if (unreadable.size) ctx.telemetry.push({ event: 'sync-push-malformed' });
+  if (status === 200) batched();
   if ((status === 200 || status === 409) && meta.serverEpoch !== null && body.epoch !== meta.serverEpoch) {
     if (status === 200 && !replica.entries().some((entry) => entry.state === 'acked' && entry.resultEpoch !== body.epoch)) {
       for (const result of [...body.results].sort((a, b) => a.n - b.n)) {
@@ -208,20 +212,58 @@ export function onPushResponse(replica, ctx, request, response, timing, { dieAft
     if (left <= 0) return undefined;
     left -= 1;
     applyPushResult(replica, ctx, result, body, unreadable);
+    batched();
   }
   meta.serverEpoch ??= body.epoch;
   meta.ackThrough = results.at(-1)?.n ?? meta.ackThrough;
   return undefined;
 }
 
+// §2.5: one result as a product's `onPushResult` reads it, inside the transaction that applies it: the command its entry
+// carries, null where it carries none, the result and the answer's epoch. It changes the sending replica's device rows
+// and notices only through these calls, and a row it adds under a key the product declares none for is an answer the
+// engine cannot apply (§7.4 Result batches).
+export class PushAnswer {
+  #replica;
+  #registry;
+
+  constructor(replica, registry, entry, result, epoch) {
+    this.#replica = replica;
+    this.#registry = registry;
+    this.command = structuredClone(entry.intent.cmd ?? null);
+    this.result = structuredClone(result);
+    this.epoch = epoch;
+  }
+
+  // `edit` changes a copy of the replica's rows of `product`, which then stand in their place.
+  editDeviceRows(product, edit) {
+    const declared = Object.values(this.#registry.products[product]?.device ?? {});
+    const held = this.#replica.device[product] ?? {};
+    const rows = structuredClone(held);
+    edit(rows);
+    const added = Object.keys(rows).filter((key) => !Object.hasOwn(held, key));
+    if (added.some((key) => !declared.some((row) => new RegExp(row.keyPattern, 'u').test(key))))
+      throw new DeviceHookError(`a push result's hook wrote a device row of ${product} under a key it declares no row for`);
+    this.#replica.device[product] = rows;
+  }
+
+  // Each notice whose content `matches` is dismissed; one that does not decode is left as stored.
+  dismissNotices(matches) {
+    const readable = this.#replica.notices.filter((stored) => decodesAsNotice(stored, this.#registry));
+    for (const notice of readable) if (!notice.dismissed && matches(structuredClone(notice.content))) notice.dismissed = true;
+  }
+}
 
 // One result's transaction. An `ok` whose receipt is unreadable (`unreadable` holds its n) still acknowledges its
 // entry: the server holds the write. It records no receipt, so every projection ends at once and the pull
-// brings the rows, its source's history proves nothing, and an inverse slot settles skipped `invalid`.
+// brings the rows, its source's history proves nothing, and an inverse slot settles skipped `invalid`. A context that
+// carries the product's hook (`ctx.onPushResult`) asks it first, of every result that answers a sent entry; the web's
+// engine asks its own until it runs the client library (sync-client.md §12).
 export function applyPushResult(replica, ctx, result, body, unreadable = new Set()) {
   const meta = replica.meta;
   const entry = replica.entries().find((candidate) => candidate.state === 'sent' && candidate.n === result.n);
   if (!entry) return;
+  ctx.onPushResult?.(new PushAnswer(replica, ctx.registry, entry, result, body.epoch));
   meta.serverEpoch ??= body.epoch;
   if (unreadable.has(result.n)) {
     applyUnreadable(replica, ctx, entry, result, body);
@@ -295,8 +337,9 @@ export function applyReceipt(replica, ctx, entry, effects, write) {
 // backoff. A server-requested wait (a 503's or a retry's retryAfterMs) is a floor no push passes. A
 // kick wakes the sender, no earlier than the floor, and resets k, except during the backoff after a
 // clock-skew recovery, which it neither cuts short nor resets. A leave (§7.3) pushes once whatever the
-// backoff, but not before the floor, and leaves the wait as it was. `draw(bound)` answers the random
-// sleep below `bound`.
+// backoff, but not before the floor, and leaves the wait as it was. A 400 or 413 that refused a lone
+// entry is followed by a wait of the sender's own, a floor as if the server had asked for it, which grows
+// with each such refusal until a 200. `draw(bound)` answers the random sleep below `bound`.
 export class SenderWait {
   constructor(limits = CONSTANTS) {
     this.limits = limits;
@@ -304,6 +347,7 @@ export class SenderWait {
     this.until = 0;
     this.floor = 0;
     this.afterSkew = false;
+    this.loneRefusals = 0;
   }
 
   backoff(now, draw, { liveHint = false, afterSkew = false } = {}) {
@@ -325,7 +369,16 @@ export class SenderWait {
     this.until = Math.max(this.until, this.floor);
   }
 
+  // Answers how long the wait is, which a shared store keeps (shared-store.js `keepWait`).
+  refusedAlone(now, draw) {
+    const asked = draw(Math.min(this.limits.BACKOFF_CEILING_MS, this.limits.BACKOFF_BASE_MS * 2 ** this.loneRefusals));
+    this.loneRefusals += 1;
+    this.retry(now, asked);
+    return asked;
+  }
+
   results(codes, now, draw, { liveHint = false } = {}) {
+    this.loneRefusals = 0;
     if (codes.includes('clock-skew')) return this.backoff(now, draw, { liveHint, afterSkew: true });
     if (codes.length) this.k = 0;
     return undefined;

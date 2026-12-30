@@ -1,5 +1,5 @@
-use domain::addresses::AppOrigin;
-use domain::share::WorkoutShare;
+use product_gym::addresses::AppOrigin;
+use product_gym::share::WorkoutShare;
 use serde::Serialize;
 
 // The link a workout is read by, as its owner hands it on.

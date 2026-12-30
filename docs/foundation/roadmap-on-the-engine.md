@@ -22,7 +22,7 @@ move of production's roadmaps, the web's move, and what retired.
 
 **Out of scope:** The iPhone's Roadmap room ([Roadmap on iOS](roadmap-ios.md)), which is built on
 what this document specifies. [Roadmap Coach](roadmap-coach.md). The Graph's renderer and layout,
-which do not change. Android, which carries no roadmap.
+which do not change. Android's roadmap, which stands on the Rust client ([android.md](android.md)).
 
 **Depends on:** the sync engine and the domain kit as built.
 
@@ -79,9 +79,8 @@ document, its four implementations and its corpus, made before the registry is b
   account's overlay of it, so a reader's own marks stay in view once the server has them.
 - **E-4 The server's door in a tree.** A server-origin intent MAY be built in a tree scope and an
   overlay scope, reading the scope under its lock, as it can in a product scope today.
-- **E-6 The composition.** The server's build, both schema generators, the three model servers and
-  the deploy's version check take a third registry, and Android's client leaves roadmap's scopes
-  alone.
+- **E-6 The composition.** The server's build, the schema generators, the model servers and
+  the deploy's version check take a third registry.
 - **E-7 Predictions and receipts across scopes.** A command MAY predict records in every scope it
   changes. Each prediction remains only until its own scope covers the command's accepted sequence.
   An opted-in command returns the accepted versions of its changed slots and the before/after scope

@@ -1,9 +1,9 @@
 use actions::create_movement::CreateMovementAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::create_movement::CreateMovement;
-use domain::ids::MovementId;
-use domain::movement::{Equipment, Pattern, Step};
+use product_gym::commands::create_movement::CreateMovement;
+use product_gym::ids::MovementId;
+use product_gym::movement::{Equipment, Pattern, Step};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 use service_mcp::tools::Effect;
 

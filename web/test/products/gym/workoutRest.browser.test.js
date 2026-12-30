@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { confirmed } from './harness.mjs';
-import { browserWith, loggable, steps, engineOpen, stamp, entries } from './workoutFixture.mjs';
+import { browserWith, loggable, steps, engineOpen, entries } from './workoutFixture.mjs';
 
 // The rest in Chromium over `workoutFixture.mjs`: the tab's title and favicon following its clock, and the rest reached
 // told, toned and buzzed once, as Settings' Default rest and Rest sound change it (WD10.7).
 
 test('Chromium: the tab’s title and favicon follow the rest clock, hidden and back', async (t) => {
   // A routine of one movement that rests 15 s, so the rest crosses its target with the page shown.
-  const { tab } = await browserWith(t, { rows: [{ t: 'routine', id: 'routineQuick', born: stamp, life: ['alive', stamp],
-    f: { name: ['Quick', stamp], position: [1, stamp], entries: [[{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }], restSeconds: 15 }], stamp] } }] });
+  const { tab } = await browserWith(t, { rows: [confirmed('routine', 'routineQuick', { name: 'Quick', position: 1,
+    entries: [{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }], restSeconds: 15 }] })] });
   const page = await tab();
   const icon = () => page.evaluate(() => document.querySelector('link[rel="icon"]').getAttribute('href'));
   await page.locator('.gym-routine').filter({ hasText: 'Quick' }).getByRole('button', { name: 'Start', exact: true }).click();
@@ -34,8 +34,8 @@ test('Chromium: the tab’s title and favicon follow the rest clock, hidden and 
 });
 
 test('Chromium: the rest reaching its target is told and toned once with the workout open in two tabs', async (t) => {
-  const { tab } = await browserWith(t, { rows: [{ t: 'routine', id: 'routineQuick', born: stamp, life: ['alive', stamp],
-    f: { name: ['Quick', stamp], position: [1, stamp], entries: [[{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }], restSeconds: 15 }], stamp] } }] });
+  const { tab } = await browserWith(t, { rows: [confirmed('routine', 'routineQuick', { name: 'Quick', position: 1,
+    entries: [{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }], restSeconds: 15 }] })] });
   const one = await tab();
   await one.locator('.gym-routine').filter({ hasText: 'Quick' }).getByRole('button', { name: 'Start', exact: true }).click();
   await loggable(one);
@@ -51,8 +51,8 @@ test('Chromium: the rest reaching its target is told and toned once with the wor
 
 test('Chromium: a new default rest the rest has passed is told at once, sounded by a Rest sound turned on after Log set, and with it off the next is told in quiet', async (t) => {
   // A movement on Default, which has no rest of its own, so the rest's target is the default rest, Off until Settings sets it.
-  const { tab } = await browserWith(t, { rows: [{ t: 'routine', id: 'routineQuick', born: stamp, life: ['alive', stamp],
-    f: { name: ['Quick', stamp], position: [1, stamp], entries: [[{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }] }], stamp] } }] });
+  const { tab } = await browserWith(t, { rows: [confirmed('routine', 'routineQuick', { name: 'Quick', position: 1,
+    entries: [{ exerciseId: 'face-pull', sets: [{ reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }, { reps: 15, weightKg: 15 }] }] })] });
   const page = await tab();
   await engineOpen(page);
   await page.evaluate(() => window.restSetting({ restSound: false }));

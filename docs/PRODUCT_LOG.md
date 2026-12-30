@@ -64,7 +64,7 @@ Connected assistants can record supplied workout facts and create a requested ro
 an existing routine remain proposals until the lifter applies them. Coach keeps its conversation,
 read receipts and action results together; it can save a new user-supplied insight to Notes.
 
-Coach runs on the device, on the web, Android and the iPhone. Its abilities run on the device's own log, signed out or
+Coach runs on the device, on the web and the iPhone. Its abilities run on the device's own log, signed out or
 signed in and during a workout, and each model round is a call to the AI service; the server keeps no Coach. A routine
 Coach makes lands at once with its card; a change to an existing routine or to the open workout stays a proposal the
 lifter decides.

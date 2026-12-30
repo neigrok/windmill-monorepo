@@ -1,8 +1,8 @@
 use std::collections::HashMap;
 
 use echoes::ids::AccountId as EchoAccountId;
-use pages::day::Day;
-use pages::document::Document;
+use product_journal::day::Day;
+use product_journal::document::Document;
 use sync_core::id::{AccountId, RecordId};
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::ReadTransaction;

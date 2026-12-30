@@ -24,7 +24,7 @@ Audience-specific pages earn their work when a real distribution lane needs diff
 | Editorial nomination, if warranted | Show how a builder finishes one step and picks up their project on the next visit. Give Apple working review access and indicate the intended release window. | Save the nomination status. Count placements only when observed. [Featuring nominations](https://developer.apple.com/help/app-store-connect/manage-featuring-nominations/nominate-your-app-for-featuring) |
 
 If public review runs long, use “Try Ship v1 on the web” for builders. The release waits for its required scope; only the owner can change that scope. Beta copy names only
-the actions in that beta. Android Gym keeps its signed APK route and does not gate iOS.
+the actions in that beta. Android does not gate iOS.
 
 **First week after release.** Record product-page views and first-time downloads by storefront, source
 and reporting window where available. Read those alongside first Roadmap actions and later returns.

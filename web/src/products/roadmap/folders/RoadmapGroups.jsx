@@ -3,7 +3,7 @@
 
 import React from 'react';
 import { Folder, FolderOutput } from 'lucide-react';
-import { compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
 import { t } from '../i18n/index.js';
 import './folders.css';
 

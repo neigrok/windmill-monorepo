@@ -9,7 +9,7 @@
 // before it asks whether the link closes a loop, since a link that stands closes none. A new step's id is drawn last, once
 // the call is taken (6).
 
-import { sameJson } from '../../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../../platform/domain-kit/core/jcs.js';
 import { EffectsRead } from '../reads.js';
 import { RoadmapSpecs, SAFE_URL } from '../roadmapRules.js';
 import { firstLoop } from '../steps.js';

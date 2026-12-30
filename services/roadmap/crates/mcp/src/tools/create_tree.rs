@@ -1,8 +1,8 @@
 use actions::edits::Sending;
-use domain::addresses::AppOrigin;
-use domain::plans::create_tree::{NewTree, TreeCreated};
-use domain::plans::planned::{BornLegend, SentKind};
-use domain::values::{KindLabel, TreeTitle};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::plans::create_tree::{NewTree, TreeCreated};
+use product_roadmap::plans::planned::{BornLegend, SentKind};
+use product_roadmap::values::{KindLabel, TreeTitle};
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 

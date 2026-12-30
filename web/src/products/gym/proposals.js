@@ -82,7 +82,7 @@ export function summaryLine(head, routineName) {
 // How much a proposal is, in one phrase, for the Coach card and the routine's history row. A removal
 // carries every base entry as a `removed` change, so the count is positive and would read
 // `12 changes` for a proposal that DELETES the routine — which is why the intent is asked first,
-// here and on both phones (`Proposal.counted`, `line(about:)`).
+// here and on the iPhone (`CoachWire.swift`).
 export function countedLabel(head) {
   if (head.intent === 'remove') return t('gym.proposals.aRemoval');
   return changeLabel(head.changeCount);

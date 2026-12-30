@@ -353,7 +353,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
   await coachPage.waitFor();
   const returned = (await at(page)).hash;
 
-  const about = await room.open(page.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=wind` });
+  const about = await room.open(page.context(), { account: 'A', address: `#/app/${TREE}/coach?step=wind` });
   await about.locator('.st-coach--page').waitFor();
   await play(about, { text: 'First [Tie a bowline](?step=bowline).' });
   await ask(about, 'what before it?');
@@ -377,7 +377,7 @@ test('on a phone the browser\'s Forward onto the page tells it opened; a step op
 test('a link to a Coach page about a step the room does not hold asks about the roadmap; opened in a wide window it docks and leaves the page\'s address', async (t) => {
   const first = await room.ownersRoom(t, PHONE);
   await first.close();
-  const page = await room.open(first.context(), { account: 'u_owner', address: `#/app/${TREE}/coach?step=nowhere` });
+  const page = await room.open(first.context(), { account: 'A', address: `#/app/${TREE}/coach?step=nowhere` });
   const coachPage = page.locator('.st-coach--page');
   await coachPage.waitFor();
   const fresh = { scope: await coachPage.locator('.st-coach-scope').innerText(), questions: await coachPage.locator('.st-coach-suggestion').allInnerTexts() };
@@ -390,7 +390,7 @@ test('a link to a Coach page about a step the room does not hold asks about the 
 
   const wide = await room.browser.newContext(DESK);
   t.after(() => wide.close());
-  const desk = await room.open(wide, { account: 'u_owner', address: `#/app/${TREE}/coach` });
+  const desk = await room.open(wide, { account: 'A', address: `#/app/${TREE}/coach` });
   await desk.locator('.st-coach--docked').waitFor();
   await desk.waitForFunction(() => !location.hash.includes('/coach'));
   const docked = { ...await at(desk), events: await told(desk, 'roadmap_coach_opened') };
@@ -424,7 +424,7 @@ test('History says a filter left nothing, refuses in every tab the delete of a c
   await play(page, { chunks: ['Half an answer, ', 'and the rest.'], pause: true });
   await ask(page, 'held in the first tab');
   await answered(page, 'Half an answer');
-  const other = await room.open(page.context(), { account: 'u_owner' });
+  const other = await room.open(page.context(), { account: 'A' });
   await other.locator('[data-room-action="coach"]').click();
   const there = other.getByRole('complementary', { name: 'Coach', exact: true });
   await there.getByRole('button', { name: 'History', exact: true }).click();
@@ -474,7 +474,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
   // The link is loaded over the reader's open room: the step it names opens beside the docked Coach and covers the row.
-  const page = await room.open(context, { account: 'u_reader', address: `#/t/${TREE}` });
+  const page = await room.open(context, { account: 'B', address: `#/t/${TREE}` });
   const link = new URL(page.url());
   link.searchParams.set('link', '1');
   link.hash = `#/t/${TREE}/coach?step=wind`;
@@ -509,7 +509,7 @@ test('a reader\'s Coach about a step offers no question that asks for a change, 
 
 test('the head offers no ✦ before the room has read its roadmap, and ⌘K pressed then, on a fresh load, opens Coach once it has, told once', async (t) => {
   const owners = await room.ownersRoom(t);
-  await owners.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+  await owners.evaluate(() => window.sent());
   // A browser that holds nothing of the account's: its first pull is slow, so the room's row stands before its roadmap.
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
@@ -520,7 +520,7 @@ test('the head offers no ✦ before the room has read its roadmap, and ⌘K pres
     await new Promise((later) => setTimeout(later, 2500));
     await route.continue();
   });
-  await page.goto(`${room.origin}/room?account=u_owner&theme=dark#/app/${TREE}`);
+  await page.goto(`${room.origin}/room?account=A&theme=dark#/app/${TREE}`);
   await page.locator('.st-roadmap-identity').waitFor();
   const pressed = await page.evaluate(() => ({ cards: document.querySelectorAll('.st-board-card').length, doors: document.querySelectorAll('.wm-head [data-room-action]').length }));
   await page.keyboard.press('Meta+k');
@@ -535,7 +535,7 @@ test('while this page\'s Coach marks a step, the room says nothing of that mark 
   const page = await room.ownersRoom(t);
   const context = await room.browser.newContext(DESK);
   t.after(() => context.close());
-  const second = await room.open(context, { account: 'u_owner' });
+  const second = await room.open(context, { account: 'A' });
   await page.locator('[data-room-action="coach"]').click();
   await play(page, { calls: [mark('wind')] }, { chunks: ['Marked. ', 'And more words.'], pause: true });
   await ask(page, 'Mark the wind step done');
@@ -545,9 +545,9 @@ test('while this page\'s Coach marks a step, the room says nothing of that mark 
   // The receipt's band leaves; the turn still answers when another device marks a step.
   await band(page, 'Marked done').waitFor({ state: 'detached', timeout: 15000 });
   await second.evaluate((tree) => window.engine.commit('self/overlay/' + tree, [{ op: 'write', t: 'progress', id: 'bowline', f: { mark: { status: 'complete', outOfOrder: false } } }]), TREE);
-  await second.waitForFunction(() => !window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'), null, { timeout: 20000 });
+  await second.evaluate(() => window.sent());
   await page.waitForFunction(() => {
-    window.engine.kickPull();
+    window.hear();
     return document.querySelector('.st-board-toast') !== null;
   }, null, { polling: 500 });
   const elsewhere = { bands: await page.locator('.st-board-toast').allInnerTexts(), calling: await page.evaluate(() => window.pageCoach().getSnapshot().calling), done: await done(page) };

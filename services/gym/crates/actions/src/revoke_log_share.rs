@@ -1,6 +1,6 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
-use domain::ids::LogShareId;
+use product_gym::ids::LogShareId;
 
 // Ends a link to the log. One that is over, or was never made, is done with already.
 pub struct RevokeLogShareAction(LogShareId);

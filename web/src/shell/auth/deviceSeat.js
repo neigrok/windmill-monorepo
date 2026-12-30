@@ -7,14 +7,6 @@
 // How long the seat waits on one product's `sync.seatWillChange` before it changes without it.
 export const SEAT_WILL_CHANGE_MS = 5000;
 
-// The account whose replica `engine` holds bound with no account change under way in it, or null.
-export function restoredDeviceHolder(engine) {
-  const meta = engine?.device?.meta;
-  if (!engine || engine.closed || engine.signingOut || meta?.signOut || meta?.deviceCleanup || meta?.session?.state === 'owed' || meta?.closingAccount) return null;
-  const replica = engine.device?.activeReplica?.meta;
-  return replica?.state === 'bound' ? replica.account : null;
-}
-
 export class DeviceSeat {
   constructor(products, replicas, { reportCredential = () => {}, reportWillChange = () => {}, timers = globalThis } = {}) {
     this.account = null;
@@ -57,7 +49,7 @@ export class DeviceSeat {
   // settled with none, it takes the one another tab bound since.
   restoreHolder(engine) {
     if (this.confirmed && this.previousAccount) return;
-    this.previousAccount = restoredDeviceHolder(engine);
+    this.previousAccount = engine.settledHolder()?.id ?? null;
   }
 
   // `session`'s product forgets what its finished sign-out leaves (`forgetDevice(change, engine)`).
@@ -94,7 +86,7 @@ export class DeviceSeat {
   // an account and the engine's replica is still bound. The browser's cookie is then one no live session holds.
   lapses(me, engine, { signedOut = false } = {}) {
     return me === null && !signedOut && !this.lapsed && Boolean(this.previousAccount)
-      && engine.device.activeReplica.meta.state === 'bound';
+      && engine.getSnapshot().state === 'bound';
   }
 
   // `me` is a user, null for a real 401, undefined for a blip. Returns null when nothing changes.

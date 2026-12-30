@@ -1,10 +1,10 @@
 use std::sync::Arc;
 
-use domain::account::Account;
-use domain::gallery::OwnScopeEditedAt;
-use domain::ids::{AccountId as DomainAccount, TreeId};
-use domain::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
-use domain::time::EpochMillis;
+use product_roadmap::account::Account;
+use product_roadmap::gallery::OwnScopeEditedAt;
+use product_roadmap::ids::{AccountId as DomainAccount, TreeId};
+use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
+use product_roadmap::time::EpochMillis;
 use sync_core::id::{AccountId, RecordKey};
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 

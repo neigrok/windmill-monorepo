@@ -1,6 +1,5 @@
 // @ts-check
-import { compareText } from '../../../platform/domain-kit/entities.js';
-import { utf8 } from '../../../platform/sync/core/encoding.js';
+import { compareText, utf8 } from '../../../platform/domain-kit/core/jcs.js';
 import { components, FollowGraph } from './graph.js';
 import { LegendRead } from './reads.js';
 import { RoadmapAccount } from './account.js';

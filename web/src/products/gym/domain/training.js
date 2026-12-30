@@ -1,10 +1,9 @@
 // @ts-check
 
-import { DecodeError, EntityType, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText, jcs } from '../../../platform/domain-kit/core/jcs.js';
+import { DecodeError, EntityType, Id } from '../../../platform/domain-kit/entities.js';
 import { Check } from '../../../platform/domain-kit/validation.js';
-import { NumberSpec, Path, TextSpec, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { roundToQuantum } from '../../../../../packages/api-contract/sync/reference/core/values.js';
+import { NumberSpec, Path, TextSpec, Violation, precondition, roundToQuantum } from '../../../platform/domain-kit/values.js';
 import { Exercise } from './catalogue.js';
 import { WorkoutPlanRules } from './gymRules.js';
 import { PlanSnapshot, Routine } from './routines.js';
@@ -90,7 +89,7 @@ export class EstimateScore {
   /** @param {number} weightKg @param {number} reps */
   constructor(weightKg, reps) {
     precondition(Number.isFinite(weightKg) && weightKg >= 0 && Number.isInteger(reps) && reps >= 1 && reps <= 10, 'invalid estimate score');
-    const [mantissa, power = '0'] = jcs(roundToQuantum(weightKg, 0.01)).split('e');
+    const [mantissa = '0', power = '0'] = jcs(roundToQuantum(weightKg, 0.01)).split('e');
     const point = mantissa.indexOf('.');
     let exponent = Number(power) + 2 - (point < 0 ? 0 : mantissa.length - point - 1);
     const digits = mantissa.replace('.', '').replace(/^0+/, '') || '0';

@@ -6,7 +6,7 @@ use axum::extract::rejection::QueryRejection;
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use domain::reads::history::PageLimit;
+use product_gym::reads::history::PageLimit;
 use rest::log_share::LogSharesOut;
 use serde::Deserialize;
 

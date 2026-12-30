@@ -6,7 +6,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
 use echoes::signals::Reaction;
-use pages::day::Day;
+use product_journal::day::Day;
 
 use crate::errors::ApiError;
 use crate::public::routes::{EchoRoute, EchoRoutes};

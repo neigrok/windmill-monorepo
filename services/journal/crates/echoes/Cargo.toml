@@ -5,7 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-pages = { path = "../pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 sha2 = { version = "0.11.3", default-features = false }
 
 [lints]

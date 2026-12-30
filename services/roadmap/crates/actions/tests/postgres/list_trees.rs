@@ -2,9 +2,9 @@ use std::sync::Arc;
 
 use actions::list_trees::ListTrees;
 use binding::binding::RoadmapBinding;
-use domain::ids::{AccountId, FolderId};
-use domain::plans::planned::{Caller, Grant};
-use domain::reads::summaries::TreeSummaries;
+use product_roadmap::ids::{AccountId, FolderId};
+use product_roadmap::plans::planned::{Caller, Grant};
+use product_roadmap::reads::summaries::TreeSummaries;
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::corpus::{CorpusFile, Document};
 use sync_conformance::families::admit::AdmitVector;

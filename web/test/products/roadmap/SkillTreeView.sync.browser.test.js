@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
+import { TREE, hostTest, openHost, startRoadmapHost } from './skillTreeViewHost.js';
 import { SYNC_STATUS, ANONYMOUS_OWNER, ANONYMOUS_OWNER_SHORT, LAPSED_SESSION } from '../../../src/products/roadmap/copy.js';
 
 startRoadmapHost();
@@ -72,7 +72,7 @@ for (const width of [320, 390, 744, 1440]) {
       await page.route('**/roadmap/v1/sync/push', async (route) => { await answered; await route.continue(); });
       await page.evaluate(() => window.session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' }));
       // The rename stands on the device's copy, waiting for the server, before the clock moves.
-      await page.waitForFunction(() => window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'));
+      await page.waitForFunction((tree) => window.engine.observe(`tree/${tree}`).getSnapshot().pending.length > 0, TREE);
       await page.clock.runFor(299);
       assert.equal(await page.locator('.wm-room-status').count(), 1);
       assert.equal(await page.evaluate(() => window.roomStatus()), null);

@@ -1,12 +1,13 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
-import { EntityType, Fields, Id, sameJson } from '../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
+import { isVisible } from '../../../platform/domain-kit/core/records.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, Prediction } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { isVisible } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { Catalogue, Exercise } from './catalogue.js';
 import { GymRefusals, ProposalRules, RoutineRules } from './gymRules.js';
 import { Routine, RoutineEntry, SetTarget } from './routines.js';

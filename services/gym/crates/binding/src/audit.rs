@@ -1,14 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use domain::body::{Preferences, WeighIn};
-use domain::coach::{Message, Thread};
-use domain::ids::{SetId, WorkoutId};
-use domain::movement::{MovementOverride, OwnMovement};
-use domain::note::Note;
-use domain::proposal::{RoutineProposal, WorkoutProposal};
-use domain::routine::{Routine, RoutineCreation};
-use domain::workout::{LoggedSet, NotedSet};
+use product_gym::body::{Preferences, WeighIn};
+use product_gym::coach::{Message, Thread};
+use product_gym::ids::{SetId, WorkoutId};
+use product_gym::movement::{MovementOverride, OwnMovement};
+use product_gym::note::Note;
+use product_gym::proposal::{RoutineProposal, WorkoutProposal};
+use product_gym::routine::{Routine, RoutineCreation};
+use product_gym::workout::{LoggedSet, NotedSet};
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::ProductType;

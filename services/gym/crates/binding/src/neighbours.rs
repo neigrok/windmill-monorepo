@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 
-use domain::ids::{MovementId, RoutineId, ThreadId, WorkoutId};
-use domain::intent::{Intent, Maker, Write, Written};
-use domain::movement::Seeds;
-use domain::proposal::Door;
+use product_gym::ids::{MovementId, RoutineId, ThreadId, WorkoutId};
+use product_gym::intent::{Intent, Maker, Write, Written};
+use product_gym::movement::Seeds;
+use product_gym::proposal::Door;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::OwnScope;
 

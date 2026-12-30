@@ -86,7 +86,7 @@ unrelated intent deltas. Persisted regressions cover both folds across restart.
 
 Reference parity checks all 24 core/client ports byte for byte after exact encoding-shim substitutions.
 The shared corpus covers serial overlays, keyed prediction presence, and dependent commands on Undo
-and refusal. Swift and Kotlin retain predicted serials in their stored outboxes and views. The copied
+and refusal. Swift retains predicted serials in its stored outbox and views. The copied
 files differ only in their encoding calls/imports and the omitted registry file loader. Browser-only
 modules remain outside the copied core/client inventory.
 

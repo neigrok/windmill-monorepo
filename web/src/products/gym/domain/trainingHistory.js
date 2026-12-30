@@ -1,8 +1,8 @@
 // @ts-check
 
-import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText, jcs } from '../../../platform/domain-kit/core/jcs.js';
+import { Id } from '../../../platform/domain-kit/entities.js';
 import { LocalDay } from '../../../platform/domain-kit/time.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { Bodyweight, WeighIn } from './bodyweight.js';
 import { Catalogue, Exercise } from './catalogue.js';
 import { Proposal } from './proposals.js';

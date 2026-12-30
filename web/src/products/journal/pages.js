@@ -1,12 +1,13 @@
 // The journal's pages over the engine: the room's reads of them, and the writes its editor makes.
 
 import { ReplicaChanged } from '../../platform/sync/engine.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
+import { recordKey } from '../../platform/domain-kit/core/records.js';
 import { ActionRunner, EngineReplica } from '../../platform/domain-kit/runner.js';
 import { LocalDay } from '../../platform/domain-kit/time.js';
 import { captureError } from '../../telemetry/sentry.js';
 import { JournalRoom, PageDocument } from './domain/page.js';
 import { PageEdit, RetireJournalInvitation, SavePage } from './domain/writing.js';
+import { registry } from './registry.js';
 
 export const SCOPE = 'self/journal';
 const deviceZone = { offsetSeconds: (instant) => -new Date(instant.ms).getTimezoneOffset() * 60 };
@@ -33,7 +34,7 @@ export function journalRunner(engine, binding = engine.activeBinding(), snapshot
     cancelHeld: (id) => port.cancelHeld(id),
     dismissNotice: (id) => port.dismissNotice(id),
     dismissNotices: (scope, ids, when) => port.dismissNotices(scope, ids, (metadata) => metadata.binding === binding && when(metadata)),
-  }, engine.registry, deviceZone);
+  }, registry, deviceZone);
 }
 
 export function journalRoom(engine, snapshot = engine.observe(SCOPE).getSnapshot()) {
@@ -46,7 +47,7 @@ export function journalRoom(engine, snapshot = engine.observe(SCOPE).getSnapshot
 // over the refused one draws its words until the account's page comes; the account never had them, so what is typed next is not
 // typed over them.
 export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) {
-  const replica = engine.device.activeReplica;
+  const { confirmed } = engine.readMetadata(SCOPE);
   const pages = new Map(journalRoom(engine, snapshot).pages
     .map(({ day, document }) => [day.text, { day: day.text, document, typedOver: document, refusals: [] }]));
 
@@ -54,8 +55,9 @@ export function pagesOf(engine, snapshot = engine.observe(SCOPE).getSnapshot()) 
     const refused = dismissed ? undefined : content.d?.find((change) => change.t === 'page');
     if (refused === undefined) continue;
     const page = pages.get(refused.id) ?? emptyPage(refused.id);
-    const confirmed = replica.confirmedRow(SCOPE, 'page', refused.id)?.x?.body;
-    const edit = PageEdit.refused(refused, confirmed, page.document);
+    const accounts = confirmed.get(recordKey('page', refused.id));
+    const words = accounts?.x?.body === undefined ? undefined : { text: accounts.x.body, rev: accounts.rev.body };
+    const edit = PageEdit.refused(refused, words, page.document);
     pages.set(refused.id, { ...page, document: edit.joinedTo(page.document), typedOver: edit.removedFrom(page.typedOver),
       refusals: [...page.refusals, id] });
   }
@@ -110,7 +112,6 @@ export async function retireInvitation(engine, field, binding = engine.activeBin
 export function corpus(session, { account = null } = {}) {
   const { engine } = session;
   if (!engine || !session.getSnapshot().ready) return [];
-  const meta = engine.device.activeReplica.meta;
-  if ((account ?? null) !== (meta.state === 'bound' ? meta.account : null)) return [];
+  if (account !== session.boundAccount()) return [];
   return writtenPages(pagesOf(engine, engine.observe(SCOPE).getSnapshot()));
 }

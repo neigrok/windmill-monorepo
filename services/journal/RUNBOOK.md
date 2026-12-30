@@ -29,11 +29,12 @@ databases. Each makes a `journals_…` database of its own and drops it, even wh
 JOURNAL_TEST_DATABASE_URL='postgresql:///postgres?host=/tmp' cargo test --locked
 ```
 
-The image builds from the repository root, with the shared packages and the contract as named contexts:
+The image builds from the repository root, with the shared packages, the products' rules and the contract as named contexts:
 
 ```sh
 docker build --build-context sync=packages/sync --build-context service=packages/service \
-  --build-context contract=packages/api-contract -t windmill-journal services/journal
+  --build-context products=packages/products --build-context contract=packages/api-contract \
+  -t windmill-journal services/journal
 ```
 
 ## Configuration

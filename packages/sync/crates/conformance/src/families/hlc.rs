@@ -1,9 +1,10 @@
 use std::collections::BTreeMap;
 
 use sync_core::clock::Hlc;
-use sync_core::json::{Json, Object};
+use sync_core::json::{Json, Object, ObjectBuilder};
 use sync_core::number::Number;
 use sync_core::stamp::{Actor, Stamp};
+use sync_replica::clock::{ClockReading, OffsetSample, ServerOffset};
 
 use crate::corpus::{CorpusFile, Vector};
 use crate::errors::CorpusError;
@@ -67,6 +68,63 @@ pub fn operations(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusErr
             ("clock".into(), Json::Object(Object::new(pair))),
         ]);
         answers.push((vector.name().clone(), Json::Object(Object::new(members))));
+    }
+
+    Ok(answers)
+}
+
+// `hlc/offset.json`: the samples, the offset and the reading a replica keeps after a run of responses.
+pub fn offsets(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
+    let mut answers = Vec::new();
+
+    for vector in file.vectors()? {
+        let Some(responses) = vector.input().get("responses").and_then(Json::as_array) else {
+            return Err(file.malformed(vector, "responses is not a list"));
+        };
+
+        let mut offset = ServerOffset::new(Vec::new(), 0, None);
+        for response in responses {
+            let server_time = response.get("serverTime").and_then(Operation::natural);
+            let send = response.get("send").and_then(ClockReading::parse);
+            let recv = response.get("recv").and_then(ClockReading::parse);
+            let (Some(server_time), Some(send), Some(recv)) = (server_time, send, recv) else {
+                return Err(file.malformed(
+                    vector,
+                    "a response is not a server time between two readings",
+                ));
+            };
+
+            offset = offset.sampled(server_time, &send, &recv);
+        }
+
+        let samples = offset.samples().iter().map(OffsetSample::to_json).collect();
+        let reading = offset.clock_reading().map_or(Json::Null, ClockReading::to_json);
+        let answer = ObjectBuilder::new()
+            .json("samples", Json::Array(samples))
+            .json(
+                "serverOffsetMs",
+                Json::Number(Number::integer(offset.server_offset_ms())),
+            )
+            .json("clockReading", reading);
+        answers.push((vector.name().clone(), answer.object()));
+    }
+
+    Ok(answers)
+}
+
+// `hlc/jump.json`: whether two readings of the device's clocks straddle a jump.
+pub fn jumps(file: &CorpusFile) -> Result<Vec<(EntryName, Json)>, CorpusError> {
+    let mut answers = Vec::new();
+
+    for vector in file.vectors()? {
+        let before = vector.input().get("before").and_then(ClockReading::parse);
+        let after = vector.input().get("after").and_then(ClockReading::parse);
+        let (Some(before), Some(after)) = (before, after) else {
+            return Err(file.malformed(vector, "before and after are not two clock readings"));
+        };
+
+        let answer = ObjectBuilder::new().bool("jumped", before.jumped(&after));
+        answers.push((vector.name().clone(), answer.object()));
     }
 
     Ok(answers)

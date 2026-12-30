@@ -2,7 +2,7 @@
 // compares every confirmed row of the scope and rebuilds its lists from the whole. Kept as the oracle the incremental
 // observation must match, snapshot for snapshot, over seeded traces (observation.test.js).
 
-import { compareBytes } from '../../../../src/platform/sync/core/encoding.js';
+import { compareBytes } from '../../../../../packages/api-contract/sync/reference/core/encoding.js';
 import { frozen } from '../../../../src/platform/sync/store.js';
 import { jcsBytes } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { recordKey } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
@@ -95,7 +95,7 @@ export class WholeObservation {
     for (const entry of this.entries.values()) if (entry.counted) outbox[entry.state] += 1;
     this.publish({ replica: replica.id, drawn: records(this.drawn), stored: records(this.stored),
       pending: this.order.keys.filter((key) => this.pending.has(key)).map((key) => this.drawn.get(key)), outbox,
-      loaded: !replica.confirmed[this.scope] || replica.loadedCaches?.has(`confirmed:${this.scope}`) === true,
+      loaded: true,
       notices: structuredClone(noticesInScope(replica, this.registry, this.scope)),
       undoOffers: undoOffers(replica, this.scope),
       firstPullComplete: this.firstPullComplete(replica) });

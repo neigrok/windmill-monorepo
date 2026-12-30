@@ -1,6 +1,6 @@
 use actions::edits::{Landed, Replies, Sending};
 use actions::remove_kind::RemoveKind as Removing;
-use domain::plans::remove_kind::KindRemoved;
+use product_roadmap::plans::remove_kind::KindRemoved;
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

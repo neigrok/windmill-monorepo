@@ -1,5 +1,5 @@
 use binding::door::read_account::ReadAccount;
-use domain::note::Note;
+use product_gym::note::Note;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

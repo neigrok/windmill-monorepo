@@ -12,6 +12,7 @@ import { useAppearance } from '../../../shell/useAppearance.js';
 import { readNavigation } from '../../../shell/navigation.js';
 import { FORMAT_LOCALE } from '../../../platform/i18n/index.js';
 import { track } from '../../../telemetry/beacon.js';
+import { registry } from '../registry.js';
 import { reportRoadmapFailure } from '../reportFailure.js';
 import { appTarget } from '../routes.js';
 import { t } from '../i18n/index.js';
@@ -71,7 +72,7 @@ export function KeptList({ engine, notices, onClose }) {
   const wide = useWide();
   const room = appTarget(readNavigation().hash ?? '').treeId;
   const names = useRoadmapNames(engine, notices, room);
-  const items = useMemo(() => listed(keptChanges(notices, engine.registry, names).kept), [notices, engine, names]);
+  const items = useMemo(() => listed(keptChanges(notices, registry, names).kept), [notices, names]);
   const [chosen, setChosen] = useState(null);
   const [askedAbout, setAskedAbout] = useState(null);
   const [busy, setBusy] = useState(false);
@@ -147,7 +148,7 @@ export function KeptList({ engine, notices, onClose }) {
     const shown = item;
     setBusy(true);
     try {
-      const gone = await engine.dismissNotice(shown.id) !== false;
+      const gone = await engine.dismissNotices([shown.id]) !== false;
       if (gone) track('roadmap_kept', { step: 'discard', reason: shown.reason });
     } catch (error) {
       reportRoadmapFailure('roadmap-kept-discard', error);

@@ -17,9 +17,9 @@ use echoes::selection::PageSelection;
 use echoes::verdicts::{Curation, CuratorQuestion, Verdict};
 use echoes::versions::{EmbedVersion, JudgeVersion, PipelineVersions, SegmentVersion};
 use echoes::work::Work;
-use pages::clock::EpochMillis;
-use pages::day::Day;
-use pages::document::{Document, Source};
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
+use product_journal::document::{Document, Source};
 
 use crate::store::Store;
 

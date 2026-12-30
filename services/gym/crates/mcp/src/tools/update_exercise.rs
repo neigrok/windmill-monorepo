@@ -1,9 +1,9 @@
 use actions::reads::Reads;
 use actions::update_movement::UpdateMovementAction;
 use actions::writes::Writes;
-use domain::commands::update_movement::UpdateMovement;
-use domain::ids::MovementId;
-use domain::movement::{Equipment, LoadCount};
+use product_gym::commands::update_movement::UpdateMovement;
+use product_gym::ids::MovementId;
+use product_gym::movement::{Equipment, LoadCount};
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

@@ -1,0 +1,9 @@
+{
+  "view/declared.json": [
+    "an Undo of an act another registry journaled restores only the fields the registry declares",
+    "a Redo of a cancellation another registry kept restores and recreates only what the registry declares"
+  ],
+  "write/map.json": [
+    "a join moves the device rows keyed by the called id where the key table says, the first by key taking a key two rows move to, drops a row it says to drop, keeps a row already under the key one moves to, and the journal follows each row and loses the rows that went"
+  ]
+}

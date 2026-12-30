@@ -5,7 +5,7 @@ use binding::declarations::Declarations;
 use binding::door::read_account::{ReadAccount, ReadDesk, SnapshotAccount};
 use binding::door::write_action::DoorAnswer;
 use binding::log_tables::{SetTable, WorkoutTable};
-use domain::ids::AccountId;
+use product_gym::ids::AccountId;
 use sync_server::ports::store::Store;
 
 use crate::close_stale::CloseStaleAction;

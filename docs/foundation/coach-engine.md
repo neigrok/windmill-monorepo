@@ -7,15 +7,15 @@ roadmap nodes can cite them.
 ## §0 Status and scope
 
 **Status:** Approved by the owner on 2026-11-15. Product-neutral turn libraries and AI clients are
-implemented for web, iOS and Android, together with the optional backend pass issuer and shared
-turn stories. Gym's Coach on Android runs on the Kotlin libraries, the iPhone's gym Coach on the Swift ones, and Roadmap Coach in the
-iPhone's room on the Swift ones in every build; on the web gym's Coach and Roadmap Coach run on the JavaScript ones. The build order lives in the Coach engine
+implemented for web and iOS, together with the optional backend pass issuer and shared
+turn stories. The iPhone's gym Coach and Roadmap Coach run on the Swift libraries in every build; on the web both run on
+the JavaScript ones. The build order lives in the Coach engine
 roadmap tree, which the dogfood tree (`t_9362d9bc883e0a1e`) opens from the node `coach-engine`.
 
 **Scope:** What every Coach shares once its turn runs on the device (AI service I-3): the engine
 that runs a turn, the client that calls the [AI service](ai-service.md), and the door where the
-backend signs a pass. It is written once in each of three languages: JavaScript for the web, Swift
-for the iPhone and Kotlin for Android.
+backend signs a pass. It is written once in each language that hosts it: JavaScript for the web and Swift
+for the iPhone. The new Android app's is written in Rust ([android.md](android.md) §3).
 
 **Out of scope:** What a product gives the engine: its words, its abilities, its records and its
 screens. [Gym Coach on the AI service](gym-coach-on-ai-service.md) and
@@ -31,7 +31,7 @@ the pass door and no turn; its move is designed apart (AI service I-5).
   service's text door. No server of Windmill's holds a turn. (R-1)
 - **P-2 The engine names no product.** A product gives it a profile (D-3) and a tool host, and keeps
   its own conversations. (R-2)
-- **P-3 One behaviour, three languages.** The three engines answer the same script with the same
+- **P-3 One behaviour in every language.** The engines answer the same script with the same
   requests, the same host calls and the same end. Shared vectors hold them to it (§9).
 - **P-4 The engine holds no money rule.** The AI service decides whether a round is admitted and
   what it costs. The engine carries its refusals to the person and decides nothing by an amount.
@@ -78,18 +78,18 @@ packages/api-contract/
 services/accounts/          the pass door (§4)
 web/src/platform/agent/     the engine, in JavaScript
 web/src/platform/ai/        the AI client, in JavaScript
-apps/android/agent/         the engine, in Kotlin: the module `:agent`
-apps/android/platform/      the AI client, in Kotlin
-apps/ios/                   the engine, in Swift: a module `Agent`, the twin of `:agent`;
+apps/ios/                   the engine, in Swift: a module `Agent`;
                             the AI client in `WindmillPlatform`
+packages/device/crates/     Android's, in Rust: the engine in `coach`, one call to the
+                            service in `ai`
 ```
 
 - The engine is in the layer the [domain kit](domain-kit.md) §2.2 calls *agent*: it depends on the
   sync engine's core types and on no kit, product or platform module. A profile reaches it as plain
   data, and it reaches everything else through three ports: the tool host, the AI client and
   telemetry.
-- The types that read a catalog (an ability, a catalog, a schema check) are not the engine's. Kotlin
-  and Swift keep them in the domain kit; the web's domain kit gains them. A
+- The types that read a catalog (an ability, a catalog, a schema check) are not the engine's: they are in
+  the domain kit. A
   product's tool host builds the profile's tools from them and answers the gate's catalog rules
   (§6).
 - The AI client is platform code. It is the only code that knows the service's wire, and it checks
@@ -166,7 +166,7 @@ the first account pass that names the installation
   same `callId`; a second `pass_expired` is a defect. A pass under which the allowance or a shared
   pool answers that it is spent, on a call or on a read of the allowance, is dropped: it states the
   plan the account held as it was signed, and the next request fetches one that states the plan the
-  account holds then. (Android's client keeps such a pass until it runs out.) `pass_missing`,
+  account holds then. `pass_missing`,
   `pass_signature`, `pass_audience` and `pass_malformed` are defects too: the client stops and
   reports. Once a text request may have been admitted, a temporary refresh failure (connection
   loss, rate limiting or backend unavailability) stays inside that round's asking-again window; it
@@ -279,11 +279,34 @@ outcome whose records are withdrawn. Once the text transport is invoked, a conne
 prove the request was unsent: the record stays and the same call is asked for again. No working
 conversation is persisted for this retry.
 
+**A withdrawal is one commit.** The records and the mark go in the same write that puts the question
+and its picture back where the product keeps what a person typed and did not send. A product that
+returned them after the commit, from memory, would lose them to a process that ends in between. On
+Android the engine's `withdraw` hands the product the question and takes as its answer the device row
+it now stands in.
+
 **Coach turned off.** Nothing new is shared once Coach is off (R-7). The runtime's may-share port
 reads Coach's answer, and the engine asks it before uploading a picture and before each round takes its
 `callId`. When it reads false the turn ends `interrupted` with what arrived; a round already sent is
 read to its end. Off before the first round withdraws the turn, as no connection does, so the question
 returns to the composer. Recovery asks nothing: it only reads back a round already sent.
+
+**What Android asks before each sending.** Between a round's `callId` and its `PUT` a pass may have to be
+fetched, and a `PUT` may be sent more than once. On Android Coach's answer and Stop are therefore asked
+once more as each request leaves that carries a person's words, their picture or an ability's result:
+the first, one sent again after a loss or a refusal that passes, and one under a renewed pass.
+
+- Off, and nothing can have been admitted: the turn ends `interrupted`, withdrawn if it was round 1.
+- Off, and an earlier sending may have been admitted: the request is not repeated. The round is asked
+  for by `GET /v1/calls/{callId}/result`, which carries no words, for the rest of `ASK_AGAIN_FOR`. A
+  `call_unknown` then means that the words never arrived: the turn ends `interrupted`, its question on
+  the record, and nothing is reported.
+- An answer that arrives after Off is kept and shown as any other, and the abilities it calls run on
+  the phone. Their results stay there: the turn ends `interrupted` before the next round.
+- Stop, and nothing was sent yet: the turn ends `stopped` with nothing sent.
+
+This is stricter than the web and the iPhone, which ask before the `callId` alone, and no shared story
+tells the two apart.
 
 **Stop.** Stop takes effect before the next round or the next ability call. The round in flight is
 read to its end and paid for, as the service reads every call to its end
@@ -355,6 +378,8 @@ state rules (§8).
 
 Every ability call passes these, in order, before it runs. A refused call returns to the model as
 an error result holding its code and the profile's sentence for that code, and the model continues.
+Where a product's own rule names what a refusal is about, Android's engine adds it as `id`, and the
+place of the change at fault as `at`; the iPhone's and the web's send the code and the sentence.
 
 | Rule | | Code | Asked of |
 |---|---|---|---|
@@ -487,4 +512,4 @@ order, the mark at each step, and the end.
 | R-4 | A turn whose process ends | Its answer is recovered when the round in flight was the turn's last and the service still holds it; otherwise the turn ends `interrupted`. Carrying on a turn that was still calling abilities would need the working conversation written to the device, which P-5 rules out. (2026-11-15) |
 | R-5 | A turn its device never ends | Any of the person's devices ends it `interrupted` once no write has reached it for 30 minutes by the server's clock. No server ends a turn. (2026-11-15) |
 | R-6 | A question sent with no connection | It returns to the field at once and Coach says it needs a connection. Nothing is left trying. (2026-11-17) |
-| R-7 | Coach turned off while a turn runs | Nothing new is shared: the turn ends `interrupted` before its next upload or round, withdrawn before the first so the question returns, and a round already sent finishes ([AI consent](../design/ios/ai-consent.md)). Android's gym reads Coach as always on until it asks (node `android-coach-ask-before-ai-service`). (2026-12-17) |
+| R-7 | Coach turned off while a turn runs | Nothing new is shared: the turn ends `interrupted` before its next upload or round, withdrawn before the first so the question returns, and a round already sent finishes ([AI consent](../design/ios/ai-consent.md)). (2026-12-17) |

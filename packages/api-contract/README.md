@@ -52,8 +52,8 @@ provider's strict mode: `{"catalog": "catalog/3", "abilities": [...]}`, one entr
 - `phrase` is the step-line text a Coach client prints for a call.
 
 Gym's MCP declares its tools from the file ([gym-service.md](../../docs/foundation/gym-service.md) §7): each tool's
-name, description and input schema are the file's, and its grant level is its `class`'s. The web's, Android's and
-Swift's replica executors read it too (`web/src/products/gym/domain/coach/`, `apps/android/gym/domain/.../coach/`,
+name, description and input schema are the file's, and its grant level is its `class`'s. The web's and
+Swift's replica executors read it too (`web/src/products/gym/domain/coach/`,
 `apps/ios/Domain/Sources/GymDomain/Coach/`), and so does each device's Coach turn.
 
 - `strict.py` checks it in the Coach contracts workflow: every ability says `strict` as a boolean,
@@ -111,7 +111,7 @@ Every executor claims the corpus. The server's is the gym service's tools, in
 `services/gym/crates/mcp/tests/postgres/abilities.rs`: each case's records become an account's on PostgreSQL, and every
 case but `propose_workout_change`'s, which no tool serves, is answered whole and held to the ability's `result`. A
 proposal's `source` is compared apart, since a tool stamps `door: mcp` and names the agent. The web's claims them in
-`web/test/products/gym/domain/corpus.test.js`, Kotlin's in `apps/android/gym/domain/src/test/.../sync/CorpusTests.kt`
+`web/test/products/gym/domain/corpus.test.js`
 and Swift's in `apps/ios/Domain/Tests/GymDomainTests/CoachAbilitiesTests.swift`: a withheld ability's and a share's as
 `not-offered`, which each answers, and every other case byte for byte, but for one `create_exercise` case whose id no
 turn seeds.
@@ -131,8 +131,6 @@ Who reads it, and what holds a copy to it:
 - The web reads the file (`web/src/products/gym/domain/seedExercises.js`).
 - The iPhone's list is generated from it: `swift run CatalogGen` in `apps/ios/Domain` writes
   `SeedExercises.generated.swift`, and `CatalogGenTests` and `CatalogGen --check` fail while it is stale.
-- Android's list, `SeedExercises.kt` in `:gym:domain`, is written by hand, and `CataloguePreferencesTests` holds it to the
-  file.
 - Gym's service builds it in (`services/gym/crates/binding/src/seeds.rs`).
 - Expected results repeat the movements and stay written out, so a changed movement fails them until they follow:
   - all 64, in `gym/domain/catalogue-actions.json` ("the seed catalogue is exactly the canonical 64 movements", every field
@@ -159,7 +157,7 @@ The kinds a roadmap is born with when it is given none: build · learn · milest
 them from here: the web's `model/Legend.js` and the sync reference's roadmap product
 (`sync/reference/roadmap/product.js`, whose `GENESIS_KINDS` adds each kind's `ord`). Two keep a copy
 pinned to these bytes: the web domain's `GENESIS_KINDS` (`domain/roadmapRules.js`, by `rules.test.js`)
-and the roadmap service's `BornLegend::genesis` (by its domain's `tests/vectors/genesis.rs`).
+and `BornLegend::genesis` of roadmap's rules in Rust (by `tests/claims/genesis.rs` of `product_vectors`).
 
 ## `roadmap/sync/`
 
@@ -232,8 +230,8 @@ refused with.
 Where a roadmap and its steps open on the web, as what follows the app's origin: `/#/app/<treeId>` and
 `/#/app/<treeId>?step=<id>` for a tree the reader owns, `/t/<treeId>` and `/t/<treeId>#?step=<id>` for
 one they can only read. A tree id is always `t_` plus 16 hex and is written as it is; a step id is
-encoded as `encodeURIComponent` does. The roadmap service builds every case (`tests/vectors/addresses.rs` of its
-domain), `web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes
+encoded as `encodeURIComponent` does. Roadmap's rules in Rust build every case (`src/roadmap/addresses.rs` of
+`product_vectors`), `web/test/products/roadmap/addresses.test.js` proves the router opens each one, and the iPhone reads and writes
 each by `RoadmapAddress` (`apps/ios/Domain/Sources/RoadmapDomain/Addresses.swift`, run by `AddressesTests`).
 `localOrigin` is the origin a local stack serves the app on: the port `web/vite.config.js` pins the dev server to, held to
 it by the web's test, and the backend's default when `WINDMILL_APP_URL` is unset (`platform/infra/AppOrigin.h`).
@@ -242,7 +240,7 @@ it by the web's test, and the backend's default when `WINDMILL_APP_URL` is unset
 
 Which link urls a person is shown on a node: a url as the server stores it, trimmed of the whitespace
 around it, and whether the web shows it — `http:`, `https:` or `mailto:`, in any case. The roadmap service takes exactly
-the shown ones (`tests/vectors/link_urls.rs` of its domain), and `web/test/products/roadmap/domain/rules.test.js` proves
+the shown ones (`src/roadmap/link_urls.rs` of `product_vectors`), and `web/test/products/roadmap/domain/rules.test.js` proves
 `SAFE_URL`, the web domain's rule the room and Roadmap Coach read, shows exactly those.
 
 ## `roadmap/quests/`
@@ -270,7 +268,26 @@ keeps and how its words are shown.
 Read as a test — each from this file in the repo, never a bundled copy — by:
 
 - `web/test/products/gym/logger/ladder.test.js` → `web/src/products/gym/logger/ladder.js`
-- `apps/android/gym/src/test/kotlin/works/windmill/gym/presentation/LadderTests.kt` → `apps/android/gym/src/main/kotlin/works/windmill/gym/presentation/Ladder.kt`
+- `apps/ios/Domain/Tests/GymDomainTests/UnitsTests.swift` → `apps/ios/Domain/Sources/GymDomain/Units.swift`
+
+## `gym-note-text.json`
+
+A gym note is written as one text and kept as a title and a body, and it goes to every device, so every client that shows
+it as one text takes it apart alike. A `typed` case says what is kept of what a person typed, composed and trimmed, and how
+it reads back; a case of a `title` and a `body` says how a kept note reads.
+
+- A first line of up to 60 code points is the title, and the rest the body. A line is measured without the blanks around it.
+- A longer first line stays in the body whole. Its title is cut at the last space within 60 code points, or at 59 where no
+  space falls among them, and ends in "…".
+- A body that begins with the line its title was cut from reads as the body alone.
+- A line ends at a line feed. One right after a carriage return ends none.
+
+The expectations are what `Note.text` of the iPhone answers (`apps/ios/App/Sources/Gym/Coach/CoachScreens.swift`), as its
+code was run on 2026-12-28. The iPhone does not read this file yet: that waits until Apple has reviewed 1.0, and until then a
+change there is made here by hand. It stands outside `gym/`, whose files the iPhone's and the web's tests list one by one.
+The web edits a title and a body apart.
+
+Read as a test by `packages/products/crates/vectors` → `packages/products/crates/gym/src/note.rs`.
 
 ## `gym-history.md`
 

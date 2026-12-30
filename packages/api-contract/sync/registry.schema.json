@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://windmill.works/schemas/sync/registry.schema.json",
   "title": "Windmill sync registry",
-  "description": "The machine-readable registry of engine.md §2.4: every synced type, field and command, and each product's device-scope rows. Swift, Kotlin, JS and C++ code generation reads this format.",
+  "description": "The machine-readable registry of engine.md §2.4: every synced type, field and command, and each product's device-scope rows. Each implementation of the engine reads registries in this format.",
   "type": "object",
   "additionalProperties": false,
   "required": [

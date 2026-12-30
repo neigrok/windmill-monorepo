@@ -329,8 +329,8 @@ test('a refusal writes nothing: an input outside the ability\'s schema never rea
   try {
     const room = await openRoom(a, tree);
     const { tools, told } = coachOver(room, tree);
-    const entries = () => a.engine.device.activeReplica.entries().length;
-    const queued = entries();
+    const entries = async () => (await a.env.device()).activeReplica.entries().length;
+    const queued = await entries();
     assert.deepEqual([
       await tools.run('set_progress', { treeId: tree, nodeId: steps.dock, status: 'done' }),
       await tools.run('set_progress', { treeId: tree, nodeId: steps.sail, status: 'complete' }),
@@ -349,7 +349,7 @@ test('a refusal writes nothing: an input outside the ability\'s schema never rea
     const rebuilding = coachOver(room, tree, { standing: () => readStanding(pulling.map((held) => held.copy(roadmapRegistry))) });
     assert.deepEqual(await rebuilding.tools.run('update_node', { treeId: tree, nodeId: steps.knot, label: 'Tie a cleat hitch' }),
       { answer: { refused: { code: 'roadmap-unavailable', id: tree } }, receipt: null });
-    assert.deepEqual({ entries: entries(), told: [...told, ...rebuilding.told], stacked: room.session.undoStack.length },
+    assert.deepEqual({ entries: await entries(), told: [...told, ...rebuilding.told], stacked: room.session.undoStack.length },
       { entries: queued, told: [], stacked: 0 }, 'nothing reached the engine');
     room.reading.close();
   } finally {

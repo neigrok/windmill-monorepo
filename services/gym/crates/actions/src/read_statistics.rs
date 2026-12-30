@@ -1,7 +1,7 @@
 use binding::door::read_account::ReadAccount;
-use domain::errors::Refusal;
-use domain::ids::MovementId;
-use domain::reads::stats::Statistics;
+use product_gym::errors::Refusal;
+use product_gym::ids::MovementId;
+use product_gym::reads::stats::Statistics;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

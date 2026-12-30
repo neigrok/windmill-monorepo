@@ -3,7 +3,7 @@
 // the result it answers, a proposal minted with the result it answers, or the refusal of the call, and the codes it
 // refuses with. Every ability answers in this form, the vectors' `expect`.
 
-import { JcsError, jcs } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { JcsError, jcs } from '../../../../platform/domain-kit/core/jcs.js';
 import { Path, Violation } from '../../../../platform/domain-kit/values.js';
 import { RoadmapSpecs } from '../roadmapRules.js';
 

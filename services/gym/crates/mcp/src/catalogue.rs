@@ -1,7 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
-use domain::errors::RecordRef;
+use product_gym::errors::RecordRef;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use service_mcp::tools::DeclaredTool;

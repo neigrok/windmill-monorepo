@@ -1,8 +1,8 @@
 use actions::edit_note::EditNoteAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::edit_note::EditNote as EditNoteCommand;
-use domain::ids::NoteId;
+use product_gym::commands::edit_note::EditNote as EditNoteCommand;
+use product_gym::ids::NoteId;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

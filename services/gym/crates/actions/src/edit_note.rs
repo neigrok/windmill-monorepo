@@ -1,8 +1,8 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
-use domain::commands::edit_note::{EditNote, NoteEdit};
-use domain::note::Note;
+use product_gym::commands::edit_note::{EditNote, NoteEdit};
+use product_gym::note::Note;
 
 // Changes what a note says, in the place it has. Sent again, it finds its words there and writes nothing.
 pub struct EditNoteAction(EditNote);

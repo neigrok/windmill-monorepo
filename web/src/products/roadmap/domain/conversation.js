@@ -4,14 +4,14 @@
 // writes as it opens, ends, fails where the record refused its end, or is withdrawn before it began (§8); and a proposal
 // minted (§7). A removal of any of them is held, as a roadmap's is, so one held delete can carry both.
 
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
-import { lengthIn } from '../../../../../packages/api-contract/sync/reference/core/values.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
+import { EntityType, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
-import { Path, TextSpec, Violation, precondition } from '../../../platform/domain-kit/values.js';
+import { Path, TextSpec, Violation, lengthIn, precondition } from '../../../platform/domain-kit/values.js';
 import { RoadmapChecks, RoadmapLimits, RoadmapRefusals, RoadmapScopes, RoadmapSpecs, gone, writeIn } from './roadmapRules.js';
 
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */

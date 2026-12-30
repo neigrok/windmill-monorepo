@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use domain::addresses::AppOrigin;
-use domain::ids::TreeId;
-use domain::reads::reading::TreeRead;
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::TreeId;
+use product_roadmap::reads::reading::TreeRead;
 use serde_json::{Value, json};
 use service_mcp::arguments::Arguments;
 

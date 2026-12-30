@@ -6,7 +6,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use domain::share::ShareToken;
+use product_gym::share::ShareToken;
 use rest::shared_workout::SharedWorkoutOut;
 use sync_http::head::Peer;
 

@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use domain::coach::Coach;
-use domain::ids::TreeId;
-use domain::records::{Kind, Meta, Pointer, Step, Tree};
-use domain::roadmap::Roadmap;
-use domain::rules::consequences::Held;
+use product_roadmap::coach::Coach;
+use product_roadmap::ids::TreeId;
+use product_roadmap::records::{Kind, Meta, Pointer, Step, Tree};
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::rules::consequences::Held;
 use sync_core::id::ScopeKey;
 use sync_core::row::Row;
 use sync_server::ports::product::Change;
@@ -92,10 +92,10 @@ impl HeldRows {
 struct HeldRecords {
     trees: Vec<Tree>,
     roadmaps: BTreeMap<TreeId, RoadmapRecords>,
-    threads: Vec<domain::coach::CoachThread>,
-    messages: Vec<domain::coach::CoachMessage>,
-    proposals: Vec<domain::coach::CoachProposal>,
-    write_fates: Vec<domain::coach::CoachWriteFate>,
+    threads: Vec<product_roadmap::coach::CoachThread>,
+    messages: Vec<product_roadmap::coach::CoachMessage>,
+    proposals: Vec<product_roadmap::coach::CoachProposal>,
+    write_fates: Vec<product_roadmap::coach::CoachWriteFate>,
 }
 
 #[derive(Default)]

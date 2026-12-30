@@ -1,7 +1,7 @@
 # Account deletion reconciliation
 
-The backend prerequisite for [Android task 48](https://github.com/neigrok/windmill-monorepo/blob/ef5e76815374c00621710233596c62f3f75b538f/androidgym_tasks/48-delete-account.md) is the
-recoverable deletion contract in AUTH (`git show 1adff34d1c:backend/AUTH.md`).
+The backend half of a recoverable deletion that was built for the Android app since removed. Its contract stood in AUTH
+(`git show 1adff34d1c:backend/AUTH.md`); the web, the iPhone and the new Android app use the account-only deletion.
 `DELETE /v1/me` accepts the confirmed account, operation UUID, private proof and original request
 instant. `POST /v1/account-deletion/result` reads that operation after session revocation. Legacy
 account-only deletion retains its response shape and 30-day grace.
@@ -46,7 +46,7 @@ enters a URL, event or log. Each request has one write completion under `platfor
 `auth.account.closure.read`; unexpected failures produce one static Sentry issue. Generation,
 account/operation IDs, proof/digest and deadline are absent from these properties. OAuth admission
 races use the existing login-required/invalid-grant refusal paths. The backend introduces no
-product event; Android task 48 owns client flow events and sealed pending state.
+product event; the client's flow events and its pending state are the client's own.
 
 The simplification pass keeps the recoverable request branch inline in `deleteMe`, shares the
 OAuth revoke transaction between both callers, and commits initial OAuth grant metadata with its
@@ -88,7 +88,7 @@ A local TLS Sentry collector receives exactly one injected unexpected-failure Is
 magic-link token and raw fault message. The 12 closure/recovery request completions are six `ok`,
 four `unavailable`, one `unauthenticated` and one `failed`; their only keys are operation, product,
 door, outcome, duration_ms and request_id. The test server, collector and all three scratch databases
-are removed. Android client verification belongs to task 48 and is outside this prerequisite.
+are removed. No client was part of this verification.
 
 Local evidence is in `/private/tmp/windmill-deletion-check`: `build-final.log`,
 `no-postgres-final.log`, `postgres.log`, `http-final.log`, `report.json`, `server.log`, and

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { DeviceSeat, SEAT_WILL_CHANGE_MS, restoredDeviceHolder } from '../../../src/shell/auth/deviceSeat.js';
+import { DeviceSeat, SEAT_WILL_CHANGE_MS } from '../../../src/shell/auth/deviceSeat.js';
 import { SyncReplicas } from '../../../src/platform/sync/session.js';
 import { FakeTimers, tick, until } from '../../platform/sync/fakes.js';
 
@@ -178,33 +178,26 @@ test('explicit sign-out after a lapse clears the remembered account and forgets 
 test('restoring the durable holder grants no session authority and cannot replace a confirmed answer', () => {
   const roadmap = recorder('roadmap');
   const seat = new DeviceSeat([roadmap.product], replicasOf([roadmap.product]));
-  seat.restoreHolder({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: A.id } } } });
+  seat.restoreHolder({ settledHolder: () => ({ kind: 'account', id: A.id }) });
   assert.deepEqual({ previous: seat.previousAccount, account: seat.account, confirmed: seat.confirmed, lapsed: seat.lapsed },
     { previous: A.id, account: null, confirmed: false, lapsed: false });
   assert.deepEqual(seat.receive(undefined), { status: 'ghost', user: null, account: null, confirmed: false });
   assert.deepEqual(roadmap.calls, []);
   seat.receive(A);
-  seat.restoreHolder({ device: { meta: {}, activeReplica: { meta: { state: 'bound', account: B.id } } } });
+  seat.restoreHolder({ settledHolder: () => ({ kind: 'account', id: B.id }) });
   assert.equal(seat.previousAccount, A.id);
   assert.equal(seat.account, A);
   assert.deepEqual(roadmap.calls, []);
 });
 
-for (const guard of ['none', 'anon', 'dormant', 'closed', 'signingOut', 'signOut', 'deviceCleanup', 'closingAccount', 'a session owed its end']) {
-  test(`the shell's restored-holder rule excludes ${guard} from device authority`, () => {
-    let engine = { device: { meta: {}, activeReplica: { meta: { state: 'bound', account: A.id } } } };
-    if (guard === 'none') engine = null;
-    else if (guard === 'anon' || guard === 'dormant') engine.device.activeReplica.meta.state = guard;
-    else if (guard === 'closed' || guard === 'signingOut') engine[guard] = true;
-    else if (guard === 'a session owed its end') engine.device.meta.session = { id: 'ses_1', account: A.id, pushedReplica: null, state: 'owed' };
-    else engine.device.meta[guard] = { account: A.id };
-    const seat = new DeviceSeat([], replicasOf([]));
-    seat.restoreHolder(engine);
-    assert.equal(restoredDeviceHolder(engine), null);
-    assert.deepEqual({ previous: seat.previousAccount, account: seat.account, confirmed: seat.confirmed, lapsed: seat.lapsed },
-      { previous: null, account: null, confirmed: false, lapsed: false });
+test('a store no account holds, or one between accounts, gives the seat no holder', () => {
+  const seat = new DeviceSeat([], replicasOf([]));
+  const restored = [{ kind: 'anonymous' }, null].map((holder) => {
+    seat.restoreHolder({ settledHolder: () => holder });
+    return { previous: seat.previousAccount, account: seat.account, confirmed: seat.confirmed, lapsed: seat.lapsed };
   });
-}
+  assert.deepEqual(restored, Array(2).fill({ previous: null, account: null, confirmed: false, lapsed: false }));
+});
 
 test('the seat tells every replica\'s engine the session each read found beside what its store knew as the read was asked, and a tell that throws is reported once a page while the reads go on', async () => {
   const told = [], reported = [];

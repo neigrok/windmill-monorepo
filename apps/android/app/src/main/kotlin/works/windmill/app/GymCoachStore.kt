@@ -1,0 +1,66 @@
+package works.windmill.app
+
+import works.windmill.coach.Conversation
+import works.windmill.coach.Conversations
+import works.windmill.coach.SentPicture
+import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.GymPart
+import works.windmill.gym.coach.NoteLength
+import works.windmill.gym.coach.NoteRefusal
+import works.windmill.gym.coach.Notes
+import works.windmill.gym.coach.ProposalId
+import works.windmill.gym.coach.Proposals
+import works.windmill.gym.coach.Verdict
+
+// Where Coach's room in the gym is kept. Each reading is none where it could not be read, and what is done over one goes to
+// the person it was read as, and to nobody else.
+interface GymCoachStore : CoachQuestions {
+    // One that is gone is read, and has no title.
+    suspend fun conversation(id: String): Conversation<GymPart>?
+
+    suspend fun conversations(): ConversationsMoment?
+
+    // A picture of a message.
+    suspend fun sentPicture(id: String): SentPicture
+
+    suspend fun setup(): CoachSetup?
+
+    suspend fun proposals(): ProposalsMoment?
+
+    suspend fun notes(): NotesMoment?
+
+    // How long a note's text is by the measure of a save.
+    fun length(note: String): NoteLength
+
+    // The most bytes a question may have.
+    val questionBytes: Int
+}
+
+interface ConversationsMoment : Conversations {
+    // What Coach proposed in it stays.
+    suspend fun delete(conversation: String): GymEnd<Nothing>
+}
+
+interface CoachSetup {
+    // Whether Coach speaks first, in a gym that nobody has used yet.
+    val isOffered: Boolean
+
+    // The person answered Coach's first words, or sent them away.
+    suspend fun keepAnswered()
+}
+
+interface ProposalsMoment : Proposals {
+    suspend fun decide(proposal: ProposalId, verdict: Verdict): GymEnd<DecisionRefusal>
+}
+
+interface NotesMoment : Notes {
+    suspend fun newId(): String?
+
+    // As its editor was left, over the note it was opened with, or none for a new one.
+    suspend fun save(id: String, isNew: Boolean, text: String): GymEnd<NoteRefusal>
+
+    // Below another note, or to the top where none is named.
+    suspend fun move(id: String, below: String?): GymEnd<NoteRefusal>
+
+    suspend fun delete(id: String): GymEnd<NoteRefusal>
+}

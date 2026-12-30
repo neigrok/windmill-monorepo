@@ -1,7 +1,7 @@
 use binding::door::read_account::ReadAccount;
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::RoutineId;
-use domain::reads::program::ProgramDay;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::RoutineId;
+use product_gym::reads::program::ProgramDay;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

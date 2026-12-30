@@ -2,10 +2,9 @@
 // §10 drafts: an entity being edited, immutable, and its one save, a decider the runner alone builds
 // from a draft (INV-14). Each edit and each save returns the next draft as a value.
 
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
-import { creatableFault } from '../../../../packages/api-contract/sync/reference/core/restore.js';
 import { Decision } from './actions.js';
-import { Fields, sameJson, uniqueInByteOrder } from './entities.js';
+import { sameJson, uniqueInByteOrder } from './core/jcs.js';
+import { Fields } from './entities.js';
 import { Plan, UndoRecipe, UndoTarget } from './plans.js';
 import { Placement } from './reading.js';
 import { Refused } from './refusals.js';
@@ -139,7 +138,7 @@ export const SaveResult = Object.freeze({
 /**
  * @template E
  * @typedef {{ drawn: E | null, stored: E | null, folded: E | null, anchor: RecordID | null, moment: Moment,
- *   definition: import('./entities.js').Definition, restoreCommand: string | null }} SaveDraftLoaded
+ *   definition: import('./core/registry.js').TypeDef, restoreCommand: string | null }} SaveDraftLoaded
  */
 
 // §10.2 the save of a draft, and §11 an executor's own new record (`creating`).
@@ -206,10 +205,10 @@ export class SaveDraft {
    */
   load(read) {
     precondition(read.scope === this.scope, 'a decider loads its bound scope');
-    const definition = /** @type {import('./entities.js').Definition | undefined} */ (read.registry.type(this.type.type));
+    const definition = read.registry.type(this.type.type);
     precondition(definition !== undefined, `the registry lacks ${this.type.type}`);
     const restore = [...read.registry.commands.values()].find((command) => command.engine === 'restore' && command.scope === definition.scope
-      && command.predicts.includes(this.type.type));
+      && command.predicts?.includes(this.type.type));
     precondition(!this.reversible || restore !== undefined, `${this.type.type}: a reversible save needs its scope kind's restore command`);
     const repository = read.repository(this.type);
     const foldedRecord = repository.record(this.id.record, 'stored');
@@ -232,7 +231,7 @@ export class SaveDraft {
   decide(loaded) {
     const { definition, moment } = loaded;
     if (this.creating && (loaded.drawn !== null || loaded.stored !== null)) return this.refused('id-taken');
-    if (definition.wholePut === true) {
+    if (definition.wholePut) {
       precondition(!this.reversible, `${this.type.type}: a whole-put save is not reversible`);
       const valid = new Valid(this.current, moment);
       const plan = new Plan();
@@ -242,7 +241,7 @@ export class SaveDraft {
     const minted = definition.identity === 'minted';
     if (this.touched.length === 0 && !(this.isNew && minted)) return Decision.unchanged(new Saved({}, loaded.stored !== null));
     const gone = minted ? !this.isNew || loaded.stored !== null
-      : definition.identity === 'keyed' && definition.life === true && !this.isNew && loaded.stored === null;
+      : definition.identity === 'keyed' && definition.life && !this.isNew && loaded.stored === null;
     if (loaded.drawn === null && gone) return this.refused('unknown-record');
     if (minted && loaded.stored === null) {
       const valid = new Valid(this.current, moment);
@@ -269,7 +268,7 @@ export class SaveDraft {
     const changed = this.touched.filter((name) => !sameJson(stored[name], validated[name]));
     if (changed.length === 0) return Decision.unchanged(new Saved(settled, loaded.stored !== null));
     const base = this.base.fields();
-    const moved = changed.some((name) => Registry.isLattice(definition.field(name)?.kind) && !sameJson(stored[name], base[name]));
+    const moved = changed.some((name) => definition.isLattice(name) && !sameJson(stored[name], base[name]));
     if (this.type.savesGuarded === true && moved) return this.refused('stale');
     const plan = new Plan();
     plan.update(valid, { fields: changed, from: this.base, guarded: this.type.savesGuarded === true });
@@ -289,12 +288,12 @@ export class SaveDraft {
   optInto(plan, loaded, written) {
     const { definition, restoreCommand } = loaded;
     if (restoreCommand === null) return;
-    if (loaded.drawn === null && loaded.folded === null && creatableFault(definition) === null) {
+    if (loaded.drawn === null && loaded.folded === null && definition.canUndoCreation) {
       plan.undoBy(UndoRecipe.createdRecord(restoreCommand, this.id));
       return;
     }
     const base = this.base.fields();
-    const revives = loaded.drawn === null && definition.life === true && (definition.identity === 'keyed' || definition.revivable === true);
+    const revives = loaded.drawn === null && definition.life && (definition.identity === 'keyed' || definition.revivable);
     plan.undoBy(UndoRecipe.fields(restoreCommand, [
       ...(revives ? [{ target: UndoTarget.life(this.id), defaultValue: 'dead' }] : []),
       ...written.map((name) => {

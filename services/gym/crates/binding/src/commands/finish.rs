@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::commands::finish_workout::FinishWorkout;
+use product_gym::commands::finish_workout::FinishWorkout;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
 

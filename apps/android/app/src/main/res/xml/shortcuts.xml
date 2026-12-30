@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The one shortcut that never changes. GymShortcut makes the gym's, and Way reads what is written here. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:icon="@drawable/shortcut_write"
+        android:shortcutId="write"
+        android:shortcutShortLabel="@string/write_tonight">
+        <intent
+            android:action="works.windmill.app.WRITE_TONIGHT"
+            android:targetClass="works.windmill.app.FromOutside"
+            android:targetPackage="works.windmill.app" />
+    </shortcut>
+</shortcuts>

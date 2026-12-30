@@ -137,8 +137,9 @@ impl Delta {
 
         let lattices = Lattices::decode(type_decl, &members)?;
 
-        let mut texts = Fields::new();
-        for (name, write) in Part::Texts.members(members.object())? {
+        let written = Part::Texts.members(members.object())?;
+        let mut texts = Fields::with_room(written.len());
+        for (name, write) in written {
             let Some(field) = type_decl.field(name) else {
                 continue;
             };
@@ -152,11 +153,16 @@ impl Delta {
     }
 
     // A text write of one of the delta's own text fields.
-    pub fn with_text(mut self, field: &FieldDecl, write: TextWrite) -> Result<Self, RecordError> {
+    pub fn put_text(&mut self, field: &FieldDecl, write: TextWrite) -> Result<(), RecordError> {
         self.type_decl().check_own(field)?;
         Part::Texts.check(field)?;
 
         self.texts.insert(field.id(), write);
+        Ok(())
+    }
+
+    pub fn with_text(mut self, field: &FieldDecl, write: TextWrite) -> Result<Self, RecordError> {
+        self.put_text(field, write)?;
         Ok(self)
     }
 
@@ -237,5 +243,21 @@ mod tests {
                 "x.notes.base.rev: a number is not a seq from 0 to 2^53 - 1",
             ]
         );
+    }
+
+    #[test]
+    fn a_delta_that_refuses_a_text_holds_what_it_held() {
+        let registry = task_registry();
+        let task = registry.type_decl("task").unwrap();
+        let written =
+            Json::parse(br#"{"x":{"notes":{"base":{"rev":1},"text":"First draft"}}}"#).unwrap();
+        let mut held = Delta::decode(task, &written).unwrap();
+        let before = held.clone();
+        let write = held.text(task.field("notes").unwrap()).unwrap().clone();
+
+        let refused = held.put_text(task.field("title").unwrap(), write).unwrap_err();
+
+        assert_eq!(refused.to_string(), "a lww field is not carried in x");
+        assert_eq!(held, before);
     }
 }

@@ -1,8 +1,8 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use pages::day::Day;
-use pages::document::{Document, Source};
+use product_journal::day::Day;
+use product_journal::document::{Document, Source};
 
 use crate::ids::{EchoId, PassageId};
 use crate::passages::{Identity, Passage};

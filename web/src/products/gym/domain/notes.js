@@ -1,8 +1,9 @@
 // @ts-check
 
 import { Decision, decision } from '../../../platform/domain-kit/actions.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
 import { SaveDraft } from '../../../platform/domain-kit/drafts.js';
-import { EntityType, Id, sameJson } from '../../../platform/domain-kit/entities.js';
+import { EntityType, Id } from '../../../platform/domain-kit/entities.js';
 import { Placement } from '../../../platform/domain-kit/reading.js';
 import { Move, Remove } from '../../../platform/domain-kit/standardActions.js';
 import { Check } from '../../../platform/domain-kit/validation.js';

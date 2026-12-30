@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
+use sync_core::codes::RefusalCode;
 use sync_core::digest::RegistryFingerprint;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{
     Change, Declared, Discovery, Effects, IntentView, Locked, ResolvedPart, Rules, ServerDelta,
     TypeTable,
 };
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::declarations::JournalType;
 use crate::page_codec::PageCodec;

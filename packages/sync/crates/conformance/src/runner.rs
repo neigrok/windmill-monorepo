@@ -4,6 +4,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::Json;
 use sync_probe::memory::MemoryProbeTables;
 use sync_probe::tables::ProbeTables;
+use sync_replica::views::view::ViewKind;
 use sync_server::ports::store::Store;
 
 use crate::corpus::CorpusFile;
@@ -22,6 +23,8 @@ pub enum Runner {
     StampCodec,
     StampOrder,
     Hlc,
+    HlcOffset,
+    HlcJump,
     DeriveIds,
     RegistryRefusals,
     RegistryIds,
@@ -41,9 +44,18 @@ pub enum Runner {
     TextMerge,
     IdentityTable,
     MachineScope,
+    MachineIntent,
+    MachineReplica,
     EnvelopeCredentials,
     EnvelopeBodies,
     EnvelopeVersions,
+    FracindexBetween,
+    FracindexDrop,
+    ViewDrawn,
+    ViewStored,
+    RefsTraversal,
+    RefusalPullFaults,
+    AccountChange,
 }
 
 impl Runner {
@@ -54,6 +66,8 @@ impl Runner {
             Self::StampCodec => families::stamp::codec(file)?,
             Self::StampOrder => families::stamp::order(file)?,
             Self::Hlc => families::hlc::operations(file)?,
+            Self::HlcOffset => families::hlc::offsets(file)?,
+            Self::HlcJump => families::hlc::jumps(file)?,
             Self::DeriveIds => families::derive::ids(file)?,
             Self::RegistryRefusals => families::registry::refusals(file)?,
             Self::RegistryIds => families::registry::ids(file)?,
@@ -73,9 +87,18 @@ impl Runner {
             Self::TextMerge => families::text::merges(file)?,
             Self::IdentityTable => families::identity::table(file)?,
             Self::MachineScope => families::machine::scope_moves(file)?,
+            Self::MachineIntent => families::machine::intent_moves(file)?,
+            Self::MachineReplica => families::machine::replica_moves(file)?,
             Self::EnvelopeCredentials => families::envelope::credentials(file)?,
             Self::EnvelopeBodies => families::envelope::bodies(file)?,
             Self::EnvelopeVersions => families::envelope::versions(file)?,
+            Self::FracindexBetween => families::fracindex::between(file)?,
+            Self::FracindexDrop => families::fracindex::drops(file)?,
+            Self::ViewDrawn => families::view::views(file, ViewKind::Drawn)?,
+            Self::ViewStored => families::view::views(file, ViewKind::Stored)?,
+            Self::RefsTraversal => families::references::traversal(file)?,
+            Self::RefusalPullFaults => families::pull_faults::runs(file)?,
+            Self::AccountChange => families::account_change::next_steps(file)?,
         };
 
         let answers = answers.into_iter().map(|(entry, json)| Answer::new(entry, json));
@@ -165,6 +188,10 @@ pub struct Run {
 impl Run {
     pub fn new(answers: Vec<Answer>) -> Self {
         Self { answers }
+    }
+
+    pub fn entries(&self) -> BTreeSet<EntryName> {
+        self.answers.iter().map(|answer| answer.entry().clone()).collect()
     }
 
     pub fn answer(&self, entry: &EntryName) -> Option<&Answer> {

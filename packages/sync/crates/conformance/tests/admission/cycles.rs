@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use sqlx::postgres::PgPoolOptions;
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::errors::JsonError;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
@@ -13,7 +14,7 @@ use sync_server::admission::result::{Admitted, IntentResult};
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::product::Origin;
 use sync_server::ports::publisher::Frame;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::TokioRuntime;
 use tokio::runtime::{Builder, Runtime};
 use tokio::task;

@@ -268,7 +268,7 @@ test('a picture no message claims goes once the replica is caught up with its lo
 });
 
 /** @param {Harness} phone */
-async function persisted(phone) { return JSON.stringify((await phone.engine.store.read()).device.toJSON()); }
+async function persisted(phone) { return JSON.stringify((await phone.env.device()).toJSON()); }
 
 /** @param {Harness} phone */
 const forgottenAtSignOut = (phone) => ({ gym: phone.runner.read(CoachMessage.scope, coachRowsAtSignOut) });
@@ -284,7 +284,7 @@ for (const choice of /** @type {const} */ (['keep', 'discard'])) {
     assert.match(await persisted(a), /runningRound/);
     assert.equal(await committed(a, new EndTurnAtSignOut()), true);
     await a.sync(); // the sign-out's flush sends the turn's end before the replica goes
-    a.engine.online = false;
+    a.env.connect(false);
     await a.engine.beginSignOut();
     assert.deepEqual(forgottenAtSignOut(a), { gym: [CoachPictureRow.key(picture.id)] });
     assert.equal((await a.engine.finishSignOut({ choice, forgetDeviceRows: forgottenAtSignOut(a) })).complete, true);
@@ -302,7 +302,7 @@ test('a sign-out cancelled after its turn ended keeps every picture and the conv
   await committed(a, new EndTurn(turn.coach, 'completed', 'A rack.'));
   await a.sync();
   assert.equal((await a.runner.run(new EndTurnAtSignOut())).kind, 'unchanged', 'no turn runs to end');
-  a.engine.online = false;
+  a.env.connect(false);
   await a.engine.beginSignOut();
   await a.engine.cancelSignOut();
   assert.deepEqual(Object.keys(rows(a, 'picture:')), [CoachPictureRow.key(picture.id)]);
@@ -312,7 +312,7 @@ test('a picture an unsent question names stays with the unsent work a Keep keeps
   const { a } = await phones(t);
   await committed(a, new KeepPicture(picture));
   await committed(a, new KeepPicture(new CoachPictureRow('picture00000002', picture.original, picture.model)));
-  a.engine.online = false;
+  a.env.connect(false);
   const turn = await open(a, 'This one?', [new Picture(picture.id, 'image/jpeg', true)]);
   assert.equal(await committed(a, new EndTurnAtSignOut()), true);
   assert.equal((await a.engine.beginSignOut()).unsent, 2, 'the question and the end its turn took at sign-out');

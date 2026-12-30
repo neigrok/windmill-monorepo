@@ -1,15 +1,16 @@
 use std::slice;
 use std::sync::Arc;
 
-use domain::commands::recolour_kind::Recolouring;
-use domain::ids::KindId;
-use domain::records::Hue;
-use domain::roadmap::Roadmap;
+use product_roadmap::commands::recolour_kind::Recolouring;
+use product_roadmap::ids::KindId;
+use product_roadmap::records::Hue;
+use product_roadmap::roadmap::Roadmap;
+use sync_core::codes::RefusalCode;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_server::errors::RuleError;
 use sync_server::ports::product::{CommandCall, CommandOutcome, Locked};
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 
 use crate::codec::{RecordCodec, RoadmapType};
 use crate::errors::WireRefusals;

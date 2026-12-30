@@ -1,6 +1,6 @@
-use domain::errors::IdError;
-use domain::ids::MovementId;
-use domain::movement::{SeedMovement, Seeds};
+use product_gym::errors::IdError;
+use product_gym::ids::MovementId;
+use product_gym::movement::{SeedMovement, Seeds};
 use sync_core::json::Json;
 
 use crate::errors::SeedError;

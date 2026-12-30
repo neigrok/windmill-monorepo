@@ -1,9 +1,9 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
-use domain::errors::RecordRef;
-use domain::ids::WorkoutId;
-use domain::share::WorkoutShare;
-use domain::workout::Workout;
+use product_gym::errors::RecordRef;
+use product_gym::ids::WorkoutId;
+use product_gym::share::WorkoutShare;
+use product_gym::workout::Workout;
 
 // Makes the link a workout is read by. One that still opens is the answer.
 pub struct ShareWorkoutAction(WorkoutId);

@@ -1,15 +1,15 @@
-use domain::body::{BodyWeight, Units};
-use domain::coach::{MessageState, Role};
-use domain::ids::{
+use product_gym::body::{BodyWeight, Units};
+use product_gym::coach::{MessageState, Role};
+use product_gym::ids::{
     MovementId, RoutineId, RoutineProposalId, SetId, ThreadId, WorkoutId, WorkoutProposalId,
 };
-use domain::movement::{Aliases, Equipment, LoadCount, Pattern, Step};
-use domain::plan::{Plan, PlanEntry, SetTarget, Targets};
-use domain::proposal::{Diff, DiffLine, Door, LineChange, RoutineIntent};
-use domain::routine::{Routine, RoutineCreation};
-use domain::time::EpochMillis;
-use domain::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
-use domain::workout::{ClosedBy, NotedSet};
+use product_gym::movement::{Aliases, Equipment, LoadCount, Pattern, Step};
+use product_gym::plan::{Plan, PlanEntry, SetTarget, Targets};
+use product_gym::proposal::{Diff, DiffLine, Door, LineChange, RoutineIntent};
+use product_gym::routine::{Routine, RoutineCreation};
+use product_gym::time::EpochMillis;
+use product_gym::values::{HeldLoad, Name, Reps, RestSeconds, Revision, SetNumber, TargetReps};
+use product_gym::workout::{ClosedBy, NotedSet};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::number::Number;
 

@@ -5,9 +5,10 @@ name: Journal CI
 # reports from its source, claim journal's rails corpus in packages/api-contract/journal/sync, and read every end of a
 # call that packages/api-contract/ai/wire knows; then the image, built and run once beside a Postgres and once as the
 # production compose runs it, on the database the deploy provisions for it. Backend CI publishes the image once every
-# job passes. The service builds against packages/sync and packages/service. The differential runs the JS reference's
-# journal under Node: it draws histories of writes over a fixed list of seeds and admits each, and the engine with
-# journal's binding must answer each as it does, on the memory store and on Postgres.
+# job passes. The service builds against packages/sync, packages/service and journal's rules in packages/products, whose
+# tests are Products CI's. The differential runs the JS reference's journal under Node: it draws histories of writes over
+# a fixed list of seeds and admits each, and the engine with journal's binding must answer each as it does, on the memory
+# store and on Postgres.
 
 on:
   push:
@@ -17,6 +18,8 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/Cargo.toml'
+      - 'packages/products/crates/journal/**'
       - 'packages/api-contract/journal/sync/**'
       - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
@@ -36,6 +39,8 @@ on:
       - 'services/embedder/embedder.js'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/Cargo.toml'
+      - 'packages/products/crates/journal/**'
       - 'packages/api-contract/journal/sync/**'
       - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
@@ -139,6 +144,7 @@ jobs:
           build-contexts: |
             sync=packages/sync
             service=packages/service
+            products=packages/products
             contract=packages/api-contract
           load: true
           tags: windmill-journal:ci

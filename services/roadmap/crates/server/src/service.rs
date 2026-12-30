@@ -11,7 +11,7 @@ use axum::Router;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use domain::addresses::AppOrigin;
+use product_roadmap::addresses::AppOrigin;
 use service_shell::errors::ServiceError;
 use service_shell::host::Host;
 use service_shell::running::Running;

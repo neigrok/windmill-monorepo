@@ -1,5 +1,5 @@
-use domain::reads::progress::{ShownProgress, SubtreeCounts};
-use domain::records::Mark;
+use product_roadmap::reads::progress::{ShownProgress, SubtreeCounts};
+use product_roadmap::records::Mark;
 use serde::Serialize;
 
 // A roadmap's marks and its loaded subtrees' counts, as the web's ProgressLattice and the iPhone's sharing read them.

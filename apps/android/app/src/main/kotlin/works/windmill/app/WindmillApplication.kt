@@ -1,282 +1,334 @@
 package works.windmill.app
 
-import works.windmill.platform.you.AccountDeletionStorage
-import works.windmill.platform.you.AccountDeletionStore
-import works.windmill.platform.you.AccountDeletionHttp
-import works.windmill.platform.you.DeletionIdentity
-import works.windmill.gym.coach.LocalCoach
-import works.windmill.gym.coach.anonymousCoachAccess
-import works.windmill.gym.telemetry.GymEvents
-import works.windmill.gym.coach.onboarding.CoachOnboardingSeat
-import works.windmill.gym.coach.onboarding.CoachRoutineImports
-import works.windmill.gym.coach.turn.CoachTurns
-import works.windmill.gym.coach.turn.TurnLease
-import works.windmill.gym.coach.turn.TurnLeaseHost
-import works.windmill.platform.ai.AiInstallation
-import works.windmill.platform.ai.AiInstallationHttp
-import works.windmill.platform.ai.AiInstallationLifecycle
 import android.app.Application
-import android.app.KeyguardManager
-import android.app.NotificationManager
-import android.content.ComponentName
-import android.net.ConnectivityManager
-import android.net.Network
-import android.net.NetworkCapabilities
-import androidx.lifecycle.DefaultLifecycleObserver
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.ProcessLifecycleOwner
+import android.content.res.Configuration
 import java.io.File
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.cancel
-import androidx.compose.runtime.snapshotFlow
-import okhttp3.OkHttpClient
-import works.windmill.gym.notification.AndroidWorkoutClock
-import works.windmill.gym.notification.WorkoutNotificationHost
-import works.windmill.gym.notification.WorkoutNotifications
-import works.windmill.gym.notification.WorkoutTile
-import works.windmill.gym.notification.WorkoutTileHost
-import works.windmill.gym.store.GymRuntime
-import works.windmill.gym.store.WorkoutControls
-import works.windmill.gym.store.TrainingStore
-import works.windmill.gym.store.EngineTraining
-import works.windmill.gym.store.GymEngineSession
-import works.windmill.gym.store.WorkoutImports
-import works.windmill.gym.net.GymHttp
-import works.windmill.platform.auth.LocalSession
-import works.windmill.platform.auth.AuthStore
-import works.windmill.platform.auth.AuthStatus
-import works.windmill.platform.auth.PrefsSessions
-import works.windmill.platform.auth.SecretVault
-import works.windmill.platform.net.WindmillApi
-import works.windmill.platform.telemetry.AndroidTelemetry
-import works.windmill.platform.telemetry.Telemetry
-import works.windmill.platform.telemetry.SentryErrors
-import works.windmill.sync.core.ScopeRef
-import works.windmill.sync.engine.AndroidClock
-import works.windmill.sync.engine.AndroidSqlite
-import works.windmill.sync.engine.Engine
-import works.windmill.sync.engine.HTTPTransport
-import works.windmill.sync.engine.SyncRuntime
-import works.windmill.sync.schema.Gym
-import works.windmill.sync.schema.SyncSchema
+import kotlinx.coroutines.plus
+import kotlinx.coroutines.withContext
+import works.windmill.app.account.AccountDoors
+import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.DeletionKeeper
+import works.windmill.app.account.GoogleSignInKeeper
+import works.windmill.app.account.OfferTurn
+import works.windmill.app.account.PlanKeeper
+import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.SignInMethodsKeeper
+import works.windmill.app.account.Whose
+import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AiLine
+import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.AllowanceReader
+import works.windmill.app.ai.CoachTurns
+import works.windmill.app.ai.ProductCoach
+import works.windmill.app.ai.RunningTurn
+import works.windmill.app.ai.Staying
+import works.windmill.app.behind.BehindWork
+import works.windmill.app.behind.WorkBehind
+import works.windmill.app.events.EventKeeper
+import works.windmill.app.outside.NoticeKeeper
+import works.windmill.app.outside.Outside
+import works.windmill.app.outside.OutsideActs
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.FrontWatch
+import works.windmill.app.talk.JournalTalk
+import works.windmill.app.talk.TalkKeeper
+import works.windmill.app.talk.TalkLine
+import works.windmill.coach.field.TakenPhotos
+import works.windmill.core.AppBuild
+import works.windmill.core.Cause
+import works.windmill.core.CoachTurn
+import works.windmill.core.Device
+import works.windmill.core.LaneName
+import works.windmill.core.Report
+import works.windmill.core.TalkHeard
+import works.windmill.core.TurnOver
+import works.windmill.core.maxPageBytes
+import works.windmill.journal.LookingBack
+import works.windmill.roadmap.SharingSeat
+import works.windmill.roadmap.SharingWish
+import works.windmill.shell.SignInOffer
+import works.windmill.system.BrowserTab
+import works.windmill.system.CredentialManagerSheet
+import works.windmill.system.KeystoreSeal
+import works.windmill.system.LiveNetwork
+import works.windmill.system.Microphone
+import works.windmill.system.Network
+import works.windmill.system.NetworkWatch
+import works.windmill.system.OkHttpNetwork
+import works.windmill.system.Seal
+import works.windmill.system.SessionVault
+import works.windmill.system.SheetFault
+import works.windmill.system.StreamingNetwork
+import works.windmill.system.TabFault
+import works.windmill.system.VaultFault
 
-class WindmillApplication : Application(), WorkoutNotificationHost, WorkoutTileHost, TurnLeaseHost {
-    private var connectivity: ConnectivityManager? = null
-    private var networkCallback: ConnectivityManager.NetworkCallback? = null
-    private var processLifecycle: DefaultLifecycleObserver? = null
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + CoroutineExceptionHandler { _, error ->
-        telemetry.failure("application_coroutine", error)
-    })
-    var telemetry: Telemetry = Telemetry.None
-        private set
-    lateinit var auth: AuthStore
-        private set
-    lateinit var accountDeletion: AccountDeletionStore
-        private set
-    lateinit var gym: GymRuntime
-        private set
-    lateinit var engineSession: GymEngineSession
-        private set
-    lateinit var onboardingLaunch: OnboardingLaunch
-        private set
-    override lateinit var workoutNotifications: WorkoutNotifications
-        private set
-    override lateinit var workoutTile: WorkoutTile
-        private set
-    override lateinit var turnLease: TurnLease
-        private set
+// Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
+open class WindmillApplication(
+    private val network: Network,
+    streams: StreamingNetwork,
+    live: LiveNetwork,
+    seal: Seal,
+    zoneTables: String = PhoneDevice.ZONE_TABLES,
+) : Application() {
+    protected constructor(services: OkHttpNetwork) : this(services, services, services, KeystoreSeal("sessions"))
+
+    constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
+
+    val failures = FailureReports()
+
+    val scope = MainScope()
+    private val phone = PhoneDevice({ Device(PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables)) }, failures::send)
+    private val phoneFile = phone.Lane()
+    val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
+    val journal: JournalKeeper = JournalKeeper(StoredJournal(phone), scope, { echoes.hearWords(it) }) { maxPageBytes().toInt() }
+    val notice = NoticeKeeper(phone, phoneFile)
+    val outside = Outside(this, LibraryRules, notice, phone::now)
+
+    private val vault = SessionVault({ File(noBackupFilesDir, "sessions") }, seal) { fault -> failures.send(told(fault)) }
+    private val build = AppBuild(
+        version = BuildConfig.VERSION_NAME,
+        build = BuildConfig.VERSION_CODE.toString(),
+        release = "android-${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}",
+        environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
+    )
+    val events = EventKeeper(phone, network, vault, build, scope)
+    val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
+    private val echoes = EchoKeeper(phone, phoneFile, journal, aiAnswers, network, vault, events::tell)
+    val lookingBack = LookingBack(echoes, scope)
+    private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
+    val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
+    val coachTurns =
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysAtWork(BehindWork.Coach), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
+    private val storedGymCoach = StoredGymCoach(phone)
+    private val storedRoadmapCoach = StoredRoadmapCoach(phone)
+    private val doors = AccountDoors(network, events::tell)
+    private val calls = ServiceCalls(network, events::tell)
+    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val behind = WorkBehind(this, scope, ::finishBehind)
+
+    // None where the app has no way to a microphone. Its sounds do not wait for what is drawn.
+    val talk: TalkKeeper? = microphone()?.let {
+        val line = TalkLine(network, live, aiPasses, calls, vault)
+        val own = scope + Dispatchers.Default.limitedParallelism(1)
+        TalkKeeper(phone, it, line, StaysAtWork(BehindWork.Talk), { withContext(Dispatchers.Main) { journal.readAgain() } }, events::tellOfTalk, own)
+    }
+
+    // Google's own sheet, over the one activity.
+    val google: CredentialManagerSheet? = googleClient().ifEmpty { null }?.let { client ->
+        CredentialManagerSheet(this, client) { fault -> failures.send(told(fault)) }
+    }
+    val account =
+        AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
+    val gym = GymKeeper(StoredGym(phone), storedGymCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
+    private val update = UpdateKeeper(phone, gym, events::tell, scope)
+
+    // Apple's page opens in it.
+    val tab: BrowserTab? = if (offersApple()) BrowserTab(BuildConfig.SERVICES) { fault -> failures.send(told(fault)) } else null
+    private val apple: AppleWalkKeeper? = tab?.let {
+        AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
+    }
+    val signIn: SignInKeeper = SignInKeeper(
+        doors,
+        account,
+        update,
+        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
+        events::tell,
+        scope,
+        apple,
+        google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
+    )
+    val journalTalk = talk?.let { JournalTalk(it, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope) }
+    val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
+    val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
+    val deletion = DeletionKeeper(phone, account, events::tell)
+    val outsideActs = OutsideActs(gym, outside, notice)
+    private val roadmapTalks: RoadmapCoachKeeper = RoadmapCoachKeeper(
+        storedRoadmapCoach,
+        { roadmap.roadmap?.roadmaps },
+        ::roadmapCoachCalls,
+        { readAgain(LaneName.ROADMAP) },
+        phone::now,
+        scope,
+    )
+    private val sharedRoadmaps = SharedRoadmapsKeeper(phone, calls, vault) { account.person?.account }
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
+
+    private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
+    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
+    private val watch by lazy { NetworkWatch(this, ::networkIsBack, life::networkIsGone) }
 
     override fun onCreate() {
         super.onCreate()
-        val release = "android-${BuildConfig.VERSION_NAME}-${BuildConfig.WM_SOURCE_REVISION.take(12)}"
-        val environment = if (BuildConfig.DEBUG) "development" else "production"
-        val telemetryEnabled = !BuildConfig.DEBUG || BuildConfig.WM_DEBUG_TELEMETRY
-        if (telemetryEnabled) AndroidTelemetry.startSentry(this, BuildConfig.WM_SENTRY_DSN, release, environment, BuildConfig.VERSION_CODE.toString())
-        val bootstrap = if (telemetryEnabled) SentryErrors else Telemetry.None
-        val vault = SecretVault.onThisDevice(bootstrap)
-        val deletionStorage = AccountDeletionStorage.onThisDevice(this, vault, bootstrap)
-        val sessions = PrefsSessions(this, vault, bootstrap)
-        fun deletionPending() = deletionStorage.blocked || (::accountDeletion.isInitialized && accountDeletion.transitionPending)
-        fun accountWritable() = !deletionPending() && !sessions.signOutPending && (!::auth.isInitialized || !auth.transitionPending)
-        val local = sessions.localSession
-        val owner = (local as? LocalSession.Owned)?.user?.id
-        val baseUrl = WindmillApi.resolvedBaseUrl(BuildConfig.WM_API_BASE_URL)
-        if (telemetryEnabled) telemetry = AndroidTelemetry(this, baseUrl, release, environment, BuildConfig.VERSION_NAME,
-            BuildConfig.VERSION_CODE.toString(), owner, sessions::read, scope, GymEvents.schemas)
-        telemetry.event("app_started")
-        onboardingLaunch = OnboardingLaunch(this, telemetry)
-        val clock = AndroidWorkoutClock(this, telemetry = telemetry)
-        val identities = DeviceIdentities()
-        val engineTelemetry = engineTelemetry(telemetry)
-        val initial = Engine.memory(SyncSchema.registry, identities = identities).use { it.snapshot() }
-        val engine = AndroidSqlite.open(File(filesDir, "sync-replica.sqlite"), SyncSchema.registry, initial,
-            AndroidClock(this), identities, identities.actorID(), telemetry = engineTelemetry,
-            deviceHooks = EngineTraining.deviceHooks)
-        val engineStorage = EngineStorage(this, vault)
-        if (accountWritable() && owner != null) sessions.read()?.let { engineStorage.save(owner, it) }
-        val transport = HTTPTransport(baseUrl.toString(), SyncSchema.version.toInt(), engineTelemetry)
-        val syncRuntime = SyncRuntime(engine, transport,
-            engineStorage, BuildConfig.VERSION_NAME, products = listOf("gym"), activityAllowed = ::accountWritable,
-            signOutDrainAllowed = { !sessions.signOutPending && !deletionStorage.blocked })
-        val training = EngineTraining(engine, writeAuthority = ::accountWritable, telemetry = telemetry)
-        val localCoach = LocalCoach(File(filesDir, LocalCoach.fileName), writesAllowed = { !deletionPending() })
-        val coachClient = OkHttpClient()
-        val installation = AiInstallation.onThisDevice(this, AiInstallationHttp(baseUrl, telemetry, coachClient), telemetry, BuildConfig.VERSION_NAME)
-        if (local is LocalSession.Owned && !deletionPending()) {
-            try { installation.retainBindingIntent() }
-            catch (_: Exception) { telemetry.event("ai_installation_outcome", mapOf("action" to "bind", "outcome" to "failed")) }
-        }
-        val anonymousSeat = {
-            if (accountWritable() && sessions.localSession == LocalSession.Absent && training.anonymous)
-                CoachOnboardingSeat(localCoach.anonymousOwner(), engine.activeReplica()) else null
-        }
-        val coachImports = CoachRoutineImports(engine, anonymousSeat, scope, telemetry)
-        turnLease = TurnLease(this, telemetry)
-        val coachTurns = CoachTurns.onThisDevice(this, training, baseUrl, installation,
-            accountToken = { (sessions.localSession as? LocalSession.Owned)?.let { sessions.read() } },
-            shares = { (auth.status as? AuthStatus.SignedIn)?.let { GymHttp(auth.accountApi(it.user)) } },
-            freshness = { syncRuntime.freshness(ScopeRef(Gym.scope)) },
-            turnLease, telemetry, scope, localHttp = BuildConfig.DEBUG)
-        val store = TrainingStore(
-            controls = WorkoutControls(File(filesDir, WorkoutControls.fileName), owner, telemetry = telemetry),
-            training = training,
-            scope = scope,
-            rest = { (auth.status as? AuthStatus.SignedIn)?.let { GymHttp(auth.accountApi(it.user)) } },
-            workoutClock = clock, workoutAuthority = { selectedOwner ->
-                accountWritable() && when (val current = sessions.localSession) {
-                    LocalSession.Absent -> selectedOwner == null
-                    is LocalSession.Owned -> selectedOwner == current.user.id
-                    is LocalSession.Unresolved -> false
-                }
-            }, telemetry = telemetry,
-            localCoach = localCoach,
-            coachImports = coachImports,
-            coachAccess = { anonymousCoachAccess(installation, anonymousSeat, telemetry) },
-            coachTurns = coachTurns,
-            pullAgain = syncRuntime::pullAgain, pulls = syncRuntime.pulls,
+        failures.start(this, BuildConfig.SENTRY_DSN)
+        remembered.read()
+
+        life.start()
+        registerActivityLifecycleCallbacks(
+            FrontWatch(
+                onFront = {
+                    life.comeToFront()
+                    watch.start()
+                },
+                onBehind = {
+                    journalTalk?.leaveFront()
+                    watch.stop()
+                    life.goBehind()
+                },
+            ),
         )
-        engineSession = GymEngineSession(engine, syncRuntime, telemetry, transport, beforeAccountChange = {
-            val revision = auth.accountOperationRevision
-            val deletionRevision = if (::accountDeletion.isInitialized) accountDeletion.operationRevision else 0L
-            store.prepareEngineTransition { auth.accountOperationRevision == revision &&
-                (!::accountDeletion.isInitialized || accountDeletion.operationRevision == deletionRevision) }
-        }, clearAccountCredential = engineStorage::delete)
-        val accountLifecycle = AiInstallationLifecycle(engineSession, installation, scope, telemetry)
-        auth = AuthStore(baseUrl, sessions, telemetry = telemetry,
-            lifecycle = accountLifecycle, handoffScope = scope, externalTransitionPending = ::deletionPending,
-            onVerifiedSignIn = { localCoach.reopenVerifiedOwner(it.id) })
-        fun deletionIdentity(): DeletionIdentity? {
-            val user = sessions.user() ?: return null
-            val credential = sessions.read() ?: return null
-            if (sessions.localSession != LocalSession.Owned(user)) return null
-            return DeletionIdentity(user, credential, engine.activeReplica(), auth.accountOperationRevision)
+    }
+
+    // Asked while the app is still being made.
+    protected open fun offersApple(): Boolean = BuildConfig.OFFERS_APPLE
+
+    // Empty where nobody is offered to continue with Google.
+    protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
+
+    // None hears a person yet.
+    protected open fun microphone(): Microphone? = null
+
+    // The products whose Coach this phone runs.
+    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedGymCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
+
+    private suspend fun turnIsOver(turn: CoachTurn, running: RunningTurn, over: TurnOver) {
+        events.tell(turn)
+        if (running.lane == LaneName.ROADMAP) roadmapTalks.hearEnd(running, over)
+    }
+
+    // What Android gives this process time for while nobody looks.
+    private suspend fun finishBehind() {
+        life.untilKnown()
+        coachTurns.finish()
+        talk?.finish()
+    }
+
+    // Whoever was signed in has left, and the pages have followed.
+    fun followLeaving() {
+        gym.forgetQuestions()
+        roadmapTalks.work.forgetQuestions()
+        plans.forget()
+    }
+
+    // Whoever closes this offer is not made it again.
+    fun keepPages() = signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) journal.declineKeep() }
+
+    // Whoever is signed in keeps it already.
+    private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
+        Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })
+        is Whose.Persons -> null
+    }
+
+    private fun gymCoachCalls() = gymCoach.calls(coachSeat(SignInOffer.KeepLog))
+
+    private fun roadmapCoachCalls() = roadmapCoach.calls(coachSeat(SignInOffer.PickUp))
+
+    // Whoever has no account is offered one with what it is for in that product.
+    private fun coachSeat(first: SignInOffer): CoachSeat {
+        val person = account.person
+        val offer = if (person == null) first else SignInOffer.Again
+
+        return CoachSeat(
+            person,
+            account.isJoining,
+            onSignIn = { signIn.offer(offer) },
+            onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+    }
+
+    private fun sharingSeat(): SharingSeat =
+        SharingSeat(isSignedIn = account.person?.isPaused == false, signIn.isOffline, signIn.coversPage, ::offerSharing)
+
+    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
+    private fun offerSharing(wish: SharingWish) {
+        val first = when (wish) {
+            SharingWish.Share -> SignInOffer.ShareRoadmap
+            SharingWish.Fork -> SignInOffer.ForkRoadmap
         }
-        accountDeletion = AccountDeletionStore(deletionStorage, AccountDeletionHttp(baseUrl, telemetry), scope,
-            identity = ::deletionIdentity,
-            begin = { identity -> identity.copy(revision = auth.beginAccountDeletion(identity.user, identity.credential)) },
-            unsent = { sessions.user()?.id?.let(engineSession::deletionUnsent) ?: 0 },
-            prepare = { identity ->
-                check(deletionIdentity() == identity) { "The account changed." }
-                engineSession.prepareAccountDeletion(identity.user.id)
-            },
-            finishEngine = { pending, held ->
-                val stored = sessions.user()
-                check(stored?.id != pending.user.id || stored == pending.user && sessions.read() == pending.credential) { "The account changed." }
-                engineSession.finishAccountDeletion(pending.user.id, pending.replica, held)
-            },
-            cleanup = { pending ->
-                auth.validateAccountDeletion(pending.user, pending.credential)
-                val credential = engineStorage.token(pending.user.id)
-                check(credential == null || credential == pending.credential) { "The account credential changed." }
-                store.eraseDeletedOwner(pending.user.id, pending.replica)
-                coachTurns.sweep()
-                if (credential != null) engineStorage.delete(pending.user.id)
-                auth.completeAccountDeletion(pending.user, pending.credential)
-            }, telemetry = telemetry)
-        scope.launch(Dispatchers.IO) {
-            try { localCoach.settle() }
-            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
-            catch (_: Exception) { telemetry.failure("gym.restoreConversation", java.io.IOException("The Coach archive could not be settled.")) }
+        val offer = if (account.person == null) first else SignInOffer.Again
+
+        signIn.offer(offer) { if (it == OfferTurn.Strayed) roadmap.roadmap?.work?.endSharing() }
+    }
+
+    private fun networkIsBack() {
+        life.networkIsBack()
+        gymCoach.hearNetworkBack()
+        roadmapCoach.hearNetworkBack()
+    }
+
+    private fun accountRests() {
+        if (account.person != null) {
+            gym.followSignIn()
+            roadmapTalks.work.followSignIn()
         }
-        gym = GymRuntime(store, cachedOwner = { sessions.localSession.user?.id },
-            authorityAvailable = { accountWritable() && sessions.localSession !is LocalSession.Unresolved },
-            authorityRevision = { auth.identityRevision })
-        workoutNotifications = WorkoutNotifications(this, gym, scope,
-            ComponentName(this, MainActivity::class.java),
-            getSystemService(NotificationManager::class.java),
-            getSystemService(KeyguardManager::class.java), telemetry = telemetry)
-        workoutNotifications.start()
-        workoutTile = WorkoutTile(gym, ComponentName(this, MainActivity::class.java), store.workout::requestRoutines, telemetry)
-        store.observeEngine()
-        coachTurns.start()
-        scope.launch { engine.revisions().collect { accountDeletion.refreshCount() } }
-        val manager = getSystemService(ConnectivityManager::class.java)
-        var knownOnline: Boolean? = null
-        fun applyRuntimeActivity() {
-            if (!accountWritable()) return
-            syncRuntime.launch(engineStorage)
-            syncRuntime.connectivity(knownOnline ?: false)
-            if (ProcessLifecycleOwner.get().lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) engineSession.enter()
-        }
-        fun connectivityChanged(online: Boolean) {
-            if (online == knownOnline) return
-            knownOnline = online
-            applyRuntimeActivity()
-            telemetry.event("sync_connectivity", mapOf("state" to if (online) "online" else "offline"))
-        }
-        val callback = DefaultNetwork(::connectivityChanged)
-        connectivity = manager
-        networkCallback = callback
-        connectivityChanged(manager.getNetworkCapabilities(manager.activeNetwork)?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true)
-        manager.registerDefaultNetworkCallback(callback)
-        scope.launch {
-            snapshotFlow { Triple(auth.identityRevision, auth.status, auth.transitionPending) }.collect {
-                gym.restoreLocal()
-                workoutNotifications.refreshCapabilities()
-                applyRuntimeActivity()
-                coachTurns.sweep()
+        gymCoach.letGoOfOthers()
+        roadmapCoach.letGoOfOthers()
+        roadmapTalks.forgetEnded()
+        aiAnswers.readAgain()
+        scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
+        aiPasses.settle()
+        aiLine.letGoOfOthers()
+        coachTurns.letGoOfOthers()
+        scope.launch { coachTurns.finish() }
+        talk?.hear(TalkHeard.Woke)
+    }
+
+    private suspend fun readAgain(lane: LaneName) {
+        when (lane) {
+            LaneName.JOURNAL -> {
+                journal.readAgain()
+                if (journal.open != null) talk?.hear(TalkHeard.RoomOpened)
+            }
+            LaneName.GYM -> gym.readAgain()
+            LaneName.ROADMAP -> {
+                roadmap.readAgain()
+                sharedRoadmaps.readAgain()
+                roadmapTalks.readAgain()
             }
         }
-        val lifecycle = object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) { applyRuntimeActivity() }
-            override fun onStop(owner: LifecycleOwner) {
-                coachTurns.appStopped()
-                scope.launch { engineSession.leave() }
+        signIn.update.look()
+    }
+
+    // The gym alone shows anything outside the app. The photos that the camera wrote for a Coach lie in one folder.
+    private suspend fun clearOutside(lane: LaneName) = when (lane) {
+        LaneName.GYM -> {
+            TakenPhotos(this).clear()
+            outside.clear()
+        }
+        LaneName.ROADMAP -> TakenPhotos(this).clear()
+        LaneName.JOURNAL -> Unit
+    }
+
+    private fun told(fault: VaultFault) = Report(call = "sessions", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: SheetFault) = Report(call = "auth.google", cause = Cause.Failure(fault.word, code = null))
+
+    // Whatever waits for a service keeps the process at work, and needs to know of the network, whether or not the app is in front. Both are asked on the main thread alone.
+    private inner class StaysAtWork(private val work: BehindWork) : Staying {
+        override fun begin() {
+            scope.launch(Dispatchers.Main.immediate) {
+                behind.ask(work)
+                watch.start()
             }
         }
-        processLifecycle = lifecycle
-        ProcessLifecycleOwner.get().lifecycle.addObserver(lifecycle)
+
+        override fun end() {
+            scope.launch(Dispatchers.Main.immediate) {
+                watch.stop()
+                behind.letGo(work)
+            }
+        }
     }
 
-    override fun onTerminate() {
-        networkCallback?.let { connectivity?.unregisterNetworkCallback(it) }
-        processLifecycle?.let { ProcessLifecycleOwner.get().lifecycle.removeObserver(it) }
-        if (::engineSession.isInitialized) engineSession.close()
-        scope.cancel()
-        super.onTerminate()
-    }
-}
-
-// The default network as its own callback tells it: online while the network the system made the default can reach the
-// internet, offline once that network is lost. Inside onLost the system's active network can still name the network it is
-// losing, so nothing here asks the system again.
-internal class DefaultNetwork(private val changed: (Boolean) -> Unit) : ConnectivityManager.NetworkCallback() {
-    private var current: Network? = null
-
-    @Synchronized override fun onAvailable(network: Network) { current = network }
-
-    @Synchronized override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-        current = network
-        changed(capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
-    }
-
-    @Synchronized override fun onLost(network: Network) {
-        if (network != current) return
-        current = null
-        changed(false)
+    // Its words and its colours are the phone's, which may change while a workout is under way.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        scope.launch { outside.redraw() }
     }
 }

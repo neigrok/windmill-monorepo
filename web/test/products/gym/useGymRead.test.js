@@ -2,8 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { useGymRead } from '../../../src/products/gym/useGymRead.js';
-import { registry } from '../../../src/products/gym/registry.js';
-import { heldReplicas } from '../../platform/sync/fakes.js';
+import { gym as registry } from '../../platform/sync/registries.js';
+import { heldReplicas } from '../../platform/sync/face.js';
 import { provideReplicas, renderHook, settle } from './harness.mjs';
 
 
@@ -57,7 +57,7 @@ test('sync invalidation refreshes projections in place and leaves ancillary REST
   const observation = { subscribe: () => () => {}, getSnapshot: () => records, release() {} };
   const replica = Object.freeze({ state: 'anon', account: null, binding: 'anon' });
   const engine = { registry, observe: () => observation, observeEngine: () => () => {}, getSnapshot: () => replica, activeBinding: () => replica.binding };
-  provideReplicas(t, heldReplicas(engine, { signedIn: false }));
+  provideReplicas(t, heldReplicas('gym', engine, { signedIn: false }));
   const pending = [];
   const local = renderHook(t, () => useGymRead(() => new Promise((resolve, reject) => pending.push({ resolve, reject })), [], { sync: true }));
   let ancillaryReads = 0;

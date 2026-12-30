@@ -2,8 +2,8 @@ use std::sync::Arc;
 
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::ids::TreeId;
-use domain::plans::fork::ForkDescription;
+use product_roadmap::ids::TreeId;
+use product_roadmap::plans::fork::ForkDescription;
 use sync_server::ports::store::{ReadTransaction, Store};
 
 use crate::errors::ReadFailure;

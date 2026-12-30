@@ -1,0 +1,793 @@
+[
+  {
+    "name": "a re-identify changes the replica's id and not its binding",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a2",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a2",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "2dfcefc26756aea94dccb354cbe7b83167fa945cd2b4e73fe94d053dfb8db4b2",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "5000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000c1"
+      ],
+      "actors": [
+        "r_cccccccccccc"
+      ],
+      "steps": [
+        {
+          "op": "binding"
+        },
+        {
+          "op": "reidentify",
+          "deviceNow": 6000
+        },
+        {
+          "op": "binding"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "handle": "rp_000000000000000000000000000000a2",
+          "account": "A"
+        },
+        null,
+        {
+          "handle": "rp_000000000000000000000000000000a2",
+          "account": "A"
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000c1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "2dfcefc26756aea94dccb354cbe7b83167fa945cd2b4e73fe94d053dfb8db4b2",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "5000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": [],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000a2",
+          "replica": "rp_000000000000000000000000000000c1"
+        }
+      ]
+    }
+  },
+  {
+    "name": "the sign-in that binds the anon replica in place changes the binding, though its id stands",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a0",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a0",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0009",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "binding"
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": false
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "binding"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "handle": "rp_000000000000000000000000000000a0",
+          "account": null
+        },
+        {
+          "complete": true,
+          "due": []
+        },
+        {
+          "handle": "rp_000000000000000000000000000000a0",
+          "account": "A"
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a0",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a0",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0009",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a sign-out changes the binding, and the dormant replica bound again has its own back",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a2",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a2",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "2dfcefc26756aea94dccb354cbe7b83167fa945cd2b4e73fe94d053dfb8db4b2",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "5000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000c1"
+      ],
+      "steps": [
+        {
+          "op": "binding"
+        },
+        {
+          "op": "signOut",
+          "choice": "keep",
+          "deviceNow": 6000
+        },
+        {
+          "op": "binding"
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": false
+          },
+          "deviceNow": 6001
+        },
+        {
+          "op": "binding"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "handle": "rp_000000000000000000000000000000a2",
+          "account": "A"
+        },
+        {
+          "complete": true,
+          "unsent": 1,
+          "ready": 1,
+          "sent": 0,
+          "counted": [
+            "g1/0"
+          ]
+        },
+        {
+          "handle": "rp_000000000000000000000000000000c1",
+          "account": null
+        },
+        {
+          "complete": true,
+          "due": []
+        },
+        {
+          "handle": "rp_000000000000000000000000000000a2",
+          "account": "A"
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a2",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a2",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "5000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          },
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "ended": [],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000a2",
+          "replica": "rp_000000000000000000000000000000c1"
+        },
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000c1",
+          "replica": "rp_000000000000000000000000000000a2"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a replica made after a Discard is never given the deleted one's handle",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a2",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a2",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": "ep-1",
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "confirmed": {
+              "self/probe": [
+                {
+                  "t": "card",
+                  "id": "card0001",
+                  "life": [
+                    "alive",
+                    "1000:0:r_aaaaaaaaaaaa"
+                  ],
+                  "born": "1000:0:r_aaaaaaaaaaaa",
+                  "f": {
+                    "title": [
+                      "Plan",
+                      "1000:0:r_aaaaaaaaaaaa"
+                    ]
+                  },
+                  "seq": 1,
+                  "rc": 1000,
+                  "ru": 1000
+                }
+              ]
+            },
+            "cursors": {
+              "self/probe": {
+                "cursor": "eyJlIjoiZXAtMSIsIm0iOiJsaXZlIiwicyI6MX0",
+                "digest": "2dfcefc26756aea94dccb354cbe7b83167fa945cd2b4e73fe94d053dfb8db4b2",
+                "booted": true
+              }
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "1000:0:r_aaaaaaaaaaaa",
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "5000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000c1",
+        "rp_000000000000000000000000000000c2"
+      ],
+      "steps": [
+        {
+          "op": "binding"
+        },
+        {
+          "op": "signOut",
+          "choice": "discard",
+          "deviceNow": 6000
+        },
+        {
+          "op": "binding"
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": false
+          },
+          "deviceNow": 6001
+        },
+        {
+          "op": "binding"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "handle": "rp_000000000000000000000000000000a2",
+          "account": "A"
+        },
+        {
+          "complete": true,
+          "unsent": 1,
+          "ready": 1,
+          "sent": 0,
+          "counted": [
+            "g1/0"
+          ]
+        },
+        {
+          "handle": "rp_000000000000000000000000000000c1",
+          "account": null
+        },
+        {
+          "complete": true,
+          "due": []
+        },
+        {
+          "handle": "rp_000000000000000000000000000000c2",
+          "account": "A"
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000c2",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          },
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c2",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            }
+          }
+        ]
+      },
+      "ended": [
+        {
+          "localId": "g1/0",
+          "outcome": "discarded",
+          "event": "discard"
+        }
+      ],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000a2",
+          "replica": "rp_000000000000000000000000000000c1"
+        },
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000c1",
+          "replica": "rp_000000000000000000000000000000c2"
+        }
+      ]
+    }
+  }
+]

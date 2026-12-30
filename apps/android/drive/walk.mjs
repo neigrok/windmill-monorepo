@@ -1,0 +1,120 @@
+// The way of a finger and an eye through the app's rooms, for the drives that go there: what stands on the screen is
+// found by its words, waited for, tapped and kept as a picture.
+
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+
+import { APP, keyboardIsUp, open, phone, picture, pictures, say, screen, within } from './phone.mjs';
+
+// The clocks of a workout beat each second, and a screen that moves is read only once it rests between two beats.
+const WAIT = 40_000;
+
+export const ECHOES_ASKED = 'Turn on echoes?';
+
+export const openApp = () => open(`${APP}/.MainActivity`);
+
+export class Walk {
+  #name;
+  #taken = 0;
+
+  // Its pictures lie in build/drive under this name.
+  constructor(name) {
+    this.#name = name;
+    mkdirSync(pictures, { recursive: true });
+  }
+
+  async keepPicture(name) {
+    await sleep(1_000);
+    this.#taken += 1;
+    writeFileSync(join(pictures, `${this.#name}-${this.#taken}-${name}.png`), picture());
+  }
+
+  // What is said of a set goes on with what was lifted.
+  find(words) {
+    return screen().find(({ said }) => said === words || said.startsWith(`${words}, `));
+  }
+
+  async shows(words) {
+    return (await within(WAIT, () => this.find(words))) !== null;
+  }
+
+  async holds(words) {
+    return (await within(WAIT, () => screen().some(({ said }) => said.includes(words)))) !== null;
+  }
+
+  async isGone(words) {
+    return (await within(WAIT, () => !this.find(words))) !== null;
+  }
+
+  async place(words) {
+    const part = await within(WAIT, () => this.find(words));
+    if (part === null) throw new Error(`no ${words} on the screen, only: ${screen().map(({ said }) => said).join(', ')}`);
+
+    return part;
+  }
+
+  async tap(words) {
+    const part = await this.place(words);
+    phone(`input tap ${part.x} ${part.y}`);
+  }
+
+  // A page makes room for the keyboard once: its field goes up with it and its bar stays. Where the window is moved as well, the
+  // bar goes out at the top. The keyboard takes a moment to rise, and Android tells of it from the first.
+  async makesRoomForKeyboard(words) {
+    const isUp = (await within(WAIT, keyboardIsUp)) !== null;
+    await sleep(1_000);
+    const shown = screen().map(({ said }) => said);
+    const missing = words.filter((each) => !shown.includes(each));
+
+    const why = missing.length === 0 ? '' : `, but ${missing.join(' and ')} went`;
+    say(isUp && missing.length === 0, `${words.join(', ')} stand while the keyboard is up${isUp ? why : ', which it is not'}`);
+  }
+
+  // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive
+  // says where it expects it, and anywhere else it stands in the way.
+  async leaveEchoesOff() {
+    const { x, y } = await this.place(ECHOES_ASKED);
+    phone(`input tap ${x} ${Math.round(y / 2)}`);
+    await sleep(2_000);
+    say(this.find(ECHOES_ASKED) && !keyboardIsUp(), 'the journal asks about echoes first, and a tap on the page under it writes nothing');
+
+    await this.tap('Leave off');
+    say(await this.isGone(ECHOES_ASKED), 'the question goes once it is answered');
+  }
+
+  // From the first page of an app that has kept nothing, to a routine of one movement in the gym's list.
+  async makeRoutine(name) {
+    await openApp();
+    await this.tap('Skip');
+    await this.shows('Where to start?');
+    await this.tap('Gym');
+
+    // Coach speaks first in a gym without a routine.
+    await this.holds('I can help you with');
+    await this.tap('Routines');
+    await this.tap('New routine');
+    await this.tap('Add movement');
+    await this.tap('Back Squat');
+    await this.tap('Add');
+    await this.tap('Routine name');
+    await sleep(2_000);
+    phone(`input text ${name.replaceAll(' ', '%s')}`);
+    await this.tap('Save');
+    say(await this.shows(name), 'a routine stands in the list once it is saved');
+  }
+
+  // Walks to the end or to the first thing that cannot be found, and answers whether all of it held and the app stood.
+  async run(steps) {
+    phone('logcat -b crash -c');
+    try {
+      await steps();
+    } catch (error) {
+      say(false, error.message);
+    }
+
+    const crashes = phone('logcat -b crash -d -v raw');
+    const whole = !crashes.includes(APP);
+    say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+  }
+}

@@ -194,8 +194,8 @@ extension GymModel {
 
   enum RecoveryAction: String { case inspect, fix, keep, retry, discard }
 
-  // Content-free, in the vocabulary Android's `gym_import_recovery` uses: a screen opening is `state=opened`; a commit or
-  // a close carries its outcome; the bounded reason rides along.
+  // Content-free: a screen opening is `state=opened`; a commit or a close carries its outcome; the bounded reason rides
+  // along.
   func recorded(_ action: RecoveryAction, _ reason: WorkoutRecovery.Reason, outcome: String? = nil) {
     var properties = ["action": action.rawValue, "reason": reason.rawValue]
     if let outcome { properties["outcome"] = outcome } else { properties["state"] = "opened" }

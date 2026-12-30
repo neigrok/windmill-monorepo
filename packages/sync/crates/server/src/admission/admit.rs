@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ReplicaId, ScopeKey};
 use sync_core::json::Json;
 use sync_core::limits::ADMISSION_READS;
@@ -42,7 +43,7 @@ use crate::ports::store::{
     Batch, ReplicaRepository, RequestRepository, ResultRepository, RevisionRepository, RowAddress,
     RowRepository, ScopeHead, ScopeRepository, Store, WriteTransaction,
 };
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Why an admission's transaction stopped before its commit.
 enum Stop {

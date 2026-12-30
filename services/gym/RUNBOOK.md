@@ -29,10 +29,12 @@ GYM_TEST_DATABASE_URL=postgresql://postgres:ci@127.0.0.1:55432/postgres cargo te
 docker rm -f gym-test-pg
 ```
 
-The image builds from the repository root, with the two shared packages and the contract as named contexts:
+The image builds from the repository root, with the shared packages, the products' rules and the contract as named contexts:
 
 ```sh
-docker build --build-context sync=packages/sync --build-context service=packages/service --build-context contract=packages/api-contract -t windmill-gym services/gym
+docker build --build-context sync=packages/sync --build-context service=packages/service \
+  --build-context products=packages/products --build-context contract=packages/api-contract \
+  -t windmill-gym services/gym
 ```
 
 ## Configuration

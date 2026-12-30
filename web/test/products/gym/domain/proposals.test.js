@@ -106,10 +106,10 @@ test('a removal receipt and command commit together, survive restart and do not 
   await phone.sync();
   assert.equal((await phone.runner.run(ProposeRoutine({ id, routineId: routine.id, name: '', entries: [], summary: 'Remove this routine', removing: true }))).kind, 'committed');
   await phone.sync();
-  const before = (await phone.engine.store.read()).device.toJSON();
+  const before = (await phone.env.device()).toJSON();
   phone.failNextCommit();
   await assert.rejects(phone.runner.run(ApplyProposalKeepingReceipt(id)), { message: 'the device store did not commit' });
-  assert.deepEqual((await phone.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await phone.env.device()).toJSON(), before);
   assert.deepEqual(phone.runner.read(Proposal.scope, removalReceipts), []);
   assert.deepEqual(phone.env.failures, ['storage']);
   assert.equal((await phone.runner.run(ApplyProposalKeepingReceipt(id))).kind, 'committed');
@@ -121,7 +121,7 @@ test('a removal receipt and command commit together, survive restart and do not 
   assert.deepEqual(phone.runner.read(Proposal.scope, removalReceipts), receipts);
   assert.deepEqual(await phone.runner.run(ApplyProposalKeepingReceipt(id)), { kind: 'unchanged', result: null });
   assert.deepEqual(await phone.runner.run(AcknowledgeRoutineRemoval(id)), { kind: 'unchanged', result: null });
-  assert.equal(phone.engine.device.activeReplica.entries().filter((/** @type {any} */ entry) => entry.intent.cmd?.name === 'gym.applyProposal').length, 1);
+  assert.equal((await phone.env.device()).activeReplica.entries().filter((/** @type {any} */ entry) => entry.intent.cmd?.name === 'gym.applyProposal').length, 1);
 });
 
 test('a routine proposal reads under its floor exactly when its Apply refuses a load under a movement\'s floor', async (t) => {

@@ -1,6 +1,6 @@
 use binding::door::read_account::ReadAccount;
-use domain::ids::MovementId;
-use domain::reads::last_time::LastTime;
+use product_gym::ids::MovementId;
+use product_gym::reads::last_time::LastTime;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

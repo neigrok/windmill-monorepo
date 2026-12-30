@@ -1,9 +1,9 @@
 use binding::log_tables::{WorkoutRow, WorkoutTable};
-use domain::PRODUCT;
-use domain::ids::{RoutineId, WorkoutId};
-use domain::reads::history::PageCursor;
-use domain::time::EpochMillis;
-use domain::workout::Span;
+use product_gym::PRODUCT;
+use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::reads::history::PageCursor;
+use product_gym::time::EpochMillis;
+use product_gym::workout::Span;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;

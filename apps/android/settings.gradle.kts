@@ -1,36 +1,31 @@
 pluginManagement {
+    includeBuild("conventions")
+
+    // Maven Central refuses GitHub's machines now and then. Gradle stops at a source that fails unless it is told to go
+    // on, so it is, to Google's mirror of the same files. Every version and every file's sum is written down
+    // (gradle/verification-metadata.xml), so either brings the same one.
     repositories {
-        google {
-            content {
-                includeGroupByRegex("com\\.android.*")
-                includeGroupByRegex("com\\.google.*")
-                includeGroupByRegex("androidx.*")
-            }
-        }
-        // Google's mirror of Maven Central comes first: Maven Central answers GitHub's runners with 429 when
-        // they fetch many artifacts at once, and a module the mirror lacks falls through to Maven Central.
+        google()
+        mavenCentral { allowInsecureContinueWhenDisabled = true }
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
-        mavenCentral()
-        gradlePluginPortal()
     }
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositoriesMode = RepositoriesMode.FAIL_ON_PROJECT_REPOS
     repositories {
         google()
-        // The same mirror first, as for plugins above.
+        mavenCentral { allowInsecureContinueWhenDisabled = true }
         maven("https://maven-central.storage-download.googleapis.com/maven2/")
-        mavenCentral()
+
+        // What the app ships may come from the mirror too, where Central has failed. What pictures are drawn with weighs
+        // 400 MB, and always does.
+        exclusiveContent {
+            forRepository { maven("https://maven-central.storage-download.googleapis.com/maven2/") }
+            filter { includeGroup("org.robolectric") }
+        }
     }
 }
 
 rootProject.name = "windmill-android"
-
-include(":app", ":platform", ":gym")
-include(":sync-core", ":sync-schema", ":sync-testing", ":domain-kit", ":domain-kit-testing")
-include(":sync-api")
-include(":sync-engine")
-include(":gym:domain")
-include(":sync-model-server")
-include(":agent")
+include(":app", ":coach", ":core", ":design", ":gallery", ":gym", ":journal", ":pictures", ":roadmap", ":shell", ":system")

@@ -21,7 +21,7 @@ import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { PRODUCTS } from '/src/shell/products.js';
 import '/src/styles/global.css';
 const scope = new DocumentDataScope();
-scope.reconcile([{ device: { meta: {}, activeReplica: { meta: { state: 'anon' } } } }]);
+scope.reconcile([{ settledHolder: () => ({ kind: 'anonymous' }) }]);
 const gym = PRODUCTS.find((product) => product.id === 'gym');
 gym.landing.page().then((page) => createRoot(document.getElementById('root'))
   .render(React.createElement(ProductSessions, { dataScope: scope.read, products: [] }, React.createElement(ProductLanding, { product: gym, page }))));

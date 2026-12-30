@@ -2,16 +2,16 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::slice;
 use std::sync::Arc;
 
-use domain::branches::Branches;
-use domain::ids::{AccountId as DomainAccount, MessageId, TreeId};
-use domain::intent::{
+use product_roadmap::branches::Branches;
+use product_roadmap::ids::{AccountId as DomainAccount, MessageId, TreeId};
+use product_roadmap::intent::{
     AccountWrites, MessageRegister, Origin as DomainOrigin, OverlayWrites, Revived, RoadmapWrites,
     Writes,
 };
-use domain::records::{Parent, Touched, Tree};
-use domain::rules::consequences::{Consequences, Joined, Seat, Written};
-use domain::rules::reach::Reach;
-use domain::rules::roadmap_death::RoadmapDeath;
+use product_roadmap::records::{Parent, Touched, Tree};
+use product_roadmap::rules::consequences::{Consequences, Joined, Seat, Written};
+use product_roadmap::rules::reach::Reach;
+use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, ScopePlace};
 use sync_server::admission::identity::Op;
@@ -426,8 +426,9 @@ impl<T: Send> Rules<T> for RoadmapRules {
 
 #[cfg(test)]
 mod tests {
-    use domain::ids::{KindId, StepId};
+    use product_roadmap::ids::{KindId, StepId};
     use sync_core::clock::EpochMs;
+    use sync_core::codes::{ProductCode, RefusalCode};
     use sync_core::delta::Delta;
     use sync_core::id::{AccountId, RecordKey, ReplicaId, ScopeKey};
     use sync_core::jcs::Canonical;
@@ -439,7 +440,7 @@ mod tests {
     use sync_core::versions::Slot;
     use sync_server::ports::product::{IntentDelta, WriteStamp};
     use sync_server::ports::store::Epoch;
-    use sync_server::refusal::{ProductCode, Refusal, RefusalCode};
+    use sync_server::refusal::Refusal;
 
     use super::*;
     use crate::binding::RoadmapBinding;

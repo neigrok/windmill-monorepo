@@ -9,7 +9,7 @@ use echoes::rules::SelectionRules;
 use echoes::selection::PageSelection;
 use echoes::verdicts::{CuratorQuestion, Verdict};
 use models::ai_service::AiServiceClient;
-use pages::day::Day;
+use product_journal::day::Day;
 use serde_json::json;
 
 use crate::played::{Asked, Played};
@@ -132,7 +132,7 @@ async fn a_call_that_breaks_off_is_asked_again_by_its_name_once() {
     }
     // The first may have been paid for, the second never was.
     let mut away = Vec::new();
-    for address in [Played::gone_after_one().await, Played::nowhere().await] {
+    for address in [Played::gone_after_one().await, Played::nowhere()] {
         let client = AiServiceClient::new(address).unwrap();
         let pass = Pass::new("signed").unwrap();
         away.push(client.find_starts(&pass, &CallId::new(call_id), "1. Big task\n").await);

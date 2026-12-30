@@ -3,10 +3,9 @@
 // an action as one engine commit, opens and saves drafts, and binds the browser engine through
 // `EngineReplica`. The commit body stays synchronous; only the transaction's completion is awaited.
 
-import { mintId } from '../../../../packages/api-contract/sync/reference/core/derive.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
 import { ActReader, ActIDSource, ActPrediction, ActDecision, scopedAct } from './acts.js';
 import { IDSource, Outcome, decision, firstGone, refusalSubject } from './actions.js';
+import { recordKey } from './core/records.js';
 import { Draft, SaveDraft, SaveResult } from './drafts.js';
 import { DecodeError, Id } from './entities.js';
 import { PlanError } from './plans.js';
@@ -114,7 +113,7 @@ function takenIn(drawn, type) {
 export class ActionRunner {
   /**
    * @param {Replica} replica
-   * @param {import('../../../../packages/api-contract/sync/reference/core/registry.js').Registry} registry
+   * @param {import('./core/registry.js').Registry} registry
    * @param {import('./time.js').Zone} zone
    */
   constructor(replica, registry, zone) {
@@ -589,10 +588,8 @@ export class EngineReplica {
       const notice = outcome.refused === 'too-large' ? `notice:${gestureId}/0` : null;
       return { outcome: { refused: { code: outcome.refused, detail: outcome.detail ?? null, notice } }, value };
     }
-    const entry = outcome.localIds.length ? this.engine.device.activeReplica.entry(outcome.localIds[0]) : undefined;
-    const releaseAt = entry?.state === 'held' ? entry.releaseAt : null;
     return { outcome: { receipt: { gestureId, localIds: outcome.localIds, retired: outcome.retired,
-      ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}), releaseAt } }, value };
+      ...(outcome.superseded?.length ? { superseded: outcome.superseded } : {}), releaseAt: outcome.releaseAt } }, value };
   }
 
   /**
@@ -670,25 +667,20 @@ export class EngineReplica {
    * @returns {RecordID}
    */
   mintId(type, taken) {
-    const definition = this.engine.registry.type(type);
-    precondition(definition?.mint !== undefined, `${type} mints no ids`);
-    let id = mintId(definition, this.engine.draw);
-    while (taken.has(id)) id = mintId(definition, this.engine.draw);
-    return id;
+    return this.engine.recordId(type, taken);
   }
 
   opaqueID() {
     return this.engine.newGestureId();
   }
 
-  // The commit's own clock: the device clock corrected by the server offset (engine §10.4).
   physNow() {
-    return this.engine.now() + this.engine.device.activeReplica.meta.serverOffsetMs;
+    return this.engine.physNow();
   }
 
   /** @param {string} id */
   dismissNotice(id) {
-    return this.engine.dismissNotice(id);
+    return this.engine.dismissNotices([id]);
   }
 
   // D-17 in one write: `when` is asked of the scope's metadata as that write reads it, and while it holds, every notice of
@@ -700,12 +692,6 @@ export class EngineReplica {
    * @returns {Promise<boolean>}
    */
   dismissNotices(scope, ids, when) {
-    return this.engine.write(null, (/** @type {any} */ device) => {
-      const replica = device.activeReplica;
-      if (!when(this.engine.readMetadata(scope, replica))) return false;
-      const dismissed = replica.notices.filter((/** @type {{ id: string }} */ notice) => ids.includes(notice.id));
-      for (const notice of dismissed) notice.dismissed = true;
-      return dismissed.length > 0;
-    }, [scope]);
+    return this.engine.dismissNotices(ids, { scope, when });
   }
 }

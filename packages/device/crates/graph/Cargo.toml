@@ -1,0 +1,13 @@
+[package]
+name = "device_graph"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+serde = { version = "1.0.230", features = ["derive"] }
+# The vectors are written to their last digit, which serde_json reads to its last digit only with this feature.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+
+[lints]
+workspace = true

@@ -1,7 +1,7 @@
 use actions::list_routines::ListRoutinesAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::RoutineId;
+use product_gym::ids::RoutineId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

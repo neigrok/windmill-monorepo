@@ -13,7 +13,7 @@ use echoes::echo_page::{Derivation, EchoPage, Settlement};
 use echoes::ids::PassageId;
 use echoes::selection::{CandidateNote, TriggerTrace};
 use echoes::standing::StandingEcho;
-use pages::day::Day;
+use product_journal::day::Day;
 use serde::Serialize;
 
 use crate::errors::ApiError;

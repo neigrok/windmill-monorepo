@@ -36,7 +36,7 @@ for (const { first, telling } of [
       await deleting.advance(CONSTANTS.HOLD_MS);
       committed(await linking.runner.runAct(new ChangePrerequisites(tree, steps.sail, { add: [steps.wind] })));
       // Both reconnect: the one named first sends alone, then every device syncs.
-      await (first === 'delete' ? deleting : linking).senderStep();
+      await (first === 'delete' ? deleting : linking).send();
       await deleting.sync();
       const later = await deleting.device();
       await deleting.sync();

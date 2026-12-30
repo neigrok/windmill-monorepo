@@ -1,12 +1,12 @@
 use std::collections::BTreeSet;
 use std::future::Future;
 
-use domain::account::Account;
-use domain::errors::PlanError;
-use domain::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
-use domain::plans::create_subtree::NewSubtree;
-use domain::plans::create_tree::{NewTree, TreeCreated};
-use domain::plans::planned::{Caller, Planned};
+use product_roadmap::account::Account;
+use product_roadmap::errors::PlanError;
+use product_roadmap::ids::{AccountId, Entropy, IdSeed, RequestId, TreeId, TreeSeq};
+use product_roadmap::plans::create_subtree::NewSubtree;
+use product_roadmap::plans::create_tree::{NewTree, TreeCreated};
+use product_roadmap::plans::planned::{Caller, Planned};
 use sync_server::ports::clock::Entropy as EntropySource;
 use sync_server::ports::store::Store;
 

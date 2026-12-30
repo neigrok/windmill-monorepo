@@ -1,5 +1,5 @@
 // @ts-check
-import { compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
 import { RoadmapTree } from './records.js';
 
 /** @param {number[][]} adjacency */

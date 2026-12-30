@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="window_ground">#0B1111</color>
+    <color name="ground">#0B0B0C</color>
+    <bool name="dark_symbols">false</bool>
+    <color name="gym_accent">#5FCDB4</color>
 </resources>

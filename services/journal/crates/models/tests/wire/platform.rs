@@ -44,7 +44,7 @@ async fn a_pass_that_is_not_signed_says_whether_the_person_the_account_or_the_pl
         refusals.push(client.sign(&AccountId::new("John")).await.unwrap_err());
     }
 
-    let nobody = PlatformClient::new(Played::nowhere().await, "platform secret").unwrap();
+    let nobody = PlatformClient::new(Played::nowhere(), "platform secret").unwrap();
     let unreached = nobody.sign(&AccountId::new("John")).await;
 
     assert_eq!(

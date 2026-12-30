@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::PRODUCT;
-use domain::ids::AccountId as DomainAccount;
+use product_gym::PRODUCT;
+use product_gym::ids::AccountId as DomainAccount;
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;

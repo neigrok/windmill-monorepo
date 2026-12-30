@@ -4,9 +4,8 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
+import { jcs, utf8 } from '../../../../src/platform/domain-kit/core/jcs.js';
 import { JournalProduct } from '../../../../../packages/api-contract/sync/reference/journal/product.js';
-import { utf8 } from '../../../../src/platform/sync/core/encoding.js';
 import { JOURNAL_SCOPE, PageDocument } from '../../../../src/products/journal/domain/page.js';
 import { refusalForm } from '../../../../src/products/journal/domain/journalRules.js';
 import { PauseRule } from '../../../../src/products/journal/domain/take.js';

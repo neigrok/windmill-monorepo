@@ -15,7 +15,7 @@ tokio = { version = "1.54.1", features = ["time"] }
 tracing = "0.1.44"
 
 [dev-dependencies]
-pages = { path = "../pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "tokio"] }
 tokio = { version = "1.54.1", features = ["io-util", "macros", "net", "rt-multi-thread"] }

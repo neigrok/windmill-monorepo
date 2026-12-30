@@ -8,8 +8,8 @@ use binding::stored_account::StoredAccount;
 use binding::stored_marks::StoredMarks;
 use binding::stored_neighbourhood::StoredNeighbourhood;
 use binding::stored_tree::StoredTree;
-use domain::plans::planned::Caller;
-use domain::reads::neighbourhood::{Neighbourhood, Reach};
+use product_roadmap::plans::planned::Caller;
+use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach};
 use sync_server::ports::store::Store;
 
 use crate::calls::PlannedCalls;

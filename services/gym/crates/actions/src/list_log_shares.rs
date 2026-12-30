@@ -2,10 +2,10 @@ use std::sync::Arc;
 
 use binding::declarations::Declarations;
 use binding::share_tables::LogShareTable;
-use domain::ids::AccountId;
-use domain::reads::history::PageLimit;
-use domain::share::LogShare;
-use domain::time::EpochMillis;
+use product_gym::ids::AccountId;
+use product_gym::reads::history::PageLimit;
+use product_gym::share::LogShare;
+use product_gym::time::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::Store;

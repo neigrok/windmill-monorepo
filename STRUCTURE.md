@@ -21,14 +21,22 @@ apps/
                             Domain/ (the domain kit, the gym, journal and roadmap domains on it),
                             Agent/ (the Coach engine), WindmillKit/ (its AI client and runtime),
                             SyncTestingSurface/ and the dev-only SyncProbe/ app
-  android/                  Kotlin/Compose gym app; :app, :platform, :gym (its presentation package
-                            projects :gym:domain for the screens) and :gym:domain, the sync engine
-                            (:sync-*), the domain kit (:domain-kit, :domain-kit-testing) and the
-                            product-neutral agent turn (:agent)
+  android/                  Windmill for Android, whose rules are packages/device; so far its frame: app/, the one
+                            activity and the pages that stand on it, shell/, the menu of the rooms and You, journal/,
+                            gym/ and roadmap/, a room each, still empty, design/, the look and the parts of a screen,
+                            held to what Figma says, gallery/, all of them on one page, pictures/, which holds what is
+                            drawn to the pictures kept, core/, the Rust library and the Kotlin it is called through,
+                            both made by the build, words.mjs, which takes the words from the iPhone's catalog, and
+                            drive/, which goes through a build on a phone from the Mac
 packages/
   api-contract/             shared wire contracts, executable golden fixtures and the JS sync core/client
     agent/                  shared device Coach turn stories and their checker
   sync/                     Rust workspace of the sync engine's server half (docs/foundation/sync-server.md)
+  products/                 Rust workspace of what each product is, whoever runs it: the crates roadmap, gym and journal,
+                            its records, rules, plans and reads, on which its service and the phone's app stand, and
+                            vectors, which puts the contract's shared cases to them
+  device/                   Rust workspace of a phone's app below its screens (docs/foundation/android.md): the crates
+                            app, the one door every call passes, and android, its binding to Kotlin
   service/                  Rust workspace of what every product's service shares around its product: the crates
                             mcp, the MCP protocol, process, any process's variables, telemetry and limit on an
                             address, and shell, the credentials, internal doors, public layer, settings, start and
@@ -47,12 +55,11 @@ services/
                             app_store, storage and server, and the test-only App Store payload signer
   analytics/                Rust workspace of the analytics service: the crates domain, sources, telegram,
                             storage and service, which builds the binary analytics
-  roadmap/                  Rust workspace of roadmap's backend:
-                            the crate domain, which claims the server's roadmap read vectors, and server,
-                            the binary windmill-roadmap on packages/service: the apps' routes, the share and
-                            gallery pages, the sign-up fork doors and the listing worker; functional tests in
+  roadmap/                  Rust workspace of roadmap's backend over its rules in packages/products: among its crates
+                            server, the binary windmill-roadmap on packages/service: the apps' routes, the share
+                            and gallery pages, the sign-up fork doors and the listing worker; functional tests in
                             tests/api
-  journal/                  Rust workspace of journal's backend: the crates pages, a page's day and words,
+  journal/                  Rust workspace of journal's backend over its rules in packages/products: the crates
                             echoes, what is owed of a page and the choice of its echoes, binding, journal on
                             the sync library's ports, storage, its PostgreSQL tables, models, the AI service,
                             the embedder and the platform's passes as Echoes asks them, actions, the worker's
@@ -60,12 +67,11 @@ services/
                             packages/service: the apps' routes, the door for the answer about Echoes, the
                             worker and the watch over owed work; its tests claim journal's sync corpus, and
                             the functional ones are in tests/api
-  gym/                      Rust workspace of gym's backend: the
-                            crates domain, the records, rules, commands and reads of training, binding,
-                            gym on the sync library's ports, storage, its PostgreSQL tables, actions, what its
-                            doors ask for, mcp, an agent's 26 tools, rest, what a link opens, and server, the
-                            binary windmill-gym on packages/service; its tests claim the server's share of the
-                            training reads and gym's sync corpus, and tests/api drives the service whole
+  gym/                      Rust workspace of gym's backend over its rules in packages/products: the crates
+                            binding, gym on the sync library's ports, storage, its PostgreSQL tables, actions,
+                            what its doors ask for, mcp, an agent's 26 tools, rest, what a link opens, and server,
+                            the binary windmill-gym on packages/service; its tests claim gym's sync corpus and the
+                            histories a link opens, and tests/api drives the service whole
 deploy/                    how production runs: Docker Compose, Caddy, the deploy script and each database's provisioning;
                             test/ runs them on a modeled host and on the production compose file
 tools/                     standalone operational tools
@@ -97,12 +103,12 @@ room machinery.
   and marketing surfaces consume that registry, and `shell/replicas.js` builds the browser's sync stores
   from the rails each product declares there. Showcase reaches a product only through its
   `showcase.js` entry point; `test/shell-boundaries` checks those imports.
-- **Native:** Android products depend on `:platform`; Android implements gym. Each phone holds a
-  sync engine client, which names no product, and the domain kit with the product domains on it.
-  iOS implements roadmap, journal and gym in one app (`apps/ios/App`).
+- **Native:** iOS implements roadmap, journal and gym in one app (`apps/ios/App`). It holds a
+  sync engine client, which names no product, and the domain kit with the product domains on it. Android's rules are
+  Rust: `packages/device` over `packages/products`, called from `apps/android`, which draws and decides nothing.
 
-Raw design tokens are mirrored in `web/src/styles/tokens/` and
-`apps/android/platform/src/main/kotlin/works/windmill/platform/design/Tokens.kt`. Edit them together.
+The web's raw design tokens live in `web/src/styles/tokens/`, the iPhone's colours in
+`apps/ios/App/Sources/Theme/Theme.xcassets`.
 
 ## CI and deployment
 
@@ -112,16 +118,17 @@ Raw design tokens are mirrored in `web/src/styles/tokens/` and
 | `web.yml` | install, test and build web; rsync trusted builds to the VPS |
 | `ios.yml` | parallel packages/builds and the App's test lanes (`ios-app-tests.yml`: unit tests and UI smoke on a pull request and on main; every UI class in `ios-nightly.yml`); Sync, Domain, Agent, WindmillKit, SyncTestingSurface and SyncProbe tests, engine/SyncProbe simulator builds, and App Debug/Release builds with Xcode 27.3 |
 | `ios-release.yml` | archive the app and upload it to App Store Connect, dispatched by hand |
-| `android.yml` | off, while the app speaks a sync protocol nothing serves: a versioned dispatch by hand builds, tests and produces unpublished signing inputs |
 | `embedder.yml` | check pinned vectors and the sidecar HTTP process |
 | `ai.yml` | dependency boundaries, formatting, Clippy, fixture and Postgres tests; hardened image smoke and AI database isolation |
 | `sync.yml` | check the sync server library's crate dependency rule, formatting, Clippy with warnings denied and tests, which run the golden corpus files it claims and give every other one a standing |
 | `service.yml` | on a change to what the products' services share or the sync-server library it builds against: check the package's crate dependency rule, formatting, Clippy with warnings denied and tests, which serve two made-up products whole over PostgreSQL |
+| `products.yml` | on a change to a product's rules in `packages/products` or the vectors they claim: check that they stand alone and apart, formatting, Clippy with warnings denied and tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and `packages/api-contract/gym/domain` |
+| `android.yml` | on a change to `apps/android`, `packages/device` or `packages/products`: check the crate dependency rule, formatting, Clippy with warnings denied and tests of `packages/device`; check which of the app's modules names which, its words against the iPhone's, the theme against what Figma says, every part and the frame around the rooms against their pictures, and Back; put every shared case to the products through the app's binding; build the release and check its size, pages, symbols, permissions and languages; go through the app and drive the probe on an emulator, the newest Android on a pull request and the oldest the app serves each night |
 | `subscriptions.yml` | check the subscription service's crate dependency rule, formatting, Clippy with warnings denied and tests; build its image and run it; check its wire fixtures are what `generate.py` writes and pass `check.py` |
 | `analytics.yml` | on a change to the analytics service, its database's provisioning or what it reads (`packages/api-contract/ai`, `services/accounts/migrations`): check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which read the AI door's shared example with the service's own adapter and check the AI's shared pools keep one name for each kind; analytics database isolation; the backend reader, which on a database the accounts service's migrations build gets every function's count and no table, and fails on a dropped or renamed column a function reads; build its image and run it hardened until it holds its lock, turns healthy and stops on SIGTERM |
-| `roadmap.yml` | on a change to the roadmap service, the sync-server library and the shared service package it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim the server's read vectors in `packages/api-contract/roadmap/domain` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
-| `journal.yml` | on a change to the journal service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
-| `gym.yml` | on a change to the gym service, the sync-server library and the shared service package it builds against, the vectors it claims, its database's provisioning or the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim the server's share of `packages/api-contract/gym/domain/training-reads.json`, gym's corpus in `packages/api-contract/gym/sync`, and replay random histories against the JS reference; build its image and run it as `roadmap.yml` runs roadmap's |
+| `roadmap.yml` | on a change to the roadmap service, the sync-server library, the shared service package and roadmap's rules it builds against, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and Postgres tests, which claim roadmap's corpus in `packages/api-contract/roadmap/sync` and the sync corpus's credentials vectors; build its image and run it until it creates and claims its store, turns healthy, answers an address past its rate `429` and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
+| `journal.yml` | on a change to the journal service, the sync-server library, the shared service package and journal's rules it builds against, the vectors it claims, its database's provisioning or its block in the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they claim journal's corpus in `packages/api-contract/journal/sync`, replay random histories against the JS reference and drive the service beside played ones; build its image and run it until it creates and claims its store, turns healthy and stops on SIGTERM; run the image as the production compose file does, its internal listener answering on `internal-doors` alone |
+| `gym.yml` | on a change to the gym service, the sync-server library, the shared service package and gym's rules it builds against, the vectors it claims, its database's provisioning or the production compose file: check its crate dependency rule, formatting, Clippy with warnings denied and tests, which need PostgreSQL and Node: they hold what a link opens to the histories of `packages/api-contract/gym/domain/training-reads.json`, claim gym's corpus in `packages/api-contract/gym/sync`, and replay random histories against the JS reference; build its image and run it as `roadmap.yml` runs roadmap's |
 | `ops-ci.yml` | on a change to a script the ops workflows run on the production host: test it on synthetic data, reaching no server |
 | `tools.yml` | run the Mac build slots' tests |
 | `contract.yml` | check the sync corpus and each product's are what the JS reference generates; run the reference's tests and a fixed-seed replay fuzz |
@@ -138,11 +145,6 @@ The web deploy must land first on a fresh host because the embedder mounts its w
 served web directory. See [deployment](deploy/README.md) and
 [embedder operations](services/embedder/README.md).
 
-Android CI holds no private signing key and publishes no release. The local release helper verifies
-source/run identities, signs with the retained key and checks the certificate and application
-contents. Native acceptance and a same-key update check precede publication. See
-[Android releases](apps/android/README.md#ci-and-releases).
-
 ## Documentation map
 
 - [Authentication](services/accounts/AUTH.md) and [authorization](services/accounts/AUTHZ.md), as every client meets them,
@@ -150,10 +152,11 @@ contents. Native acceptance and a same-key update check precede publication. See
 - `docs/foundation/` holds specifications that apply to more than one product or platform:
   [the sync engine](docs/foundation/engine.md) for every product and surface, built in the server library
   (`packages/sync`) each product's service stands on and the JS (`packages/api-contract/sync/reference/core` and `client`,
-  with the browser runtime in `web/src/platform/sync`), Swift (`apps/ios/Sync`) and Kotlin
-  (`apps/android/sync-*`) clients;
-  [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every Swift and Kotlin feature
-  domain is declared on, built in Swift (`apps/ios/Domain`) and Kotlin (`apps/android/domain-kit`); and
+  with the browser runtime in `web/src/platform/sync`) and Swift (`apps/ios/Sync`) clients;
+  [the sync client in Rust](docs/foundation/sync-client.md), a design not yet
+  built, which writes the client's decisions once, as a library in `packages/sync` that the web hosts first;
+  [the domain kit](docs/foundation/domain-kit.md), the pure-logic layer every feature domain on a device is
+  declared on, built in Swift (`apps/ios/Domain`) and JS (`web/src/platform/domain-kit`); and
   [phone-hosted Coach abilities](docs/foundation/mobile/gym_coach.md), the ability catalog, executors and records
   every gym Coach surface shares.
   [The subscription service](docs/foundation/subscriptions.md) for Windmill One is being built; what
@@ -171,6 +174,10 @@ contents. Native acceptance and a same-key update check precede publication. See
   echoes and the worker that finds them; its [ARCHITECTURE.md](services/journal/ARCHITECTURE.md) says how it is built.
   [The gym service](docs/foundation/gym-service.md), gym's backend, serves gym's sync, share links and MCP; its
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
+  [Windmill for Android](docs/foundation/android.md), a new app that stands on the Rust client, is being built; the app
+  before it is removed. What stands of the new one is in [packages/device](packages/device/ARCHITECTURE.md), below the
+  screens, and in [apps/android](apps/android/README.md).
+  [The table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
   is designed and not built.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
@@ -183,7 +190,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [Roadmap Coach](docs/foundation/roadmap-coach.md), the roadmap's Coach whose
   abilities run on the device's copy of a roadmap, is open on the web and in the iPhone's room.
   [Gym Coach on the AI service](docs/foundation/gym-coach-on-ai-service.md), which moves gym Coach onto
-  that engine on every surface, is built on the web, on Android and on the iPhone, and the server's Coach is closed
+  that engine on every surface, is built on the web and on the iPhone, and the server's Coach is closed
   and deleted.
   [Roadmap on the sync engine](docs/foundation/roadmap-on-the-engine.md), which moves roadmap's records and rules
   onto the engine and the domain kit, is built, and production's roadmaps sync through the engine. Of [Roadmap on iOS](docs/foundation/roadmap-ios.md), the iPhone's Roadmap room on
@@ -199,6 +206,6 @@ contents. Native acceptance and a same-key update check precede publication. See
   own copy and Coach during a workout are built; the web's writing of the rest settings is not. [Echoes on the AI service](docs/foundation/echoes-on-ai-service.md), which
   moves the journal's two background model calls there, is built.
 - [The iOS app](apps/ios/App/README.md) documents signed-in routine onboarding.
-- [Web rules](web/CLAUDE.md), [iOS](apps/ios/README.md) and [Android](apps/android/README.md).
+- [Web rules](web/CLAUDE.md) and [iOS](apps/ios/README.md).
 - [Product direction](docs/PRODUCT_LOG.md) and [design consistency gaps](docs/design/consistency.md).
   `docs/design/` holds written canon; Figma holds the drawings.

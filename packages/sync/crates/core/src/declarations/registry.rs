@@ -549,6 +549,7 @@ mod tests {
             card.field("body").map(FieldDecl::id),
             card.field("title").map(FieldDecl::id),
             card.field("size").map(FieldDecl::id),
+            card.field("Title").map(FieldDecl::id),
         ];
         let field_names: Vec<&str> = registry
             .types()
@@ -558,7 +559,7 @@ mod tests {
             .collect();
         assert_eq!(
             field_ids,
-            [Some(FieldId::new(1)), Some(FieldId::new(2)), None]
+            [Some(FieldId::new(1)), Some(FieldId::new(2)), None, None]
         );
         assert_eq!(field_names, ["title", "body", "title"]);
 

@@ -15,10 +15,10 @@ path = "../../tests/api/main.rs"
 
 [dependencies]
 actions = { path = "../actions" }
-binding = { path = "../binding" }
+binding = { package = "journal_binding", path = "../binding" }
 echoes = { path = "../echoes" }
 models = { path = "../models" }
-pages = { path = "../pages" }
+product_journal = { path = "../../../../packages/products/crates/journal" }
 service_process = { path = "../../../../packages/service/crates/process" }
 service_shell = { path = "../../../../packages/service/crates/shell" }
 service_web = { path = "../../../../packages/service/crates/web" }

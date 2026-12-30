@@ -1,9 +1,9 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use domain::ids::TreeId;
-use domain::roadmap::Roadmap;
-use domain::time::EpochMillis;
+use product_roadmap::ids::TreeId;
+use product_roadmap::roadmap::Roadmap;
+use product_roadmap::time::EpochMillis;
 use sync_core::id::{AccountId, ScopeKey};
 use sync_core::row::Row;
 use sync_server::ports::store::{OwnedRows, ReadTransaction, RowAddress};

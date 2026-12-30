@@ -1,11 +1,11 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorCommand;
-use domain::commands::finish_workout::FinishWorkout;
-use domain::errors::RecordRef;
-use domain::ids::WorkoutId;
-use domain::time::EpochMillis;
-use domain::workout::Workout;
+use product_gym::commands::finish_workout::FinishWorkout;
+use product_gym::errors::RecordRef;
+use product_gym::ids::WorkoutId;
+use product_gym::time::EpochMillis;
+use product_gym::workout::Workout;
 
 // Ends a workout for good. One that was ended by hand already keeps the end it has.
 pub struct FinishWorkoutAction {

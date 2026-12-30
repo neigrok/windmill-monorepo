@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use domain::account::Account;
-use domain::errors::PlanError;
-use domain::ids::TreeId;
-use domain::plans::change_edges::{self, EdgeChanges, EdgesChanged};
-use domain::plans::planned::{Caller, Planned};
+use product_roadmap::account::Account;
+use product_roadmap::errors::PlanError;
+use product_roadmap::ids::TreeId;
+use product_roadmap::plans::change_edges::{self, EdgeChanges, EdgesChanged};
+use product_roadmap::plans::planned::{Caller, Planned};
 
 use crate::edits::{EditRead, TreeEdit};
 

@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compareText } from '../../../../../src/platform/domain-kit/entities.js';
+import { compareText } from '../../../../../src/platform/domain-kit/core/jcs.js';
 import { RoadmapProduct } from '../../../../../../packages/api-contract/sync/reference/roadmap/product.js';
 import { readStanding } from '../../../../../src/products/roadmap/domain/abilities/standing.js';
 import { ReadAbilities } from '../../../../../src/products/roadmap/domain/abilities/reads.js';

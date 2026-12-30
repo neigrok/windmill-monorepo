@@ -23,21 +23,21 @@ use binding::calls::planned::{
     CallProgress, PlannedAdmits, PlannedBuilder, PlannedCall, PlannedRefusal,
 };
 use binding::codec::RecordCodec;
-use domain::folders::SentFolderName;
-use domain::ids::{AccountId, Entropy, IdSeed, KindId, RequestId, StepId};
-use domain::intent::MetaRegister;
-use domain::plans::create_subtree::NewSubtree;
-use domain::plans::create_tree::{NewTree, TreeCreated};
-use domain::plans::delete_tree::RoadmapRemoval;
-use domain::plans::planned::{BornLegend, Caller, Filing, Grant, SentKind};
-use domain::plans::update_folders::{
+use product_roadmap::folders::SentFolderName;
+use product_roadmap::ids::{AccountId, Entropy, IdSeed, KindId, RequestId, StepId};
+use product_roadmap::intent::MetaRegister;
+use product_roadmap::plans::create_subtree::NewSubtree;
+use product_roadmap::plans::create_tree::{NewTree, TreeCreated};
+use product_roadmap::plans::delete_tree::RoadmapRemoval;
+use product_roadmap::plans::planned::{BornLegend, Caller, Filing, Grant, SentKind};
+use product_roadmap::plans::update_folders::{
     FolderAnswer, FolderDeletion, FolderRow, FolderRows, NewFolder,
 };
-use domain::plans::update_kind::KindEdit;
-use domain::plans::update_tree::TreeEdit as TreeChange;
-use domain::reads::head::Around;
-use domain::records::{Hue, Life};
-use domain::values::{GuideText, KindLabel, TreeTitle};
+use product_roadmap::plans::update_kind::KindEdit;
+use product_roadmap::plans::update_tree::TreeEdit as TreeChange;
+use product_roadmap::reads::head::Around;
+use product_roadmap::records::{Hue, Life};
+use product_roadmap::values::{GuideText, KindLabel, TreeTitle};
 use sqlx::postgres::PgPoolOptions;
 use sync_conformance::families::cut_store::{Cut, Cuts};
 use sync_conformance::postgres::InPostgres;

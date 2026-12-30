@@ -86,7 +86,6 @@ As roadmap-service.md §4, with the same dependency rule and the same `check-dep
 ```
 services/gym/
   crates/
-    domain/     records, values, rules, reads. No I/O, no engine type
     binding/    registry, codec, rules and commands on the library's ports, projections
     actions/    one file an action: load, decide, persist
     storage/    PostgreSQL repositories, one for each table of the schema `gym`
@@ -95,7 +94,11 @@ services/gym/
     server/     composition root, configuration, the share routes, one file each
   tests/api/    one functional crate, laid out as the routes are
   migrations/
+packages/products/crates/gym/   records, values, rules, commands and reads. No I/O, no engine type
 ```
+
+`product_gym`, what gym is whoever runs it, stands apart from the service, because the phone's app is built from it as well
+([android.md](android.md) D-4).
 
 Four crates of `packages/service` are shared and not written twice
 ([ARCHITECTURE.md](../../packages/service/ARCHITECTURE.md) says what a product writes to be served):
@@ -106,7 +109,7 @@ Four crates of `packages/service` are shared and not written twice
 - **The MCP protocol** (`service_mcp`): messages, versions, wire form and gate. It asks a `Tools` trait for the
   catalogue and the calls.
 
-## §5 Domain (`domain`)
+## §5 Domain (`product_gym`)
 
 ### §5.1 Records
 
@@ -146,8 +149,8 @@ on things the C++ code gets from its order of reading, so they are written down 
 
 The 64 seed movements move to one file, `packages/api-contract/gym/movements.json`, with id, name, pattern,
 equipment, step and load count. The service compiles it in. The binding's `Elsewhere` answers with its ids, so no
-account can take one. The web reads the same file, the iPhone's list is generated from it, and a test holds Android's
-list to it, and `schema.sql` until the C++ gym goes. The load count is stated on dumbbell movements alone. This stands on its own and lands first.
+account can take one. The web reads the same file, the iPhone's list is generated from it, and a test holds
+`schema.sql` to it until the C++ gym goes. The load count is stated on dumbbell movements alone. This stands on its own and lands first.
 
 ### §5.4 Reads
 
@@ -369,7 +372,7 @@ One machine of 3.8 GB carries everything. Gym's database is one more database an
 
 ## §13 Testing
 
-- **`domain`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
+- **`product_gym`.** Unit tests, and the server's share of `packages/api-contract/gym/domain/training-reads.json`.
 - **`binding`.** The 413 cases of `packages/api-contract/gym/sync/corpus/admit.json`, which the library leaves to the
   product, over both stores; a conversation's death finding its proposals through their `threadId`, and an imported
   proposal whose conversation is gone; a differential fuzz against the JS reference; the costs of §6.2; the audit of §6.3;

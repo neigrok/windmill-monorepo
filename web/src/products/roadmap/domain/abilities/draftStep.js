@@ -6,7 +6,7 @@
 // as the sheet stores it (`typedAddress`), in §6.2's order, the first failure refusing the call whole. The web offers no
 // form that asks it; it claims the vectors.
 
-import { sameJson } from '../../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../../platform/domain-kit/core/jcs.js';
 import { TextSpec } from '../../../../platform/domain-kit/values.js';
 import { EffectsRead } from '../reads.js';
 import { HUES, RoadmapSpecs, typedAddress } from '../roadmapRules.js';

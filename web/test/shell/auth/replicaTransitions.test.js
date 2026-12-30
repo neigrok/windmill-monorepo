@@ -3,17 +3,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { BrowserSyncEngine } from '../../../src/platform/sync/engine.js';
 import { SyncReplicas, SyncSession } from '../../../src/platform/sync/session.js';
 import { StoreName } from '../../../src/platform/sync/store.js';
 import { ReplicaTransitions } from '../../../src/shell/auth/replicaTransitions.js';
+import { readDevice } from '../../platform/sync/device.js';
+import { openEngine, standIn } from '../../platform/sync/face.js';
 import { environment, until } from '../../platform/sync/fakes.js';
 import { signIn } from '../../platform/sync/signIn.js';
 
 // A started engine of `product`'s store in the browser `env`, its leader, bound to account A unless `anon`.
 async function started(env, product, { anon = false } = {}) {
   env.transport.account = 'A';
-  const engine = await BrowserSyncEngine.open({ ...env.options, storeName: new StoreName(product) });
+  const engine = await openEngine({ ...env.options, storeName: new StoreName(product) });
   engine.observe('self/probe');
   await engine.start();
   await until(() => engine.leader);
@@ -21,10 +22,10 @@ async function started(env, product, { anon = false } = {}) {
   return engine;
 }
 
-// The transitions of a page whose replicas `engines` opened, the first of them the seat's.
-function transitionsOver(...engines) {
-  const sessions = engines.map((engine) => {
-    const session = new SyncSession({ product: engine.store.name.rails, registry: engine.registry, storeName: engine.store.name, base: '' });
+// The transitions of a page whose replicas `engines` opened, by product, the first of them the seat's.
+function transitionsOver(engines) {
+  const sessions = Object.entries(engines).map(([product, engine]) => {
+    const session = new SyncSession({ product, storeName: new StoreName(product), base: '' });
     session.engine = engine;
     return session;
   });
@@ -37,15 +38,16 @@ function transitionsOver(...engines) {
   });
 }
 
-const held = (engine) => [engine.device.activeReplica.meta.state, engine.device.activeReplica.meta.account ?? null];
+const held = (engine) => [engine.getSnapshot().state, engine.getSnapshot().account];
+const device = (env, product) => readDevice({ ...env.options, storeName: new StoreName(product) });
 const card = (id) => [{ op: 'create', t: 'card', id, f: { title: 'Big task' } }];
 
 test('a Keep that fails leaves its replica bound and fails the account change, while one another tab signed out first is done', async () => {
   const env = environment();
-  const engine = await started(env, 'roadmap');
-  const other = await BrowserSyncEngine.open({ ...env.options, storeName: new StoreName('roadmap'), newActor: () => 'r_bbbbbbbbbbbb' });
-  const transitions = transitionsOver(engine);
-  const finishSignOut = engine.finishSignOut.bind(engine);
+  const engine = standIn(await started(env, 'roadmap'), ['finishSignOut']);
+  const other = await openEngine({ ...env.tab().options, storeName: new StoreName('roadmap'), newActor: () => 'r_bbbbbbbbbbbb' });
+  const transitions = transitionsOver({ roadmap: engine });
+  const { finishSignOut } = engine;
 
   engine.finishSignOut = async () => { throw new Error('the write failed'); };
   await assert.rejects(transitions.keepAndSignOut(transitions.replicas.sessions), /the write failed/);
@@ -66,8 +68,8 @@ test('every product hears that the seat changes before the first store leaves, a
   const env = environment();
   const roadmap = await started(env, 'roadmap');
   const gym = await started(env, 'gym');
-  for (const engine of [roadmap, gym]) engine.setOnline(false);
-  const transitions = transitionsOver(roadmap, gym);
+  env.connect(false);
+  const transitions = transitionsOver({ roadmap, gym });
   const heard = [];
   let saves = () => gym.commit('self/probe', card('card00000001'));
   transitions.seat.willChange = async (session) => {
@@ -96,24 +98,26 @@ test('a sign-out one replica cannot begin cancels the sign-outs it began beside 
   const env = environment();
   const roadmap = await started(env, 'roadmap');
   const gym = await started(env, 'gym');
-  const otherTab = await BrowserSyncEngine.open({ ...env.options, storeName: new StoreName('gym'), newActor: () => 'r_bbbbbbbbbbbb' });
+  const otherTab = await openEngine({ ...env.tab().options, storeName: new StoreName('gym'), newActor: () => 'r_bbbbbbbbbbbb' });
   await otherTab.start();
-  for (const engine of [roadmap, gym, otherTab]) engine.online = false;
+  env.connect(false);
   await otherTab.beginSignOut();
-  const othersSignOut = structuredClone(otherTab.device.meta.signOut);
-  const transitions = transitionsOver(roadmap, gym);
+  const { signOut } = (await device(env, 'gym')).meta;
+  const transitions = transitionsOver({ roadmap, gym });
 
   const refused = await transitions.beginSignOut().catch((error) => error.message);
   await transitions.cancelSignOut();
   await gym.refresh();
 
-  assert.deepEqual({ refused, held: [roadmap, gym].map(held), signOut: [roadmap, gym].map((engine) => engine.device.meta.signOut), released: roadmap.releaseSignOut,
+  const devices = { roadmap: await device(env, 'roadmap'), gym: await device(env, 'gym') };
+  assert.deepEqual({ refused, held: [roadmap, gym].map(held), signOut: [devices.roadmap.meta.signOut, devices.gym.meta.signOut],
+    phase: signOut.phase,
     locks: env.locks.held.map(({ name }) => name).filter((name) => name.startsWith('wm-signout')) }, {
     refused: 'sign-out already in progress',
     held: [['bound', 'A'], ['bound', 'A']],
-    signOut: [undefined, othersSignOut],
-    released: null,
-    locks: [othersSignOut.lock],
+    signOut: [undefined, signOut],
+    phase: 'decision',
+    locks: [signOut.holder],
   });
   for (const engine of [roadmap, gym, otherTab]) engine.close();
 });
@@ -122,8 +126,8 @@ test('a sign-out asks again before any replica signs out when a replica bound si
   const env = environment();
   const roadmap = await started(env, 'roadmap');
   const gym = await started(env, 'gym', { anon: true });
-  for (const engine of [roadmap, gym]) engine.online = false;
-  const transitions = transitionsOver(roadmap, gym);
+  env.connect(false);
+  const transitions = transitionsOver({ roadmap, gym });
 
   const first = await transitions.beginSignOut();
   await signIn(gym, 'A');
@@ -132,8 +136,9 @@ test('a sign-out asks again before any replica signs out when a replica bound si
   const between = [roadmap, gym].map(held);
   const finished = await transitions.finishSignOut('discard', second);
 
+  const { replicas } = await device(env, 'gym');
   assert.deepEqual({ first: first.parts.length, second: { unsent: second.unsent, parts: second.parts.length }, between, finished,
-    after: [roadmap, gym].map(held), gymWork: gym.device.replicas.map((replica) => [replica.meta.state, replica.entries().length]) }, {
+    after: [roadmap, gym].map(held), gymWork: replicas.map((replica) => [replica.meta.state, replica.entries().length]) }, {
     first: 1,
     second: { unsent: 1, parts: 2 },
     between: [['bound', 'A'], ['bound', 'A']],
@@ -148,10 +153,10 @@ test('a sign-out whose work changed in a later replica since its question asks a
   const env = environment();
   const roadmap = await started(env, 'roadmap');
   const gym = await started(env, 'gym');
-  for (const engine of [roadmap, gym]) engine.online = false;
+  env.connect(false);
   await roadmap.commit('self/probe', card('card0001'));
   await gym.commit('self/probe', card('card0002'));
-  const transitions = transitionsOver(roadmap, gym);
+  const transitions = transitionsOver({ roadmap, gym });
 
   const first = await transitions.beginSignOut();
   await gym.commit('self/probe', card('card0003'));

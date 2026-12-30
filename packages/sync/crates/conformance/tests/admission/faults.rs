@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ReplicaId};
 use sync_core::json::Json;
 use sync_core::seq::{IntentNumber, Seq};
@@ -10,7 +11,7 @@ use sync_server::errors::{
     AdapterReport, AdmitError, CallError, FaultCause, FaultCount, StoreFault, TransientCause,
 };
 use sync_server::ports::product::Origin;
-use sync_server::refusal::{Refusal, RefusalCode};
+use sync_server::refusal::Refusal;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
 
 use crate::cycles::{board_death, ok, state};

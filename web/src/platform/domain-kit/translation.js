@@ -2,10 +2,8 @@
 // §8.2 translation: a plan becomes one engine gesture by the registry's identity classes, and §8.3's
 // rules fail it as a PlanError. Every collection built from a set is ordered by bytes.
 
-import { compareJcs, jcs } from '../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
-import { recordKey } from '../../../../packages/api-contract/sync/reference/core/rows.js';
-import { compareText, uniqueInByteOrder } from './entities.js';
+import { compareJcs, compareText, jcs, uniqueInByteOrder } from './core/jcs.js';
+import { recordKey } from './core/records.js';
 import { PlanError } from './plans.js';
 
 /** @typedef {import('./values.js').Json} Json */
@@ -25,7 +23,8 @@ import { PlanError } from './plans.js';
  *   cmd: import('./plans.js').Command | null, predict: Change[], scopedPredict?: { scope: string, changes: Change[] }[],
  *   local: import('./plans.js').DeviceWrite[], supersede?: string[] }} Gesture
  */
-/** @typedef {import('./entities.js').Definition} Definition */
+/** @typedef {import('./core/registry.js').Registry} Registry */
+/** @typedef {import('./core/registry.js').TypeDef} TypeDef */
 
 // A singleton is written at its one id, whatever id the operation carries.
 /**
@@ -34,8 +33,7 @@ import { PlanError } from './plans.js';
  * @returns {RecordID}
  */
 export function recordIdOf(operation, registry) {
-  const definition = /** @type {Definition | undefined} */ (registry.type(operation.entity.type));
-  return definition?.singletonId ?? operation.id;
+  return registry.type(operation.entity.type)?.singletonId ?? operation.id;
 }
 
 /**
@@ -54,7 +52,7 @@ function withParts(change, values, texts) {
 /**
  * @param {Operation} operation
  * @param {readonly string[]} names
- * @param {Definition} definition
+ * @param {TypeDef} definition
  * @param {Record<string, Json> | null} base
  */
 function split(operation, names, definition, base) {
@@ -83,18 +81,18 @@ function split(operation, names, definition, base) {
 
 // Rule 9: a whole type is written whole.
 /**
- * @param {Definition} definition
+ * @param {TypeDef} definition
  * @param {readonly string[]} names
  */
 function checkWhole(definition, names) {
-  if (definition.wholePut !== true) return;
-  const missing = definition.clientLatticeFieldNames.filter((/** @type {string} */ name) => !names.includes(name));
+  if (!definition.wholePut) return;
+  const missing = definition.clientLatticeFieldNames.filter((name) => !names.includes(name));
   if (missing.length) throw new PlanError(9, `a whole write leaves out ${missing.join(', ')}`);
 }
 
 /**
  * @param {Operation} operation
- * @param {Definition} definition
+ * @param {TypeDef} definition
  * @param {readonly string[]} names
  * @param {{ field: string, below: RecordID | null } | null} anchor
  * @param {Record<string, Json> | null} base
@@ -106,7 +104,7 @@ function creation(operation, definition, names, anchor, base, registry) {
   const { values, texts } = split(operation, names, definition, base);
   const hasBorn = definition.hasBorn;
   if (anchor !== null && !hasBorn) throw new PlanError(0, 'an anchored create names a type without a birth identity');
-  const presenceOnly = definition.identity === 'keyed' && definition.life === true && Object.keys(definition.fields).length === 0;
+  const presenceOnly = definition.identity === 'keyed' && definition.life && Object.keys(definition.fields).length === 0;
   if (!hasBorn && names.length === 0 && !presenceOnly) throw new PlanError(8, 'a keyed create writes no field');
   if (hasBorn) {
     // §5.3: a nil time field is left to the engine, which stamps it with the commit's now.
@@ -127,11 +125,11 @@ function creation(operation, definition, names, anchor, base, registry) {
  */
 function changeOf(operation, scope, registry) {
   const { entity, kind } = operation;
-  const definition = /** @type {Definition | undefined} */ (registry.type(entity.type));
+  const definition = registry.type(entity.type);
   if (!definition) throw new PlanError(0, `the registry has no type ${entity.type}`);
   if ((entity.scope !== null && entity.scope !== scope) || definition.scope !== registry.scopeKindOf(scope)) throw new PlanError(1, `${entity.type} lives outside ${scope}`);
   const hasBorn = definition.hasBorn;
-  const keyedWithLife = definition.identity === 'keyed' && definition.life === true;
+  const keyedWithLife = definition.identity === 'keyed' && definition.life;
   switch (kind.op) {
     case 'create':
       if (entity.isOrdered || (kind.named !== null && hasBorn)) throw new PlanError(4, 'create does not place an Ordered type, nor part of a minted or derived one');
@@ -153,7 +151,7 @@ function changeOf(operation, scope, registry) {
       return withParts({ op: 'write', t: entity.type, id: recordIdOf(operation, registry) }, values, texts);
     }
     case 'revive': {
-      if (!definition.hasBorn || definition.revivable !== true) throw new PlanError(0, `${entity.type} has no revivable life`);
+      if (!definition.hasBorn || !definition.revivable) throw new PlanError(0, `${entity.type} has no revivable life`);
       for (const name of kind.named) {
         if (['const', 'time', 'text'].includes(definition.fields[name]?.kind ?? '')) throw new PlanError(7, `revive cannot edit ${name}`);
       }
@@ -184,8 +182,8 @@ function guardsOf(operations, registry) {
   /** @type {Map<string, RegisterRef>} */
   const guards = new Map();
   for (const operation of operations) {
-    const definition = /** @type {Definition | undefined} */ (registry.type(operation.entity.type));
-    const isLattice = (/** @type {string} */ name) => Registry.isLattice(definition?.fields[name]?.kind);
+    const definition = registry.type(operation.entity.type);
+    const isLattice = (/** @type {string} */ name) => definition?.isLattice(name) === true;
     /** @type {readonly string[]} */
     let fields = [];
     if ((operation.kind.op === 'update' || operation.kind.op === 'revive') && operation.kind.guarded) fields = operation.kind.named.filter(isLattice);
@@ -267,7 +265,7 @@ export function translate(plan, scope, registry) {
     throw new PlanError(3, 'a held plan contains more than held removals and device writes');
   }
   const retire = operations
-    .filter((operation) => operation.creates && registry.type(operation.entity.type)?.identity === 'keyed' && registry.type(operation.entity.type)?.life === true)
+    .filter((operation) => operation.creates && registry.type(operation.entity.type)?.identity === 'keyed' && registry.type(operation.entity.type)?.life)
     .map((operation) => operation.ref)
     .sort((a, b) => compareText(a.t, b.t) || compareJcs(a.id, b.id));
   return {

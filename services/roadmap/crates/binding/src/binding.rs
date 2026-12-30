@@ -1,12 +1,14 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use domain::batch::Batch;
-use domain::commit::{Commit, TouchedRoadmap};
-use domain::ids::{AccountId as DomainAccount, GestureId as DomainGesture, TreeId, TreeSeq};
-use domain::records::Touched;
-use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
-use domain::time::EpochMillis;
+use product_roadmap::batch::Batch;
+use product_roadmap::commit::{Commit, TouchedRoadmap};
+use product_roadmap::ids::{
+    AccountId as DomainAccount, GestureId as DomainGesture, TreeId, TreeSeq,
+};
+use product_roadmap::records::Touched;
+use product_roadmap::repositories::{ActivityRepository, BatchWriter, ForkRepository};
+use product_roadmap::time::EpochMillis;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};

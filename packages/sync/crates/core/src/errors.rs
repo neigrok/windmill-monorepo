@@ -2,10 +2,11 @@ use std::error::Error;
 use std::fmt;
 
 use crate::digest::{RegistryFingerprint, RowHash};
-use crate::id::AccountName;
+use crate::id::{AccountName, RecordId};
 use crate::jcs::Canonical;
 use crate::json::Json;
 use crate::limits::{ACCOUNT_ID_BYTES, JSON_MAX_DEPTH, REQUEST_ID_MAX_BYTES};
+use crate::order_key::OrderKey;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NumberError {
@@ -56,6 +57,25 @@ pub enum JsonError {
     Number { at: usize, error: LiteralError },
     TooDeep { at: usize },
     RepeatedKey { at: usize },
+}
+
+impl JsonError {
+    // The byte the text stops being JSON at: where a fault is, which says nothing of what the text holds.
+    pub fn at(&self) -> usize {
+        match self {
+            Self::NotUtf8 { at }
+            | Self::Expected { at, .. }
+            | Self::TrailingText { at }
+            | Self::UnterminatedString { at }
+            | Self::UnescapedControl { at }
+            | Self::UnknownEscape { at, .. }
+            | Self::ShortUnicodeEscape { at }
+            | Self::LoneSurrogate { at }
+            | Self::Number { at, .. }
+            | Self::TooDeep { at }
+            | Self::RepeatedKey { at } => *at,
+        }
+    }
 }
 
 impl fmt::Display for JsonError {
@@ -493,7 +513,7 @@ impl fmt::Display for IdError {
             Self::MintNul(part) => write!(formatter, "the mint's {part} holds a NUL"),
             Self::MintAlphabet(alphabet_length) => write!(
                 formatter,
-                "a mint alphabet of {alphabet_length} Unicode scalar(s) is fewer than 2"
+                "a mint alphabet of {alphabet_length} Unicode scalar(s) is not of 2 to 256, which one drawn byte chooses among"
             ),
             Self::MintLength => write!(formatter, "a mint draws at least one character"),
             Self::SeedOffPattern { seed, pattern } => {
@@ -1177,6 +1197,30 @@ impl fmt::Display for Violation {
     }
 }
 
+// A refusal code no product of the registry declares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ProductCodeError {
+    code: Box<str>,
+}
+
+impl ProductCodeError {
+    pub fn new(code: &str) -> Self {
+        Self { code: code.into() }
+    }
+}
+
+impl fmt::Display for ProductCodeError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            formatter,
+            "{:?} is no refusal code a product of the registry declares",
+            self.code
+        )
+    }
+}
+
+impl Error for ProductCodeError {}
+
 // A value refused against a declaration: the property path into the value, and the fault there.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ValueError {
@@ -1358,6 +1402,33 @@ impl fmt::Display for ValueError {
 }
 
 impl Error for ValueError {}
+
+// Why a list gives no key: two ends that leave no room between them, or a drop whose anchor neither view holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum OrderKeyError {
+    NoRoom { lower: OrderKey, upper: OrderKey },
+    AnchorAbsent { anchor: RecordId },
+}
+
+impl fmt::Display for OrderKeyError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoRoom { lower, upper } => write!(
+                formatter,
+                "no key lies between {:?} and {:?}, which does not sort after it",
+                lower.as_str(),
+                upper.as_str()
+            ),
+            Self::AnchorAbsent { anchor } => write!(
+                formatter,
+                "the anchor {} of a drop is in neither view of the list",
+                FoundId::new(anchor.canonical())
+            ),
+        }
+    }
+}
+
+impl Error for OrderKeyError {}
 
 // A record, row or delta refused at decode: where it sits ("f.title", "x.notes.rev", "t") and why.
 #[derive(Clone, Debug, PartialEq)]
@@ -1722,7 +1793,7 @@ mod tests {
     use crate::declarations::pattern::Pattern;
     use crate::declarations::registry::Registry;
     use crate::digest::Digest;
-    use crate::id::{AccountId, RecordId, ReplicaId, RequestId, ScopeKey, ScopeRef, TreeId};
+    use crate::id::{AccountId, ReplicaId, RequestId, ScopeKey, ScopeRef, TreeId};
     use crate::number::{self, Number};
 
     #[test]
@@ -1753,6 +1824,29 @@ mod tests {
                 "'G' at 63 is not a lowercase hexadecimal digit",
                 r#"the pattern "abc" is not anchored by ^ and $"#,
                 "the base rev 2 is neither the head rev 5 nor a kept revision",
+            ]
+        );
+    }
+
+    #[test]
+    fn a_list_that_gives_no_key_names_the_ends_without_room_or_the_absent_anchor() {
+        let refusals = [
+            OrderKeyError::NoRoom {
+                lower: OrderKey::new("a2").unwrap(),
+                upper: OrderKey::new("a1").unwrap(),
+            }
+            .to_string(),
+            OrderKeyError::AnchorAbsent {
+                anchor: RecordId::named("Unknown task"),
+            }
+            .to_string(),
+        ];
+
+        assert_eq!(
+            refusals,
+            [
+                r#"no key lies between "a2" and "a1", which does not sort after it"#,
+                r#"the anchor "Unknown task" of a drop is in neither view of the list"#,
             ]
         );
     }

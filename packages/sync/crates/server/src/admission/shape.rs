@@ -2,6 +2,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::clock::{EpochMs, SkewBound};
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::commands::{ArgumentKind, CommandDecl, EngineCommand};
 use sync_core::declarations::fields::{FieldKind, Writer};
 use sync_core::declarations::registry::Registry;
@@ -20,7 +21,7 @@ use crate::errors::{FaultCause, RuleError, StoreFault};
 use crate::ports::call::Initial;
 use crate::ports::inverse::Evidence;
 use crate::ports::product::{Guard, IntentDelta, Origin, ServerDelta, WriteStamp};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // An intent past steps 1 and 2: its scope, its deltas and guards, and its command, as typed.
 #[derive(Clone, Debug, PartialEq)]

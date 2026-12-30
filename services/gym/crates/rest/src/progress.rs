@@ -1,5 +1,5 @@
-use domain::reads::progress::{MovementFact, PerformedSet, Progress, WorkoutProgress};
-use domain::time::EpochMillis;
+use product_gym::reads::progress::{MovementFact, PerformedSet, Progress, WorkoutProgress};
+use product_gym::time::EpochMillis;
 use serde::Serialize;
 
 // The facts a reader draws progress from: every finished workout that holds a set, oldest first.

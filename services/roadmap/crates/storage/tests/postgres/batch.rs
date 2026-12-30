@@ -1,9 +1,9 @@
 use std::time::{Duration, Instant};
 
-use domain::batch::{Batch, VersionedBatch};
-use domain::ids::TreeId;
-use domain::refresh::{ListingRefresh, RefreshState, Staleness};
-use domain::repositories::{BatchWriter, RefreshRepository};
+use product_roadmap::batch::{Batch, VersionedBatch};
+use product_roadmap::ids::TreeId;
+use product_roadmap::refresh::{ListingRefresh, RefreshState, Staleness};
+use product_roadmap::repositories::{BatchWriter, RefreshRepository};
 use sqlx::{PgPool, Postgres, Transaction};
 use storage::batch::PgBatchWriter;
 use storage::refreshes::PgRefreshes;

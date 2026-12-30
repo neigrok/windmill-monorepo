@@ -1,11 +1,13 @@
 use actions::edits::{Landed, Replies, Sending, TreeEdit};
 use actions::update_nodes::UpdateNodes as Updating;
-use domain::errors::{LinksMode, PlanError};
-use domain::ids::StepId;
-use domain::plans::planned::HueChoice;
-use domain::plans::update_nodes::{DescriptionEdit, LinksEdit, NodeEdit, NodeEdits, NodesUpdated};
-use domain::records::{Hue, Link, MarkStatus};
-use domain::values::{Links, StepDescription, StepIcon, StepLabel};
+use product_roadmap::errors::{LinksMode, PlanError};
+use product_roadmap::ids::StepId;
+use product_roadmap::plans::planned::HueChoice;
+use product_roadmap::plans::update_nodes::{
+    DescriptionEdit, LinksEdit, NodeEdit, NodeEdits, NodesUpdated,
+};
+use product_roadmap::records::{Hue, Link, MarkStatus};
+use product_roadmap::values::{Links, StepDescription, StepIcon, StepLabel};
 use serde_json::json;
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
 use service_mcp::wire::WireText;

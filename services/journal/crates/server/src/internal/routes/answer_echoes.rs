@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use echoes::echo_account::EchoesAnswer;
 use echoes::ids::AccountId;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use serde::Deserialize;
 use service_shell::errors::InternalError;
 use service_shell::internal::doors::InternalDoor;

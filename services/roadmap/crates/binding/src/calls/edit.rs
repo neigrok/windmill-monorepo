@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
-use domain::ids::{AccountId as DomainAccount, TreeId};
-use domain::intent::Writes;
-use domain::plans::planned::Planned;
+use product_roadmap::ids::{AccountId as DomainAccount, TreeId};
+use product_roadmap::intent::Writes;
+use product_roadmap::plans::planned::Planned;
 use sync_core::id::{ScopeKey, ScopeRef};
 use sync_core::json::Json;
 
@@ -135,13 +135,13 @@ impl PlannedCall for EditCall {
 mod tests {
     use std::iter;
 
-    use domain::ids::StepId;
-    use domain::intent::{
+    use product_roadmap::ids::StepId;
+    use product_roadmap::intent::{
         AccountWrites, MarkRegister, MetaRegister, OverlayWrites, RoadmapWrites, TreeRegister,
         Write,
     };
-    use domain::records::{Mark, MarkStatus, Meta, Tree};
-    use domain::time::RecordStamp;
+    use product_roadmap::records::{Mark, MarkStatus, Meta, Tree};
+    use product_roadmap::time::RecordStamp;
     use sync_core::id::{AccountId, TreeId as ScopeTree};
     use sync_core::seq::Seq;
 

@@ -1,7 +1,7 @@
 // @ts-check
 
 import { Decision } from '../../../platform/domain-kit/actions.js';
-import { sameJson } from '../../../platform/domain-kit/entities.js';
+import { sameJson } from '../../../platform/domain-kit/core/jcs.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';

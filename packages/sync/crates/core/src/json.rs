@@ -1,5 +1,5 @@
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::JsonError;
 use crate::limits::JSON_MAX_DEPTH;
@@ -78,6 +78,28 @@ impl Json {
         self.as_object()?.get(key)
     }
 
+    // How many containers nest at its deepest: none in a scalar, one in an array or an object of scalars.
+    pub fn depth(&self) -> usize {
+        let mut deepest = 0;
+        let mut unread = vec![(self, 0)];
+        while let Some((value, above)) = unread.pop() {
+            match value {
+                Self::Null | Self::Bool(_) | Self::Number(_) | Self::String(_) => {}
+                Self::Array(items) => {
+                    deepest = deepest.max(above + 1);
+                    unread.extend(items.iter().map(|item| (item, above + 1)));
+                }
+                Self::Object(object) => {
+                    deepest = deepest.max(above + 1);
+                    let members = object.members().iter();
+                    unread.extend(members.map(|(_, member)| (member, above + 1)));
+                }
+            }
+        }
+
+        deepest
+    }
+
     // Whether a string or a member name anywhere within holds U+0000.
     pub fn holds_nul(&self) -> bool {
         let mut unread = vec![self];
@@ -146,6 +168,23 @@ impl Object {
         let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, key)).ok()?;
         self.0.get(found).map(|(_, value)| value)
     }
+
+    // The object with a member of that name: in place of the one it holds, or beside the others.
+    pub fn with_member(&self, name: &str, value: Json) -> Self {
+        let found = self.0.binary_search_by(|(probe, _)| Self::compare_keys(probe, name));
+        let mut members = self.0.to_vec();
+        match found {
+            Ok(place) => members[place].1 = value,
+            Err(place) => members.insert(place, (name.into(), value)),
+        }
+
+        Self(members.into_boxed_slice())
+    }
+
+    // Whether it holds no member but these: what a strict reader asks before it reads one.
+    pub fn holds_only(&self, names: &[&str]) -> bool {
+        self.0.iter().all(|(name, _)| names.contains(&&**name))
+    }
 }
 
 // A JSON object built member by member, in any order.
@@ -168,6 +207,13 @@ impl ObjectBuilder {
         self.json(name, Json::String(text.into()))
     }
 
+    pub fn str_or_null(self, name: &str, text: Option<&str>) -> Self {
+        self.json(
+            name,
+            text.map_or(Json::Null, |text| Json::String(text.into())),
+        )
+    }
+
     pub fn count(self, name: &str, count: u64) -> Self {
         self.json(name, Json::Number(Number::count(count)))
     }
@@ -185,6 +231,131 @@ impl ObjectBuilder {
     }
 }
 
+// A text of JSON read one value at a time, for one too long to hold as a tree: its reader opens the objects and lists it knows, takes each member or item in turn, and lets go of each value before it reads the next.
+pub struct JsonWalk<'a> {
+    reader: Reader<'a>,
+    open: Vec<Walked>,
+}
+
+// An object or a list a walk is within: the keys met so far, or whether an item was.
+enum Walked {
+    Object(BTreeSet<Box<str>>),
+    Array { begun: bool },
+}
+
+impl<'a> JsonWalk<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, JsonError> {
+        let text = std::str::from_utf8(bytes).map_err(|error| JsonError::NotUtf8 {
+            at: error.valid_up_to(),
+        })?;
+
+        Ok(Self {
+            reader: Reader::new(text),
+            open: Vec::new(),
+        })
+    }
+
+    pub fn open_object(&mut self) -> Result<(), JsonError> {
+        self.open(b'{', "an object", Walked::Object(BTreeSet::new()))
+    }
+
+    pub fn open_array(&mut self) -> Result<(), JsonError> {
+        self.open(b'[', "a list", Walked::Array { begun: false })
+    }
+
+    fn open(&mut self, begins: u8, what: &'static str, within: Walked) -> Result<(), JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        if self.reader.peek() != Some(begins) {
+            return Err(JsonError::Expected { at, what });
+        }
+        if self.open.len() == JSON_MAX_DEPTH {
+            return Err(JsonError::TooDeep { at });
+        }
+
+        self.reader.at += 1;
+        self.open.push(within);
+        Ok(())
+    }
+
+    // The key of the next member of the object the walk is within, whose value stands next; none once the object closed.
+    pub fn next_key(&mut self) -> Result<Option<Box<str>>, JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        let Some(Walked::Object(met)) = self.open.last_mut() else {
+            return Err(JsonError::Expected { at, what: "a key" });
+        };
+
+        match (self.reader.peek(), met.is_empty()) {
+            (Some(b'}'), _) => {
+                self.reader.at += 1;
+                self.open.pop();
+                return Ok(None);
+            }
+            (Some(b','), false) => self.reader.at += 1,
+            (Some(_) | None, true) => {}
+            (Some(_) | None, false) => {
+                let what = "',' or '}'";
+                return Err(JsonError::Expected { at, what });
+            }
+        }
+
+        let key = self.reader.key(&Members::new())?;
+        if !met.insert(key.clone()) {
+            return Err(JsonError::RepeatedKey { at });
+        }
+        Ok(Some(key))
+    }
+
+    // Whether the list the walk is within has another item, which stands next; it closed where it has none.
+    pub fn next_item(&mut self) -> Result<bool, JsonError> {
+        self.reader.skip_whitespace();
+        let at = self.reader.at;
+        let Some(Walked::Array { begun }) = self.open.last_mut() else {
+            return Err(JsonError::Expected {
+                at,
+                what: "an item",
+            });
+        };
+
+        match (self.reader.peek(), *begun) {
+            (Some(b']'), _) => {
+                self.reader.at += 1;
+                self.open.pop();
+                return Ok(false);
+            }
+            (Some(b','), true) => self.reader.at += 1,
+            (Some(_) | None, false) => *begun = true,
+            (Some(_) | None, true) => {
+                let what = "',' or ']'";
+                return Err(JsonError::Expected { at, what });
+            }
+        }
+        Ok(true)
+    }
+
+    // The value that stands next, whole, and the bytes of the text it is.
+    pub fn value(&mut self) -> Result<(Json, std::ops::Range<usize>), JsonError> {
+        self.reader.skip_whitespace();
+        let from = self.reader.at;
+        let value = self.reader.value()?;
+        if self.open.len() + value.depth() > JSON_MAX_DEPTH {
+            return Err(JsonError::TooDeep { at: from });
+        }
+
+        Ok((value, from..self.reader.at))
+    }
+
+    // Nothing follows the value the walk read.
+    pub fn end(mut self) -> Result<(), JsonError> {
+        self.reader.skip_whitespace();
+        match self.reader.at < self.reader.text.len() || !self.open.is_empty() {
+            true => Err(JsonError::TrailingText { at: self.reader.at }),
+            false => Ok(()),
+        }
+    }
+}
+
 struct Reader<'a> {
     text: &'a str,
     at: usize,
@@ -193,10 +364,57 @@ struct Reader<'a> {
 
 enum Open {
     Array(Vec<Json>),
-    Object {
-        members: BTreeMap<Box<str>, Json>,
-        key: Box<str>,
-    },
+    Object { members: Members, key: Box<str> },
+}
+
+// The members of an object met so far. Canonical text names them in order, and one that does not is put in order beside a map, so no text makes a reader move what it read again and again.
+enum Members {
+    InOrder(Vec<(Box<str>, Json)>),
+    Unordered(BTreeMap<Box<str>, Json>),
+}
+
+impl Members {
+    fn new() -> Self {
+        Self::InOrder(Vec::new())
+    }
+
+    fn follows(met: &[(Box<str>, Json)], name: &str) -> bool {
+        met.last().is_none_or(|(last, _)| Object::compare_keys(last, name).is_lt())
+    }
+
+    fn holds(&self, name: &str) -> bool {
+        match self {
+            Self::InOrder(met) => {
+                !Self::follows(met, name) && met.iter().any(|(held, _)| **held == *name)
+            }
+            Self::Unordered(met) => met.contains_key(name),
+        }
+    }
+
+    fn with(self, name: Box<str>, value: Json) -> Self {
+        match self {
+            Self::InOrder(mut met) if Self::follows(&met, &name) => {
+                met.push((name, value));
+                Self::InOrder(met)
+            }
+            Self::InOrder(met) => {
+                let mut unordered: BTreeMap<Box<str>, Json> = met.into_iter().collect();
+                unordered.insert(name, value);
+                Self::Unordered(unordered)
+            }
+            Self::Unordered(mut met) => {
+                met.insert(name, value);
+                Self::Unordered(met)
+            }
+        }
+    }
+
+    fn object(self) -> Object {
+        match self {
+            Self::InOrder(met) => Object(met.into_boxed_slice()),
+            Self::Unordered(met) => Object::new(met),
+        }
+    }
 }
 
 impl<'a> Reader<'a> {
@@ -250,7 +468,7 @@ impl<'a> Reader<'a> {
                     return Ok(Some(Json::Object(Object::default())));
                 }
 
-                let members = BTreeMap::new();
+                let members = Members::new();
                 let key = self.key(&members)?;
                 self.open.push(Open::Object { members, key });
                 Ok(None)
@@ -317,8 +535,8 @@ impl<'a> Reader<'a> {
                         }
                     }
                 }
-                Open::Object { mut members, key } => {
-                    members.insert(key, value);
+                Open::Object { members, key } => {
+                    let members = members.with(key, value);
                     match self.peek() {
                         Some(b',') => {
                             self.at += 1;
@@ -328,7 +546,7 @@ impl<'a> Reader<'a> {
                         }
                         Some(b'}') => {
                             self.at += 1;
-                            value = Json::Object(Object::new(members));
+                            value = Json::Object(members.object());
                         }
                         Some(_) | None => {
                             return Err(JsonError::Expected {
@@ -344,7 +562,7 @@ impl<'a> Reader<'a> {
         Ok(Some(value))
     }
 
-    fn key(&mut self, members: &BTreeMap<Box<str>, Json>) -> Result<Box<str>, JsonError> {
+    fn key(&mut self, members: &Members) -> Result<Box<str>, JsonError> {
         self.skip_whitespace();
         let at = self.at;
         if self.peek() != Some(b'"') {
@@ -352,7 +570,7 @@ impl<'a> Reader<'a> {
         }
 
         let key = self.string()?;
-        if members.contains_key(&key) {
+        if members.holds(&key) {
             return Err(JsonError::RepeatedKey { at });
         }
 
@@ -487,6 +705,53 @@ impl<'a> Reader<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // A walk takes the texts a whole reading takes and no other: each is walked as an object of lists, whose items are values.
+    #[test]
+    fn a_walk_reads_what_a_whole_reading_does_and_says_where_each_value_stands() {
+        let walked = |text: &str| -> Result<Vec<String>, JsonError> {
+            let mut walk = JsonWalk::new(text.as_bytes())?;
+            let mut values = Vec::new();
+            walk.open_object()?;
+            while let Some(key) = walk.next_key()? {
+                walk.open_array()?;
+                while walk.next_item()? {
+                    let (value, stands) = walk.value()?;
+                    values.push(format!("{key} {} {}", value.kind(), &text[stands]));
+                }
+            }
+            walk.end()?;
+            Ok(values)
+        };
+
+        assert_eq!(
+            walked(r#" {"small" : [ 1 , "two" ] , "none":[], "big":[{"a":[3]}]} "#).unwrap(),
+            [
+                "small a number 1",
+                r#"small a string "two""#,
+                r#"big an object {"a":[3]}"#
+            ]
+        );
+        assert_eq!(walked("{}").unwrap(), [] as [&str; 0]);
+
+        let faulty = [
+            r#"{"a":[1 2]}"#,
+            r#"{"a":[1,]}"#,
+            r#"{"a":[,1]}"#,
+            r#"{"a":[1]"#,
+            r#"{"a":[1"#,
+            r#"{"a":[1]"b":[]}"#,
+            r#"{"a":[1],}"#,
+            r#"{,"a":[1]}"#,
+            r#"{"a":[],"a":[]}"#,
+            r#"{"a" []}"#,
+            r#"{"a":[]} {}"#,
+        ];
+        for text in faulty {
+            assert!(Json::parse(text.as_bytes()).is_err(), "{text}");
+            assert!(walked(text).is_err(), "{text}");
+        }
+    }
     use crate::errors::LiteralError;
 
     #[test]
@@ -557,6 +822,31 @@ mod tests {
                 Err(JsonError::RepeatedKey { at: 13 }),
             ]
         );
+    }
+
+    // Four members under every four of four names: 24 of the 256 texts name each once, in each order there is.
+    #[test]
+    fn members_read_as_one_object_in_whatever_order_and_the_first_that_comes_again_is_refused() {
+        let names = ["a", "ab", "\u{1f600}", "\u{e000}"];
+        let in_order: Vec<(Box<str>, Json)> =
+            names.iter().map(|name| ((*name).into(), Json::Null)).collect();
+
+        let mut whole = 0;
+        for order in 0..256 {
+            let taken = [order / 64, order / 16 % 4, order / 4 % 4, order % 4].map(|at| names[at]);
+            let members = taken.map(|name| format!(r#""{name}":null"#));
+            let read = Json::parse(format!("{{{}}}", members.join(",")).as_bytes());
+
+            let again = (1..4).find(|at| taken[..*at].contains(&taken[*at]));
+            let Some(again) = again else {
+                whole += 1;
+                assert_eq!(read.unwrap().as_object().unwrap().members(), in_order);
+                continue;
+            };
+            let at = 1 + members[..again].iter().map(|member| member.len() + 1).sum::<usize>();
+            assert_eq!(read, Err(JsonError::RepeatedKey { at }));
+        }
+        assert_eq!(whole, 24);
     }
 
     #[test]

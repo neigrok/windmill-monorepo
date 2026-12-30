@@ -46,7 +46,7 @@ test('schema faults recurse at every depth and use canonical member order', () =
   assert.deepEqual(ordered.fault({ z: 1, a: '', '�': 1, '😀': 1 }), { path: '😀', reason: 'not "string"' });
 });
 
-test('schema subset matches Kotlin types, scalar lengths, bounds, whole patterns and unique JCS', () => {
+test('schema subset holds types, scalar lengths, bounds, whole patterns and unique JCS', () => {
   const cases = [
     [{ type: ['number', 'null'] }, 'x', { path: '', reason: 'not ["number","null"]' }],
     [{ type: 'integer' }, 1.5, { path: '', reason: 'not "integer"' }],

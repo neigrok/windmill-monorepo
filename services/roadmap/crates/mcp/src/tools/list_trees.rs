@@ -1,6 +1,6 @@
-use domain::addresses::AppOrigin;
-use domain::ids::FolderId;
-use domain::reads::summaries::{TreeSummaries, TreeSummary};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::FolderId;
+use product_roadmap::reads::summaries::{TreeSummaries, TreeSummary};
 use serde_json::{Map, Value, json};
 use service_mcp::arguments::Arguments;
 

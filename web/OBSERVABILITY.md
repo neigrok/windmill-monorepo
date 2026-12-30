@@ -45,6 +45,7 @@ refusal text never enter telemetry properties.
 | `sync-writer` | Transaction enqueue-to-durability latency and initial queue/read latency, sampled: the first 10 writes of each minute that change the store |
 | `sync-digest-mismatch` | Confirmed scope digest disagreed with the server |
 | `sync-store-cleared` | The browser cleared a device store, as the backend reported it (web-device-parity.md §7 Cleared): an account read whose replica for the store's product, the one its session last pushed for there (`roadmapReplica`, `journalReplica` or `gymReplica`), is none of the replica ids this store holds or let go of lately, while the store keeps the device past the page and the active replica is bound to that account, at the read or at the sign-in that binds it after a question. Once per clear, by the write that marks the store with the account, in one tab; a reload, another tab and the next read find the mark. No property but the store's `rails` |
+| `sync-undecodable` | A stored row the server gives again did not decode, so its scope was forgotten and is pulled anew (engine.md §2.5 A stored row that does not decode). The reference's pure step sends it, once for each table; this engine sends it once it runs the client library (sync-client.md §12), and forwards no property of it |
 
 Properties are restricted to `scopeKind` (`product`, `tree`, `overlay`, `device`), a nonnegative safe
 integer `seq`, `durationMs` and `queueMs` (capped at 60,000), `applied`, `skipped` and `waiting` (capped at
@@ -271,8 +272,8 @@ refuses to issue again report `gym-workout-recover` with the error's stack frame
 (`watchBrowserCopies`) reports the same name. A local save
 records durability, not server admission. Unexpected product boundary failures use static
 `gym-<operation>` Sentry names with the error's stack frames, never its message; projection failures use `gym-projection`. A malformed frozen plan
-reports that static operation at read and write boundaries and is omitted from the display; the
-workout's facts, set corrections and deletion remain available, and its stored plan is preserved.
+reports that static operation once in a page (`watchUnreadablePlans`, from the engine's opening) and is omitted from
+the display; the workout's facts, set corrections and deletion remain available, and its stored plan is preserved.
 Workout drafts stay in account-scoped device rows while admission is pending or refused; the
 refusal step offers the retained editor without reporting its contents. A gym refusal and a store
 failure report no `gym-<operation>`: engine telemetry owns transport, storage, authentication and

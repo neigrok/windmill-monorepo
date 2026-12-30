@@ -1,8 +1,8 @@
 use actions::finish_workout::FinishWorkoutAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::WorkoutId;
-use domain::time::EpochMillis;
+use product_gym::ids::WorkoutId;
+use product_gym::time::EpochMillis;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

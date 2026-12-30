@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::ids::{SetId, WorkoutId};
-use domain::workout::{LoggedSet, NotedSet};
+use product_gym::ids::{SetId, WorkoutId};
+use product_gym::workout::{LoggedSet, NotedSet};
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::row::Row;

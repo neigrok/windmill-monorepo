@@ -96,8 +96,8 @@ and its own `Cargo.lock`. A product service depends on its crates by path.
 `check-dependencies.sh` fails the build on any other edge, as in `services/subscriptions`. It also reads the
 product crates it lists, today `sync_probe` alone, and fails where one names a `sync.*` table, an advisory lock or
 an engine module of `sync_postgres` (§5.3); a service's own product crate is read by that service's script, through
-the same `check-product-source.pl`. A product service's domain crate depends on none of these: only its binding
-crate does
+the same `check-product-source.pl`. A product's own crate, in `packages/products`, depends on none of these: only its service's
+binding crate does
 ([roadmap-service.md §4](roadmap-service.md)).
 
 ```text
@@ -2371,12 +2371,13 @@ were added, so one account could make all 8 answers at once:
 `sync_conformance` discovers every file of the golden corpus and keeps a ledger that gives each file
 one standing:
 - **claimed**: a runner of the crate answers every vector of the file;
-- **client**: a client-role file, which no server runs.
+- **client**: a client-role file, which no runner of the crate runs.
 
 A product's corpus stands beside its registry, and that product's service runs its share.
 
-The standings follow the role table of the corpus README: client holds exactly the client-role files,
-and claimed holds only all-role and server-role files. The test fails on a file
+The standings follow the role table of the corpus README: client holds client-role files only, and a
+client-role file is claimed where `sync_core` holds its rule: `fracindex/*`, the order key's
+([sync-client.md](sync-client.md) §9.1). The test fails on a file
 with no standing, a standing whose file has vanished, a file the role table gives no single role, a
 standing outside its file's role, and a claimed file's vector that is unanswered, answered twice or
 answered other than its `expect`. Every all-role and server-role file is claimed.

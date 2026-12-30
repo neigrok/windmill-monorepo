@@ -2,7 +2,8 @@ name: Backend CI/CD
 
 # The images production runs: the server's (services/accounts), and the embedder, subscriptions, AI, analytics, roadmap, gym,
 # journal and agents' gateway services', in one package under one commit. Each Rust service runs its own reusable CI
-# workflow, and the deployment's own checks run here; every one of them gates all published images.
+# workflow, and so do the products' rules three of them are built from; the deployment's own checks run here. Every one of
+# them gates all published images.
 
 on:
   push:
@@ -20,6 +21,7 @@ on:
       - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
@@ -37,6 +39,7 @@ on:
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '.github/workflows/agents-gateway.yml'
+      - '.github/workflows/products.yml'
       - '.github/workflows/accounts.yml'
       - '!deploy/**/*.md'
       - '!services/embedder/**/*.md'
@@ -51,6 +54,7 @@ on:
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
+      - '!packages/products/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   pull_request:
     paths:
@@ -66,6 +70,7 @@ on:
       - 'services/accounts/**'
       - 'packages/sync/**'
       - 'packages/service/**'
+      - 'packages/products/**'
       - 'packages/api-contract/ai/**'
       - 'packages/api-contract/subscriptions/*.json'
       - 'packages/api-contract/sync/corpus/envelope/credentials.json'
@@ -84,6 +89,7 @@ on:
       - '.github/workflows/gym.yml'
       - '.github/workflows/journal.yml'
       - '.github/workflows/agents-gateway.yml'
+      - '.github/workflows/products.yml'
       - '.github/workflows/accounts.yml'
       - '!deploy/**/*.md'
       - '!services/embedder/**/*.md'
@@ -98,6 +104,7 @@ on:
       - '!services/accounts/**/*.md'
       - '!packages/sync/**/*.md'
       - '!packages/service/**/*.md'
+      - '!packages/products/**/*.md'
       - '!packages/api-contract/ai/**/*.md'
   workflow_dispatch:
 
@@ -166,6 +173,9 @@ jobs:
   analytics:
     uses: ./.github/workflows/analytics.yml
 
+  products:
+    uses: ./.github/workflows/products.yml
+
   roadmap:
     uses: ./.github/workflows/roadmap.yml
 
@@ -182,7 +192,7 @@ jobs:
     uses: ./.github/workflows/accounts.yml
 
   build-and-push:
-    needs: [check, deploys, subscriptions-db, subscriptions, ai, analytics, roadmap, gym, journal, agents-gateway, accounts]
+    needs: [check, deploys, subscriptions-db, subscriptions, ai, analytics, products, roadmap, gym, journal, agents-gateway, accounts]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -262,6 +272,7 @@ jobs:
           build-contexts: |
             sync=packages/sync
             service=packages/service
+            products=packages/products
             contract=packages/api-contract
           build-args: SENTRY_RELEASE=${{ github.sha }}
           push: true
@@ -276,6 +287,7 @@ jobs:
           build-contexts: |
             sync=packages/sync
             service=packages/service
+            products=packages/products
             contract=packages/api-contract
           build-args: SENTRY_RELEASE=${{ github.sha }}
           push: true
@@ -290,6 +302,7 @@ jobs:
           build-contexts: |
             sync=packages/sync
             service=packages/service
+            products=packages/products
             contract=packages/api-contract
           build-args: SENTRY_RELEASE=${{ github.sha }}
           push: true

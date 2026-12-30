@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::fields::Writer;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::ScopeKey;
@@ -11,7 +12,7 @@ use crate::admission::delta_shape::DeltaShape;
 use crate::admission::effects::Targets;
 use crate::admission::working::{Effect, ScopedEffects};
 use crate::errors::{FaultCause, RuleError, StoreFault};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // Step 8 over generated deltas: the declared scopes they may reach, and the bytes they may take.
 pub struct EffectShape<'e> {

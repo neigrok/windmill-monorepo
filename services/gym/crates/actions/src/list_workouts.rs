@@ -1,6 +1,6 @@
 use binding::door::read_account::ReadAccount;
-use domain::reads::history::PageCursor;
-use domain::reads::log::LogPage;
+use product_gym::reads::history::PageCursor;
+use product_gym::reads::log::LogPage;
 
 use crate::errors::ReadFailure;
 use crate::reads::ReadAction;

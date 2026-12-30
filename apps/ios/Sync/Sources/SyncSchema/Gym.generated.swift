@@ -221,6 +221,11 @@ public enum Gym {
           "plan-logged",
         ],
         "device": [
+          "chatDrafts": [
+            "keyPattern": "^chatDrafts:(new|[A-Za-z0-9_-]{8,64})$",
+            "localOnly": true,
+            "value": ["type": "json"],
+          ],
           "movement": [
             "keyPattern": "^movement:[A-Za-z0-9_-]{8,64}$",
             "value": ["pattern": "^[A-Za-z0-9_-]{1,64}$", "type": "string"],

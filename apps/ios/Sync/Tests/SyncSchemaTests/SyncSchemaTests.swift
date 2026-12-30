@@ -102,15 +102,19 @@ struct SyncSchemaTests {
     #expect(Journal.registry.types.filter(\.primary).map(\.name) == [Journal.Types.page])
   }
 
-  @Test func theGymCoachDeviceRowsAreTheRunningTurnAndItsLocalOnlyPictures() throws {
+  @Test func theGymCoachDeviceRowsAreTheRunningTurnAndItsLocalOnlyDraftsAndPictures() throws {
     let gym = try #require(Gym.registry.product("gym"))
-    #expect(gym.device.map(\.name) == ["movement", "movementOrder", "offer", "picture", "rack", "runningRound", "runningTurn"])
-    #expect(gym.device.filter(\.localOnly).map(\.name) == ["picture"])
+    #expect(gym.device.map(\.name) == ["chatDrafts", "movement", "movementOrder", "offer", "picture", "rack", "runningRound", "runningTurn"])
+    #expect(gym.device.filter(\.localOnly).map(\.name) == ["chatDrafts", "picture"])
     let runningTurn = try #require(gym.device.first { $0.name == "runningTurn" })
     #expect(runningTurn.keyPattern.matches("runningTurn"))
     #expect(!runningTurn.keyPattern.matches("runningTurn:turn00000001"))
     let picture = try #require(gym.device.first { $0.name == "picture" })
     #expect(picture.keyPattern.matches("picture:picture00001"))
     #expect(!picture.keyPattern.matches("picture"))
+    let drafts = try #require(gym.device.first { $0.name == "chatDrafts" })
+    #expect(drafts.keyPattern.matches("chatDrafts:new"))
+    #expect(drafts.keyPattern.matches("chatDrafts:thread00001"))
+    #expect(!drafts.keyPattern.matches("chatDrafts"))
   }
 }

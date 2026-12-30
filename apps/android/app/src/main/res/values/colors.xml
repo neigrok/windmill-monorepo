@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The shell's surface, for what Android draws before the app can. LaunchTest holds it to the palette. -->
 <resources>
-    <color name="ic_launcher_background">#F9F5EB</color>
-    <color name="window_ground">#EBE7E3</color>
+    <color name="ground">#F9F5EB</color>
+    <!-- The clock and the system's buttons on that ground. -->
+    <bool name="dark_symbols">true</bool>
+    <!-- The gym's accent, on its notification. -->
+    <color name="gym_accent">#106B5F</color>
+    <!-- An icon has one ground, by day and by night. -->
+    <color name="icon_ground">#F9F5EB</color>
+    <!-- And so have the launcher's shortcuts, each in its room's daylight. -->
+    <color name="write_ground">#E9EAEC</color>
+    <color name="write_symbol">#90651C</color>
+    <color name="workout_ground">#DFDAD5</color>
+    <color name="workout_symbol">#106B5F</color>
 </resources>

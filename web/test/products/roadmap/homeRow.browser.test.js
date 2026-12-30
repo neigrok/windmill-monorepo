@@ -10,12 +10,10 @@ import { dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { build } from 'vite';
-import { registry } from '../../../src/products/roadmap/registry.js';
-import { ServerState } from '../../../../packages/api-contract/sync/reference/server/state.js';
-import { hello, pull } from '../../../../packages/api-contract/sync/reference/server/pull.js';
-import { push } from '../../../../packages/api-contract/sync/reference/server/push.js';
 import { RoadmapProduct } from '../../../../packages/api-contract/sync/reference/roadmap/product.js';
-import { beacon } from './browserFixture.js';
+import { FakeTransport } from '../../platform/sync/fakes.js';
+import { roadmap as registry } from '../../platform/sync/registries.js';
+import { answerSync, beacon } from './browserFixture.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -25,41 +23,26 @@ const ROW = 't_5a11000000000002';
 const entry = `
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { registry } from '/src/products/roadmap/registry.js';
-import { HttpTransport } from '/src/platform/sync/transport.js';
 import { SyncReplicasContext } from '/src/platform/sync/react.js';
-import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
-import { StoreName } from '/src/platform/sync/store.js';
-import { signIn } from '/test/platform/sync/signIn.js';
+import { openReplicas } from '/test/products/roadmap/pageReplicas.js';
 import { HomeRow } from '/src/products/roadmap/HomeRow.jsx';
 import '/src/styles/global.css';
 const params = new URLSearchParams(location.search);
 const account = params.get('account');
-const boot = crypto.randomUUID();
-const transport = new HttpTransport({ schema: registry.version, base: '/roadmap', reading: () => ({ wall: Date.now(), mono: Math.floor(performance.now()), boot }),
-  socket: () => ({ readyState: 0, send() {}, close() { this.readyState = 3; } }),
-  fetch: (url, options) => fetch(url, { ...options, headers: { ...options.headers, 'x-fixture-account': account ?? '' } }) });
-const replicas = new SyncReplicas([new SyncSession({ product: 'roadmap', registry, storeName: new StoreName('roadmap'), base: '/roadmap' })]);
-// The device's copy opened, with the person's roadmaps on it as the room makes them: the account's sent and taken by the
-// server, the browser's own signed out kept unsent.
-async function openCopy() {
-  const engine = await replicas.seat.open({ transport, appVersion: '1',
-    telemetry: { event() {}, failure() {} } });
-  if (account && engine.device.activeReplica.meta.state !== 'bound') await signIn(engine, account);
-  replicas.seat.publish({ signedIn: Boolean(account) });
+// The person's roadmaps on the device's copy as the room makes them: the account's sent and taken by the server, the browser's own
+// signed out kept unsent.
+async function plant(engine) {
   for (const [tree, title, steps, done] of JSON.parse(params.get('plant') ?? '[]')) {
     await engine.commit('self/roadmap', [{ op: 'create', t: 'tree', id: tree }]);
     await engine.commit('tree/' + tree, [{ op: 'write', t: 'meta', id: 'meta', f: { title } },
       ...steps.map((label, index) => ({ op: 'create', t: 'node', id: 's' + index, f: { label, ord: 'a' + index } }))], { atomic: true });
     if (done) await engine.commit('self/overlay/' + tree, [{ op: 'write', t: 'progress', id: 's0', f: { mark: { status: 'complete', outOfOrder: false } } }]);
-    for (let turn = 0; account && (engine.device.activeReplica.outbox.some((each) => each.state !== 'acked') || !engine.device.activeReplica.confirmedRows('tree/' + tree).length); turn++) {
-      if (turn === 200) throw new Error('the roadmap never settled');
-      await new Promise((settle) => setTimeout(settle, 50));
-    }
+    if (account) await window.sent('tree/' + tree);
     await new Promise((settle) => setTimeout(settle, 20));
   }
 }
-await openCopy();
+const replicas = await openReplicas({ account });
+await plant(window.engine);
 createRoot(document.getElementById('root')).render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, React.createElement('ul', null, React.createElement(HomeRow))));
 `;
 
@@ -85,26 +68,13 @@ const stylesheet = [...files.keys()].find((path) => path.endsWith('.css'));
 
 // The model server: roadmap's records as the engine's reference server keeps them, and every `/v1/trees` route answering
 // 410, counted.
-let state = null;
+let server = null;
+const modelServer = () => new FakeTransport({ registry, product: new RoadmapProduct(), now: Date.now });
 let refused = 0;
-const product = new RoadmapProduct();
 const http = createServer(async (request, response) => {
   const url = new URL(request.url, 'http://localhost');
   const json = (status, body) => { response.writeHead(status, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(body)); };
-  if (url.pathname.startsWith('/roadmap/v1/sync/')) {
-    const account = request.headers['x-fixture-account'] || null;
-    const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
-    let text = '';
-    for await (const chunk of request) text += chunk;
-    const serverNow = Date.now();
-    if (endpoint === 'hello') {
-      const answer = hello({ state, registry, account, serverTime: serverNow });
-      return json(answer.status, answer.body);
-    }
-    const out = (endpoint === 'push' ? push : pull)({ state, registry, product, account, request: JSON.parse(text), serverNow });
-    state = out.state;
-    return json(out.response.status, out.response.body);
-  }
+  if (url.pathname.startsWith('/roadmap/v1/sync/')) return answerSync(server, request, response);
   if (url.pathname.startsWith('/v1/trees')) {
     refused += 1;
     return json(410, { code: 'client-update-required' });
@@ -152,15 +122,15 @@ async function offered({ account = null, plant = [], line }) {
 }
 
 test('signed in, the row goes to the next step of the account’s roadmap that changed last, from the device’s copy with every list route refused', async () => {
-  state = ServerState.empty({ epoch: 'ep-home', accounts: { u_owner: { name: 'Owner' } } });
+  server = modelServer();
   refused = 0;
-  const row = await offered({ account: 'u_owner', line: 'Pull together',
+  const row = await offered({ account: 'A', line: 'Pull together',
     plant: [[SAIL, 'Learn to sail', ['Choose a course', 'Read the wind'], false], [ROW, 'Learn to row', ['Grip the oars', 'Pull together'], true]] });
   assert.deepEqual({ row, refused }, { row: { door: ['Pull together\nLearn to row · 1 of 2', `#/app/${ROW}?step=s1`], failures: [] }, refused: 0 });
 });
 
 test('signed out, the row reads the browser’s own roadmap and asks the server for no list, and starts one where there is none', async () => {
-  state = ServerState.empty({ epoch: 'ep-home-anon', accounts: {} });
+  server = modelServer();
   refused = 0;
   const done = await offered({ line: '1 step done', plant: [[SAIL, 'Learn to swim', ['Float on your back'], true]] });
   const none = await offered({ line: 'Start your tree' });

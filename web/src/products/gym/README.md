@@ -117,8 +117,9 @@ Catalogue reads combine the seed movements, which `domain/seedExercises.js` read
 `packages/api-contract/gym/movements.json`, with custom movements and seed-name overrides.
 Routine drafts preserve target absences and order; saved-workout routines and frozen plans use the
 values in `domain/routines.js`. Session decoding marks malformed plans as unreadable presentation
-and preserves their JSON. Reads, set corrections and workout deletion remain available; the boundary
-reports `gym-projection` without plan content.
+and preserves their JSON. Reads, set corrections and workout deletion remain available, and report nothing: from the
+engine's opening `watchUnreadablePlans` watches gym's scope and reports each such plan once in a page as
+`gym-projection`, without plan content.
 Notes mask pending deletes from the kit's `drawn` list and close an editor when its note is hidden.
 Undo restores the row. Capacity and empty-room stance come from `stored`. Their guarded drafts save only
 touched fields, with character and byte bounds declared in `domain/notes.js`. Moves write only the
@@ -346,4 +347,4 @@ asked meanwhile kept under the busy notice; a change out of date once the phone 
 the phone deletes it (WD7.3); an Apply the log refuses as `invalid` or `plan-logged`, its sentence standing in two tabs and
 told once; and a phone's workout proposal in History, applied in two tabs at once and told once. `WM_COACH_SHOTS` names a
 folder for Coach's states at 1440 and 390, and the rail's foot at 1440 × 1000 and 1440 × 900. Shared training
-reads run on web, Swift and Kotlin.
+reads run on web and Swift.

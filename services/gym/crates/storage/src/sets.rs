@@ -1,12 +1,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use binding::log_tables::SetTable;
-use domain::PRODUCT;
-use domain::ids::{MovementId, SetId, WorkoutId};
-use domain::time::EpochMillis;
-use domain::values::{HeldLoad, Reps, SetNumber};
-use domain::workout::LoggedSet;
 use futures_util::TryStreamExt;
+use product_gym::PRODUCT;
+use product_gym::ids::{MovementId, SetId, WorkoutId};
+use product_gym::time::EpochMillis;
+use product_gym::values::{HeldLoad, Reps, SetNumber};
+use product_gym::workout::LoggedSet;
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;

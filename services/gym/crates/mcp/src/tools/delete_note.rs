@@ -1,7 +1,7 @@
 use actions::delete_note::DeleteNoteAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::NoteId;
+use product_gym::ids::NoteId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

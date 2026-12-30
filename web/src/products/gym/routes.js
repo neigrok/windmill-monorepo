@@ -5,7 +5,7 @@ import { createElement, lazy } from 'react';
 import { Dumbbell } from 'lucide-react';
 import { gymLandingHead } from './marketing/landingHead.js';
 import { sharedLogTokenOf, sharedTokenOf } from './log.js';
-import { adoptGymDeviceRows, createGymApi, gymCommandResult, gymDeviceWork, gymLiveHint, signInWork, watchBrowserCopies } from './gymRuntime.js';
+import { adoptGymDeviceRows, createGymApi, gymCommandResult, gymDeviceWork, gymLiveHint, signInWork, watchBrowserCopies, watchUnreadablePlans } from './gymRuntime.js';
 import { frontPicture } from './marketing/frontPicture.js';
 import { GYM_RAILS } from './rails.js';
 import { t } from './i18n/entry/index.js';
@@ -26,7 +26,7 @@ const GymSettingsSection = lazy(() => import('./settings/GymSettingsSection.jsx'
 // Whether the account's replica holds a row of Coach's the sign-out must act on; with none, Coach's module stays unloaded.
 // What Coach keeps only in the page leaves with the seat itself (`CoachTurns.leaveSeat`).
 function coachKeeps(engine, matches) {
-  return Object.keys(engine.device ? engine.readDeviceRows('gym') : {}).some(matches);
+  return Object.keys(engine.readDeviceRows('gym')).some(matches);
 }
 
 // Whether the replica a sign-in would bind is the anon one and holds gym's work, a signed-out workout among it; with none,
@@ -69,9 +69,12 @@ export const gymRoutes = {
   // service §5). Before the seat changes, each signed-out workout is saved for adoption; the sign-in question, asked
   // whenever the account holds gym records of its own, counts every kind of gym work the browser holds, the saved
   // workouts and form drafts join the account entry by entry, and from the engine's opening the copies the account took
-  // are let go (web-device-parity §3).
+  // are let go (web-device-parity §3) and a frozen plan this build cannot read is reported.
   sync: { liveHint: gymLiveHint, onPushResult: gymCommandResult,
-    prepare: (engine) => watchBrowserCopies(engine),
+    prepare: (engine) => {
+      watchBrowserCopies(engine);
+      watchUnreadablePlans(engine);
+    },
     pendingDeviceWork: gymDeviceWork,
     adoptDeviceRows: adoptGymDeviceRows,
     renameDeviceKey,

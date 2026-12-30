@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 
 use actions::delete_node::DeleteNode as Deleting;
 use actions::edits::{Landed, Replies, Sending};
-use domain::ids::{StepId, TreeId};
-use domain::plans::delete_node::{Deletion, NodesDeleted};
+use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::plans::delete_node::{Deletion, NodesDeleted};
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

@@ -11,7 +11,7 @@ import {
 } from './movements.js';
 
 // `sessions` is the log this page already holds: the six the empty query opens on are the movements
-// it names most, topped up from the opener list both phones draw, so the section is always six.
+// it names most, topped up from the opener list the iPhone draws too, so the section is always six.
 //
 // The window is read once, at the first read that ANSWERS: a picker opened before the log has
 // landed would otherwise keep the generic openers for its whole life, so an empty window is

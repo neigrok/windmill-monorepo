@@ -1,4 +1,4 @@
-use domain::PRODUCT;
+use product_roadmap::PRODUCT;
 use sync_postgres::migrate::{Migration, Migrator};
 
 // The `roadmap` schema, migrated after the engine's own.

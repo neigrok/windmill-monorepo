@@ -2,13 +2,12 @@
 // A Coach conversation as the engine holds it (gym Coach §9): its records, the calls a turn ran, the receipt they
 // derive, and the reads over its messages.
 
-import { jcsBytes } from '../../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { lengthIn } from '../../../../../../packages/api-contract/sync/reference/core/values.js';
-import { DecodeError, EntityType, Id, compareText } from '../../../../platform/domain-kit/entities.js';
+import { compareText, jcsBytes } from '../../../../platform/domain-kit/core/jcs.js';
+import { DecodeError, EntityType, Id } from '../../../../platform/domain-kit/entities.js';
 import { Rule, RuleBook } from '../../../../platform/domain-kit/rules.js';
 import { Instant } from '../../../../platform/domain-kit/time.js';
 import { Check } from '../../../../platform/domain-kit/validation.js';
-import { ChoiceSpec, CountSpec, Path, TextSpec, Violation } from '../../../../platform/domain-kit/values.js';
+import { ChoiceSpec, CountSpec, Path, TextSpec, Violation, lengthIn } from '../../../../platform/domain-kit/values.js';
 import { registry } from '../../registry.js';
 import { Session, TrainingSet } from '../training.js';
 

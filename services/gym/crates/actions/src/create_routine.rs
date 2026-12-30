@@ -2,11 +2,11 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::create_routine::CreateRoutine;
-use domain::errors::{RecordRef, Refusal};
-use domain::intent::Named;
-use domain::plan::PlanEntry;
-use domain::routine::Routine;
+use product_gym::commands::create_routine::CreateRoutine;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::intent::Named;
+use product_gym::plan::PlanEntry;
+use product_gym::routine::Routine;
 
 // Adds a day to the program. Sent again, it answers with the day as it now stands.
 pub struct CreateRoutineAction(CreateRoutine);

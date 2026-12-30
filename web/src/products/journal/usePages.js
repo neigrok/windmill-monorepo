@@ -43,7 +43,7 @@ export function usePages() {
     firstRun: room?.firstRunKnown && written.length === 0 && room.state.placeholder !== 'retired',
     retire, settle: async () => (editor ? editor.settle() : true),
     body: shown.document.body, isBegun: shown.document.isWritten, setBody, landed,
-    saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: engine?.device.activeReplica.entries(SCOPE).length > 0 }),
+    saveState: saveState({ writing, failure, records, isOnline: session.online, isAnonymous, isPending: Object.values(records.outbox).some((count) => count > 0) }),
   };
 }
 

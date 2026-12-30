@@ -1,7 +1,7 @@
 # Domain kit corpus
 
 The shared vectors of the domain kit ([domain-kit.md](../../../docs/foundation/domain-kit.md) §15). Every
-implementation of the kit (Swift `DomainKit`, Kotlin `:domain-kit`, web `platform/domain-kit`) reproduces each `expect` byte for byte.
+implementation of the kit (Swift `DomainKit`, web `platform/domain-kit`) reproduces each `expect` byte for byte.
 A runner written from this README alone needs no other file than `../sync/probe.registry.json`.
 
 ## Conventions
@@ -200,7 +200,7 @@ there is none), `{draft, result}` after a save, or `{trap: true}`, which is a sc
 | `{op: "open", id}` | `runner.open(id)`: the draft, or null |
 | `{op: "openOrNew", id, blank?}` | `runner.open(id, orNew:)` with a blank of `blank` (default `id`) |
 | `{op: "edit", f}` | `current` becomes the entity decoded from its `fields` with `f` over them |
-| `{op: "save", fail?, as?, gesture?}` | `runner.save(&draft, …)`; `fail: true` makes that commit throw before it commits, whether or not its body decides a gesture. `as` first gives `current` another record's id, which traps: Swift traps at the save, Kotlin at the `edit` that makes such a draft. `gesture: true` adds the gesture the save committed, or null, to its `result` |
+| `{op: "save", fail?, as?, gesture?}` | `runner.save(&draft, …)`; `fail: true` makes that commit throw before it commits, whether or not its body decides a gesture. `as` first gives `current` another record's id, which traps, at the save or at the `edit` that makes such a draft. `gesture: true` adds the gesture the save committed, or null, to its `result` |
 | `{op: "rebase", f, id?}` | `draft.rebased(onto: theirs)`, `theirs` decoded from `f` with `id` (default the draft's) |
 | `{op: "records", drawn, stored}` | the replica's records become these |
 

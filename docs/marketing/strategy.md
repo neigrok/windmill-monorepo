@@ -23,13 +23,13 @@ The scale is **eight owner hours a week**. Eight hours is a ceiling on the owner
 |---|---|---|
 | The web | Roadmap, Journal and Gym run at windmill.works. All three work signed out; in Gym, Coach, notes and share links need a free account. | [Product strategy](../PRODUCT_LOG.md) · [Web rules](../../web/CLAUDE.md) |
 | iPhone | A TestFlight beta carries Roadmap, Journal and Gym. There is no App Store listing and no release date. Roadmap on the iPhone and live Talk are release requirements, not things to show yet. | [Launch contract](#launch-contract) |
-| Android | Gym only, as a signed APK a person installs by hand. It is not on Google Play. | [Access checks](reports/01-store-readiness.md) |
+| Android | No app. The first one, which carried Gym alone, is retired, and a new one is being built for Google Play. | [Android's plan](../foundation/android.md) |
 | Windmill One | It cannot be bought on any surface. The pricing page names $12 a month and says nothing is on sale yet. | [Paid line](../../AGENTS.md) · [Pricing page](../../web/public/pricing.html) |
 | A person's own assistant | It connects to Roadmap and Gym. Journal has no such door. | [The idea](../design/communication.md#the-idea) · [Connect](https://windmill.works/connect.html) |
 | Search | Read on November 21, 2026: Google has indexed the six main pages (the homepage, Roadmap, Gym, Journal, the gallery and Connect), last crawled on November 12, and has not yet crawled the changelog, pricing, privacy, refunds and terms. Bing's Site Explorer shows no indexed page. Neither engine shows a click. | [Search record](reports/06-brand-search-identity.md) |
 | Public examples | The gallery lists one tree, “Learn to sail”. On November 17, 2026 its page still carried the homepage's heading and description in the HTML a search engine reads first. | [Search record](reports/06-brand-search-identity.md) |
 | Guides | None is published. The pages that would hold them are neither designed nor built. | [Topic inventory](reports/17-distribution-and-editorial.md#six-topic-inventory) |
-| People | By the owner's account on November 21, 2026, one person outside the build uses Windmill regularly, on Android, and one more intends to install the iPhone app once it is public. There is no one else to invite, so the first people come from research. | [Finding the first people](#finding-the-first-people) |
+| People | No Android app is offered, and the iPhone app is not public yet. There is no list of people to invite, so the first people come from research. | [Finding the first people](#finding-the-first-people) |
 | Marketing work done | The sitemap is submitted to Google and Bing, and both consoles were read on November 21, 2026. No group is recruited, no guide is placed and no message is sent. | [Search record](reports/06-brand-search-identity.md) · [Marketing tree](https://windmill.works/#/app/t_970fc0a989207ce2) |
 
 ## Launch contract
@@ -65,7 +65,7 @@ A builder with a small project is the proposed first invitation, because that do
 | Entry point | The person and the moment | What we show them | Where they go today |
 |---|---|---|---|
 | Roadmap, proposed first | A builder shipping a small project who needs to see what comes before what, and the next step. | “Turn your release checklist into a skill tree. Finish one step and see what opens next.” | [Roadmap](https://windmill.works/roadmap), then **Ship v1** in the [starter picker](https://windmill.works/roadmap#/app/start). After the release: the verified iPhone listing and the same task in the app. |
-| Gym | A lifter repeating a routine who needs the last workout in front of them at the next session. | “Bring your routine. Log it on your phone and see what you lifted when you return.” | [Gym](https://windmill.works/gym) and a verified iPhone beta invitation; the public App Store install after the release. Android beta testers are counted as their own group. |
+| Gym | A lifter repeating a routine who needs the last workout in front of them at the next session. | “Bring your routine. Log it on your phone and see what you lifted when you return.” | [Gym](https://windmill.works/gym) and a verified iPhone beta invitation; the public App Store install after the release. |
 | Journal | A writer who wants to save a thought and find it later. | “Write a page today. Find it again when you need it.” | [Journal](https://windmill.works/journal) or a verified iPhone beta invitation. Live Talk is shown only after the release build and its allowance pass their checks. |
 
 Each invitation has one job, one thing shown and one place to go. Say **Windmill Roadmap**, **Windmill Gym** or **Windmill Journal**, with **windmill.works**, at first mention. Descriptive terms should state the job: skill tree planner, workout log and private journal are candidates to check against the real page and build. Search volumes are never invented. Windmill is not the unrelated developer automation platform of the same name, and copy should leave no room for that confusion. An invitation to connect an assistant names one concrete job and points to the [connection guide](https://windmill.works/connect.html). The shared account is explained when a person wants another room. The App Store listing presents the whole app.
@@ -109,7 +109,7 @@ Repeat a passing group with people from a different source. When a group fails, 
 
 ## Finding the first people
 
-Windmill has one regular user outside the build and no list of people to invite. Finding people is research, and agents do it. The owner approves what they find before anyone is contacted. No candidate list exists yet.
+Windmill has no list of people to invite. Finding people is research, and agents do it. The owner approves what they find before anyone is contacted. No candidate list exists yet.
 
 An agent returns named candidates of four kinds:
 

@@ -1,6 +1,6 @@
-use domain::addresses::AppOrigin;
-use domain::gallery::{Gallery, GalleryEntry};
-use domain::records::Hue;
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::gallery::{Gallery, GalleryEntry};
+use product_roadmap::records::Hue;
 
 use crate::public::pages::shell::{HtmlContext, WebRoot};
 
@@ -89,11 +89,11 @@ impl<'a> WallCards<'a> {
 mod tests {
     use std::collections::BTreeSet;
 
-    use domain::account::Counts;
-    use domain::gallery::{Asker, Cover, GalleryAsk, Listing, Ranking, Source};
-    use domain::ids::{AccountId, TreeId};
-    use domain::records::{Meta, Tree, Visibility};
-    use domain::time::EpochMillis;
+    use product_roadmap::account::Counts;
+    use product_roadmap::gallery::{Asker, Cover, GalleryAsk, Listing, Ranking, Source};
+    use product_roadmap::ids::{AccountId, TreeId};
+    use product_roadmap::records::{Meta, Tree, Visibility};
+    use product_roadmap::time::EpochMillis;
 
     use super::*;
 

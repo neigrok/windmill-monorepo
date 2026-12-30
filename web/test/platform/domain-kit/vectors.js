@@ -5,8 +5,8 @@
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Registry } from '../../../../packages/api-contract/sync/reference/core/registry.js';
 import { viewRecord } from '../../../../packages/api-contract/sync/reference/client/views.js';
+import { Registry } from '../../../src/platform/domain-kit/core/registry.js';
 import { Views } from '../../../src/platform/domain-kit/reading.js';
 import { FixedZone, Instant, Moment } from '../../../src/platform/domain-kit/time.js';
 import { translate, translateUndo } from '../../../src/platform/domain-kit/translation.js';
@@ -74,7 +74,7 @@ export const Contract = Object.freeze({
   },
 });
 
-export const probeRegistry = new Registry(Contract.json('sync/probe.registry.json'));
+export const probeRegistry = new Registry(/** @type {any} */ (Contract.json('sync/probe.registry.json')));
 
 // The README's defaults: 2027-01-15T08:00:00Z in UTC unless a vector gives `now` and `offsetSeconds`.
 export const DEFAULT_NOW = 1_800_000_000_000;

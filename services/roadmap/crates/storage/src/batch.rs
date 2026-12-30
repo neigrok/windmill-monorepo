@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
-use domain::batch::{Batch, VersionedBatch};
-use domain::errors::{BatchError, OptimisticLockingError};
-use domain::ids::{AccountId, TreeId, TreeSeq};
-use domain::repositories::BatchWriter;
+use product_roadmap::batch::{Batch, VersionedBatch};
+use product_roadmap::errors::{BatchError, OptimisticLockingError};
+use product_roadmap::ids::{AccountId, TreeId, TreeSeq};
+use product_roadmap::repositories::BatchWriter;
 use sqlx::PgConnection;
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;

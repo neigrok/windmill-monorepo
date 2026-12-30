@@ -46,8 +46,7 @@ test('a start the browser would not store says so in the row, which stays as it 
 
 test('until the first pull ends gym’s row holds its place, and says the routines did not load once the server is out of reach', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t, [confirmed('routine', 'routineLower', { name: 'Lower A', position: 0, entries: [{ exerciseId: 'back-squat' }] })]);
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted: false }; }, ['self/gym']);
+  const { engine } = await gymAccount(t, [confirmed('routine', 'routineLower', { name: 'Lower A', position: 0, entries: [{ exerciseId: 'back-squat' }] })], { arrived: 0 });
   const { HomeRow } = await loadScreen('products/gym/HomeRow.jsx');
   const row = renderHook(t, () => HomeRow(), { live: true });
   const reads = [shown(row.tree)];

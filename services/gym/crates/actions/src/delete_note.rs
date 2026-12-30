@@ -1,10 +1,10 @@
 use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorWrite;
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::NoteId;
-use domain::intent::Named;
-use domain::note::Note;
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::NoteId;
+use product_gym::intent::Named;
+use product_gym::note::Note;
 
 // Deletes a note. One that is gone already is done with.
 pub struct DeleteNoteAction(NoteId);

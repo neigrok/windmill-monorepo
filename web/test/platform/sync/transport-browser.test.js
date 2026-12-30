@@ -53,9 +53,11 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
   const digest = replaceRow(ZERO_DIGEST, undefined, row);
   let recovering = false, pulls = 0;
   try {
+    let followed;
+    const following = new Promise((resolve) => { followed = resolve; });
     await context.routeWebSocket(`**/v1/sync/live?schema=${probeRegistry.version}`, (socket) => {
       sockets.push(socket);
-      socket.onMessage(() => {});
+      socket.onMessage((message) => { if (JSON.parse(message).scopes?.includes('self/probe')) followed('following'); });
     });
     const page = await context.newPage();
     await page.route('**/v1/sync/hello', (route) => route.fulfill({ status: 200, contentType: 'application/json',
@@ -73,32 +75,27 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
     });
     await page.goto(`${origin}/transport-test`);
     await page.evaluate(async ({ registryPath, referencePath, name }) => {
-      const { BrowserSyncEngine } = await import('/src/platform/sync/engine.js');
       const { Registry } = await import(`/@fs${referencePath}core/registry.js`);
       const { StoreName } = await import('/src/platform/sync/store.js');
+      const { openEngine } = await import('/test/platform/sync/face.js');
       const { signIn } = await import('/test/platform/sync/signIn.js');
+      const { FakeStorage } = await import('/test/platform/sync/storage.js');
       const probe = await (await fetch(`/@fs${registryPath}`)).json();
-      window.failures = [];
-      window.engine = await BrowserSyncEngine.open({ storeName: new StoreName(name), registry: new Registry(probe), base: '', draw: () => 100,
-        telemetry: { failure(name) { window.failures.push(name); }, event() {} } });
+      Object.assign(window, { failures: [], storage: new FakeStorage(indexedDB), openEngine });
+      window.options = { storeName: new StoreName(name), registry: new Registry(probe), indexedDB: storage, base: '', draw: () => 100,
+        telemetry: { failure: (name) => failures.push(name), event() {} } };
+      window.engine = await openEngine(options);
       window.observation = engine.observe('self/probe');
       window.signedin = await signIn(engine, 'A');
       await engine.start();
     }, { registryPath, referencePath, name: `live-${bound}` });
-    await page.waitForFunction(() => engine.live.socket?.readyState === 1 && engine.device.activeReplica.cursors['self/probe']?.booted,
-      undefined, { timeout: 5000 }).catch(async () => {
-      throw new Error(JSON.stringify({ sockets: sockets.length, pulls, browser: await page.evaluate(() => ({
-        meta: engine.device.activeReplica.meta, cursors: engine.device.activeReplica.cursors,
-        leader: engine.leader, snapshot: engine.getSnapshot(), live: engine.live.socket?.readyState, signedin, failures,
-      })) }));
-    });
-    await page.evaluate(() => {
-      window.liveFrames = 0;
-      const original = engine.live.onFrame;
-      window.releaseLive = null;
-      const blocked = new Promise((resolve) => { window.releaseLive = resolve; });
-      engine.live.onFrame = async (frame) => { window.liveFrames++; await blocked; return original(frame); };
-    });
+    const late = new Promise((resolve) => { setTimeout(() => resolve('late'), 5000).unref(); });
+    if (await Promise.race([following, late]) === 'late') {
+      throw new Error(JSON.stringify({ sockets: sockets.length, pulls, browser: await page.evaluate(() => ({ snapshot: engine.getSnapshot(), leader: engine.leader, signedin, failures })) }));
+    }
+    assert.equal(await page.evaluate(() => engine.readMetadata('self/probe').firstPullComplete), true);
+    // The tab never hears that the first frame's write is done, so the frames behind it wait.
+    await page.evaluate(() => { window.landing = storage.hold('readwrite', 1); });
     const before = pulls;
     recovering = true;
     const frame = JSON.stringify({ op: 'change', as: 'A', scope: 'self/probe', epoch: 'ep-live', seq: 1,
@@ -107,14 +104,12 @@ for (const bound of ['count', 'bytes']) test(`Chromium: stalled live ${bound} ov
     for (let i = 0; i < total; i++) sockets[0].send(frame);
     await page.waitForFunction(() => observation.getSnapshot().drawn.some((row) => row.id === 'card0001'), undefined, { timeout: 5000 });
     assert.ok(pulls > before, 'overflow must request a pull while live processing remains stalled');
-    assert.deepEqual(await page.evaluate(() => ({ frames: liveFrames, queued: engine.live.frames.length,
-      bytes: engine.live.queuedBytes, stored: observation.getSnapshot().stored })),
-    { frames: 1, queued: 0, bytes: 0, stored: [row] });
+    assert.deepEqual(await page.evaluate(() => ({ stalled: landing.waiting, stored: observation.getSnapshot().stored })), { stalled: 1, stored: [row] });
     await context.setOffline(true);
     const persisted = await page.evaluate(async () => {
-      const Constructor = engine.constructor, registry = engine.registry;
-      engine.close(); releaseLive();
-      window.engine = await Constructor.open({ storeName: engine.store.name, registry, telemetry: { failure() {}, event() {} } });
+      engine.close();
+      landing.release();
+      window.engine = await openEngine(options);
       return engine.observe('self/probe').getSnapshot().stored;
     });
     assert.deepEqual(persisted, [row]);

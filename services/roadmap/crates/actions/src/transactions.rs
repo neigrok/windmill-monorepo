@@ -1,6 +1,6 @@
-use domain::batch::VersionedBatch;
-use domain::errors::BatchError;
-use domain::repositories::BatchWriter;
+use product_roadmap::batch::VersionedBatch;
+use product_roadmap::errors::BatchError;
+use product_roadmap::repositories::BatchWriter;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{Batch as EngineBatch, WriteTransaction};
 

@@ -2,7 +2,7 @@
 
 Every surface keeps a local copy of a person's data, syncs it with the server and runs every action on that copy
 ([the sync engine](engine.md), [the web as a device](web-device-parity.md)). The problems below follow from that idea
-and are the same on the web, the iPhone and Android. They are not settled: the owner rules on them together. When one
+and are the same on every surface. They are not settled: the owner rules on them together. When one
 is ruled, its ruling moves into the spec it belongs to and the entry leaves this file. What a surface does today is
 stated where it was read or run; "not surveyed" says where it was not.
 
@@ -16,7 +16,7 @@ copy in place.
   a change they make is kept in the browser and sent if that account signs in again there. Settings alone stays a
   sign-in door there: signed out it opens on the browser's own copy with its exports, and drawing those sections over a
   lapsed account's copy would hand its journal and roadmaps over as files.
-- **iPhone, Android:** not surveyed.
+- **iPhone:** not surveyed.
 - **Ruled 2026-11-25:** revoking a session does not clear the device's copy. Telling a revoked session from an expired
   one needs the server to remember revoked sessions, which it does not.
 - **Open:** whether a device that learns its session is gone keeps showing the copy, and for how long.
@@ -42,7 +42,7 @@ unattributed pages from before the engine (web-device-parity §5): every sign-ou
 
 - **Web, ruled 2026-11-25:** a browser that refuses a store, blocks it or fills it is not supported. The shell shows
   its one line, "Couldn't open this device's saved work. Reload to try again." (web-device-parity §7).
-- **iPhone, Android:** a full disk fails a write. What the person sees is not surveyed.
+- **iPhone:** a full disk fails a write. What the person sees is not surveyed.
 - **Open:** whether a write that fails for want of room keeps what was entered on the screen and says so, on every
   surface.
 
@@ -53,7 +53,7 @@ The device loses every change it had not sent.
 - **Web:** a browser can clear a site's storage and keep its session cookie, as Safari does after seven days without
   a visit. The backend records each session's last pushed replica, and the browser counts a clear once with
   `sync_store_cleared` (web-device-parity §7). Nothing tells the person.
-- **iPhone, Android:** a reinstall loses the store, and with it the token, so the app starts signed out (read in
+- **iPhone:** a reinstall loses the store, and with it the token, so the app starts signed out (read in
   code: the engine deletes a token no bound replica or pending sign-in needs).
 - **Open:** whether the person is told, and in what words.
 
@@ -62,7 +62,7 @@ The device loses every change it had not sent.
 - **Web:** every write is pinned to the account it was made under. A journal save typed in a tab that another tab
   moved to another account is refused, so it never reaches the wrong account. When the room remounts for the new
   account, the words leave the screen.
-- **iPhone, Android:** the account changes only in the app itself. Not surveyed.
+- **iPhone:** the account changes only in the app itself. Not surveyed.
 - **Open:** where such words are kept: a recovery draft in their own account's dormant replica, on the screen, or
   nowhere.
 
@@ -72,7 +72,7 @@ Spec web-device-parity §4: the start that loses is refused `session-open`, and 
 recovered.
 
 - **Every surface:** the refused start's notice holds the sets.
-- **iPhone, Android:** show the refusal and adopt the winning workout; the sets are not offered back (read in code).
+- **iPhone:** shows the refusal and adopts the winning workout; the sets are not offered back (read in code).
 - **Web:** recovers them into The log, from the approved board WD4.3.
 - **Open:** the phones' design for the same recovery.
 
@@ -102,7 +102,7 @@ A record keyed by what it is rather than by a fresh id — a weigh-in by its dat
   question says "Add them"; a movement renamed signed out renames the account's; a default rest or rest sound set signed
   out replaces the account's field by field, the later write winning, with nothing shown. Settings are no primary type,
   so an account whose only gym record is its settings holds none, and a sign-in there asks nothing before replacing them.
-- **iPhone, Android:** not surveyed; the merge is the engine's, the same on every surface.
+- **iPhone:** not surveyed; the merge is the engine's, the same on every surface.
 - **Open:** whether such a join keeps both, keeps the account's, or asks about each one.
 
 ## LP-10 A rule only one surface's copy holds
@@ -114,5 +114,5 @@ alone, and the server's registry bounds are all that stop the rest.
   seconds) in its rule book; the phones' books lack it because the shared book is the phones' too. The web announces at
   once a rest whose target a new default moved behind the time already rested; the iPhone gates its rest-reached haptic
   on `confirmHaptic`, the web its tone and buzz on `restSound`.
-- **iPhone, Android:** read both settings and set neither; whether they announce a moved target at once is not surveyed.
+- **iPhone:** reads both settings and sets neither; whether it announces a moved target at once is not surveyed.
 - **Open:** whether a rule moves into the shared book before every surface writes what it guards.

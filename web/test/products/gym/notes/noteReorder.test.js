@@ -41,7 +41,7 @@ async function openList(t) {
     rails: () => findByClass(view.tree, 'gym-note-rail'),
     said: () => findByClass(view.tree, 'gym-said')[0],
     moves: () => moves,
-    owed: () => gym.owed(),
+    owed: gym.owed,
     press: (index, key) => {
       let prevented = false;
       findByClass(view.tree, 'gym-note-rail')[index].props.onKeyDown({ key, preventDefault: () => { prevented = true; } });
@@ -120,7 +120,7 @@ test('a single pointer moves a note: one activation picks it up, the next on ano
   await list.activate(0);
   assert.deepEqual(list.order(), ['noteShoulder', 'noteCutting', 'noteMeetJune'], 'a pick-up moves nothing on its own');
   assert.equal(list.moves(), 0);
-  assert.deepEqual(list.owed(), [], 'and writes no order');
+  assert.deepEqual(await list.owed(), [], 'and writes no order');
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [true, false, false]);
   assert.equal(list.rails()[0].props['aria-label'], 'Move Bad shoulder, 1 of 3 — picked up');
   assert.deepEqual(list.rails().slice(1).map((rail) => rail.props['aria-label']), [
@@ -133,7 +133,7 @@ test('a single pointer moves a note: one activation picks it up, the next on ano
   assert.deepEqual(list.order(), ['noteCutting', 'noteMeetJune', 'noteShoulder']);
   assert.equal(list.moves(), 1);
   // One write: the moved note's own place, and no other note's.
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord']);
   assert.equal(textOf(list.said().props.children), 'Bad shoulder, 3 of 3');
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [false, false, false]);
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-label']), [
@@ -151,7 +151,7 @@ test('the same handle again puts the note down where it stands, and Escape puts 
   assert.deepEqual(list.order(), ['noteShoulder', 'noteCutting', 'noteMeetJune']);
   // Not merely unmoved: an `onMove` that ran would be a move for a cancelled pick-up.
   assert.equal(list.moves(), 0);
-  assert.deepEqual(list.owed(), []);
+  assert.deepEqual(await list.owed(), []);
   assert.equal(textOf(list.said().props.children), 'Cutting, 2 of 3 — put back');
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [false, false, false]);
 
@@ -159,7 +159,7 @@ test('the same handle again puts the note down where it stands, and Escape puts 
   assert.equal(list.press(1, 'Escape'), true, 'the key is taken, not left to the page');
   assert.deepEqual(list.order(), ['noteShoulder', 'noteCutting', 'noteMeetJune']);
   assert.equal(list.moves(), 0);
-  assert.deepEqual(list.owed(), []);
+  assert.deepEqual(await list.owed(), []);
   assert.equal(textOf(list.said().props.children), 'Cutting, 2 of 3 — put back');
   // Nothing is held now, so the next Escape is the page's again.
   assert.equal(list.press(1, 'Escape'), false);
@@ -177,7 +177,7 @@ test('the arrows move a note, the ends do not wrap, and every other key falls th
   assert.equal(list.press(2, 'ArrowDown'), false);
   assert.deepEqual(list.order(), ['noteCutting', 'noteShoulder', 'noteMeetJune']);
   assert.equal(list.moves(), 1, 'an end that called onMove anyway would write a move for nothing');
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord']);
 
   // Enter and Space are the button's own click and are never read here; the rest are the page's.
   for (const key of ['Enter', ' ', 'Tab', 'ArrowLeft']) {
@@ -206,7 +206,7 @@ test('two arrows during a stalled save keep moving the selected note, including 
   releases[1]();
   await settle();
   assert.deepEqual(list.order(), ['noteCutting', 'noteMeetJune', 'noteShoulder']);
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord', 'ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord', 'ready update note noteShoulder ord']);
 });
 
 test('a failed move restores the stored order and releases the picked rail before the next arrow', async (t) => {
@@ -217,12 +217,12 @@ test('a failed move restores the stored order and releases the picked rail befor
   await settle();
   assert.deepEqual(list.order(), ['noteShoulder', 'noteCutting', 'noteMeetJune']);
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [false, false, false]);
-  assert.deepEqual(list.owed(), []);
+  assert.deepEqual(await list.owed(), []);
   failure.mock.restore();
   list.press(0, 'ArrowDown');
   await settle();
   assert.deepEqual(list.order(), ['noteCutting', 'noteShoulder', 'noteMeetJune']);
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord']);
 });
 
 test('the drag is untouched, and the click that ends it is not read as a pick-up', async (t) => {
@@ -230,7 +230,7 @@ test('the drag is untouched, and the click that ends it is not read as a pick-up
   await list.pointer(0, 1, { clicked: true });
   assert.deepEqual(list.order(), ['noteCutting', 'noteShoulder', 'noteMeetJune']);
   assert.equal(list.moves(), 1, 'the drop moves the note once');
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord']);
   // The drop is a `click` as well as a pointer sequence; nothing is left held after it.
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [false, false, false]);
   assert.equal(textOf(list.said().props.children), 'Bad shoulder, 2 of 3');
@@ -254,7 +254,7 @@ test('a drop whose click never comes does not swallow the next tap', async (t) =
   assert.deepEqual(list.rails().map((rail) => rail.props['aria-pressed']), [true, false, false]);
   assert.equal(textOf(list.said().props.children), 'Cutting, 1 of 3 — picked up');
   assert.equal(list.moves(), 1, 'a tap that lands where it started moves nothing');
-  assert.deepEqual(list.owed(), ['ready update note noteShoulder ord']);
+  assert.deepEqual(await list.owed(), ['ready update note noteShoulder ord']);
 });
 
 // A keyboard's click carries no pointer (`detail === 0`), so it is never a drop's own click.

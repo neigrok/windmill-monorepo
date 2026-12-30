@@ -4,9 +4,10 @@
 // the answer's text as it streams, the mark read back and let go of, a turn nobody ends, what became of a receipt's
 // write, a conversation's delete and History, the one list of every conversation.
 
-import { Stamp } from '../../../../../packages/api-contract/sync/reference/core/stamp.js';
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
-import { Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../platform/domain-kit/core/jcs.js';
+import { Stamp } from '../../../platform/domain-kit/core/stamp.js';
+import { Id } from '../../../platform/domain-kit/entities.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Valid } from '../../../platform/domain-kit/validation.js';

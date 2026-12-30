@@ -6,7 +6,7 @@ use echoes::passages::IdentityHash;
 use echoes::ports::DismissalRepository;
 use echoes::selection::Dismissal;
 use echoes::signals::EchoSignal;
-use pages::day::Day;
+use product_journal::day::Day;
 use sync_postgres::errors::{UnreadColumn, store_fault};
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;

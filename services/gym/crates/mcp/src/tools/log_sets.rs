@@ -1,8 +1,8 @@
 use actions::log_sets::LogSetsAction;
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::commands::log_sets::LogSets as LogSetsCommand;
-use domain::ids::WorkoutId;
+use product_gym::commands::log_sets::LogSets as LogSetsCommand;
+use product_gym::ids::WorkoutId;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;
 

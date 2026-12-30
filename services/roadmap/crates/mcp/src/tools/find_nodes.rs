@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use domain::addresses::AppOrigin;
-use domain::ids::{KindId, TreeId};
-use domain::reads::graph::StepState;
-use domain::reads::reading::TreeRead;
-use domain::reads::search::StepSearch;
-use domain::records::{Hue, Step};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::ids::{KindId, TreeId};
+use product_roadmap::reads::graph::StepState;
+use product_roadmap::reads::reading::TreeRead;
+use product_roadmap::reads::search::StepSearch;
+use product_roadmap::records::{Hue, Step};
 use serde_json::{Map, Value, json};
 use service_mcp::arguments::Arguments;
 

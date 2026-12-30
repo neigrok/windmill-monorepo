@@ -1,5 +1,5 @@
-use domain::addresses::AppOrigin;
-use domain::reads::share::{Lineage, SharedRoadmap};
+use product_roadmap::addresses::AppOrigin;
+use product_roadmap::reads::share::{Lineage, SharedRoadmap};
 
 use crate::public::pages::shell::{HtmlContext, WebRoot};
 
@@ -85,12 +85,12 @@ impl<'a> ShareMeta<'a> {
 
 #[cfg(test)]
 mod tests {
-    use domain::account::Account;
-    use domain::gallery::Source;
-    use domain::ids::{AccountId, FracKey, StepId, TreeId};
-    use domain::records::{Meta, Step, Tree, Visibility};
-    use domain::roadmap::Roadmap;
-    use domain::time::RecordStamp;
+    use product_roadmap::account::Account;
+    use product_roadmap::gallery::Source;
+    use product_roadmap::ids::{AccountId, FracKey, StepId, TreeId};
+    use product_roadmap::records::{Meta, Step, Tree, Visibility};
+    use product_roadmap::roadmap::Roadmap;
+    use product_roadmap::time::RecordStamp;
 
     use super::*;
 

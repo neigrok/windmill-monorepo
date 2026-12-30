@@ -35,10 +35,10 @@ test('a failed catalogue create writes nothing and retry retains its id through 
   const b = await a.device();
   const id = new Id('exercise1', Exercise);
   const create = new CreateExercise(new ExerciseValue(id, ' Cafe\u0301 squat ', 'squat', 'barbell', 2.125, ['Untrusted alias']));
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(create));
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.drawn(Exercise), []);
   assert.deepEqual(a.env.failures, ['storage']);
 
@@ -91,12 +91,12 @@ test('custom and seed renames converge with server aliases while refused and unc
     gone: { subject: { t: 'exercise', id: 'missing1' }, path: 'predicted' },
   });
   assert.deepEqual(await a.runner.run(new RenameExercise(seed, ' Back Squat ')), { kind: 'unchanged', result: null });
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
 
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(new RenameExercise(custom, 'New squat')));
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.equal(exercise(a, custom).name, 'Old squat');
   assert.equal((await a.runner.run(new RenameExercise(custom, 'New squat'))).kind, 'committed');
   assert.equal((await a.runner.run(new RenameExercise(seed, 'My squat'))).kind, 'committed');
@@ -121,10 +121,10 @@ test('standalone edit rolls back name loading and aliases on storage failure and
   await a.runner.run(new CreateExercise(base));
   await a.sync();
   const edit = new EditExercise(base, 'First', 'dumbbell', 1);
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(edit));
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.runner.read(Exercise.scope, (read) => new Catalogue(read).find(id)), base);
   assert.equal((await a.runner.run(edit)).kind, 'committed');
   assert.equal((await b.runner.run(new EditExercise(base, 'Second', 'dumbbell', 2))).kind, 'committed');

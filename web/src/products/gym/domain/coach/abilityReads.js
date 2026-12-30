@@ -4,7 +4,8 @@
 
 import { Decision } from '../../../../platform/domain-kit/actions.js';
 import { Collation } from '../../../../platform/domain-kit/collation.js';
-import { Id, compareText } from '../../../../platform/domain-kit/entities.js';
+import { compareText } from '../../../../platform/domain-kit/core/jcs.js';
+import { Id } from '../../../../platform/domain-kit/entities.js';
 import { Refused } from '../../../../platform/domain-kit/refusals.js';
 import { LocalDay } from '../../../../platform/domain-kit/time.js';
 import { Path, Violation } from '../../../../platform/domain-kit/values.js';

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { hostTest, headMore, landed, openHost, pulled, startRoadmapHost } from './skillTreeViewHost.js';
+import { acts, hostTest, headMore, landed, openHost, pulled, startRoadmapHost } from './skillTreeViewHost.js';
 import { CreateFolder } from '../../../src/products/roadmap/domain/folders.js';
 
 startRoadmapHost();
@@ -16,7 +16,7 @@ const picker = (page) => page.getByRole('menu').evaluate((menu) => [...menu.quer
 hostTest('the head’s ⋯ says the roadmap’s folder and moves it to another, with an Undo that brings it back', async () => {
   const { page, errors, device } = await openHost({ shell: true });
   try {
-    await device.run(new CreateFolder('Work'));
+    await acts(device, new CreateFolder('Work'));
     await pulled(page, () => window.session.roadmap().filed.folders.length === 1);
 
     await headMore(page).click();

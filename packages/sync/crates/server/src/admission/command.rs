@@ -1,3 +1,5 @@
+use sync_core::codes::RefusalCode;
+
 use crate::admission::evidence::Proof;
 use crate::admission::restore;
 use crate::admission::restore_shape::Restore;
@@ -11,7 +13,7 @@ use crate::ports::product::{
     OwnScope,
 };
 use crate::ports::store::Epoch;
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // The product, or the engine, which alone runs captures and restores and asks inverses while their evidence holds.
 pub enum IntentCall<'w> {

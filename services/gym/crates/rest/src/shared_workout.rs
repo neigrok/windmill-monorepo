@@ -1,5 +1,5 @@
-use domain::reads::shared_workout::SharedWorkout;
-use domain::values::SetNumber;
+use product_gym::reads::shared_workout::SharedWorkout;
+use product_gym::values::SetNumber;
 use serde::Serialize;
 
 // One workout as whoever has its link reads it: what was done and what was noted of it, by no id and no name.

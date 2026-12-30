@@ -1,16 +1,16 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use domain::errors::Refusal;
-use domain::time::EpochMillis;
+use product_gym::errors::Refusal;
+use product_gym::time::EpochMillis;
 use sync_core::clock::EpochMs;
+use sync_core::codes::RefusalCode;
 use sync_core::id::{AccountId, ScopeRef};
 use sync_core::json::Json;
 use sync_server::admission::result::Admitted;
 use sync_server::errors::RuleError;
 use sync_server::ports::call::{Built, BuiltDeltas, CallAdmits, Initial, IntentBuilder};
 use sync_server::ports::product::{Locked, ServerDelta};
-use sync_server::refusal::RefusalCode;
 
 use crate::door::held_account::{DoorDesk, HeldAccount, LockedAccount};
 use crate::door::writes::{DoorCommand, DoorWrite};

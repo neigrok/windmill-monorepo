@@ -54,7 +54,7 @@ test('a pasted sixty-one-character title is taken whole, counted in alarm, and r
   save.props.onClick();
   await settle();
 
-  assert.deepEqual(gym.owed(), [], 'the log took nothing');
+  assert.deepEqual(await gym.owed(), [], 'the log took nothing');
   assert.equal(textOf(findByClass(screen.tree, 'gym-editor-missing')[0]), 'a title runs to 60 characters');
   assert.notEqual(findByClass(screen.tree, 'gym-note-title-input')[0], undefined, 'the editor stays open with the sentence');
 });
@@ -82,7 +82,7 @@ test('an eleventh note the store refuses leaves the editor open with the sentenc
   saveOf(screen.tree).props.onClick();
   await settle();
 
-  assert.deepEqual(gym.owed(), [], 'the log took nothing');
+  assert.deepEqual(await gym.owed(), [], 'the log took nothing');
   assert.equal(textOf(findByClass(screen.tree, 'gym-editor-missing')[0]), FULL_LINE);
   assert.equal(FULL_LINE, '10 of 10 notes. Delete one to add another.');
   assert.equal(called.stale, 1, 'the list is re-read once');
@@ -102,7 +102,7 @@ test('a refusal that is not the full account re-reads nothing', async (t) => {
   await settle();
   assert.equal(textOf(findByClass(screen.tree, 'gym-editor-missing')[0]), 'a note runs to 500 bytes');
   assert.equal(called.stale, 0);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('the Notes screen re-reads the store when the editor says its list is stale', async (t) => {
@@ -169,7 +169,7 @@ test('the editor’s delete is one press and hands the whole note up: no questio
   findByClass(screen.tree, 'gym-note-delete')[0].props.onClick();
   await settle();
   assert.deepEqual(handed, [stored], 'the room withholds it; the editor writes nothing');
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 
   // A note that was never stored has nothing to delete.
   const { screen: minting } = editorWith(t, NoteEditor, fresh);

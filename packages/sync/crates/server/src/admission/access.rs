@@ -1,3 +1,4 @@
+use sync_core::codes::RefusalCode;
 use sync_core::declarations::registry::Registry;
 use sync_core::id::{ScopeKey, ScopePlace};
 
@@ -6,7 +7,7 @@ use crate::admission::shape::Intent;
 use crate::admission::working::Working;
 use crate::ports::product::Origin;
 use crate::ports::store::{LockMode, ScopeLocks};
-use crate::refusal::{Refusal, RefusalCode};
+use crate::refusal::Refusal;
 
 // A step's scope locks in two ascending passes, trees then the rest, each scope in the strongest mode asked of it.
 #[derive(Debug, Default, PartialEq)]

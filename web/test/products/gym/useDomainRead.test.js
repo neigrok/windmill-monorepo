@@ -1,15 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { useDomainRead } from '../../../src/products/gym/useDomainRead.js';
-import { browserWith, gymAccount, renderHook, settle } from './harness.mjs';
+import { heldReplicas } from '../../platform/sync/face.js';
+import { browserWith, confirmed, gymAccount, provideReplicas, renderHook, settle } from './harness.mjs';
 
 test('domain reads reuse the observation until its metadata, selector inputs or explicit refresh changes', async (t) => {
   browserWith();
-  const { engine } = await gymAccount(t);
+  const gym = await gymAccount(t, [confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })], { arrived: 0 });
+  const { engine } = gym;
   let input = 'first', calls = 0;
   const view = renderHook(t, () => useDomainRead((read) => {
     calls += 1;
-    return { input, complete: read.firstPullComplete(), receipt: read.device('memo') };
+    return { input, complete: read.firstPullComplete(), receipt: read.device('rack:workoutDrafts') };
   }, [input]), { live: true });
   const initial = view.tree.data;
   view.redraw();
@@ -19,15 +21,15 @@ test('domain reads reuse the observation until its metadata, selector inputs or 
   input = 'second';
   view.redraw();
   assert.equal(calls, 2);
-  assert.deepEqual(view.tree.data, { input: 'second', complete: true, receipt: null });
-  await engine.write(null, (device) => { device.activeReplica.deviceRows('gym').memo = 'saved'; }, ['self/gym']);
+  assert.deepEqual(view.tree.data, { input: 'second', complete: false, receipt: null });
+  await engine.commit('self/gym', [], { local: { 'rack:workoutDrafts': 'saved' } });
   await settle();
-  assert.deepEqual(view.tree.data, { input: 'second', complete: true, receipt: 'saved' });
+  assert.deepEqual(view.tree.data, { input: 'second', complete: false, receipt: 'saved' });
   const before = engine.observe('self/gym').getSnapshot();
-  await engine.write(null, (device) => { device.activeReplica.cursors['self/gym'].booted = false; }, ['self/gym']);
+  await gym.endFirstPull();
   await settle();
   assert.notEqual(engine.observe('self/gym').getSnapshot(), before);
-  assert.deepEqual(view.tree.data, { input: 'second', complete: false, receipt: 'saved' });
+  assert.deepEqual(view.tree.data, { input: 'second', complete: true, receipt: 'saved' });
   const after = calls;
   view.redraw();
   assert.equal(calls, after);
@@ -38,13 +40,13 @@ test('domain reads reuse the observation until its metadata, selector inputs or 
 test('a cached failed domain read retries without waiting for the replica to change', async (t) => {
   browserWith();
   const { engine } = await gymAccount(t);
-  const metadata = engine.readMetadata.bind(engine);
   let broken = true, calls = 0;
-  t.mock.method(engine, 'readMetadata', (...args) => {
+  const failing = Object.create(engine, { readMetadata: { value: (...args) => {
     calls += 1;
     if (broken) throw new Error('private storage details');
-    return metadata(...args);
-  });
+    return engine.readMetadata(...args);
+  } } });
+  provideReplicas(t, heldReplicas('gym', failing, { signedIn: true, account: 'A' }));
   const view = renderHook(t, () => useDomainRead((read) => read.firstPullComplete()));
   assert.equal(view.tree.phase, 'failed');
   view.redraw();

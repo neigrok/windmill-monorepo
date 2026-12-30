@@ -5,7 +5,7 @@ use echoes::answers::Refusal;
 use echoes::derivation::Claim;
 use echoes::ports::{BatchWriter, EchoAccountRepository, EchoPageRepository};
 use echoes::versions::PipelineVersions;
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::{ReadTransaction, Store};
 

@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="added_to_today">Zu heute hinzugefügt</string>
+    <string name="answer_not_sent">Deine Auswahl ließ sich nicht speichern. Versuch es noch einmal.</string>
+    <string name="back_to_tonight">Zurück zu heute Abend</string>
+    <string name="copy">Kopieren</string>
+    <string name="date_line">%1$s, %2$s. %3$s</string>
+    <string name="delete_page">Seite löschen</string>
+    <string name="delete_page_question">Seite vom %1$s löschen?</string>
+    <string name="echoes_closed">Geschlossen</string>
+    <string name="echoes_open">Geöffnet</string>
+    <string name="from_your_journal">Aus deinem Tagebuch</string>
+    <string name="from_your_voice_note">aus deiner Sprachnotiz</string>
+    <string name="just_start_typing">Schreib einfach los</string>
+    <string name="just_start_typing_on_two_lines">Schreib einfach\nlos</string>
+    <string name="microphone_gone">Das Mikrofon wurde getrennt, daher wurde Talk beendet.</string>
+    <string name="microphone_lost">Talk hat das Mikrofon verloren und wurde beendet.</string>
+    <string name="microphone_off">Das Mikrofon ist für Windmill ausgeschaltet.</string>
+    <string name="microphone_taken">Etwas anderes hat das Mikrofon übernommen, daher wurde Talk beendet.</string>
+    <plurals name="months_before">
+        <item quantity="one">%1$s MON.</item>
+        <item quantity="other">%1$s MON.</item>
+    </plurals>
+    <string name="not_useful">Nicht hilfreich</string>
+    <string name="older_lines">Ältere Zeilen, in denen nachklingt, was du heute geschrieben hast.</string>
+    <string name="open_days">Menü öffnen</string>
+    <string name="open_page">Öffnen</string>
+    <string name="open_settings">Einstellungen öffnen</string>
+    <string name="page_full">Diese Seite ist voll. Kürze sie, um das Geschriebene zu speichern.</string>
+    <string name="page_not_backed_up">Dein Text ist noch auf diesem Smartphone. Diese Seite wurde noch nicht gesichert.</string>
+    <string name="page_not_backed_up_on_device">Dein Text ist noch auf diesem Gerät. Diese Seite wurde noch nicht gesichert.</string>
+    <string name="page_not_deleted">Die Seite ließ sich nicht löschen. Versuch es noch einmal.</string>
+    <string name="page_not_saved">Diese Seite ließ sich nicht speichern. Dein Text bleibt im Editor.</string>
+    <plurals name="passages_written_before">
+        <item quantity="one">%1$s Textstelle, die du früher geschrieben hast</item>
+        <item quantity="other">%1$s Textstellen, die du früher geschrieben hast</item>
+    </plurals>
+    <string name="read_only">%1$s, nur lesen</string>
+    <string name="show_passages">Anzeigen</string>
+    <string name="something_copied">etwas, das du abgeschrieben hast</string>
+    <string name="start_anywhere">Fang irgendwo an.</string>
+    <string name="stop">Stoppen</string>
+    <string name="talk">Talk</string>
+    <string name="talk_after_midnight">Talk geht nach Mitternacht wieder.</string>
+    <string name="talk_allowance_used">Dein KI-Kontingent ist aufgebraucht.</string>
+    <string name="talk_allowance_used_until">Dein KI-Kontingent ist aufgebraucht. Talk ist ab %1$s wieder da.</string>
+    <string name="talk_before_midnight">Talk stoppt kurz vor Mitternacht.</string>
+    <string name="talk_busy">Talk ist gerade ausgelastet. Versuch es gleich noch einmal.</string>
+    <string name="talk_connection_lost">Talk hat die Verbindung verloren. Die letzten Worte fehlen vielleicht.</string>
+    <string name="talk_connects">Verbinden…</string>
+    <string name="talk_did_not_fit">Die Seite von heute ist voll. Die letzten Worte haben nicht mehr gepasst.</string>
+    <string name="talk_finishes">Wird beendet…</string>
+    <string name="talk_heard_no_words">Talk hat eine Weile keine Worte gehört und wurde deshalb beendet.</string>
+    <string name="talk_is_part">Talk ist Teil von Windmill One.</string>
+    <string name="talk_left_windmill">Talk wurde beendet, als du Windmill verlassen hast.</string>
+    <string name="talk_listens">Hört zu</string>
+    <string name="talk_needs_connection">Talk braucht eine Verbindung. Tippen geht auch offline.</string>
+    <string name="talk_needs_update">Aktualisiere Windmill, um Talk zu nutzen.</string>
+    <string name="talk_not_available">Talk ist gerade nicht verfügbar.</string>
+    <string name="talk_other_request">Eine andere KI-Anfrage läuft noch. Es wurde nichts aufgenommen.</string>
+    <string name="talk_page_is_full">Die Seite von heute ist voll.</string>
+    <string name="talk_period_unpaid">Talk ist wieder da, sobald dein Windmill-One-Zeitraum bezahlt ist.</string>
+    <string name="talk_stopped">Talk beendet. Deine Worte stehen auf der Seite.</string>
+    <string name="talk_ten_minutes">Talk stoppt nach zehn Minuten. Tippe auf „Talk“, um weiterzumachen.</string>
+    <string name="talk_writes">Schreibt, was du sagst, auf die heutige Seite.</string>
+    <string name="time_left">noch %1$s</string>
+    <string name="tonight">Heute Abend</string>
+    <string name="too_long_for_a_page">Das ist zu lang für eine Seite, deshalb wurde nichts hinzugefügt.</string>
+    <string name="update">Aktualisieren</string>
+    <string name="useful">Hilfreich</string>
+    <plurals name="weeks_before">
+        <item quantity="one">%1$s WO.</item>
+        <item quantity="other">%1$s WO.</item>
+    </plurals>
+    <string name="write">Schreiben</string>
+    <string name="write_tonight">Heute Abend schreiben</string>
+    <plurals name="years_before">
+        <item quantity="one">%1$s J.</item>
+        <item quantity="other">%1$s J.</item>
+    </plurals>
+</resources>

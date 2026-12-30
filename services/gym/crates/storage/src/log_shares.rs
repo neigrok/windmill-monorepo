@@ -1,9 +1,9 @@
 use binding::share_tables::LogShareTable;
-use domain::PRODUCT;
-use domain::ids::LogShareId;
-use domain::reads::history::{HistoryWorkout, PageLimit};
-use domain::share::{LogShare, ShareMode, ShareScope, ShareToken};
-use domain::time::{EpochMillis, Period};
+use product_gym::PRODUCT;
+use product_gym::ids::LogShareId;
+use product_gym::reads::history::{HistoryWorkout, PageLimit};
+use product_gym::share::{LogShare, ShareMode, ShareScope, ShareToken};
+use product_gym::time::{EpochMillis, Period};
 use sqlx::Row;
 use sqlx::postgres::PgRow;
 use sync_core::id::AccountId;

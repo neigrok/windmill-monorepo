@@ -1,8 +1,8 @@
 use actions::reads::Reads;
 use actions::save_note::SaveNoteAction;
 use actions::writes::Writes;
-use domain::commands::save_note::SaveNote as SaveNoteCommand;
-use domain::ids::NoteId;
+use product_gym::commands::save_note::SaveNote as SaveNoteCommand;
+use product_gym::ids::NoteId;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

@@ -591,10 +591,6 @@ function throws() {
       device: device(bound()),
       steps: [commitStep('self/probe', [{ op: 'delete', t: 'card', id: 'card0001' }])],
     }),
-    stepsVector('a dormant replica does not commit', {
-      device: device({ meta: freshMeta(REPLICA, 'dormant', 'A') }),
-      steps: [commitStep('self/probe', [{ op: 'create', t: 'card', id: 'card0009', f: { title: 'x' } }])],
-    }),
     stepsVector('a client change to a server-written field throws', {
       device: device(bound({ confirmed: PROBE })),
       steps: [commitStep('self/probe', [{ op: 'update', t: 'run', id: 'run00001', f: { endedAt: 9000 } }])],

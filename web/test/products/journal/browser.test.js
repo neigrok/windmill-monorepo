@@ -4,70 +4,48 @@ import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
 import { catalogImports } from '../../../scripts/catalogs.js';
+import { Refusal } from '../../../../packages/api-contract/sync/reference/server/admit.js';
+import { accountPage, journalServer } from './harness.mjs';
 
 let server, browser, origin;
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const fixture = `
   import React from 'react';
   import { createRoot } from 'react-dom/client';
-  import { BrowserSyncEngine } from '/src/platform/sync/engine.js';
-  import { registry } from '/src/products/journal/registry.js';
-  import { SyncReplicas, SyncSession } from '/src/platform/sync/session.js';
   import { SyncReplicasContext } from '/src/platform/sync/react.js';
   import { StoreName } from '/src/platform/sync/store.js';
   import { usePages } from '/src/products/journal/usePages.js';
   import { localDay } from '/src/platform/localDay.js';
+  import { heldReplicas } from '/test/platform/sync/face.js';
+  import { browserTime, connect, openCopy, pulled } from '/test/platform/sync/page.js';
   import { signIn } from '/test/platform/sync/signIn.js';
-  window.signIn = signIn;
   let root, replicas;
   // The page's rooms, under the replicas, the journal's alone, the open store is held by.
   function draw(element) {
     root.render(React.createElement(SyncReplicasContext.Provider, { value: replicas }, element));
   }
-  // Offline but for a sign-in's hello, which answers as the account the test names (window.helloAs), holding nothing.
-  function hello(endpoint) {
-    if (endpoint !== 'hello' || !window.helloAs) throw new Error('offline');
-    const at = Date.now();
-    return { response: { status: 200, body: { serverTime: at, epoch: 'ep-1', as: window.helloAs, schema: registry.version,
-      minSchema: registry.minVersion, registry: registry.name, holdsRecords: { journal: false } } },
-    timing: { send: { wall: at, mono: at, boot: 'test' }, recv: { wall: at, mono: at, boot: 'test' } } };
-  }
+  // The journal over the browser's copy \`name\`, off line: signed out, or signed in as A, whose page of today the first page of that
+  // copy takes from the service. The engine keeps the browser's time where a test holds the page's. A test reaches the copy by \`window.copy\`, its engine
+  // by \`window.engine\` and the browser's connection by \`window.connect\`.
   export async function open(name, { signedOut = false } = {}) {
-    const storeName = new StoreName(name);
-    replicas = new SyncReplicas([new SyncSession({ product: 'journal', registry, storeName, base: '' })]);
-    window.replicas = replicas;
-    const options = { registry,
-      transport: { request: hello, openLive() { throw new Error('offline'); } },
-      telemetry: { failure() {}, event() {} } };
-    if (signedOut) {
-      window.engine = await replicas.seat.open(options);
-      engine.setOnline(false);
-      replicas.seat.publish({ online: false });
-    } else {
-      window.engine = await BrowserSyncEngine.open({ ...options, storeName });
-      await engine.start();
-      engine.setOnline(false);
-      await engine.write(null, (device) => {
-        const replica = device.activeReplica;
-        replica.meta.state = 'bound'; replica.meta.account = 'A'; replica.meta.serverEpoch = 'ep-1';
-        replica.cursorOf('self/journal').booted = true;
-        if (!replica.confirmedRow('self/journal', 'page', localDay())) replica.putConfirmed('self/journal', {
-          t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
-          f: { mood: [0, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'] },
-          x: { body: { text: 'account text', rev: 1, merged: false } },
-        });
-      }, ['self/journal']);
-      replicas.seat.engine = engine;
-      replicas.seat.publish({ engine, ready: true, signedIn: true, online: false });
-    }
-    const transact = engine.store.transact.bind(engine.store);
-    engine.store.transact = (body, options) => transact((device) => {
-      const result = body(device);
-      if (window.saveRefusal && result?.value?.writing) throw new DOMException('test store', window.saveRefusal);
-      return result;
-    }, options);
+    const copy = await openCopy({ product: 'journal', storeName: new StoreName(name), ...browserTime });
+    Object.assign(window, { copy, engine: copy.engine, connect });
+    if (signedOut || engine.getSnapshot().state === 'bound') await engine.start();
+    else await seat('A');
+
+    replicas = heldReplicas('journal', engine, { signedIn: !signedOut, online: false });
     root = createRoot(document.getElementById('editor'));
     showJournal();
+  }
+  // \`account\` signs in to this copy, whoever held it signed out with Keep, and its pages come.
+  export async function seat(account) {
+    if (engine.getSnapshot().state === 'bound') {
+      await engine.beginSignOut();
+      await engine.finishSignOut({ choice: 'keep' });
+    }
+    connect(true);
+    await signIn(engine, account);
+    await pulled(copy, 'self/journal');
   }
   function Editor() {
     const page = usePages();
@@ -110,6 +88,16 @@ const ready = (async () => {
 })();
 after(async () => { await ready; await browser?.close(); await server?.close(); });
 
+// A browser whose service holds A's page of `day`, today by the browser's clock.
+async function journalBrowser({ day = new Date().toISOString().slice(0, 10), mood = null, ...options } = {}) {
+  await ready;
+  const context = await browser.newContext({ timezoneId: 'UTC', ...options });
+  const backend = journalServer();
+  backend.takes('A', 'journal', [accountPage(day, 1, 'account text', { mood })]);
+  await context.exposeFunction('serve', (endpoint, request) => backend.request(endpoint, request));
+  return { context, backend };
+}
+
 async function open(context, name, now = null, options = {}) {
   const page = await context.newPage();
   page.setDefaultTimeout(5000);
@@ -128,23 +116,31 @@ async function body(page, expected) {
   await page.waitForFunction((expected) => document.querySelector('textarea').value === expected, expected);
 }
 
-// `account` seated in this browser's replica, and its page of today landed with it.
-function seat(page, { account, text }) {
-  return page.evaluate(async ({ account, text }) => {
-    const { localDay } = await import('/src/platform/localDay.js');
-    await engine.write(null, ({ activeReplica: replica }) => {
-      Object.assign(replica.meta, { state: 'bound', account, serverEpoch: 'ep-1' });
-      replica.cursorOf('self/journal').booted = true;
-      replica.putConfirmed('self/journal', { t: 'page', id: localDay(), seq: 1, rc: 1, ru: 1,
-        f: { mood: [null, '1:0:srv'], energy: [null, '1:0:srv'], source: ['typed', '1:0:srv'] },
-        x: { body: { text, rev: 1, merged: false } } });
-    }, ['self/journal']);
-  }, { account, text });
+// Every tab of the browser has heard that it is off line.
+const offLine = (context) => Promise.all(context.pages().map((page) => page.waitForFunction(() => !engine.online)));
+
+// `account`, whose page of today is `text`, signs in to this browser from `page`. The browser is off line again once that page came.
+async function seat(page, backend, { account, text }) {
+  backend.account = account;
+  backend.takes(account, 'journal', [accountPage(await today(page), 1, text)]);
+  await page.evaluate(async (account) => { await (await import('/journal-hook-fixture.js')).seat(account); }, account);
+  await offLine(page.context());
 }
+
+// Another device's `row` reaches the account, and this browser hears of it.
+async function land(page, backend, row) {
+  backend.takes('A', 'journal', [row]);
+  await page.evaluate(() => connect(true));
+  await page.waitForFunction((seq) => engine.observe('self/journal').getSnapshot().stored.some((page) => page.seq === seq), row.seq);
+  await page.evaluate(() => connect(false));
+}
+
+// The store refuses each write of the page's as `name`, or with none keeps them again.
+const refuseSaves = (page, name) => page.evaluate((name) => copy.storage.on('commit', name && (() => { throw new DOMException('test store', name); })), name);
 
 // The page writes that wait to be sent, oldest first: the day, the words with the text they were typed over, and the fields beside them.
 function queued(page) {
-  return page.evaluate(() => engine.device.activeReplica.entries('self/journal').flatMap(({ intent, baseTexts }) => intent.d
+  return page.evaluate(async () => (await copy.device()).activeReplica.entries('self/journal').flatMap(({ intent, baseTexts }) => intent.d
     .filter(({ t }) => t === 'page')
     .map(({ id, f = {}, x }) => ({ day: id, ...(x && { body: x.body.text, over: Object.values(baseTexts)[0] }),
       ...Object.fromEntries(Object.entries(f).map(([name, [value]]) => [name, value])) }))));
@@ -166,8 +162,7 @@ async function passMidnight(page) {
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 }
 test('Chromium: an equivalent source edit keeps its echo and Read highlights the current source', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 900, height: 700 } });
+  const { context, backend } = await journalBrowser({ day: '2026-10-01', viewport: { width: 900, height: 700 } });
   try {
     const page = await open(context, 'journal-echo-nfc', '2026-10-01T12:00:00Z');
     const quote = 'I remembered the cafe\u0301 by the river.';
@@ -182,13 +177,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
       return route.fulfill({ status: 200, json: { floorWaived: true, pages: [{ day: '2026-10-01',
         matches: [{ day: sourceDay, text: quote, isSelf: true }] }] } });
     });
-    const writeSource = (text, seq) => page.evaluate(async ({ sourceDay, text, seq }) => {
-      await engine.write(null, (device) => device.activeReplica.putConfirmed('self/journal', {
-        t: 'page', id: sourceDay, seq, rc: 1, ru: seq,
-        f: { mood: [null, seq + ':0:srv'], energy: [null, seq + ':0:srv'], source: ['typed', seq + ':0:srv'] },
-        x: { body: { text, rev: seq, merged: false } },
-      }), ['self/journal']);
-    }, { sourceDay, text, seq });
+    const writeSource = (text, seq) => land(page, backend, accountPage(sourceDay, seq, text));
     await writeSource(original, 2);
     await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
     await page.getByRole('button', { name: '1 passage you wrote before', exact: true }).click();
@@ -214,8 +203,7 @@ test('Chromium: an equivalent source edit keeps its echo and Read highlights the
 });
 
 test('Chromium: beside its page a note at rest ends before the next date, and opening it moves no writing', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC', viewport: { width: 1280, height: 800 } });
+  const { context, backend } = await journalBrowser({ day: '2026-10-01', viewport: { width: 1280, height: 800 } });
   try {
     const page = await open(context, 'journal-echo-note', '2026-10-01T12:00:00Z');
     const pages = [
@@ -229,14 +217,8 @@ test('Chromium: beside its page a note at rest ends before the next date, and op
     await page.route('**/journal/v1/echoes**', (route) => route.fulfill({ status: 200, json: {
       floorWaived: true, pages: [{ day: '2026-09-29', matches }, { day: '2026-09-30', matches: matches.slice(0, 1) }],
     } }));
-    await page.evaluate(async (pages) => {
-      await engine.write(null, (device) => pages.forEach(([id, text]) => device.activeReplica.putConfirmed('self/journal', {
-        t: 'page', id, seq: 2, rc: 1, ru: 2,
-        f: { mood: [null, '2:0:srv'], energy: [null, '2:0:srv'], source: ['typed', '2:0:srv'] },
-        x: { body: { text, rev: 2, merged: false } },
-      })), ['self/journal']);
-      await (await import('/journal-hook-fixture.js')).showEchoCanvas();
-    }, pages);
+    for (const [index, [day, text]] of pages.entries()) await land(page, backend, accountPage(day, index + 2, text));
+    await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
     const note = page.locator('[data-date="2026-09-29"] .je-note');
     const below = page.locator('[data-date="2026-09-30"]');
     await note.waitFor();
@@ -263,8 +245,7 @@ test('Chromium: beside its page a note at rest ends before the next date, and op
 });
 
 test('Chromium: two tabs each type over the other\'s latest words, and the page\'s stored mood stays', async () => {
-  await ready;
-  const context = await browser.newContext();
+  const { context } = await journalBrowser({ mood: 0 });
   try {
     const first = await open(context, 'journal-two-tabs');
     const second = await open(context, 'journal-two-tabs');
@@ -292,16 +273,22 @@ test('Chromium: two tabs each type over the other\'s latest words, and the page\
 });
 
 test('Chromium: a refused save\'s words stand in the editor, and the next save carries them, then takes the notice back', async () => {
-  await ready;
-  const context = await browser.newContext();
+  const { context, backend } = await journalBrowser();
   try {
     const page = await open(context, 'journal-refused-save');
     const day = await today(page);
-    await page.evaluate((day) => engine.write(null, (device) => device.activeReplica.notices.push({ id: 'notice:refused/0', scope: 'self/journal', code: 'too-large', at: 0,
-      content: { d: [{ t: 'page', id: day, f: { mood: [9, '2:0:a'] }, x: { body: { text: 'account text\n\nrefused words', base: { rev: 1 } } } }] } }), ['self/journal']), day);
+    await page.evaluate(async () => {
+      const { PageDocument } = await import('/src/products/journal/domain/page.js');
+      const { pagesOf, savePage } = await import('/src/products/journal/pages.js');
+      const [stored] = pagesOf(engine);
+      await savePage(engine, { ...stored, document: new PageDocument({ ...stored.document.fields(), body: 'account text\n\nrefused words', mood: 9 }) });
+    });
+    backend.product.check = () => { throw new Refusal('too-large'); };
+    await page.evaluate(() => connect(true));
     await body(page, 'account text\n\nrefused words');
     await state(page, 'refused');
 
+    await page.evaluate(() => connect(false));
     await page.getByRole('textbox', { name: 'Body' }).fill('account text\n\nfewer words');
     await saves(page, 1);
     await state(page, 'offline');
@@ -311,8 +298,7 @@ test('Chromium: a refused save\'s words stand in the editor, and the next save c
 });
 
 test('Chromium: midnight sends a staged body at once, on the day it was typed', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context } = await journalBrowser({ day: '2026-10-01' });
   try {
     const page = await open(context, 'journal-midnight-staged', '2026-10-01T23:59:00Z');
     await page.getByRole('textbox', { name: 'Body' }).fill('staged late words');
@@ -326,8 +312,7 @@ test('Chromium: midnight sends a staged body at once, on the day it was typed', 
 });
 
 test('Chromium: signed out, a key that comes after a save joined another tab\'s page and before it is drawn stays beside its words', async () => {
-  await ready;
-  const context = await browser.newContext();
+  const { context } = await journalBrowser();
   try {
     const writing = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
     const other = await open(context, 'journal-joined-undrawn', null, { signedOut: true });
@@ -340,22 +325,17 @@ test('Chromium: signed out, a key that comes after a save joined another tab\'s 
       document.dispatchEvent(new Event('visibilitychange'));
     });
     await saves(other, 1);
-    await writing.waitForFunction(() => engine.device.activeReplica.entries('self/journal').length === 1);
-    // The next key arrives as the store lands the save, before a task draws what it left.
-    await writing.evaluate(() => {
-      const transact = engine.store.transact;
-      engine.store.transact = async (change, options) => {
-        const landed = await transact(change, options);
-        if (options?.readonly === true || window.drawnAtKey !== undefined) return landed;
+    await writing.waitForFunction(() => engine.observe('self/journal').getSnapshot().drawn.some(({ t }) => t === 'page'));
+    // The next key arrives as the store has landed the save, before the tab hears it has.
+    await writing.evaluate(() => copy.storage.on('commit', (transaction) => {
+      copy.storage.on('commit', null);
+      transaction.db.addEventListener('complete', () => {
         const editor = document.querySelector('textarea');
         window.drawnAtKey = editor.value;
-        queueMicrotask(() => {
-          Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
-          editor.dispatchEvent(new Event('input', { bubbles: true }));
-        });
-        return landed;
-      };
-    });
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(editor, `${editor.value} and more`);
+        editor.dispatchEvent(new Event('input', { bubbles: true }));
+      }, { capture: true, once: true });
+    }));
     await passStage(writing);
     await writing.waitForFunction(() => window.drawnAtKey !== undefined);
     await passStage(writing);
@@ -374,8 +354,7 @@ function shown(page) {
 }
 
 test('Chromium: words typed under an account go to no other until the next key, and those typed signed out are saved into the account another tab signs in', async () => {
-  await ready;
-  const context = await browser.newContext();
+  const { context, backend } = await journalBrowser();
   try {
     const page = await open(context, 'journal-seat-elsewhere');
     const other = await open(context, 'journal-seat-elsewhere');
@@ -383,7 +362,7 @@ test('Chromium: words typed under an account go to no other until the next key, 
     const day = await today(page);
     await holdClock(page);
     await textbox.fill('Words of account A');
-    await seat(other, { account: 'B', text: 'account B text' });
+    await seat(other, backend, { account: 'B', text: 'account B text' });
     await page.waitForFunction(() => engine.getSnapshot().account === 'B' && document.querySelector('main').dataset.saveState === 'accountChanged');
     await passStage(page);
     await page.waitForTimeout(500);
@@ -398,7 +377,10 @@ test('Chromium: words typed under an account go to no other until the next key, 
     await other.evaluate(async () => { const { counted } = await engine.beginSignOut(); await engine.finishSignOut({ choice: 'keep', counted }); });
     await page.waitForFunction(() => engine.getSnapshot().state === 'anon');
     await textbox.fill('Early words');
-    await seat(other, { account: 'C', text: 'account C text' });
+    // The service answers no push from here on, so what the page saves stays queued, saved before C's page came or after it.
+    backend.on('push', () => new Promise(() => {}));
+    backend.state.accounts.C = { name: 'C' };
+    await seat(other, backend, { account: 'C', text: 'account C text' });
     await saves(page, 2);
     assert.deepEqual({ ...await shown(page), queued: await queued(page) }, { typed: 'Early words', saved: 'offline', state: 'bound', account: 'C',
       queued: [{ day, body: 'Early words', over: '' }] });
@@ -406,8 +388,7 @@ test('Chromium: words typed under an account go to no other until the next key, 
 });
 
 test('Chromium: a page left with words not saved yet asks first, saves them for whoever stays, and then lets go unasked', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context } = await journalBrowser();
   try {
     const page = await open(context, 'journal-left-typing');
     const asked = [];
@@ -428,8 +409,7 @@ test('Chromium: a page left with words not saved yet asks first, saves them for 
 });
 
 test('Chromium: words the store refused outlive the room: the browser asks from another one, they come back with the journal, and a sign-out or a sign-in in any room saves them', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context } = await journalBrowser();
   try {
     const page = await open(context, 'journal-room-left');
     const room = (name) => page.evaluate(async (name) => (await import('/journal-hook-fixture.js'))[name](), name);
@@ -440,7 +420,7 @@ test('Chromium: words the store refused outlive the room: the browser asks from 
     });
     const textbox = page.getByRole('textbox', { name: 'Body' });
     await holdClock(page);
-    await page.evaluate(() => { window.saveRefusal = 'QuotaExceededError'; });
+    await refuseSaves(page, 'QuotaExceededError');
     await textbox.fill('Words kept in the tab');
     await passStage(page);
     await state(page, 'noRoom');
@@ -454,8 +434,8 @@ test('Chromium: words the store refused outlive the room: the browser asks from 
       { asked: ['beforeunload'], typed: 'Words kept in the tab', saved: 'noRoom', state: 'bound', account: 'A', queued: [] });
 
     await room('showAnotherRoom');
+    await refuseSaves(page, null);
     await page.evaluate(async () => {
-      window.saveRefusal = null;
       const { journalRoutes } = await import('/src/products/journal/routes.js');
       await journalRoutes.sync.signOutBegins(engine);
     });
@@ -478,8 +458,7 @@ test('Chromium: words the store refused outlive the room: the browser asks from 
 });
 
 test('Chromium: the line beside the day says why words are not saved, also as the person types on, nothing of words on their way, and a refusal at once', async () => {
-  await ready;
-  const context = await browser.newContext({ timezoneId: 'UTC' });
+  const { context, backend } = await journalBrowser();
   try {
     const page = await open(context, 'journal-line');
     await page.route('**/journal/v1/echoes**', (route) => route.fulfill({ status: 200, json: { floorWaived: true, pages: [] } }));
@@ -492,7 +471,7 @@ test('Chromium: the line beside the day says why words are not saved, also as th
 
     // The page's clock stands still, so words wait staged until the test lets the pause pass.
     await holdClock(page);
-    await page.evaluate(() => { window.saveRefusal = 'QuotaExceededError'; });
+    await refuseSaves(page, 'QuotaExceededError');
     await editor.press('End');
     await editor.pressSequentially(' One');
     const onTheirWay = await line.getAttribute('aria-hidden');
@@ -502,7 +481,7 @@ test('Chromium: the line beside the day says why words are not saved, also as th
     const typedOn = await line.evaluate((note) => [note.textContent, note.getAttribute('aria-hidden')]);
     assert.deepEqual({ onTheirWay, typedOn }, { onTheirWay: 'true', typedOn: [' · not saved — no room on this device', 'false'] });
 
-    await page.evaluate(() => { window.saveRefusal = null; });
+    await refuseSaves(page, null);
     await passStage(page);
     await lit(' · offline · saved here');
     await editor.pressSequentially(' three');
@@ -512,8 +491,11 @@ test('Chromium: the line beside the day says why words are not saved, also as th
     await page.clock.runFor(2200);
     await lit(null);
 
-    await page.evaluate(() => engine.write(null, (device) => device.activeReplica.notices.push({ id: 'notice:refused/0', scope: 'self/journal', code: 'too-large', at: 0,
-      content: { d: [] } }), ['self/journal']));
+    // The service refuses what was saved here, and the page is loaded again.
+    backend.product.check = () => { throw new Refusal('too-large'); };
+    await page.clock.resume();
+    await page.evaluate(() => connect(true));
+    await page.waitForFunction(() => engine.observe('self/journal').getSnapshot().notices.length > 0);
     await reopen(page, 'journal-line');
     await page.evaluate(async () => { await (await import('/journal-hook-fixture.js')).showEchoCanvas(); });
     await lit(' · kept here · not synced');

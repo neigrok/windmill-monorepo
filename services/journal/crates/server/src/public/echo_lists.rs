@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use actions::list_echoes::ListEchoes;
 use echoes::standing::EchoList;
-use pages::day::Day;
+use product_journal::day::Day;
 use service_shell::public::heavy_reads::{HeavyReads, ReadTurn};
 use storage::echo_tables::PgEchoTables;
 use sync_core::limits::ByteCount;

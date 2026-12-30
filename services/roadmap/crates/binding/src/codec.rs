@@ -1,27 +1,27 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use domain::PRODUCT;
-use domain::changes::{Change, Changes};
-use domain::coach::{
+use product_roadmap::PRODUCT;
+use product_roadmap::changes::{Change, Changes};
+use product_roadmap::coach::{
     CoachMessage, CoachProposal, CoachThread, CoachWriteFate, MessageRole, MessageState, Payload,
     ProposalState, WriteFateKind,
 };
-use domain::commands::inverses::Proof;
-use domain::folders::{Folder, FolderName};
-use domain::ids::{
+use product_roadmap::commands::inverses::Proof;
+use product_roadmap::folders::{Folder, FolderName};
+use product_roadmap::ids::{
     AccountId as DomainAccount, FolderId, FracKey, KindId, MessageId, ProposalId, ReplicaId,
     StepId, StepLinkId, SubtaskId, ThreadId, TreeId, WriteFateId,
 };
-use domain::intent::{
+use product_roadmap::intent::{
     AccountWrites, FolderRegister, KindRegister, MessageRegister, MetaRegister, OverlayRecord,
     OverlayWrites, PointerRegister, RoadmapWrites, StepRegister, TreeRegister, Write,
 };
-use domain::records::{
+use product_roadmap::records::{
     Branch, Edge, Hue, Kind, Life, Link, Mark, MarkStatus, Meta, Parent, Pointer, Step, StepLink,
     StepNote, Subtask, Tree, Visibility,
 };
-use domain::time::{EpochMillis, RecordStamp, Stamp as DomainStamp};
+use product_roadmap::time::{EpochMillis, RecordStamp, Stamp as DomainStamp};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
@@ -2300,7 +2300,7 @@ impl RecordCodec {
 mod tests {
     use std::slice;
 
-    use domain::ids::StepId;
+    use product_roadmap::ids::StepId;
     use sync_core::jcs::Canonical;
 
     use crate::binding::RoadmapBinding;

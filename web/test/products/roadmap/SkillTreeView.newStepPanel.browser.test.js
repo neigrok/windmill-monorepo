@@ -3,8 +3,9 @@
 
 import assert from 'node:assert/strict';
 import { chromium, webkit } from 'playwright';
-import { ChangeStep } from '../../../src/products/roadmap/domain/steps.js';
-import { hostTest, landed, openHost, pulled, startRoadmapHost, TREE } from './skillTreeViewHost.js';
+import { RoadmapScopes } from '../../../src/products/roadmap/domain/roadmapRules.js';
+import { ChangeStep, RoadmapStep } from '../../../src/products/roadmap/domain/steps.js';
+import { acts, hostTest, landed, openHost, pulled, startRoadmapHost, TREE } from './skillTreeViewHost.js';
 
 startRoadmapHost({ browserTypes: { chromium, webkit } });
 
@@ -129,13 +130,12 @@ for (const browserName of ['chromium', 'webkit']) {
       const { page, errors, device } = await openHost({ browserName, width, motion: true });
       try {
         await addStep(page, width);
-        await landed(page, () => window.engine.device.activeReplica.outbox.length, 0);
         const step = await page.evaluate(() => window.session.treeData().nodes.find(({ label }) => label === '').id);
-        for (let turn = 0; turn < 100 && !device.engine.device.activeReplica.confirmedRows(`tree/${TREE}`).some(({ id }) => id === step); turn += 1) {
-          device.engine.kickPull();
+        for (let turn = 0; turn < 100 && !device.drawn(RoadmapStep, RoadmapScopes.tree(TREE)).some(({ id }) => id.record === step); turn += 1) {
+          await device.hear();
           await page.waitForTimeout(50);
         }
-        await device.run(new ChangeStep(TREE, step, { label: 'Read the tide table' }));
+        await acts(device, new ChangeStep(TREE, step, { label: 'Read the tide table' }));
 
         await pulled(page, () => document.querySelector('.st-detail-panel--open [placeholder="Name this step"]')?.value === 'Read the tide table');
         await page.keyboard.press('Enter');

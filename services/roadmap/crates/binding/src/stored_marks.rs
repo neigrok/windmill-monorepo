@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use domain::ids::{AccountId as DomainAccount, TreeId};
-use domain::records::Mark;
-use domain::time::EpochMillis;
+use product_roadmap::ids::{AccountId as DomainAccount, TreeId};
+use product_roadmap::records::Mark;
+use product_roadmap::time::EpochMillis;
 use sync_server::ports::store::{ReadTransaction, RowAddress};
 
 use crate::codec::{RecordCodec, RoadmapType};

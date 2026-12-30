@@ -1,9 +1,9 @@
 use std::sync::Arc;
 
-use domain::changes::{Change, Changes, NewWorkout, RoutineTaken, SetCorrection};
-use domain::proposal::{ProposalState, Settlement};
-use domain::values::Words;
-use domain::workout::{Finish, NotedSet};
+use product_gym::changes::{Change, Changes, NewWorkout, RoutineTaken, SetCorrection};
+use product_gym::proposal::{ProposalState, Settlement};
+use product_gym::values::Words;
+use product_gym::workout::{Finish, NotedSet};
 use sync_core::id::{RecordId, ScopeKey};
 use sync_core::json::Json;
 use sync_core::record::LifeState;

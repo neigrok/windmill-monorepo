@@ -2,8 +2,7 @@
 // layer: domain
 // file: notes.js
 import { Id } from '../../../platform/domain-kit/entities.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { hashText } from '../../../platform/sync/core/encoding.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { registry } from '../registry.js';
 import { GymRules } from './gymRules.js';
 export * from './bodyweight.js';

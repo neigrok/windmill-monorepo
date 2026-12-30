@@ -1,4 +1,4 @@
-use domain::gallery::{Gallery, GalleryEntry, RankCursor};
+use product_roadmap::gallery::{Gallery, GalleryEntry, RankCursor};
 use serde::Serialize;
 
 // One page of the public listings as the web's gallery reads it, the count of them all and the next page's cursor.

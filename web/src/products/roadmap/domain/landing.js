@@ -1,9 +1,9 @@
 // @ts-check
 
 import { ActDecision } from '../../../platform/domain-kit/acts.js';
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Plan } from '../../../platform/domain-kit/plans.js';
 import { DomainNotice } from '../../../platform/domain-kit/refusals.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
 import { FollowGraph } from './graph.js';
 import { LandingNote } from './records.js';
 import { landingFacts } from './reads.js';
@@ -14,7 +14,7 @@ import { landingOrder, readNote, readTree } from './steps.js';
 /** @typedef {import('../../../platform/domain-kit/values.js').Json} Json */
 /** @typedef {import('../../../platform/domain-kit/reading.js').Reader} Reader */
 /** @typedef {import('../../../platform/domain-kit/refusals.js').Notice} Notice */
-/** @typedef {import('../../../../../packages/api-contract/sync/reference/core/registry.js').Registry} Registry */
+/** @typedef {import('../../../platform/domain-kit/core/registry.js').Registry} Registry */
 /** @typedef {'roadmapDeleted' | 'capFilled' | 'accessEnded' | 'noteTooLong'} CannotLandReason */
 
 // §6 What a device tells a person once, read from its note and the roadmap as it now stands: each of its own

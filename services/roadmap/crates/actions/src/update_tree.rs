@@ -1,10 +1,10 @@
 use std::collections::BTreeSet;
 
-use domain::account::Account;
-use domain::errors::PlanError;
-use domain::ids::TreeId;
-use domain::plans::planned::{Caller, Planned};
-use domain::plans::update_tree::{self, TreeEdit as TreeChange, TreeUpdated};
+use product_roadmap::account::Account;
+use product_roadmap::errors::PlanError;
+use product_roadmap::ids::TreeId;
+use product_roadmap::plans::planned::{Caller, Planned};
+use product_roadmap::plans::update_tree::{self, TreeEdit as TreeChange, TreeUpdated};
 
 use crate::edits::{EditRead, TreeEdit};
 

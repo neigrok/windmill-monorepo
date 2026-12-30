@@ -5,7 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-domain = { path = "../domain" }
+product_gym = { path = "../../../../packages/products/crates/gym" }
 
 serde = { version = "1.0", features = ["derive"] }
 

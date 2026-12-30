@@ -1,7 +1,7 @@
-use domain::PRODUCT;
-use domain::gallery::Fork;
-use domain::ids::{AccountId, TreeId};
-use domain::repositories::ForkRepository;
+use product_roadmap::PRODUCT;
+use product_roadmap::gallery::Fork;
+use product_roadmap::ids::{AccountId, TreeId};
+use product_roadmap::repositories::ForkRepository;
 use sqlx::postgres::PgRow;
 use sqlx::{PgConnection, Row};
 use sync_postgres::errors::{UnreadColumn, store_fault};

@@ -6,7 +6,6 @@ import { GymProduct } from '../../../../../packages/api-contract/sync/reference/
 import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { ActionRunner, EngineReplica } from '../../../../src/platform/domain-kit/runner.js';
-import { BrowserSyncEngine } from '../../../../src/platform/sync/engine.js';
 import { registry } from '../../../../src/products/gym/registry.js';
 import { Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
@@ -20,6 +19,7 @@ import {
   FinishWorkout, LogRackSet, RackRows, ReviseWorkout, SettleRack, StartWorkout, TurnRack, WorkoutRack, renameDeviceKey,
 } from '../../../../src/products/gym/domain/workoutRack.js';
 import { Harness } from '../../../platform/domain-kit/harness.js';
+import { openEngine } from '../../../platform/sync/face.js';
 
 const sessionId = new Id('session1', Session);
 const bench = new Id('bench-press', Exercise);
@@ -36,7 +36,7 @@ async function browser(t, { routine = true } = {}) {
     new RoutineEntry(bench, [new SetTarget(8, 16), new SetTarget(8, 16)], 120), new RoutineEntry(pullUp, [new SetTarget(8, 10)])]);
   assert.equal((await a.runner.save(Draft.new(upper), GymRefusals)).result.kind, 'saved');
   assert.equal((await a.runner.run(StartWorkout({ id: sessionId, routineId: routine ? upper.id : null }))).kind, 'committed');
-  const engine = await BrowserSyncEngine.open(a.options);
+  const engine = await openEngine(a.env.tab().options);
   t.after(() => engine.close());
   engine.observe(Session.scope);
   const tab = new ActionRunner(new EngineReplica(engine), registry, a.world.zone);
@@ -177,12 +177,12 @@ test('a start the server joins to the workout another phone opened first takes t
   a.server.product.seeds = Object.fromEntries(SeedExercises.all.map((seed) => [String(seed.id.record), seed.fields()]));
   const b = await a.device();
   ended(await b.runner.run(StartWorkout({ id: sessionId, routineId: null })), 'committed');
-  assert.equal(await b.senderStep(), true);
+  assert.equal(await b.send(), true);
 
   // A start an earlier build queued, which joins the open workout rather than being refused.
   const minted = new Id('session2', Session);
-  await a.engine.commit(Session.scope, [], { cmd: { name: 'gym.start', args: { id: minted.json, startedAt: a.world.now, joinOpenSession: true } },
-    predict: [{ op: 'create', t: Session.type, id: minted.json, f: { startedAt: a.world.now } }] });
+  await a.engine.commit(Session.scope, [], { cmd: { name: 'gym.start', args: { id: minted.json, startedAt: a.now, joinOpenSession: true } },
+    predict: [{ op: 'create', t: Session.type, id: minted.json, f: { startedAt: a.now } }] });
   ended(await a.runner.run(TurnRack(minted, { adding: dip })), 'committed');
   ended(await a.runner.run(TurnRack(minted, { adding: bench })), 'committed');
   ended(await a.runner.run(TurnRack(minted, { movement: dip })), 'committed');

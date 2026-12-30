@@ -39,7 +39,7 @@ test('nonfinite typed drafts leave no partial write or spent identity', async (t
   const phone = await open(t);
   committed(await phone.runner.run(StartSession({ id: sessionId, startedAt })));
   await phone.sync();
-  const before = jcs(phone.engine.device.toJSON());
+  const before = jcs((await phone.env.device()).toJSON());
   const id = new Id('setfinite1', TrainingSet);
   for (const weight of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) {
     const value = new TrainingSetValue(id, sessionId, exerciseId, weight, 5, finishedAt);
@@ -47,7 +47,7 @@ test('nonfinite typed drafts leave no partial write or spent identity', async (t
     assert.equal(outcome.kind, 'refused');
     if (outcome.kind !== 'refused') throw new Error('nonfinite load was admitted');
     assert.deepEqual(refusalForm(outcome.refusal), { invalid: { rule: 'set.weightKg', path: 'weightKg', reason: 'notANumber' } });
-    assert.equal(jcs(phone.engine.device.toJSON()), before);
+    assert.equal(jcs((await phone.env.device()).toJSON()), before);
     assert.deepEqual(phone.stored(TrainingSet), []);
   }
   const valid = new TrainingSetValue(id, sessionId, exerciseId, 80, 5, finishedAt);
@@ -189,10 +189,10 @@ test('a failed finish keeps the open workout and accepted set durable until the 
   committed(await a.runner.run(StartSession({ id: sessionId, startedAt })));
   committed(await a.runner.run(AppendSet(set)));
   await a.sync();
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(FinishSession({ id: sessionId, finishedAt })), { message: 'the device store did not commit' });
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.drawn(Session), [new SessionValue(sessionId, startedAt)]);
   assert.deepEqual(a.env.failures, ['storage']);
   await a.restart();
@@ -290,10 +290,10 @@ test('an import storage failure writes no prediction and retry persists the comp
   const a = await open(t);
   const sets = [imported('set00001', { weightKg: 80.125 }), imported('set00002')];
   const action = ImportSession({ id: sessionId, startedAt, finishedAt, sets });
-  const before = (await a.engine.store.read()).device.toJSON();
+  const before = (await a.env.device()).toJSON();
   a.failNextCommit();
   await assert.rejects(a.runner.run(action), { message: 'the device store did not commit' });
-  assert.deepEqual((await a.engine.store.read()).device.toJSON(), before);
+  assert.deepEqual((await a.env.device()).toJSON(), before);
   assert.deepEqual(a.drawn(Session), []);
   assert.deepEqual(a.drawn(TrainingSet), []);
   assert.deepEqual(a.env.failures, ['storage']);
@@ -302,7 +302,7 @@ test('an import storage failure writes no prediction and retry persists the comp
   assert.deepEqual(predicted.map((set) => ({ id: set.id.record, weightKg: set.weightKg, setNumber: set.setNumber })),
     [{ id: 'set00001', weightKg: 80.13, setNumber: null }, { id: 'set00002', weightKg: 80, setNumber: null }],
     'an import predicts normalized fields while serials remain unassigned');
-  assert.deepEqual(a.engine.device.activeReplica.entries().at(-1).intent.cmd, {
+  assert.deepEqual((await a.env.device()).activeReplica.entries().at(-1).intent.cmd, {
     name: 'gym.importSession', args: { id: 'session1', startedAt: startedAt.ms, finishedAt: finishedAt.ms, sets: [
       { id: 'set00001', exerciseId: 'bench-press', weightKg: 80.13, reps: 5, completedAt: DEFAULT_NOW - 1_000 },
       { id: 'set00002', exerciseId: 'bench-press', weightKg: 80, reps: 5, completedAt: DEFAULT_NOW - 1_000 },
@@ -346,14 +346,15 @@ for (const refused of [false, true]) test(`a correction removal preserves born a
   if (refused) {
     const check = product.check.bind(product);
     let pending = true;
-    product.check = (...args) => {
-      if (pending) { pending = false; throw new Refusal('invalid'); }
-      return check(...args);
+    // The server admits changes of its own before a pull, and checks those too.
+    product.check = (context, changes) => {
+      if (pending && changes.length) { pending = false; throw new Refusal('invalid'); }
+      return check(context, changes);
     };
   }
   committed(await a.runner.run(CorrectSession({ id: sessionId, requestId: 'request1', startedAt, finishedAt, routineName: 'Corrected',
     sets: [correction(original, { setNumber: 7, weightKg: 82.125, reps: 6 })] })));
-  assert.deepEqual(a.engine.device.activeReplica.entries().at(-1).intent.cmd, {
+  assert.deepEqual((await a.env.device()).activeReplica.entries().at(-1).intent.cmd, {
     name: 'gym.correctSession', args: { sessionId: 'session1', requestId: 'request1', startedAt: startedAt.ms, finishedAt: finishedAt.ms,
       routineName: 'Corrected', sets: [{ id: 'set00001', exerciseId: 'bench-press', setNumber: 7, weightKg: 82.13, reps: 6,
         completedAt: DEFAULT_NOW - 1_000 }] },
@@ -407,7 +408,7 @@ test('registry v6 recovery preserves unmentioned sets and concurrent edits while
   const added = new CorrectedSet({ ...imported('set00003', { note: 'Recovered detail' }), setNumber: 3 });
   committed(await b.runner.run(CorrectSession({ id: sessionId, requestId: 'recover1', startedAt, finishedAt, routineName: null,
     sets: [added], preserveOtherSets: true })));
-  const command = b.engine.device.activeReplica.entries().at(-1).intent.cmd;
+  const command = (await b.env.device()).activeReplica.entries().at(-1).intent.cmd;
   assert.deepEqual(command, {
     name: 'gym.correctSession', args: { sessionId: 'session1', requestId: 'recover1', startedAt: startedAt.ms, finishedAt: finishedAt.ms,
       routineName: null, preserveOtherSets: true, sets: [{ id: 'set00003', exerciseId: 'bench-press', setNumber: 3, weightKg: 80,
@@ -447,7 +448,7 @@ test('recovery validates retained timestamps and serial collisions without impos
   assert.deepEqual(interval.kind === 'refused' && refusalForm(interval.refusal),
     { badInstant: { code: 'bad-instant', subject: sessionId.ref, detail: null, path: 'predicted' } });
   assert.deepEqual(a.drawn(TrainingSet), before);
-  assert.deepEqual(a.engine.device.activeReplica.entries(), []);
+  assert.deepEqual((await a.env.device()).activeReplica.entries(), []);
   assert.deepEqual(a.notices(GymRefusals), []);
 });
 

@@ -4,8 +4,8 @@
 request. A browser that offers no IndexedDB is not supported ([web-device-parity.md](../../../../docs/foundation/web-device-parity.md)
 §7): the open fails. `start()` installs tab coordination
 and lifecycle hooks, releases holds on the first tab, requests persistent storage and starts synchronization. Products and UI reach the engine through
-the session of their replica (`session.js`); from this module they import only `ReplicaChanged`, and a declaration of rails the
-`StoreName` of `store.js`.
+the session of their replica (`session.js`); from this module they import only what a write throws, `CommitError` and
+`ReplicaChanged`, and a declaration of rails the `StoreName` of `store.js`.
 
 The device syncs one replica for each product, over rails of the product's own (engine.md §2.4 One registry a product). A
 `SyncSession` is one of them. `SyncReplicas` holds the device's sessions in order and answers the session of a product
@@ -39,13 +39,14 @@ and reconnect at once, and otherwise after the sender's backoff (§7.4). A hello
 every tab and sends what waited. `RegistryGate` holds this wait and stop; every hello the engine says (`greet`, the
 sender's, the sign-in question's) is heard in one place (`hearHello`): stopped, upgrade, named or unnamed.
 
-Each product's `registry.js` reads what its store speaks, its product's own registry
-(`packages/api-contract/<product>/sync/<product>.registry.json`). The deterministic
-core and replica rules import `packages/api-contract/sync/reference/core` and `client` directly.
-The shared modules use `TextEncoder`, canonical base64url and vendored synchronous SHA-256, with no
-dependencies. `core/encoding.js` exposes the shared encoding helpers to web consumers. IndexedDB, transport, leadership, session, telemetry
-and React bindings stay here. Reference server models and test oracles stay outside the shipping
-dependency graph.
+Each product's `registry.js` holds what its store speaks, its product's own registry
+(`packages/api-contract/<product>/sync/<product>.registry.json`), as the domain kit reads it; the session makes the
+engine's own of the same document. The deterministic core and replica rules import
+`packages/api-contract/sync/reference/core` and `client` directly. The shared modules use `TextEncoder`, canonical
+base64url and vendored synchronous SHA-256, with no dependencies. They are this folder's alone: the kit and the products
+compute their own values in `domain-kit/core/`, and this folder hands on one name of the reference, `CommitError`
+(`test/domain-layering.test.js`). IndexedDB, transport, leadership, session, telemetry and React bindings stay here.
+Reference server models and test oracles stay outside the shipping dependency graph.
 
 ```js
 const engine = await BrowserSyncEngine.open({ registry, storeName: new StoreName('gym'), base: '/gym', endSession });
@@ -84,9 +85,10 @@ snapshot carries:
 
 `observeNotices(product)` answers a hold of the same kind on one product's notices in every scope (engine.md §7.6):
 its snapshot is `{replica, notices}`, each notice whole and none dismissed, a scope known gone's among them. The
-engine publishes it again only when the product's notices change. `dismissNotice(id)` hides a notice (engine.md
-D-17) and resolves to true; one the active replica does not hold is left alone, and its dismissal resolves to false
-and reports nothing.
+engine publishes it again only when the product's notices change. `dismissNotices(ids)` hides the notices `ids` names in
+one write (engine.md D-17) and resolves to true; one the active replica does not hold is left alone, and where it holds none
+of them the write resolves to false and reports nothing. With `{ scope, when }` it hides them only while `when` holds of that
+scope's `readMetadata` as the write reads it.
 
 `observeEngine` and `getSnapshot` expose replica/auth/upgrade state, the active replica's `binding` and bound `account`
 (null for the anon replica), `storeCleared` (below), `registryStop` (above, null while none stands) and `connection`: `offline` while the
@@ -138,6 +140,7 @@ it in `device.meta.session` as `{ id, account, pushedReplica, state }`, `state` 
 | `signInWork(holdsRecords)` | That work as it stands now, read again before the first bind |
 | `signIn(session, answers)` | Binds the store, on the device alone, and empties the anon replica it leaves behind of the trees it read (engine.md §7.10); `superseded` where the browser no longer holds the session |
 | `cancelSignIn(session)` | The store owes the session its end; `false` where it is bound or no longer holds it |
+| `sessionAccount()` | The account of the session the browser still holds, or null |
 | `endOwedSession()` | Ends it by the owner's `endSession(id)`, then unpauses the anon replica. The engine runs it as a sign-out finishes, at its start and on every reconnection |
 
 A finished sign-out owes the session its end in the write that finishes it. While an end is owed the live socket stays
@@ -168,10 +171,13 @@ same transaction. The optional synchronous `beforeSignOutCommit` callback runs a
 accepts completion on an isolated transaction device, before persistence or publication. It is a commit-attempt
 boundary for fencing document data; counted mismatches and earlier failures never invoke it. A throwing or
 asynchronous callback aborts the transaction. A later persistence failure does not reverse the caller's fence.
-The callback cannot await or call the engine again. The shell passes that exact marker to `clearDeviceCleanup(change)`
-after product cleanup succeeds, and replays it after reload. `recordAccountClosure(account, sessionId)` keeps the
+The callback cannot await or call the engine again. `cleanupOwed()` answers the marker as `{ account, token }`, and the shell
+passes that answer to `clearDeviceCleanup(owed)` after product cleanup succeeds, and replays it after reload. `recordAccountClosure(account, sessionId)` keeps the
 session owner's closure of the bound account through the sign-out that ends it and any reload, until
-`clearAccountClosure(sessionId)`. The shell writes no engine state of its own: these calls are its only door.
+`clearAccountClosure(sessionId)`; `accountClosure()` answers it. `signOutHolder()` answers whose the open sign-out is: `here`,
+`elsewhere` for another tab that lives, or null. `settledHolder()` answers whose the store is once none of these is under way:
+`{ kind: 'account', id }`, `{ kind: 'anonymous' }`, or null until then. The shell reads and writes no engine state of its own:
+these calls are its only door.
 
 `IndexedDBStore` (`store.js`) keeps the engine's device durably for every tab of its version.
 `transact(change, { readonly, initialize, scopes })` runs `change` synchronously on the device in one transaction and
@@ -277,7 +283,7 @@ sign-out), `useSyncRecords(product, scope)` (the scope's snapshot of the replica
 room draws another seat's records), `useSyncNotices(product)` (the product's notices the same way) and
 `useReadState(product, scope)` (whether what the scope draws is the whole of it: loading, failed or ready). Records can observe
 the anonymous replica; only the session owner opens and starts the engine. Each product's route table carries a `sync` group — `prepare(engine)`,
-`onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`, `liveHint(engine, replica)`, `adoptionAnswer(engine, due)` for a
+`onPushResult(answer)`, `pendingDeviceWork`, `adoptDeviceRows`, `rewriteDeviceValue`, `renameDeviceKey`, `mergeDeviceRow`, `liveHint(engine)`, `adoptionAnswer(engine, due)` for a
 sign-in decision the product answers itself, what a sign-in question in the shell's words counts — `signInWork(engine,
 due)`, its work kind by kind (`{ items: [{ label, detail? }], total, held, onStep }`), or `signedOutWork`, the record type
 it counts with the product's own words for it (`counted(n)`, `many`), and `adoptionCount(engine)` —,
@@ -285,6 +291,10 @@ it counts with the product's own words for it (`counted(n)`, `many`), and `adopt
 `seatWillChange(engine)`, which the shell runs for every product before the first store of a change of the seat moves
 (`web/CLAUDE.md`) — and the session owner composes every group into the engine options; `prepare` runs before the first
 network request.
+
+`countedWrites(localIds)` says what each entry a question counts writes, in the order the device committed them: its
+gesture's id, its scopes and its records `{scope, t, id}`. `recordId(type, taken)` draws an id by the type's `mint`, again
+while the caller has it.
 
 `pendingDeviceWork(product, rows)` identifies durable work for both sign-in and sign-out decisions.
 Sign-in adopts that work even without outbox entries, exposes its count as `due.pending`, and pins
@@ -306,7 +316,7 @@ under, its own to keep it, another to move it there, or null to drop it. Rows mo
 that moves onto a key a row holds is merged into it by `mergeDeviceRow(product, key, kept, moved)`, which answers the row
 the two become and by default keeps the one there. A row dropped or merged takes its journaled rows with it, and every
 other journaled row follows its key. A key the product declares no row for fails the transaction as the hook's bug
-(`DeviceHookError`). A throw from any of these hooks, or that answer, rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `hasReplicaOf(account)` and `anonymousRecords()` (the anon replica's scopes
+(`DeviceHookError`). A throw from any of these hooks, or that answer, rolls back the transaction, so nothing of that answer is recorded; the push goes again after a backoff, and the engine reports `hook` (engine.md §7.4). A sweep after a sign-out reads `anonymousRecords()` (the anon replica's scopes
 and the records its entries write) rather than the device's replicas (engine.md §2.5, §7.10).
 
 Command predictions may include local deaths and serial values; only the command arguments go on

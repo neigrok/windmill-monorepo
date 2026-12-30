@@ -5,8 +5,8 @@ The user approved all six revised flows on 2026-10-24. Each developer assignment
 Figma flows; this document records their contracts and verification requirements. Source baseline:
 `a352e56b` on `origin/main`.
 
-The UI changes are in `apps/ios/App`. Routine transaction parity spans the Swift, Kotlin and
-JavaScript domains, shared contract vectors and web command translation; Android and web
+The UI changes are in `apps/ios/App`. Routine transaction parity spans the Swift and
+JavaScript domains, shared contract vectors and web command translation; web
 presentation is unchanged.
 
 ## Approval and delivery
@@ -101,7 +101,7 @@ routine Save is one atomic persistence point; outer Cancel discards all staged c
 Cancel/back restores that entry as it was on editor open, with the approved unsaved confirmation.
 `SaveRoutinePlan` reads the routine and movement records, validates their captured baselines, then
 commits the plan and metadata in one batch. Ownership and stale metadata/routine checks prevent a
-partial save. All three domain implementations preserve optional counts and guard target load units;
+partial save. Both domain implementations preserve optional counts and guard target load units;
 former names stay in the active replica's local product cache. The editor retains optional open
 targets, per-set add/delete, Ramp/Match, assistance and dumbbell load units. Bounds remain sets 1–20,
 whole reps 1–100, load −500…500 excluding explicit zero and values rounded to zero; blank means
@@ -136,7 +136,7 @@ Paths in the first five rows are relative to `apps/ios/App/Sources/Gym`.
 | Weigh-in | `Log/BodyweightScreen.swift` owns the content-sized sheet, staged graphical calendar and shared save/delete boundary. |
 | Live workout | `Workout/WorkoutScreen.swift` owns one sheet destination and the ledger's card, as tall as its rows up to the rack; `Workout/WorkoutSheets.swift` owns the movement picker. |
 | Receipt | `Workout/WorkoutReceipt.swift` owns the two actions, native options menu and contextual handoff. |
-| Routines | `Routines/RoutineBuilder.swift` stages the outer plan; `Routines/RoutineMovementEditor.swift` combines metadata and targets. `apps/ios/Domain/Sources/GymDomain/Routines.swift` owns Swift `SaveRoutinePlan`; Kotlin, `web/src/products/gym/domain/routines.js` and shared command contracts carry the same atomic transaction. |
+| Routines | `Routines/RoutineBuilder.swift` stages the outer plan; `Routines/RoutineMovementEditor.swift` combines metadata and targets. `apps/ios/Domain/Sources/GymDomain/Routines.swift` owns Swift `SaveRoutinePlan`; `web/src/products/gym/domain/routines.js` and shared command contracts carry the same atomic transaction. |
 
 ## Weight ordering
 
@@ -168,7 +168,6 @@ Recorded local checks under `/tmp/ios-gym-ui-verify`:
 | Swift routine domain | 14 tests in two suites pass. | `domain-routine-plan.log` |
 | Swift Gym domain | 142 tests in 14 suites pass. This is the Gym portion, not a pass for the full package invocation. | `domain-full.log` |
 | Swift routine optional-count parity | Five test functions pass, including the routine corpus with 36 cases. | `routine-optional-count-swift-xcode.log` |
-| Android routine parity | Domain test task succeeds; corpus reports 13/13 files and 680 cases. | `routine-optional-count-kotlin.log` |
 | Web Gym domain | 721 tests pass, including all 680 applicable shared product vectors and 36 routine cases. Engine-backed checks cover atomic storage retry, concurrent equipment refusal, local former-name/count persistence and held-delete Undo. | `web-gym-parity.log`, `web-routine-plan-tests.log` |
 | Full web build | `npm run build` passes 3,170 ordinary tests and four performance tests with no failures or skips, strict domain types, the sync bundle, Vite and landing shells. Layering scans 13 kit and 19 domain files with no findings. | `web-routine-parity-build.log` |
 | Coach revised UI | Conversation and fresh-entry-while-answering captures pass, as does pending-answer/draft recovery through History: three focused UI tests. | `coach-weight-review.log` / `.xcresult` |

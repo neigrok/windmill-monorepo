@@ -1,15 +1,14 @@
 // @ts-check
 
 import { ActDecision, ActPlan, ScopedPlan } from '../../../platform/domain-kit/acts.js';
-import { EntityType, Fields, Id, compareText } from '../../../platform/domain-kit/entities.js';
+import { between, isOrderKey } from '../../../platform/domain-kit/core/fracindex.js';
+import { compareText, jcs, utf8 } from '../../../platform/domain-kit/core/jcs.js';
+import { latticeOf } from '../../../platform/domain-kit/core/records.js';
+import { EntityType, Fields, Id } from '../../../platform/domain-kit/entities.js';
 import { Plan, UndoRecipe } from '../../../platform/domain-kit/plans.js';
 import { Refused } from '../../../platform/domain-kit/refusals.js';
 import { Check, Valid } from '../../../platform/domain-kit/validation.js';
 import { Path, Violation, precondition } from '../../../platform/domain-kit/values.js';
-import { utf8 } from '../../../platform/sync/core/encoding.js';
-import { between, isOrderKey } from '../../../../../packages/api-contract/sync/reference/core/fracindex.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { latticeOf } from '../../../../../packages/api-contract/sync/reference/core/rows.js';
 import { components, FollowGraph } from './graph.js';
 import { StepMark, StepMarkValue } from './progress.js';
 import { DropList, LandingNote, RoadmapTree } from './records.js';

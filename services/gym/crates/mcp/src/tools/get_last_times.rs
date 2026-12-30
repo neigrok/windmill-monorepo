@@ -1,8 +1,8 @@
 use actions::read_last_times::{LastTimeRead, ReadLastTimesAction};
 use actions::reads::Reads;
 use actions::writes::Writes;
-use domain::ids::MovementId;
-use domain::reads::receipt::ReadReceipt;
+use product_gym::ids::MovementId;
+use product_gym::reads::receipt::ReadReceipt;
 use serde::Serialize;
 use service_mcp::arguments::Arguments;
 use service_mcp::tools::Effect;

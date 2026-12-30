@@ -736,7 +736,7 @@ test('the picker opens on the six it counted, then the catalogue, and says which
   for (const host of ['Routines.jsx', 'backfill/Backfill.jsx', 'Record.jsx']) {
     assert.equal(read(host).includes('sessions={log.summaries}'), true, host);
   }
-  // The head names the shortcut in the bytes both phones draw, and asserts no ranking over a log
+  // The head names the shortcut in the bytes the iPhone draws, and asserts no ranking over a log
   // this page has not read.
   assert.equal(rules.includes("export const FEATURED_HEAD = t('gym.picker.featuredHead');"), true);
   assert.equal(rules.includes('The six'), true);

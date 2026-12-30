@@ -10,6 +10,7 @@ import { push } from '../../../../packages/api-contract/sync/reference/server/pu
 import { Id } from '../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../platform/sync/registries.js';
 import { Catalogue, Exercise, RenameExercise } from '../../../src/products/gym/domain/catalogue.js';
 import { ChangePreferences, Preferences } from '../../../src/products/gym/domain/preferences.js';
 import { SeedExercises } from '../../../src/products/gym/domain/seedExercises.js';
@@ -40,6 +41,7 @@ import { Exercise } from '/src/products/gym/domain/catalogue.js';
 import { Routine } from '/src/products/gym/domain/routines.js';
 import { Session, TrainingSet, TrainingSetValue } from '/src/products/gym/domain/training.js';
 import { AppendSet, FinishSession, StartSession } from '/src/products/gym/domain/trainingActions.js';
+import { registry } from '/src/products/gym/registry.js';
 import { deviceReplicas } from '/src/shell/replicas.js';
 import '/src/styles/global.css';
 
@@ -63,7 +65,7 @@ window.saved = () => gymReplica.engine.readDeviceRows('gym')['rack:adoption'] ??
 // when \`finishedAt\` is given.
 window.logWorkout = async ({ id, routineId = null, startedAt, sets, finishedAt = null }) => {
   const engine = gymReplica.engine;
-  const runner = new ActionRunner(new EngineReplica(engine), engine.registry, deviceZone);
+  const runner = new ActionRunner(new EngineReplica(engine), registry, deviceZone);
   const session = new Id(id, Session);
   const started = await runner.run(StartSession({ id: session, routineId: routineId === null ? null : new Id(routineId, Routine), startedAt: new Instant(startedAt) }));
   if (started.kind !== 'committed') throw new Error('the start was ' + started.kind);
@@ -150,13 +152,13 @@ async function visit(t, phone, { signedIn, hash = '#/gym/routines', width = 1440
     const account = seat.signedIn ? 'A' : null;
     if (path === '/v1/me') return account ? json(200, { user: { id: 'A', name: 'Ann' }, session: 's1' }) : json(401, { error: 'sign in' });
     if (path === '/gym/v1/sync/hello') {
-      const answer = hello({ state: phone.world.server, registry, account, serverTime: Date.now() });
+      const answer = hello({ state: phone.server, registry: engineRegistry, account, serverTime: Date.now() });
       return json(answer.status, answer.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product: phone.world.product, account,
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.server, registry: engineRegistry, product: phone.env.transport.product, account,
         request: request.postDataJSON(), serverNow: Date.now() });
-      phone.world.server = out.state;
+      phone.env.state = out.state;
       return json(out.response.status, out.response.body);
     }
     return undefined;
@@ -368,7 +370,7 @@ test('Chromium: a start that lost the race to the phone’s keeps its sets: the 
     { exerciseId: 'back-squat', weightKg: 100, reps: 5, completedAt: now - 2 * 60_000 }, { exerciseId: 'back-squat', weightKg: 105, reps: 5, completedAt: now - 60_000 }] }), Date.now());
   await page.evaluate(() => { window.location.hash = '#/gym/workout'; });
   await page.locator('.gym-live-rack').waitFor();
-  phone.world.now = Date.now();
+  phone.env.timers.time = Date.now();
   const phoneOpen = new Id('phoneOpen2', Session);
   assert.equal((await phone.runner.run(StartSession({ id: phoneOpen, startedAt: new Instant(Date.now() - 6 * minute) }))).kind, 'committed');
   assert.equal((await phone.runner.run(AppendSet(new TrainingSetValue(new Id('phoneOpen2s0', TrainingSet), phoneOpen, new Id('bench-press', Exercise), 60, 8,

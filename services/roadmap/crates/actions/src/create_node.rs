@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use domain::account::Account;
-use domain::errors::PlanError;
-use domain::ids::TreeId;
-use domain::plans::create_node::{self, NewNode, NodeCreated};
-use domain::plans::planned::{Caller, Planned};
-use domain::plans::pointers::Opens;
+use product_roadmap::account::Account;
+use product_roadmap::errors::PlanError;
+use product_roadmap::ids::TreeId;
+use product_roadmap::plans::create_node::{self, NewNode, NodeCreated};
+use product_roadmap::plans::planned::{Caller, Planned};
+use product_roadmap::plans::pointers::Opens;
 
 use crate::edits::{EditRead, TreeEdit};
 

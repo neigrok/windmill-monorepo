@@ -12,6 +12,7 @@ import { Draft } from '../../../../src/platform/domain-kit/drafts.js';
 import { Id } from '../../../../src/platform/domain-kit/entities.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
 import { registry } from '../../../../src/products/gym/registry.js';
+import { gym as engineRegistry } from '../../../platform/sync/registries.js';
 import { EditExercise, Exercise } from '../../../../src/products/gym/domain/catalogue.js';
 import { GymRefusals } from '../../../../src/products/gym/domain/gymRules.js';
 import { Proposal } from '../../../../src/products/gym/domain/proposals.js';
@@ -62,7 +63,8 @@ window.openWorkout = () => gym().drawn.find((record) => record.t === 'session' &
 window.thread = (title) => gym().drawn.find((record) => record.t === 'thread' && record.f?.title?.[0] === title)?.id ?? null;
 window.unsent = () => Object.values(gym().outbox).reduce((sum, count) => sum + count, 0);
 window.holds = (type, id) => gym().drawn.some((record) => record.t === type && record.id === id);
-window.kick = () => gymReplica.engine.kick();
+// The page is looked at again, and pulls what the server holds.
+window.kick = () => document.dispatchEvent(new Event('visibilitychange'));
 // This tab's engine writes wait until releaseCommits(), so a test can order two tabs' writes.
 window.holdCommits = () => {
   const engine = gymReplica.engine;
@@ -185,12 +187,12 @@ async function phoneAsks(phone) {
 }
 
 // The phone's clock brought to the page's, so what it stamps after reading the page's records is not ahead of the server.
-const catchUp = (phone) => phone.advance(Date.now() - phone.world.now);
+const catchUp = (phone) => phone.advance(Date.now() - phone.now);
 
 // A pull-up the phone logs, then sends; the page hears of it on its next pull.
 async function phoneLogsPullUp(phone) {
   await catchUp(phone);
-  const set = new TrainingSetValue(new Id('phonePullUp00001', TrainingSet), new Id('phoneWorkout0001', Session), pullUp, 10, 8, new Instant(phone.world.now));
+  const set = new TrainingSetValue(new Id('phonePullUp00001', TrainingSet), new Id('phoneWorkout0001', Session), pullUp, 10, 8, new Instant(phone.now));
   assert.equal((await phone.runner.run(AppendSet(set))).kind, 'committed');
   await phone.sync();
   return set.id;
@@ -217,18 +219,18 @@ async function visit(t, phone, { hash = '#/gym/workout', width = 1440, height = 
         echoes: { answer: 'unasked', answeredAt: null } });
     }
     if (path === '/gym/v1/sync/hello') {
-      const answered = hello({ state: phone.world.server, registry, account: 'A', serverTime: Date.now() });
+      const answered = hello({ state: phone.server, registry: engineRegistry, account: 'A', serverTime: Date.now() });
       return json(answered.status, answered.body);
     }
     if (path === '/gym/v1/sync/push' || path === '/gym/v1/sync/pull') {
       if (path.endsWith('push')) await log.hold;
-      const product = Object.create(phone.world.product);
+      const product = Object.create(phone.env.transport.product);
       if (log.refuse) {
         const { code, detail } = log.refuse;
         product.applyWorkoutProposal = () => { log.refuse = null; throw new Refusal(code, detail); };
       }
-      const out = (path.endsWith('push') ? push : pull)({ state: phone.world.server, registry, product, account: 'A', request: request.postDataJSON(), serverNow: Date.now() });
-      phone.world.server = out.state;
+      const out = (path.endsWith('push') ? push : pull)({ state: phone.server, registry: engineRegistry, product, account: 'A', request: request.postDataJSON(), serverNow: Date.now() });
+      phone.env.state = out.state;
       return json(out.response.status, out.response.body);
     }
     return undefined;

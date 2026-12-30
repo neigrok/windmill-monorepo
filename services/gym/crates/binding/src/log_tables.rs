@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
-use domain::ids::{MovementId, RoutineId, SetId, WorkoutId};
-use domain::reads::history::PageCursor;
-use domain::time::EpochMillis;
-use domain::workout::{LoggedSet, Span, Workout};
+use product_gym::ids::{MovementId, RoutineId, SetId, WorkoutId};
+use product_gym::reads::history::PageCursor;
+use product_gym::time::EpochMillis;
+use product_gym::workout::{LoggedSet, Span, Workout};
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
 

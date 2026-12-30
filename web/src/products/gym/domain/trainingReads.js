@@ -1,10 +1,9 @@
 // @ts-check
 
+import { jcs } from '../../../platform/domain-kit/core/jcs.js';
 import { Id } from '../../../platform/domain-kit/entities.js';
 import { LocalDay } from '../../../platform/domain-kit/time.js';
-import { precondition } from '../../../platform/domain-kit/values.js';
-import { jcs } from '../../../../../packages/api-contract/sync/reference/core/jcs.js';
-import { roundToQuantum } from '../../../../../packages/api-contract/sync/reference/core/values.js';
+import { precondition, roundToQuantum } from '../../../platform/domain-kit/values.js';
 import { Catalogue, Exercise } from './catalogue.js';
 import { SetTarget } from './routines.js';
 import { EstimateScore, GymEstimate, GymVolume, Session, SessionRules, TrainingSet } from './training.js';

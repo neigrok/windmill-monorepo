@@ -82,7 +82,7 @@ test('a delete takes the folder and its roadmaps and an ungroup the folder alone
     await a.sync();
 
     const deletion = await folders.delete(sea, [sail]);
-    const deleted = { folder: deletion.folder, holds: deletion.releaseAt - a.world.now, drawn: drawn() };
+    const deleted = { folder: deletion.folder, holds: deletion.releaseAt - a.now, drawn: drawn() };
     const restored = { answer: await folders.restore(deletion), drawn: drawn() };
     assert.deepEqual({ deleted, restored }, {
       deleted: { folder: sea, holds: CONSTANTS.HOLD_MS, drawn: { loose: ['Row'] } },

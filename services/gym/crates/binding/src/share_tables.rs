@@ -1,9 +1,9 @@
 use std::future::Future;
 
-use domain::ids::{LogShareId, WorkoutId};
-use domain::reads::history::{HistoryWorkout, PageLimit};
-use domain::share::{LogShare, ShareToken, WorkoutShare};
-use domain::time::EpochMillis;
+use product_gym::ids::{LogShareId, WorkoutId};
+use product_gym::reads::history::{HistoryWorkout, PageLimit};
+use product_gym::share::{LogShare, ShareToken, WorkoutShare};
+use product_gym::time::EpochMillis;
 use sync_core::id::AccountId;
 use sync_server::errors::StoreFault;
 

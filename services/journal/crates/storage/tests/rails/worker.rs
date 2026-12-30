@@ -17,8 +17,8 @@ use echoes::signals::{EchoSignal, Reaction};
 use echoes::verdicts::{Curation, CuratorQuestion, Verdict};
 use echoes::versions::{EmbedVersion, PipelineVersions};
 use echoes::work::Work;
-use pages::clock::EpochMillis;
-use pages::day::Day;
+use product_journal::clock::EpochMillis;
+use product_journal::day::Day;
 use sqlx::PgPool;
 use storage::echo_tables::PgEchoTables;
 

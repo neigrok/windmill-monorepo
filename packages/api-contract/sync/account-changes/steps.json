@@ -1,0 +1,2342 @@
+[
+  {
+    "name": "a sign-in begun is remembered, and a start resumes it",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "actors": [
+        "r_cccccccccccc"
+      ],
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        },
+        {
+          "op": "engineStart",
+          "deviceNow": 7000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        {
+          "actor": "r_cccccccccccc",
+          "reidentified": false,
+          "pendingSignIn": {
+            "account": "A"
+          }
+        }
+      ],
+      "device": {
+        "meta": {
+          "pendingSignIn": {
+            "account": "A"
+          }
+        },
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a sign-in begun as another account takes the place of the one remembered",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        },
+        {
+          "op": "beginSignIn",
+          "account": "B",
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        null
+      ],
+      "device": {
+        "meta": {
+          "pendingSignIn": {
+            "account": "B"
+          }
+        },
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "the account signed in signs in again, which ends its pause",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": true,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a sign-in as another account than the one signed in throws",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": true,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "B",
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "throws": true
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": true,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "no sign-in begins while a sign-out is open",
+    "input": {
+      "device": {
+        "meta": {
+          "signOut": {
+            "holder": "tab-1",
+            "phase": "decision"
+          }
+        },
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        }
+      ],
+      "shared": true
+    },
+    "expect": {
+      "returns": [
+        {
+          "throws": true
+        }
+      ],
+      "device": {
+        "meta": {
+          "signOut": {
+            "holder": "tab-1",
+            "phase": "decision"
+          }
+        },
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "what a sign-in would ask is counted once every hold has ended, and nothing is remembered",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "commit",
+          "scope": "self/probe",
+          "changes": [
+            {
+              "op": "delete",
+              "t": "card",
+              "id": "card0001"
+            }
+          ],
+          "opts": {
+            "hold": true
+          },
+          "deviceNow": 5000
+        },
+        {
+          "op": "askSignIn",
+          "holdsRecords": {
+            "probe": true
+          },
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "5000:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": false,
+          "due": [
+            {
+              "kind": "signed-out",
+              "product": "probe",
+              "count": {
+                "card": 1
+              },
+              "counted": [
+                "g1/0",
+                "g2/0"
+              ]
+            }
+          ]
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5000,
+                "counter": 0
+              },
+              "hlcHigh": "5000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              },
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 2,
+                "releaseAt": 14000,
+                "stamp": "5000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "dead",
+                        "5000:0:r_aaaaaaaaaaaa"
+                      ]
+                    }
+                  ],
+                  "gestureId": "g2"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a store without work asks nothing, and so does work in a product the account holds no records of",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "askSignIn",
+          "holdsRecords": {
+            "probe": false
+          },
+          "deviceNow": 6000
+        },
+        {
+          "op": "askSignIn",
+          "holdsRecords": {},
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "complete": false,
+          "due": []
+        },
+        {
+          "complete": false,
+          "due": []
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a store an account is signed in to is asked nothing: it throws",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": true,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "askSignIn",
+          "holdsRecords": {
+            "probe": true
+          },
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "throws": true
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": true,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a sign-in as an account that asks nothing more takes work no answer covers whole, the discarded with it",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": true
+          },
+          "decisions": {
+            "probe": "discard"
+          },
+          "counted": {
+            "probe": [
+              "other/0"
+            ]
+          },
+          "asks": false,
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        {
+          "complete": true,
+          "due": []
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a sign-in as an account that asks nothing more discards what its answer covers",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000c1"
+      ],
+      "steps": [
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {
+            "probe": true
+          },
+          "decisions": {
+            "probe": "discard"
+          },
+          "counted": {
+            "probe": [
+              "card0001/0"
+            ]
+          },
+          "asks": false,
+          "deviceNow": 6000
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        null,
+        {
+          "complete": true,
+          "due": []
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a store says where it stands: whose it is, whose sign-in waits, and who left work here",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000c1"
+      ],
+      "steps": [
+        {
+          "op": "standing"
+        },
+        {
+          "op": "beginSignIn",
+          "account": "A",
+          "deviceNow": 6000
+        },
+        {
+          "op": "standing"
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {},
+          "deviceNow": 6000
+        },
+        {
+          "op": "standing"
+        },
+        {
+          "op": "signOut",
+          "choice": "keep",
+          "cleanup": "clear-1",
+          "deviceNow": 7000
+        },
+        {
+          "op": "standing"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": []
+        },
+        null,
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": [],
+          "pendingSignIn": {
+            "account": "A"
+          }
+        },
+        {
+          "complete": true,
+          "due": []
+        },
+        {
+          "account": "A",
+          "authPaused": false,
+          "dormant": []
+        },
+        {
+          "complete": true,
+          "unsent": 1,
+          "ready": 1,
+          "sent": 0,
+          "counted": [
+            "g1/0"
+          ]
+        },
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": [
+            {
+              "replica": "rp_000000000000000000000000000000a1",
+              "account": "A"
+            }
+          ],
+          "cleanupOwed": {
+            "account": "A",
+            "token": "clear-1"
+          }
+        }
+      ],
+      "device": {
+        "meta": {
+          "cleanupOwed": {
+            "account": "A",
+            "token": "clear-1"
+          }
+        },
+        "active": "rp_000000000000000000000000000000c1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "dormant",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          },
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "ended": [],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000a1",
+          "replica": "rp_000000000000000000000000000000c1"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a store says who left work here in the order of their replicas' ids",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "B"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "B",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ids": [
+        "rp_000000000000000000000000000000a1",
+        "rp_000000000000000000000000000000c1"
+      ],
+      "steps": [
+        {
+          "op": "signOut",
+          "choice": "keep",
+          "deviceNow": 5000
+        },
+        {
+          "op": "commit",
+          "scope": "self/probe",
+          "changes": [
+            {
+              "op": "create",
+              "t": "card",
+              "id": "card0003",
+              "f": {
+                "title": "Offline"
+              }
+            }
+          ],
+          "deviceNow": 5500
+        },
+        {
+          "op": "signIn",
+          "account": "A",
+          "holdsRecords": {},
+          "deviceNow": 6000
+        },
+        {
+          "op": "signOut",
+          "choice": "keep",
+          "deviceNow": 7000
+        },
+        {
+          "op": "standing"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "complete": true,
+          "unsent": 1,
+          "ready": 1,
+          "sent": 0,
+          "counted": [
+            "g1/0"
+          ]
+        },
+        {
+          "localIds": [
+            "g2/0"
+          ],
+          "retired": [],
+          "stamp": "5500:0:r_aaaaaaaaaaaa"
+        },
+        {
+          "complete": true,
+          "due": []
+        },
+        {
+          "complete": true,
+          "unsent": 1,
+          "ready": 1,
+          "sent": 0,
+          "counted": [
+            "g2/0"
+          ]
+        },
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": [
+            {
+              "replica": "rp_000000000000000000000000000000a1",
+              "account": "A"
+            },
+            {
+              "replica": "rp_000000000000000000000000000000b1",
+              "account": "B"
+            }
+          ]
+        }
+      ],
+      "device": {
+        "active": "rp_000000000000000000000000000000c1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "dormant",
+              "nextN": 1,
+              "hlc": {
+                "ms": 5500,
+                "counter": 0
+              },
+              "hlcHigh": "5500:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g2/0",
+                "gestureId": "g2",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "5500:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0003",
+                      "born": "5500:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "5500:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Offline",
+                          "5500:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g2"
+                }
+              }
+            ]
+          },
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "dormant",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "B"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "B",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          },
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000c1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 0,
+                "counter": 0
+              },
+              "hlcHigh": "0:0:",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            }
+          }
+        ]
+      },
+      "ended": [],
+      "events": [
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000b1",
+          "replica": "rp_000000000000000000000000000000a1"
+        },
+        {
+          "event": "activeReplicaChanged",
+          "previous": "rp_000000000000000000000000000000a1",
+          "replica": "rp_000000000000000000000000000000c1"
+        }
+      ]
+    }
+  },
+  {
+    "name": "a store whose sign-out is open is asked no question of a sign-in",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "New work",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ],
+        "meta": {
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        }
+      },
+      "steps": [
+        {
+          "op": "askSignIn",
+          "holdsRecords": {
+            "probe": true
+          },
+          "deviceNow": 5000
+        },
+        {
+          "op": "standing"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        {
+          "throws": true
+        },
+        {
+          "account": null,
+          "authPaused": false,
+          "dormant": [],
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        }
+      ],
+      "device": {
+        "meta": {
+          "signOut": {
+            "holder": "tab",
+            "phase": "decision"
+          }
+        },
+        "active": "rp_000000000000000000000000000000a1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000a1",
+              "state": "anon",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "anon",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0001",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "New work",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  },
+  {
+    "name": "a browser's store says its session and its open sign-out too",
+    "input": {
+      "device": {
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "shared": true,
+      "steps": [
+        {
+          "op": "hearSession",
+          "read": {
+            "id": "session-a",
+            "account": "A",
+            "pushedReplica": null
+          },
+          "deviceNow": 5000
+        },
+        {
+          "op": "beginSignOut",
+          "holder": "tab-1",
+          "deviceNow": 6000
+        },
+        {
+          "op": "standing"
+        }
+      ]
+    },
+    "expect": {
+      "returns": [
+        true,
+        null,
+        {
+          "account": "A",
+          "authPaused": false,
+          "dormant": [],
+          "session": {
+            "id": "session-a",
+            "account": "A",
+            "pushedReplica": null,
+            "state": "held"
+          },
+          "signOut": {
+            "holder": "tab-1",
+            "phase": "flush",
+            "deadline": 11000
+          }
+        }
+      ],
+      "device": {
+        "meta": {
+          "session": {
+            "id": "session-a",
+            "account": "A",
+            "pushedReplica": null,
+            "state": "held"
+          },
+          "signOut": {
+            "holder": "tab-1",
+            "phase": "flush",
+            "deadline": 11000
+          }
+        },
+        "active": "rp_000000000000000000000000000000b1",
+        "replicas": [
+          {
+            "meta": {
+              "replica": "rp_000000000000000000000000000000b1",
+              "state": "bound",
+              "nextN": 1,
+              "hlc": {
+                "ms": 3000,
+                "counter": 0
+              },
+              "hlcHigh": "3000:0:r_aaaaaaaaaaaa",
+              "admittedHigh": "0:0:",
+              "serverOffsetMs": 0,
+              "offsetSamples": [],
+              "serverEpoch": null,
+              "ackThrough": 0,
+              "authPaused": false,
+              "account": "A"
+            },
+            "outbox": [
+              {
+                "localId": "g1/0",
+                "gestureId": "g1",
+                "lineage": "A",
+                "scope": "self/probe",
+                "state": "ready",
+                "commitOrder": 1,
+                "releaseAt": 0,
+                "stamp": "3000:0:r_aaaaaaaaaaaa",
+                "intent": {
+                  "scope": "self/probe",
+                  "d": [
+                    {
+                      "t": "card",
+                      "id": "card0002",
+                      "born": "3000:0:r_aaaaaaaaaaaa",
+                      "life": [
+                        "alive",
+                        "3000:0:r_aaaaaaaaaaaa"
+                      ],
+                      "f": {
+                        "title": [
+                          "Unsent",
+                          "3000:0:r_aaaaaaaaaaaa"
+                        ]
+                      }
+                    }
+                  ],
+                  "gestureId": "g1"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "ended": []
+    }
+  }
+]

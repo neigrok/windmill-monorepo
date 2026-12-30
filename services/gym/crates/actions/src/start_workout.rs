@@ -2,11 +2,11 @@ use binding::door::held_account::HeldAccount;
 use binding::door::write_action::{Decided, Undecided, WriteAction, Written};
 use binding::door::writes::DoorCommand;
 use binding::receipts::{Receipt, ReceiptKind};
-use domain::commands::start_workout::{StartAnswer, StartWorkout};
-use domain::errors::{RecordRef, Refusal};
-use domain::ids::{RoutineId, WorkoutId};
-use domain::time::EpochMillis;
-use domain::workout::Workout;
+use product_gym::commands::start_workout::{StartAnswer, StartWorkout};
+use product_gym::errors::{RecordRef, Refusal};
+use product_gym::ids::{RoutineId, WorkoutId};
+use product_gym::time::EpochMillis;
+use product_gym::workout::Workout;
 
 // Begins a workout, or answers with the open one it joins. Sent again, it answers with that same workout.
 pub struct StartWorkoutAction {

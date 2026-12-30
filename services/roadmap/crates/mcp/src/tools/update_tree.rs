@@ -1,7 +1,7 @@
 use actions::edits::{Landed, Replies, Sending};
 use actions::update_tree::UpdateTree as Updating;
-use domain::plans::update_tree::{TreeEdit, TreeUpdated};
-use domain::values::{GuideText, TreeTitle};
+use product_roadmap::plans::update_tree::{TreeEdit, TreeUpdated};
+use product_roadmap::values::{GuideText, TreeTitle};
 use serde_json::json;
 use service_mcp::arguments::Arguments;
 use service_mcp::wire::WireText;

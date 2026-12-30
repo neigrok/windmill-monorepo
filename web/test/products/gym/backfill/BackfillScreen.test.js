@@ -2,13 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 import { gymReadView } from '../../../../src/products/gym/gymRuntime.js';
-import * as gymRuntime from '../../../../src/products/gym/gymRuntime.js';
-import { applyPushResult, nextPush } from '../../../../../packages/api-contract/sync/reference/client/sender.js';
-import { PushAnswer } from '../../../../src/platform/sync/engine.js';
-const readView = (rows) => gymReadView({ drawn: rows, stored: rows });
 import {
   browserWith, confirmed, elementsOf, findByClass, gymAccount, loadScreen, renderHook, roomLog, settle, textOf,
 } from '../harness.mjs';
+
+const readView = (rows) => gymReadView({ drawn: rows, stored: rows });
 
 const at = (day, hour, minute = 0) => new Date(2026, 8, day, hour, minute).getTime();
 const NOW = at(24, 18, 5);
@@ -47,18 +45,18 @@ function lastWorkout(movements) {
 }
 
 // Push A, and last time for three of its four movements; Face Pull has never been trained.
-const pushAAccount = (t, more = []) => gymAccount(t, [
+const PUSH_A_LOGGED = [
   PUSH_A,
   ...lastWorkout([
     ['bench-press', [[60, 8], [60, 8], [57.5, 8]]],
     ['overhead-press', [[30, 8], [30, 8], [30, 8]]],
     ['chin-up', [[0, 8], [0, 7], [0, 6]]],
   ]),
-  ...more,
-]);
+];
+const pushAAccount = (t, more = []) => gymAccount(t, [...PUSH_A_LOGGED, ...more]);
 
 // The workout the form sent, as the replica holds it.
-const imported = (gym) => gym.engine.device.activeReplica.entries().map((entry) => entry.intent.cmd?.args).filter(Boolean);
+const imported = async (gym) => (await gym.intents()).map((intent) => intent.cmd?.args).filter(Boolean);
 
 const named = (tree, name) => elementsOf(tree).filter((each) => typeof each.type === 'function' && each.type.name === name);
 
@@ -85,19 +83,6 @@ const movements = (tree) => named(tree, 'Movement').map((each) => ({ props: each
 const rowsOf = (movement) => named(movement.tree, 'EditableNumber').map((cell) => cell.props);
 
 const saveButton = (tree) => findByClass(tree, 'gym-save-do')[0];
-
-async function answerWorkout(gym, refusal = null) {
-  await gym.engine.write(null, (device, context) => {
-    const replica = device.activeReplica;
-    const request = nextPush(replica, context);
-    assert.ok(request);
-    const result = refusal ? { n: request.intents[0].n, s: 'refused', ...refusal } : { n: request.intents[0].n, s: 'ok', seq: 100 };
-    const body = { epoch: replica.meta.serverEpoch, serverTime: Date.now(), lastN: result.n, results: [result] };
-    gymRuntime.gymWorkoutResult(new PushAnswer(replica, result, body.epoch));
-    applyPushResult(replica, context, result, body);
-  }, ['self/gym']);
-  await settle();
-}
 
 test('the pick lists the program in its own order, each row the log’s index row, and a free session under a rule', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
@@ -169,11 +154,8 @@ test('a routine arrives filled: agreeing sets fold to a line and a rail, bodywei
 test('a form opened before the first pull takes last time once the pull lands, unless the lifter has typed into it', async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: NOW });
   browserWith();
-  const gym = await pushAAccount(t);
-  const pulled = (booted) => gym.engine.write(null, (device) => {
-    device.activeReplica.cursors['self/gym'] = { ...device.activeReplica.cursorOf('self/gym'), booted };
-  }, ['self/gym']);
-  await pulled(false);
+  const program = [...PUSH_A_LOGGED, confirmed('note', 'note000001', { title: 'Note', body: '', ord: 'a', updatedAt: 0 })];
+  const gym = await gymAccount(t, program, { arrived: PUSH_A_LOGGED.length });
   // The route and its form, the form drawn with whatever the route hands it now.
   const opened = async () => {
     const outer = await route(t, 'routinePushA', roomLog({ catalog: CATALOG }));
@@ -186,7 +168,8 @@ test('a form opened before the first pull takes last time once the pull lands, u
   rowsOf(movements(typed.view.tree)[0])[1].onCommit(5);
   const waiting = [['load', null], ['reps', 8], ['load', null], ['reps', 7], ['load', null], ['reps', 6]];
   assert.deepEqual([untouched.chinUp(), typed.chinUp()], [waiting, waiting], 'no last time before the first pull');
-  await pulled(true);
+  await gym.endFirstPull();
+  await settle();
   for (const form of [untouched, typed]) {
     form.outer.redraw();
     await settle();
@@ -279,12 +262,13 @@ test('submitting a backfill retires movement Undo and its old callback cannot ch
   movements(view.tree)[1].props.onSkip();
   const undo = held[0].undo;
   await saveButton(view.tree).props.onClick();
-  assert.equal(imported(gym)[0].sets.length, 6);
+  assert.equal((await imported(gym))[0].sets.length, 6);
   assert.equal(textOf(saveButton(view.tree)), 'Waiting for the log…');
   assert.deepEqual(held, []);
   undo();
   assert.deepEqual(movements(view.tree).map(({ props }) => props.name), ['Bench Press', 'Chin-up', 'Face Pull']);
-  await answerWorkout(gym);
+  await gym.sync();
+  await settle();
   view.redraw();
   assert.equal(textOf(saveButton(view.tree)), 'Saved · 6 sets');
 });
@@ -298,18 +282,18 @@ test('Save waits for a removing row and a movement prefill to settle into the su
   findByClass(movements(view.tree)[2].tree, 'gym-past-set-drop')[0].props.onClick();
   assert.equal(saveButton(view.tree).props['aria-disabled'], true);
   await saveButton(view.tree).props.onClick();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   t.mock.timers.tick(180);
   assert.equal(textOf(saveButton(view.tree)), 'Save · 8 sets');
   findByClass(view.tree, 'gym-past-add').find((button) => textOf(button) === '+ Add movement').props.onClick();
   const adding = named(view.tree, 'MovementPicker')[0].props.onPick('bench-press');
   assert.equal(saveButton(view.tree).props['aria-disabled'], true);
   await saveButton(view.tree).props.onClick();
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   await adding;
   assert.equal(textOf(saveButton(view.tree)), 'Save · 11 sets');
   await saveButton(view.tree).props.onClick();
-  assert.equal(imported(gym)[0].sets.length, 11);
+  assert.equal((await imported(gym))[0].sets.length, 11);
 });
 
 test('Save waits for admission, then reads Saved for 900ms and opens the session with its Undo', async (t) => {
@@ -334,7 +318,7 @@ test('Save waits for admission, then reads Saved for 900ms and opens the session
 
   saveButton(view.tree).props.onClick();
   await settle();
-  const [stored] = imported(gym);
+  const [stored] = await imported(gym);
   assert.match(stored.id, /^ses_[0-9a-f]{16}$/);
   const spread = (n) => at(24, 12) + Math.round((3_600_000 * n) / 11);
   assert.deepEqual(stored, {
@@ -351,9 +335,10 @@ test('Save waits for admission, then reads Saved for 900ms and opens the session
       id: `set_${stored.id.slice(4)}_${index + 1}`, exerciseId, weightKg, reps, completedAt: spread(index + 1),
     })),
   });
-  assert.deepEqual(gym.owed(), [`ready gym.importSession ${stored.id}`], 'one command, whole or not at all, and the routine is never written');
+  assert.deepEqual(await gym.owed(), [`ready gym.importSession ${stored.id}`], 'one command, whole or not at all, and the routine is never written');
   assert.deepEqual([textOf(saveButton(view.tree)), saveButton(view.tree).props['aria-disabled']], ['Waiting for the log…', true]);
-  await answerWorkout(gym);
+  await gym.sync();
+  await settle();
   view.redraw();
   assert.deepEqual([textOf(saveButton(view.tree)), saveButton(view.tree).props['aria-disabled']], ['Saved · 10 sets', true]);
   const { session, sets } = readView(gym.engine.observe('self/gym').getSnapshot().stored).session(stored.id);
@@ -395,11 +380,13 @@ test('a free session’s movement arrives with last time’s sets, and Save’s 
 
   saveButton(view.tree).props.onClick();
   await settle();
-  await answerWorkout(gym);
+  const owed = await gym.owed();
+  await gym.sync();
+  await settle();
   view.redraw();
   t.mock.timers.tick(900);
   const saved = window.location.hash.slice('#/gym/session/'.length).split('?')[0];
-  assert.deepEqual(gym.owed(), [`acked gym.importSession ${saved}`]);
+  assert.deepEqual({ owed, afterwards: await gym.owed() }, { owed: [`ready gym.importSession ${saved}`], afterwards: [] });
   assert.deepEqual(said.map(([text, action]) => [text, action.label]), [['Free session is in the log.', 'Undo']]);
   said[0][1].run();
   assert.equal(window.location.hash, '#/gym/log');
@@ -492,7 +479,7 @@ test('a workout arriving after the form read refuses the known overlap without l
   assert.deepEqual(findByClass(view.tree, 'gym-past-refusal-open').map((link) => link.props.href), ['#/gym/session/sessionPhone']);
   assert.deepEqual([textOf(saveButton(view.tree)), saveButton(view.tree).props['aria-disabled']], ['Save · 9 sets', true]);
   assert.deepEqual(said, []);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
 });
 
 test('a late overlap keeps the submitted backfill draft across remount and only admission permits Saved', async (t) => {
@@ -508,26 +495,33 @@ test('a late overlap keeps the submitted backfill draft across remount and only 
   saveButton(view.tree).props.onClick();
   await settle();
   view.redraw();
-  const [submitted] = imported(gym);
+  const [submitted] = await imported(gym);
   assert.deepEqual([textOf(saveButton(view.tree)), saveButton(view.tree).props['aria-disabled']], ['Waiting for the log…', true]);
   t.mock.timers.tick(900);
   assert.equal(window.location.hash, '#/gym/backfill/routinePushA');
   assert.deepEqual(said, []);
   saveButton(view.tree).props.onClick();
   await settle();
-  assert.equal(imported(gym).length, 1);
+  assert.equal((await imported(gym)).length, 1);
+  gym.env.transport.on('push', () => null);
   await gym.land({ ...PUSH_A, life: ['dead', '2:0:srv'], seq: 100 });
   view.unmount();
   view = await form(t, 'routinePushA', log);
   assert.deepEqual(findByClass(view.tree, 'gym-title').map(textOf), ['Push A'], 'the submitted draft still opens after its routine leaves the program');
   assert.equal(rowsOf(movements(view.tree)[0])[0].value, 62.5);
   assert.equal(textOf(saveButton(view.tree)), 'Waiting for the log…');
-  await answerWorkout(gym, { code: 'session-overlap', detail: { sessionId: 'sessionRaced' } });
+  // Another device's workout reached the log first, and this one hears of the refusal before that workout.
+  gym.serverTakes(confirmed('session', 'sessionRaced', { startedAt: at(24, 11, 50), finishedAt: at(24, 12, 40), displayName: 'Legs' }));
+  gym.env.transport.on('push', null);
+  const heard = gym.env.transport.hold('pull');
+  await gym.sync();
+  await settle();
   view.redraw();
   assert.equal(window.location.hash, '#/gym/backfill/routinePushA');
   assert.deepEqual(findByClass(view.tree, 'gym-past-refusal-open').map((link) => link.props.href), ['#/gym/session/sessionRaced']);
   assert.deepEqual(findByClass(view.tree, 'gym-past-refusal-body').map(textOf), ['Change the time, or open that workout to review it.']);
-  await gym.land(confirmed('session', 'sessionRaced', { startedAt: at(24, 11, 50), finishedAt: at(24, 12, 40), displayName: 'Legs' }));
+  heard.release();
+  await gym.hear();
   view.unmount();
   view = await form(t, 'routinePushA', log);
   assert.equal(rowsOf(movements(view.tree)[0])[0].value, 62.5);
@@ -539,9 +533,10 @@ test('a late overlap keeps the submitted backfill draft across remount and only 
   saveButton(view.tree).props.onClick();
   await settle();
   view.redraw();
-  assert.equal(imported(gym).at(-1).id, submitted.id, 'retry retains the import identity');
+  assert.equal((await imported(gym)).at(-1).id, submitted.id, 'retry retains the import identity');
   assert.equal(textOf(saveButton(view.tree)), 'Waiting for the log…');
-  await answerWorkout(gym);
+  await gym.sync();
+  await settle();
   view.redraw();
   assert.equal(textOf(saveButton(view.tree)), 'Saved · 9 sets');
   t.mock.timers.tick(900);
@@ -564,10 +559,11 @@ test('a backfill form opened beside another tab keeps its own draft when that ta
   await settle();
   saveButton(second.tree).props.onClick();
   await settle();
-  assert.equal(imported(gym).length, 1);
+  assert.equal((await imported(gym)).length, 1);
   assert.match(textOf(findByClass(second.tree, 'gym-read-failed')[0]), /still waiting/);
   first.unmount();
-  await answerWorkout(gym);
+  await gym.sync();
+  await settle();
   second.redraw();
   t.mock.timers.tick(900);
   assert.equal(window.location.hash, '#/gym/backfill/routinePushA');
@@ -587,7 +583,7 @@ test('a past workout with a barbell load below zero says the floor and sends not
   saveButton(view.tree).props.onClick();
   await settle();
   assert.deepEqual(said, ['Load, 0 or more.']);
-  assert.deepEqual(gym.owed(), []);
+  assert.deepEqual(await gym.owed(), []);
   assert.equal(textOf(saveButton(view.tree)), 'Save · 9 sets');
 });
 
@@ -598,30 +594,26 @@ test('a press the browser could not keep is pressed again with the same request,
   // Every press's command is read on its way into the replica; the first one's transaction then
   // fails in the browser, the way a full IndexedDB fails it.
   const pressed = [];
-  let refusing = true;
-  const commit = gym.engine.commit.bind(gym.engine);
-  gym.engine.commit = (scope, build, options) => commit(scope, (views) => {
+  const { commit } = gym.engine;
+  t.mock.method(gym.engine, 'commit', (scope, build, options) => commit(scope, (views) => {
     const write = build(views);
     pressed.push(JSON.stringify(write.gesture.opts.cmd.args));
     return write;
-  }, options);
-  const transact = gym.engine.store.transact.bind(gym.engine.store);
-  gym.engine.store.transact = (change, options = {}) => (refusing && !options.readonly
-    ? transact((device) => { change(device); throw new DOMException('storage refused', 'QuotaExceededError'); }, options)
-    : transact(change, options));
+  }, options));
+  gym.refuseWrites();
   const said = [];
   const view = await form(t, 'routinePushA', roomLog({ catalog: CATALOG, say: (text) => said.push(text) }));
   saveButton(view.tree).props.onClick();
   await settle();
   assert.deepEqual(said, ['That workout didn’t reach the log — this device couldn’t store it.']);
   assert.equal(textOf(saveButton(view.tree)), 'Save · 9 sets');
-  assert.deepEqual(gym.owed(), []);
-  refusing = false;
+  assert.deepEqual(await gym.owed(), []);
+  gym.refuseWrites(false);
   saveButton(view.tree).props.onClick();
   await settle();
   assert.equal(pressed.length, 2);
   assert.equal(pressed[1], pressed[0]);
-  assert.deepEqual(gym.owed(), [`ready gym.importSession ${JSON.parse(pressed[0]).id}`]);
+  assert.deepEqual(await gym.owed(), [`ready gym.importSession ${JSON.parse(pressed[0]).id}`]);
   assert.equal(textOf(saveButton(view.tree)), 'Waiting for the log…');
 });
 
@@ -651,7 +643,9 @@ test('Saved does not pull the lifter back: a form already left goes nowhere, and
   saveButton(view.tree).props.onClick();
   await settle();
   window.location.hash = '#/gym/notes';
-  await answerWorkout(gym);
+  const [first] = await imported(gym);
+  await gym.sync();
+  await settle();
   view.redraw();
   t.mock.timers.tick(900);
   await settle();
@@ -659,14 +653,14 @@ test('Saved does not pull the lifter back: a form already left goes nowhere, and
   assert.deepEqual(said, ['Push A is in the log.']);
 
   // The second form's room holds the first workout, so its default slot is a free one.
-  const [first] = imported(gym);
   const second = await form(t, 'routinePushA', roomLog({
     catalog: CATALOG, summaries: [{ id: first.id, startedAt: first.startedAt, finishedAt: first.finishedAt }], say: (text) => said.push(`second: ${text}`),
   }));
   saveButton(second.tree).props.onClick();
   await settle();
-  assert.equal(imported(gym).length, 2, 'the second workout landed too');
-  await answerWorkout(gym);
+  assert.deepEqual((await imported(gym)).map(({ id }) => id !== first.id), [true], 'the second workout is saved too');
+  await gym.sync();
+  await settle();
   second.redraw();
   second.unmount();
   t.mock.timers.tick(900);

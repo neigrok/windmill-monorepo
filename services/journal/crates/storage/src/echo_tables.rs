@@ -3,7 +3,7 @@ use echoes::echo_page::EchoPage;
 use echoes::errors::BatchError;
 use echoes::ids::AccountId;
 use echoes::ports::BatchWriter;
-use pages::day::Day;
+use product_journal::day::Day;
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 

@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 
 use crate::echo_account::EchoAccount;
 use crate::ids::AccountId;

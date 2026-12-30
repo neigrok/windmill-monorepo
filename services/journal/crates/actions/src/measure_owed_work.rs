@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use echoes::owed_work::OwedWork;
 use echoes::ports::{EchoAccountRepository, EchoPageRepository};
-use pages::clock::EpochMillis;
+use product_journal::clock::EpochMillis;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::Clock;
 use sync_server::ports::store::Store;

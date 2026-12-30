@@ -2,7 +2,7 @@
 // §8.1 plans: the vocabulary a decision writes with. Every writing operation takes a Valid, a plan
 // runs at most one command, and a plan is held iff one of its removals is.
 
-import { uniqueInByteOrder } from './entities.js';
+import { uniqueInByteOrder } from './core/jcs.js';
 import { isValid } from './validation.js';
 import { ChoiceSpec, Path, TextSpec, Violation, firstNul, precondition } from './values.js';
 

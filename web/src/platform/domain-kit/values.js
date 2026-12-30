@@ -1,10 +1,11 @@
 // @ts-check
 // §4 values: specs declared as data, their fail-fast pipelines, the violation a value breaks a rule
-// with, and the kit's two faults a product can reach from here.
+// with, the measure and the rounding they share with product code, and the kit's two faults a product can
+// reach from here.
 
-import { lengthIn, roundToQuantum } from '../../../../packages/api-contract/sync/reference/core/values.js';
+import { utf8 } from './core/jcs.js';
 
-/** @typedef {null | boolean | number | string | Json[] | {[key: string]: Json}} Json */
+/** @typedef {import('./core/jcs.js').Json} Json */
 /** @typedef {'chars' | 'bytes'} TextUnit */
 /** @typedef {{ path: string, json: Json }} ValueSpec */
 /**
@@ -61,6 +62,52 @@ export class Violation extends Error {
     const { kind, ...members } = this.reason;
     return { rule: this.rule, path: this.path.text, reason: kind, ...members };
   }
+}
+
+// A bound's measure in its unit: code points or UTF-8 bytes.
+/**
+ * @param {TextUnit} unit
+ * @param {string} text
+ */
+export function lengthIn(unit, text) {
+  switch (unit) {
+    case 'chars': return [...text].length;
+    case 'bytes': return utf8(text).length;
+    default: throw new Fault(`a bound without a unit: ${unit}`);
+  }
+}
+
+/** @param {number} value */
+export function roundHalfAway(value) {
+  const rounded = Math.sign(value) * Math.round(Math.abs(value));
+  return rounded === 0 ? 0 : rounded;
+}
+
+// A number rounded to a quantum as the engine rounds it (engine §7.1 step 4): an integer, or 1/k. One a decimal quantum
+// already holds is answered as it is, since multiplying it could move it.
+/**
+ * @param {number} value
+ * @param {number} quantum
+ */
+export function roundToQuantum(value, quantum) {
+  if (Number.isInteger(quantum)) return roundHalfAway(value / quantum) * quantum;
+
+  const steps = Math.round(1 / quantum);
+  if (Number.isFinite(value)) {
+    let decimalScale = 1;
+    for (let places = 0; places <= 22; places += 1, decimalScale *= 10) {
+      if (steps !== decimalScale) continue;
+      const [mantissa = '', exponent = '0'] = String(value).split('e');
+      const point = mantissa.indexOf('.');
+      const written = (point < 0 ? 0 : mantissa.length - point - 1) - Number(exponent);
+      if (written <= places) return value === 0 ? 0 : value;
+      break;
+    }
+  }
+
+  const scaled = value * steps;
+  if (Number.isFinite(value) && !Number.isFinite(scaled)) return value;
+  return roundHalfAway(scaled) / steps;
 }
 
 // §4.3 text: NFC, then the one whitespace set (ECMAScript `\s`, which `trim` removes), then U+0000, then the measure.
