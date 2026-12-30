@@ -132,8 +132,8 @@ class ProposalPicturesTest {
         review("every-kind", tall, everyKind),
         review("out-of-date", day, heavy.copy(author = Author.Agent(null), standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         review("removal", day, removal),
-        review("removal-question", day, removal, sameEverywhere = false) { act(hasText("Remove")) },
-        review("removal-question-german", german, removal, sameEverywhere = false) { act(hasText("Entfernen")) },
+        review("removal-question", day, removal, layers = 1) { act(hasText("Remove")) },
+        review("removal-question-german", german, removal, layers = 1) { act(hasText("Entfernen")) },
         review("gone", day),
 
         routines("night", night),
@@ -152,13 +152,13 @@ class ProposalPicturesTest {
         name: String,
         phone: Phone,
         of: Proposal = heavy.copy(author = Author.Agent("Claude")),
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val waiting = of.copy(standing = ProposalStanding.Waiting)
         val rig = CoachRig(emptyList(), tools = listOf(waiting))
 
-        return picture("proposal", name, phone, rig, sameEverywhere) {
+        return picture("proposal", name, phone, rig, layers) {
             act(hasText(" · ", substring = true))
             if (name == "gone") rig.talks.propose(emptyList()) else rig.talks.change(of)
             waitForIdle()
@@ -177,9 +177,9 @@ class ProposalPicturesTest {
         name: String,
         phone: Phone,
         rig: CoachRig,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit,
-    ) = Picture(folder, name, phone, sameEverywhere = sameEverywhere, lead = lead) { rig.Room() }
+    ) = Picture(folder, name, phone, layers = layers, lead = lead) { rig.Room() }
 
     private fun ComposeUiTest.openTalk() {
         act(hasContentDescription("History") or hasContentDescription("Verlauf") or hasContentDescription("ইতিহাস"))

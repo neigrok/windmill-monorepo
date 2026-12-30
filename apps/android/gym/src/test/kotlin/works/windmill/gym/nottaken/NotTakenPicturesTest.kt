@@ -68,7 +68,7 @@ class NotTakenPicturesTest {
         inspect("day", day, overlap),
         inspect("sets-night", night, missed),
         inspect("german-text-200", german, open),
-        inspect("discard-sets", day, missed, sameEverywhere = false) {
+        inspect("discard-sets", day, missed, layers = 1) {
             act(says("More"))
             act(hasText("Discard 2 sets"))
         },
@@ -77,10 +77,10 @@ class NotTakenPicturesTest {
         fix("day", day, missing),
         fix("german-text-200", german, outside),
         fix("outside-german-text-200", german, outside) { onNode(hasScrollToIndexAction()).performScrollToIndex(8) },
-        fix("set", night, missing, sameEverywhere = false) { act(says("Set 1, logged, 50")) },
-        fix("day-german-text-200", german, outside, sameEverywhere = false) { onAllNodes(hasText("22. Okt."))[0].performClick() },
+        fix("set", night, missing, layers = 1) { act(says("Set 1, logged, 50")) },
+        fix("day-german-text-200", german, outside, layers = 1) { onAllNodes(hasText("22. Okt."))[0].performClick() },
         // In large text the time is typed. The dial of ordinary text is Material's, and two processors draw it more than a step apart.
-        fix("time-german-text-200", german, overlap, sameEverywhere = false) { act(hasText("12:00")) },
+        fix("time-german-text-200", german, overlap, layers = 1) { act(hasText("12:00")) },
     )
     private val pictures = Pictures(all)
 
@@ -94,9 +94,9 @@ class NotTakenPicturesTest {
         name: String,
         phone: Phone,
         workout: NotTakenWorkout,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = picture("not-taken", name, phone, listOf(workout), sameEverywhere) {
+    ) = picture("not-taken", name, phone, listOf(workout), layers) {
         act(hasText("Legs · ", substring = true) or hasText("Legs ·", substring = true))
         lead()
     }
@@ -105,25 +105,25 @@ class NotTakenPicturesTest {
         name: String,
         phone: Phone,
         workout: NotTakenWorkout,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
-    ) = inspect(name, phone, workout, sameEverywhere) {
+    ) = inspect(name, phone, workout, layers) {
         act(hasText("Fix workout") or hasText("Training korrigieren"))
         lead()
-    }.let { Picture("not-taken-fix", name, phone, sameEverywhere = sameEverywhere, lead = it.lead, content = it.content) }
+    }.let { Picture("not-taken-fix", name, phone, layers = layers, lead = it.lead, content = it.content) }
 
     private fun picture(
         folder: String,
         name: String,
         phone: Phone,
         waiting: List<NotTakenWorkout>,
-        sameEverywhere: Boolean = true,
+        layers: Int = 0,
         lead: ComposeUiTest.() -> Unit = {},
     ) = Picture(
         folder,
         name,
         phone,
-        sameEverywhere = sameEverywhere,
+        layers = layers,
         lead = {
             act(hasText("The log") or hasText("Protokoll"))
             lead()
