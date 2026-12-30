@@ -5,6 +5,7 @@ mod arriving;
 mod bringing_back;
 mod closing;
 mod closing_kills;
+mod coach_shares;
 mod following;
 mod forgetting;
 mod hours_without_a_service;

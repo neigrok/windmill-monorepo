@@ -54,8 +54,8 @@ impl TurnPorts {
 pub enum Heard {
     // Of the ask that had this number. What an earlier one still says is not listened to.
     Service { number: u64, heard: ServiceHeard },
-    // The result of an ability that ran elsewhere.
-    Ability(AbilityResult),
+    // What came of an ability that runs elsewhere.
+    Ability(Result<Ran, ProductFailure>),
     Clock,
     Stop,
     SeatChanges,
@@ -309,10 +309,13 @@ impl Turn {
                     self.service_answered(heard, now);
                 }
             }
-            Heard::Ability(result) => {
-                if matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere)
-                {
-                    self.answer_call(&result);
+            Heard::Ability(ran) => {
+                let is_awaited = matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere);
+                match ran {
+                    _ if !is_awaited => {}
+                    Ok(Ran::Answered(result)) => self.answer_call(&result),
+                    Ok(Ran::Elsewhere) => {}
+                    Err(failure) => self.product_failed(failure, now),
                 }
             }
             Heard::Clock => {

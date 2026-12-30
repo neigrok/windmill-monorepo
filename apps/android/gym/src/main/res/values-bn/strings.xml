@@ -303,6 +303,8 @@
     <string name="proposed_routine_change">আপনার একটি রুটিনের জন্য প্রস্তাব লিখেছে</string>
     <string name="proposed_routine_removal">একটি রুটিন সরানোর প্রস্তাব লিখেছে</string>
     <string name="proposed_workout_change">এই ওয়ার্কআউটের জন্য একটি পরিবর্তন লিখেছে</string>
+    <string name="shared_a_workout">একটি ওয়ার্কআউট শেয়ার করেছে</string>
+    <string name="ended_a_workout_link">একটি ওয়ার্কআউটের লিংক বন্ধ করেছে</string>
     <string name="read_bodyweight">আপনার শরীরের ওজন পড়েছে</string>
     <string name="read_last_time">একটি ব্যায়াম গতবার কেমন করেছেন তা পড়েছে</string>
     <string name="read_last_times">প্রতিটি ব্যায়াম গতবার কেমন করেছেন তা পড়েছে</string>

@@ -15,7 +15,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
+import works.windmill.app.ServiceCalls
 import works.windmill.coach.FieldKey
+import works.windmill.core.ApiFailure
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
 import works.windmill.core.LaneName
@@ -23,6 +25,8 @@ import works.windmill.core.SignedIn
 import works.windmill.core.Turn
 import works.windmill.core.TurnNext
 import works.windmill.core.TurnOver
+import works.windmill.system.Holding
+import works.windmill.system.SessionVault
 import works.windmill.system.StreamingNetwork
 
 // A product that has a Coach on this phone.
@@ -83,6 +87,8 @@ class CoachTurns(
     private val phoneFile: PhoneDevice.Lane,
     private val network: StreamingNetwork,
     private val passes: AiPasses,
+    private val calls: ServiceCalls,
+    private val vault: SessionVault,
     private val coaches: () -> List<ProductCoach>,
     private val staying: Staying,
     private val onChanged: (LaneName) -> Unit,
@@ -254,6 +260,25 @@ class CoachTurns(
                     is TurnNext.Sends -> {
                         val isInTime = way.isAnswered(next.request, left, reader)
                         act { if (isInTime) turn.endAnswer() else turn.wake() }
+                    }
+                    is TurnNext.Asks -> next.call.use { call ->
+                        // Without the account's session there is nobody to ask for, and the turn hears of no answer.
+                        val session = (next.account?.let { vault.holding(it) } as? Holding.Kept)?.credential
+                        if (session == null) {
+                            act { turn.hearLink(status = null, ByteArray(0)).turn }
+                            return@use
+                        }
+
+                        calls.carry(call, session) { status, body ->
+                            var failure: ApiFailure? = null
+                            act {
+                                val heard = turn.hearLink(status, body)
+                                failure = heard.failure
+                                heard.turn
+                            }
+
+                            Unit to failure
+                        }
                     }
                 }
             }

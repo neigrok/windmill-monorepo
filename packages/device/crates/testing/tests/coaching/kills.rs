@@ -184,6 +184,7 @@ fn start_app(script: Script, life: &Arc<Life>) -> Option<TurnOver> {
             TurnNext::Steps => {
                 turn.step();
             }
+            TurnNext::Asks(_) => unreachable!("none of its abilities asks a service"),
             TurnNext::Waits => {
                 clock.goes_on(left);
                 turn.wake();

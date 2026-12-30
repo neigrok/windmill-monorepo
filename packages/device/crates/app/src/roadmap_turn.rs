@@ -3,8 +3,11 @@ use std::sync::Arc;
 use device_account::event_queue::Event;
 use device_ai::passes::PassSeat;
 use device_coach::asked::ChatField;
+use device_coach::product::{ProductFailure, Ran};
 use device_coach::told::{SeatKind, Told};
+use device_gym::coach::link_call::LinkCall;
 use device_kit::acts::Held;
+use device_kit::service_call::CallFault;
 use device_roadmap::coach::ability::RoadmapAbility;
 use device_roadmap::coach::profile::{CoachScope, CoachWordsFault, RoadmapCoach};
 use device_roadmap::coach::readings::ReadListed;
@@ -13,6 +16,7 @@ use device_roadmap::coach::roadmap_turn::{RoadmapTurn, TurnSubject};
 use device_roadmap::coach::turn_store::TurnFault;
 use device_roadmap::roadmaps::Roadmaps;
 use product_roadmap::ids::{ThreadId, TreeId};
+use sync_core::json::Json;
 use sync_replica::model::replica_meta::Binding;
 
 use crate::coach_figures::CoachFigures;
@@ -75,6 +79,15 @@ impl CoachProduct for RoadmapTurn {
 
     fn sweep_pictures(&mut self) {
         self.sweep();
+    }
+
+    // No ability of a roadmap's asks a service.
+    fn link_call(&self) -> Option<&LinkCall> {
+        None
+    }
+
+    fn hear_link(&mut self, _: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        Err(ProductFailure::Fault)
     }
 }
 

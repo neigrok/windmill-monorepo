@@ -10,12 +10,15 @@ use device_ai::passes::{PassDesk, PassNumber, PassSeat, PassUse};
 use device_ai::service::ServiceHeard;
 use device_ai::wire::allowance::Allowance;
 use device_coach::end::TurnOver;
-use device_coach::product::{Abilities, TurnRecords};
+use device_coach::product::{Abilities, ProductFailure, Ran, TurnRecords};
 use device_coach::profile::Profile;
 use device_coach::told::{SeatKind, Told};
 use device_coach::turn::{self, Connection, Heard, Next, TurnPorts};
+use device_gym::coach::link_call::LinkCall;
 use device_kit::clock::Clock;
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use device_kit::syncing::orders;
+use sync_core::json::Json;
 
 use crate::ai_call::{DrawnCallIds, PhoneConsent};
 use crate::device::Device;
@@ -49,6 +52,12 @@ pub trait CoachProduct: TurnRecords + Abilities + Send {
 
     // Lets go of the pictures that nothing names any more.
     fn sweep_pictures(&mut self);
+
+    // What the gym's service is asked for the call that waits for it. None while none does.
+    fn link_call(&self) -> Option<&LinkCall>;
+
+    // Writes down that call with what the service answered.
+    fn hear_link(&mut self, heard: Result<Json, CallFault>) -> Result<Ran, ProductFailure>;
 }
 
 // Whether the phone has a network, as it last said. Until it says otherwise it has one.
@@ -112,6 +121,8 @@ pub enum TurnNext {
     Steps,
     NeedsPass { expired: Option<PassNumber> },
     Sends(SentCall),
+    // The gym's service is asked, under the credential of whoever the turn is of.
+    Asks(LinkCall),
     Waits,
     Over(TurnOver),
 }
@@ -232,6 +243,7 @@ impl CoachTurn {
         let mut standing = self.standing();
         let Standing {
             engine,
+            product,
             line,
             carried,
             sweeps,
@@ -244,8 +256,10 @@ impl CoachTurn {
             Next::Over(_) if *sweeps => (TurnNext::Steps, 0),
             Next::Over(over) => (TurnNext::Over(over.clone()), 0),
             Next::Wait { until } => (TurnNext::Waits, until.saturating_sub(now)),
-            // Whoever brings the result ends the wait.
-            Next::Elsewhere => (TurnNext::Waits, Asking::ASK_AGAIN_FOR_MS),
+            Next::Elsewhere => {
+                let next = product.link_call().cloned().map_or(TurnNext::Waits, TurnNext::Asks);
+                (next, Asking::ASK_AGAIN_FOR_MS)
+            }
             Next::Ask { number, ask, until } => {
                 *carried = Some(Carried {
                     number,
@@ -311,6 +325,24 @@ impl CoachTurn {
             let heard = standing.line.end_answer();
             CoachTurn::hear(standing, heard.into_iter().collect(), now);
         })
+    }
+
+    // What the gym's service answered, and what there is to report of that. It is heard once, and not for a turn that is over.
+    pub fn hear_link(&self, answer: ServiceAnswer<'_>) -> (Option<CallFault>, Turn) {
+        let mut fault = None;
+        let turn = self.run(CallName::new("coach.hear_link"), |standing, now| {
+            let is_awaited = standing.engine.next(now) == Next::Elsewhere;
+            let Some(link) = standing.product.link_call().filter(|_| is_awaited) else {
+                return;
+            };
+
+            let heard = link.heard(answer);
+            fault = heard.as_ref().err().copied();
+            let ran = standing.product.hear_link(heard);
+            standing.engine.hear(Heard::Ability(ran), now);
+        });
+
+        (fault, turn)
     }
 
     // The time that `next` gave is up. A picture and its pass have none of their own, so whichever hangs is lost.

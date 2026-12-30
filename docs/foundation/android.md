@@ -1322,7 +1322,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link; a roadmap's report, and the block of whoever made one. **Left:** the two abilities of Coach over a workout's link. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link, which Coach makes and ends too; a roadmap's report, and the block of whoever made one. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
@@ -1615,8 +1615,25 @@ out too, as on the iPhone: `profile.rs` names the three, which the catalog keeps
 Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
-quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 23 or 27,
-whichever is later.
+quiet moment and lets go of the pictures nothing names.
+
+**A link that Coach makes.** `share_session` makes a workout public, and `revoke_share` ends that. As on the iPhone both run at
+once: nobody confirms them and no card stands under the answer, so a person hears of them from Coach's words and from the
+step's name in What Coach read, and the prompt lets Coach call them only when the person asks. They go by the way of the
+workout's own page (step 23): `LinkCall` is `WorkoutLink`'s call, `CoachTurn::next` gives it as `Asks`, Kotlin carries it under
+the session of the turn's account, and `hear_link` writes the call down with what came of it. The service is asked only where
+Coach's message has room for the call, and Stop waits for its answer. What Coach reads:
+
+| What happened | `share_session` | `revoke_share` |
+|---|---|---|
+| It is done, or was already | the address and its last day | `revoked` |
+| The workout is not with the account, as one that this phone has not sent yet | `refused` | `revoked` |
+| No network, no answer in 15 seconds, no session, or an answer nobody can read | `refused` | `refused` |
+| Nobody is signed in | not offered | not offered |
+
+So Coach has an address only where the service gave one. A link whose answer was lost stands all the same, and nobody has its
+address. The page of the workout does not show it either, on this phone or on the iPhone: the service has no door that tells of a
+standing link, so *Get a link* finds it, and *Revoke* ends it there.
 
 ### Step 17b: folders of roadmaps
 

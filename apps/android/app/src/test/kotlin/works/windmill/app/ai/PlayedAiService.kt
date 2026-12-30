@@ -31,6 +31,10 @@ class PlayedAiService : Network, StreamingNetwork {
     var isReached = true
     var passRefused: PassRefused? = null
     var beforePass: suspend () -> Unit = { }
+
+    // What the gym's service says of the link to a workout, and how it was asked.
+    var link: ServiceAnswer? = null
+    val linksAsked = mutableListOf<String>()
     private var passes = 0
 
     override suspend fun send(request: ServiceRequest): ServiceAnswer? = if (isReached) answered(request) else null
@@ -51,7 +55,9 @@ class PlayedAiService : Network, StreamingNetwork {
             }
         }
         "/v1/me/ai-services" -> answer(200, """{"coach":$UNASKED,"talk":$UNASKED,"echoes":$UNASKED}""")
-        else -> null
+        else -> link.takeIf { request.path.endsWith("/share") }?.also {
+            linksAsked += "${request.method} ${request.path} for ${request.credential?.token}"
+        }
     }
 
     override suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made {
@@ -96,9 +102,9 @@ fun text(id: Int, words: String) = event(id, "text", """{"delta":"$words"}""")
 
 fun failed(id: Int) = event(id, "failed", """{"code":"provider_unavailable","charged":"0","allowance":null}""")
 
-fun ended(id: Int): String {
-    val message = """{"role":"assistant","parts":[{"text":"Done"}],"carry":"wm-carry.v1.one"}"""
-    return event(id, "ended", """{"stop":"completed","message":$message,"charged":"0.01","allowance":null}""")
+fun ended(id: Int, stop: String = "completed", parts: String = """{"text":"Done"}"""): String {
+    val message = """{"role":"assistant","parts":[$parts],"carry":"wm-carry.v1.one"}"""
+    return event(id, "ended", """{"stop":"$stop","message":$message,"charged":"0.01","allowance":null}""")
 }
 
 fun events(isLeftOpen: Boolean = false, later: List<Deferred<String>> = emptyList(), body: (String) -> String) =
