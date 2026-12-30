@@ -644,7 +644,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     }
 
     // Every folder of the person's, deleted ones too, since a roadmap may still name one. No more than two hundred stand.
-    fn folders(&mut self) -> Result<Folders, ReadingError> {
+    pub fn folders(&mut self) -> Result<Folders, ReadingError> {
         let scope = RoadmapScope::Account.reference()?;
         let folders = ScopeType::new(self.store.registry(), scope, DrawnRecord::FOLDER)?;
         let folders = ViewQuery::new(ScopePart::OneType(folders), ViewKind::Drawn);

@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 use crate::branches::Branches;
 use crate::errors::{FolderError, FolderRefusal, TextError};
 use crate::ids::FolderId;
-use crate::intent::{FolderRegister, RecordWrites, TreeRegister, Write};
+use crate::intent::{AccountWrites, FolderRegister, RecordWrites, TreeRegister, Write};
 use crate::records::{Life, Tree};
 use crate::time::RecordStamp;
 use crate::values::{BoundedText, GuideText};
@@ -370,6 +370,44 @@ impl Folders {
 
         let filed = tree.clone().with_folder(folder);
         Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
+    }
+
+    // What makes twins one before the younger ones end: each root of theirs goes into the eldest, which takes the guide of the next born that has one where its own is empty.
+    pub fn settling(&self, trees: &[Tree]) -> AccountWrites {
+        let mut writes = AccountWrites::default();
+        for tree in trees.iter().filter(|tree| tree.present() && tree.parent().is_none()) {
+            let read_as = tree.folder().and_then(|folder| self.read_as(folder)).map(Folder::id);
+            if read_as.is_some() && read_as != tree.folder() {
+                let filed = tree.clone().with_folder(read_as);
+                writes.add_tree(Write::new(filed, &[TreeRegister::Folder]));
+            }
+        }
+
+        for eldest in self.listed().into_iter().filter(|eldest| eldest.guide().is_empty()) {
+            let guided = self.younger_twins(eldest.id()).into_iter();
+            let guided = guided.filter(|twin| !twin.guide().is_empty());
+            let next_born = guided.min_by_key(|twin| (twin.born(), twin.id()));
+            if let Some(twin) = next_born {
+                let guided = eldest.clone().with_guide(twin.guide().to_owned());
+                writes.add_folder(Write::new(guided, &[FolderRegister::Guide]));
+            }
+        }
+
+        writes
+    }
+
+    // The end of every younger twin.
+    pub fn twins_ending(&self) -> RecordWrites<Folder> {
+        let mut writes = RecordWrites::default();
+        let younger = self.eldest_twins.iter().filter(|(folder, eldest)| folder != eldest);
+        for twin in younger.filter_map(|(folder, _)| self.folders.get(folder)) {
+            writes.add(Write::new(
+                twin.clone().with_present(false),
+                &[FolderRegister::Life],
+            ));
+        }
+
+        writes
     }
 }
 

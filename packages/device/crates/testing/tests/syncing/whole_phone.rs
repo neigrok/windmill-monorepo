@@ -536,7 +536,7 @@ impl<'s> WholePhone<'s> {
         let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
             panic!("no id was minted");
         };
-        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "");
+        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "", None);
         assert!(matches!(answer.end(), End::Done(_)));
         self.follow(answer.turn().clone());
 

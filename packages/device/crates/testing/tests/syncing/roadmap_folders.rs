@@ -1,0 +1,372 @@
+use std::collections::BTreeSet;
+use std::thread;
+use std::time::Duration;
+
+use device_account::account_desk::Standstill;
+use device_app::account::Progress;
+use device_app::turn::{Answer, End, Lane};
+use device_kit::acts::Held;
+use device_kit::syncing::orders::Heard;
+use device_roadmap::errors::Refusal;
+use device_roadmap::list::RoadmapList;
+use product_roadmap::ids::{FolderId, TreeId};
+use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
+
+use crate::pages::Folder;
+use crate::whole_phone::{Services, WholePhone};
+
+// Whoever puts their roadmaps in folders, with a phone of theirs.
+struct Owner<'s> {
+    phone: WholePhone<'s>,
+}
+
+impl<'s> Owner<'s> {
+    fn signed_in(folder: &Folder, services: &'s Services) -> Owner<'s> {
+        Owner {
+            phone: WholePhone::signed_in(folder, services),
+        }
+    }
+
+    // Everything done goes out at once, or waits for the network.
+    fn goes_offline(&mut self) {
+        self.phone.down = Some(Lane::Roadmap);
+    }
+
+    fn comes_back(&mut self) {
+        self.phone.down = None;
+        self.phone.comes_to_the_front();
+    }
+
+    fn list(&self) -> Held<RoadmapList> {
+        self.phone.device.roadmaps().0.unwrap().into_parts().0
+    }
+
+    fn plant(&mut self, title: &str) {
+        self.phone.plants_roadmap(&format!("# {title}\n\n- Big task\n"));
+    }
+
+    fn roadmap(&self, title: &str) -> TreeId {
+        let list = self.list();
+        let listed = list.shown().listings().iter();
+        listed.clone().find(|listed| listed.title() == Some(title)).unwrap().tree()
+    }
+
+    fn folder(&self, name: &str) -> FolderId {
+        let list = self.list();
+        let folders = list.shown().folders().iter();
+        folders.clone().find(|folder| folder.name() == name).unwrap().id()
+    }
+
+    fn done<M>(&mut self, answer: Answer<Refusal, M>) {
+        assert!(matches!(answer.end(), End::Done(_)));
+        self.phone.follow(answer.turn().clone());
+        // The phones read the machine's clock, which may stand still between two writes.
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    fn make(&mut self, name: &str, roadmap: Option<TreeId>) {
+        let made = self.phone.device.create_folder(&self.list(), name, roadmap);
+        self.done(made);
+    }
+
+    fn file(&mut self, title: &str, folder: Option<FolderId>) {
+        let filed = self.phone.device.file_roadmap(&self.list(), self.roadmap(title), folder);
+        self.done(filed);
+    }
+
+    fn rename(&mut self, folder: FolderId, name: &str) {
+        let renamed = self.phone.device.rename_folder(&self.list(), folder, name);
+        self.done(renamed);
+    }
+
+    fn guide(&mut self, folder: FolderId, guide: &str) {
+        let written = self.phone.device.write_folder_guide(&self.list(), folder, guide);
+        self.done(written);
+    }
+
+    fn delete(&mut self, folder: FolderId, roadmaps: BTreeSet<TreeId>) {
+        let deleted = self.phone.device.delete_folder(&self.list(), folder, roadmaps);
+        self.done(deleted);
+    }
+
+    fn settle(&mut self) {
+        let settled = self.phone.device.settle_folders(&self.list());
+        self.done(settled);
+    }
+
+    // What an Undo would hold is let go as the app is left.
+    fn leave(&mut self) {
+        let left = self.phone.device.hear(Lane::Roadmap, Heard::Behind);
+        self.phone.follow(left);
+    }
+
+    // Each folder with its guide and its roadmaps, and then those in none.
+    fn shown(&self) -> Vec<String> {
+        let list = self.list();
+        let filed = |folder: Option<FolderId>| {
+            let listed = list.shown().listings().iter();
+            let filed = listed.filter(|listed| listed.folder() == folder);
+            let titles: BTreeSet<&str> = filed.map(|listed| listed.title().unwrap()).collect();
+            titles.into_iter().collect::<Vec<_>>()
+        };
+
+        let folders = list.shown().folders().iter().map(|folder| {
+            let roadmaps = filed(Some(folder.id()));
+            assert_eq!(roadmaps.len(), folder.roadmaps());
+            format!(
+                "{} [{}]: {}",
+                folder.name(),
+                folder.guide(),
+                roadmaps.join(", ")
+            )
+        });
+        folders.chain([filed(None).join(", ")]).collect()
+    }
+}
+
+#[test]
+fn a_second_phone_sees_each_folder_with_its_name_its_guide_and_what_stands_in_it() {
+    let services = Services::new();
+    let first_folder = Folder::new("filed_first");
+    let second_folder = Folder::new("filed_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    first.plant("Big roadmap");
+    first.plant("Small roadmap");
+    first.plant("Loose roadmap");
+    let big = first.roadmap("Big roadmap");
+    first.make(" Work ", Some(big));
+    first.make("Reading", None);
+    let work = first.folder("Work");
+    let reading = first.folder("Reading");
+    first.guide(work, "Weekdays only.");
+    first.file("Small roadmap", Some(work));
+    first.file("Loose roadmap", Some(reading));
+    first.file("Loose roadmap", None);
+    first.rename(reading, "Books");
+    second.phone.comes_to_the_front();
+
+    let expected = [
+        "Books []: ",
+        "Work [Weekdays only.]: Big roadmap, Small roadmap",
+        "Loose roadmap",
+    ];
+    assert_eq!(first.shown(), expected);
+    assert_eq!(second.shown(), expected);
+
+    let taken = second.phone.device.create_folder(&second.list(), "WORK", None);
+    let refused = Refusal::TakenFolderName {
+        holder_name: String::from("Work"),
+    };
+    assert_eq!(taken.end(), &End::Refused(refused));
+}
+
+// Of two folders one roadmap was put into the later stays, and a name and a guide written of one folder at once both do.
+#[test]
+fn what_two_phones_did_with_their_folders_at_once_ends_the_same_on_both() {
+    let services = Services::new();
+    let first_folder = Folder::new("both_filed_first");
+    let second_folder = Folder::new("both_filed_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    first.plant("Big roadmap");
+    first.make("Work", None);
+    first.make("Reading", None);
+    let work = first.folder("Work");
+    let reading = first.folder("Reading");
+    second.phone.comes_to_the_front();
+
+    first.goes_offline();
+    second.goes_offline();
+    first.file("Big roadmap", Some(work));
+    first.rename(work, "Job");
+    second.file("Big roadmap", Some(reading));
+    second.guide(work, "Weekdays only.");
+
+    second.comes_back();
+    first.comes_back();
+    second.phone.comes_to_the_front();
+
+    let expected = ["Job [Weekdays only.]: ", "Reading []: Big roadmap", ""];
+    assert_eq!(first.shown(), expected);
+    assert_eq!(second.shown(), expected);
+}
+
+// Two phones settle before either hears of the other.
+#[test]
+fn folders_made_on_two_phones_under_one_name_read_as_one_and_become_one() {
+    let services = Services::new();
+    let first_folder = Folder::new("twins_first");
+    let second_folder = Folder::new("twins_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+
+    first.goes_offline();
+    second.goes_offline();
+    first.plant("Big roadmap");
+    let big = first.roadmap("Big roadmap");
+    first.make("Work", Some(big));
+    second.plant("Small roadmap");
+    let small = second.roadmap("Small roadmap");
+    second.make("work", Some(small));
+    let younger = second.folder("work");
+    second.guide(younger, "Weekdays only.");
+
+    first.comes_back();
+    second.comes_back();
+    first.phone.comes_to_the_front();
+    let read_as_one = ["Work []: Big roadmap, Small roadmap", ""];
+    assert_eq!(first.shown(), read_as_one);
+    assert_eq!(second.shown(), read_as_one);
+
+    first.goes_offline();
+    second.goes_offline();
+    let become_one = ["Work [Weekdays only.]: Big roadmap, Small roadmap", ""];
+    for owner in [&mut first, &mut second] {
+        owner.settle();
+        assert_eq!(owner.shown(), become_one);
+        owner.leave();
+    }
+
+    first.comes_back();
+    second.comes_back();
+    first.phone.comes_to_the_front();
+    for owner in [&first, &second] {
+        assert_eq!(owner.shown(), become_one);
+        assert_ne!(owner.folder("Work"), younger);
+
+        // Nothing is left to settle, and nothing is written.
+        let again = owner.phone.device.settle_folders(&owner.list());
+        assert_eq!(again.end(), &End::Done(false));
+        assert!(again.turn().more().is_empty());
+    }
+}
+
+#[test]
+fn a_folder_made_signed_out_joins_the_one_of_its_name_in_the_account() {
+    let services = Services::new();
+    let first_folder = Folder::new("joined_first");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    first.phone.comes_to_the_front();
+    first.plant("Big roadmap");
+    let big = first.roadmap("Big roadmap");
+    first.make("Work", Some(big));
+    let work = first.folder("Work");
+    first.guide(work, "Weekdays only.");
+
+    let second_folder = Folder::new("joined_second");
+    let mut second = Owner {
+        phone: WholePhone::new(&second_folder, &services),
+    };
+    second.plant("Small roadmap");
+    let small = second.roadmap("Small roadmap");
+    second.make("Work", Some(small));
+    assert!(matches!(
+        second.phone.signs_in("John Doe"),
+        Progress::Stands(Standstill::Asks(_))
+    ));
+    second.phone.answers(SignInChoice::Add);
+
+    second.settle();
+    second.leave();
+    first.phone.comes_to_the_front();
+
+    let expected = ["Work [Weekdays only.]: Big roadmap, Small roadmap", ""];
+    assert_eq!(second.shown(), expected);
+    assert_eq!(first.shown(), expected);
+}
+
+// The question named one roadmap, and the other phone puts a second in while it stands.
+#[test]
+fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_others_in_none() {
+    let services = Services::new();
+    let first_folder = Folder::new("ended_first");
+    let second_folder = Folder::new("ended_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    for title in ["Big roadmap", "Late roadmap", "Small roadmap"] {
+        first.plant(title);
+    }
+    let big = first.roadmap("Big roadmap");
+    let small = first.roadmap("Small roadmap");
+    first.make("Work", Some(big));
+    first.make("Reading", Some(small));
+    let work = first.folder("Work");
+    let reading = first.folder("Reading");
+    second.phone.comes_to_the_front();
+    second.file("Late roadmap", Some(work));
+    first.phone.comes_to_the_front();
+
+    first.delete(work, BTreeSet::from([big]));
+    first.delete(reading, BTreeSet::new());
+    let left = ["Late roadmap, Small roadmap"];
+    assert_eq!(first.shown(), left);
+
+    // They wait on the phone, as a roadmap's delete does.
+    second.phone.comes_to_the_front();
+    let before = [
+        "Reading []: Small roadmap",
+        "Work []: Big roadmap, Late roadmap",
+        "",
+    ];
+    assert_eq!(second.shown(), before);
+
+    first.leave();
+    second.phone.comes_to_the_front();
+    assert_eq!(second.shown(), left);
+
+    // Asked once more, it is gone already.
+    second.delete(work, BTreeSet::from([big]));
+    let gone = second.phone.device.file_roadmap(&second.list(), small, Some(work));
+    assert_eq!(gone.end(), &End::Refused(Refusal::GoneFolder(work)));
+}
+
+// The list comes in several answers, and the roadmap in the younger folder with the last of them.
+#[test]
+fn folders_of_one_name_are_left_alone_until_the_whole_list_is_here() {
+    let services = Services::new();
+    let first_folder = Folder::new("whole_first");
+    let second_folder = Folder::new("whole_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+
+    second.goes_offline();
+    first.phone.comes_to_the_front();
+    first.make("Work", None);
+    second.make("Work", None);
+    let younger = second.folder("Work");
+    second.comes_back();
+    for number in 1..=8 {
+        second.make(&format!("Folder {number}"), None);
+        let folder = second.folder(&format!("Folder {number}"));
+        second.guide(folder, &"Big guide ".repeat(400));
+    }
+    second.plant("Big roadmap");
+    second.file("Big roadmap", Some(younger));
+
+    let third_folder = Folder::new("whole_third");
+    let mut third = Owner::signed_in(&third_folder, &services);
+    third.phone.slow = Some(Lane::Roadmap);
+    third.phone.comes_to_the_front();
+    let mut parts = 0;
+    while third.list().shown().awaits().is_some() {
+        third.settle();
+        parts += 1;
+        third.phone.late_answers_come();
+    }
+    assert!(parts > 2, "{parts} parts");
+
+    third.phone.slow = None;
+    third.phone.late_answers_come();
+    third.settle();
+    let list = third.list();
+    let work = list.shown().folders().iter().find(|folder| folder.name() == "Work").unwrap();
+    assert_ne!(work.id(), younger);
+    assert_eq!(work.roadmaps(), 1);
+}

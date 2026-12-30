@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
 use device_kit::acts::{Acted, Held};
@@ -5,17 +7,22 @@ use device_kit::errors::StoreError;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::{Observed, Watch};
 use device_roadmap::acts::act::RoadmapAct;
+use device_roadmap::acts::change_folder::ChangeFolder;
+use device_roadmap::acts::create_folder::CreateFolder;
 use device_roadmap::acts::create_roadmap::CreateRoadmap;
 use device_roadmap::acts::create_step::CreateStep;
+use device_roadmap::acts::delete_folder::DeleteFolder;
 use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
 use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::discard_set_aside::DiscardSetAside;
+use device_roadmap::acts::file_roadmap::FileRoadmap;
 use device_roadmap::acts::import_steps::ImportSteps;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
 use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
+use device_roadmap::acts::settle_folders::SettleFolders;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::list::RoadmapList;
@@ -28,16 +35,17 @@ use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
 use device_roadmap::words::StepWords;
 use product_roadmap::errors::TextError;
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::folders::SentFolderName;
+use product_roadmap::ids::{FolderId, StepId, TreeId};
 use product_roadmap::records::Hue;
-use product_roadmap::values::TreeTitle;
+use product_roadmap::values::{GuideText, TreeTitle};
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::device::Device;
 use crate::door::{Opened, Performs, Product, Synced};
 use crate::report::{CallName, Cause, Report};
-use crate::turn::{Answer, Lane, Turn};
+use crate::turn::{Answer, End, Lane, Turn};
 
 impl Opened for Roadmaps {
     const OPENING: CallName = CallName::new("roadmap.open");
@@ -264,21 +272,22 @@ impl Device {
         )
     }
 
-    // Of a plan that was read, or under a name alone.
+    // Of a plan that was read, or under a name alone, in a folder or in none.
     pub fn create_roadmap(
         &self,
         list: &Held<RoadmapList>,
         id: TreeId,
         plan: &ReadPlan,
         typed_name: &str,
+        folder: Option<FolderId>,
     ) -> Answer<Refusal, TreeId> {
         self.roadmap.act(
             CallName::new("roadmap.create"),
             self.roadmap_plan(list),
             || {
                 let planting = plan.planting(typed_name);
-                let creation = planting.map(|planting| CreateRoadmap::new(planting).with_id(id));
-                creation.ok_or(Refusal::Title(TextError::Blank))
+                let planting = planting.ok_or(Refusal::Title(TextError::Blank))?;
+                Ok(CreateRoadmap::new(planting).with_id(id).in_folder(folder))
             },
         )
     }
@@ -289,6 +298,101 @@ impl Device {
             self.roadmap_plan(list),
             || Ok(DeleteRoadmap::new(tree)),
         )
+    }
+
+    // With the roadmap that is to stand in it, where the folder is made for one.
+    pub fn create_folder(
+        &self,
+        list: &Held<RoadmapList>,
+        typed_name: &str,
+        roadmap: Option<TreeId>,
+    ) -> Answer<Refusal, FolderId> {
+        self.roadmap.act(
+            CallName::new("roadmap.create_folder"),
+            self.roadmap_plan(list),
+            || {
+                let name = SentFolderName::new(typed_name).map_err(Refusal::FolderName)?;
+                Ok(CreateFolder::new(name, GuideText::default(), roadmap))
+            },
+        )
+    }
+
+    pub fn rename_folder(
+        &self,
+        list: &Held<RoadmapList>,
+        folder: FolderId,
+        typed_name: &str,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.rename_folder"),
+            self.roadmap_plan(list),
+            || {
+                let name = SentFolderName::new(typed_name).map_err(Refusal::FolderName)?;
+                Ok(ChangeFolder::new(folder, Some(name), None))
+            },
+        )
+    }
+
+    pub fn write_folder_guide(
+        &self,
+        list: &Held<RoadmapList>,
+        folder: FolderId,
+        typed_guide: &str,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.write_folder_guide"),
+            self.roadmap_plan(list),
+            || {
+                let guide = GuideText::new(typed_guide).map_err(Refusal::Guide)?;
+                Ok(ChangeFolder::new(folder, None, Some(guide)))
+            },
+        )
+    }
+
+    // Into a folder, or out of every one.
+    pub fn file_roadmap(
+        &self,
+        list: &Held<RoadmapList>,
+        tree: TreeId,
+        folder: Option<FolderId>,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.file"),
+            self.roadmap_plan(list),
+            || Ok(FileRoadmap::new(tree, folder)),
+        )
+    }
+
+    // With those of its roadmaps that the person was asked about. One that came since stays, and is in no folder.
+    pub fn delete_folder(
+        &self,
+        list: &Held<RoadmapList>,
+        folder: FolderId,
+        roadmaps: BTreeSet<TreeId>,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.delete_folder"),
+            self.roadmap_plan(list),
+            || Ok(DeleteFolder::new(folder, roadmaps)),
+        )
+    }
+
+    // Makes one of the folders that two phones made under one name, and writes nothing where there are none.
+    pub fn settle_folders(&self, list: &Held<RoadmapList>) -> Answer<Refusal, bool> {
+        let settle = || {
+            let call = CallName::new("roadmap.settle_folders");
+            self.roadmap.act(call, self.roadmap_plan(list), || Ok(SettleFolders))
+        };
+        let filed = settle();
+
+        match filed.end() {
+            End::Done(true) => {
+                let ended = settle();
+                let turn = filed.turn().clone().followed_by(ended.turn().clone());
+                Answer::new(ended.end().clone(), turn)
+            }
+            End::Done(false) | End::Refused(_) | End::NotWritten | End::NotKnown => filed,
+        }
     }
 
     pub fn rename_roadmap(&self, open: &Held<OpenRoadmap>, typed_name: &str) -> Answer<Refusal> {
@@ -458,7 +562,7 @@ mod tests {
             let plan = ReadPlan::new(text);
             let list = self.list();
             let id = made(self.device.mint_roadmap_id(&list));
-            made(self.device.create_roadmap(&list, id, &plan, name))
+            made(self.device.create_roadmap(&list, id, &plan, name, None))
         }
     }
 
@@ -493,7 +597,7 @@ mod tests {
     fn a_name_alone_makes_a_roadmap_of_one_step_that_has_it() {
         let phone = Phone::new("named");
         let id = made(phone.device.mint_roadmap_id(&phone.list()));
-        let blank = phone.device.create_roadmap(&phone.list(), id, &ReadPlan::new(""), "  ");
+        let blank = phone.device.create_roadmap(&phone.list(), id, &ReadPlan::new(""), "  ", None);
         assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
 
         let tree = phone.plant("  Original roadmap ", "");
@@ -562,11 +666,12 @@ mod tests {
         assert_eq!(available, ["Big task", "New task", "Small task"]);
         assert_eq!(after.shown().row(&id).map(|row| row.hue()), Some(Hue::Plum));
 
-        let again = phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+        let again =
+            phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another", None);
         assert_eq!(again, refused(Refusal::TakenRoadmap(tree)));
         assert_eq!(phone.device.delete_roadmap(&phone.list(), tree), written());
         let deleted =
-            phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another");
+            phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another", None);
         assert_eq!(deleted, refused(Refusal::TakenRoadmap(tree)));
         let gone = phone.device.open_roadmap(tree).0.unwrap();
         assert!(matches!(gone.answer(), Asked::Missing));
