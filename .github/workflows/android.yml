@@ -192,11 +192,6 @@ jobs:
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
 
-      - name: Write on the journal's page
-        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
-        timeout-minutes: 10
-        run: node drive/journal.mjs --built --abi x86_64
-
       - name: Grow a roadmap
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
@@ -241,6 +236,12 @@ jobs:
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
+
+      # The last walk: whatever copies after its long text hangs Android 11 on an emulator.
+      - name: Write on the journal's page
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()
