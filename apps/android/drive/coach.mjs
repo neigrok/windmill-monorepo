@@ -34,13 +34,16 @@ const SEND = 'Ask Coach';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
+// Each row ends in a bar, as a model writes them.
+const TABLE = '| Set | Load |\n| --- | --- |\n| One | 95 kg |\n| Two | 97.5 kg |';
+
 const LONG = Array.from({ length: 40 }, (_, at) => `Part ${at + 1}\n\n`).join('');
 
 // Each question begins an answer that comes as far as its test needs. Asked for a change, Coach reads the routines first, then
 // proposes one to the one it found, and then says so.
 const services = new Services((said) => {
   if (said.includes('Long question')) return begins(LONG);
-  if (said.includes('Heavier sets')) return says('Have a look.');
+  if (said.includes('Heavier sets')) return says(`Have a look.\n\n${TABLE}`);
   if (!said.includes('Heavier squat')) return begins('Big ');
 
   const routine = /"routines":\[\{.*?"id":"([\w-]{8,64})"/.exec(said)?.[1];
@@ -165,6 +168,7 @@ async function proposal() {
   await ask('Heavier squat');
   say(await walk.shows('Review'), 'Coach proposes a change, and its card stands in the conversation');
   await hideKeyboard();
+  say(await walk.shows('Set: Two, Load: 97.5 kg'), 'and under its words a table, read row by row');
   await walk.keepPicture('proposal');
   await walk.tap('Review');
   say(await walk.shows('Apply'), 'the change is applied from its review alone');

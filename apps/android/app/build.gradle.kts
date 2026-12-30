@@ -36,6 +36,11 @@ android {
         generateLocaleConfig = true
     }
 
+    lint {
+        // What our own modules do wrong is told by the app they go into.
+        checkDependencies = true
+    }
+
     buildFeatures {
         buildConfig = true
         compose = true
