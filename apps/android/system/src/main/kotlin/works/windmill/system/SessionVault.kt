@@ -15,8 +15,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-// An account whose credential this phone keeps, with the name and the address it is shown by.
-class Session(val account: String, val credential: Credential, val name: String, val email: String)
+// An account whose credential this phone keeps. The name and the address it is shown by lie with the stores, which a new phone takes over.
+class Session(val account: String, val credential: Credential)
 
 // Whether the phone keeps the credential of an account.
 sealed interface Holding {
@@ -169,7 +169,8 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
             out.writeByte(FORM)
             out.writeInt(held.sessions.size)
             for (session in held.sessions) {
-                for (text in listOf(session.account, session.credential.token, session.name, session.email)) out.writeUTF(text)
+                out.writeUTF(session.account)
+                out.writeUTF(session.credential.token)
             }
             out.writeInt(held.ended.size)
             for (credential in held.ended) out.writeUTF(credential.token)
@@ -189,9 +190,7 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
         DataInputStream(ByteArrayInputStream(bytes)).use { from ->
             if (from.readByte().toInt() != FORM) return null
 
-            val sessions = List(from.readInt()) {
-                Session(from.readUTF(), Credential(from.readUTF()), name = from.readUTF(), email = from.readUTF())
-            }
+            val sessions = List(from.readInt()) { Session(from.readUTF(), Credential(from.readUTF())) }
             val ended = List(from.readInt()) { Credential(from.readUTF()) }
             val installation = if (from.readBoolean()) Installation(Credential(from.readUTF()), isSettled = from.readBoolean()) else null
             val attempt = if (from.readBoolean()) Attempt(from.readUTF()) else null
@@ -202,7 +201,7 @@ class SessionVault(whereItLies: () -> File, private val seal: Seal, private val 
     }
 
     private companion object {
-        const val FORM = 3
+        const val FORM = 4
         val NOTHING = Contents(emptyList(), emptyList(), installation = null, attempt = null)
     }
 }

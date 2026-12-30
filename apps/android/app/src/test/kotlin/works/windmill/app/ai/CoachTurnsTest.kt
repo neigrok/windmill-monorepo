@@ -33,6 +33,7 @@ import works.windmill.app.QuestionMoment
 import works.windmill.app.StoredCoach
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Person
 import works.windmill.app.phoneDevice
 import works.windmill.coach.AnswerReport
@@ -52,7 +53,6 @@ import works.windmill.core.ProbeCoach
 import works.windmill.core.Report
 import works.windmill.system.Credential
 import works.windmill.system.Seal
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 class CoachTurnsTest {
@@ -166,7 +166,7 @@ class CoachTurnsTest {
         }
 
         suspend fun signsIn(name: String) {
-            assertTrue(account.signIn(Session(name, Credential(name), name = "", email = "john@example.com")))
+            assertTrue(account.signIn(OpenedSession(name, Credential(name), name = "", email = "john@example.com")))
             until { account.progress is AccountProgress.Rests }
         }
 

@@ -24,6 +24,7 @@ use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::arrival::Landed;
+use crate::person::Person;
 use crate::phone_file::PhoneFile;
 use crate::questions::{DeletionQuestion, UnsentCount};
 
@@ -108,16 +109,16 @@ impl Joining {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SignedIn {
     Nobody,
-    Account(AccountId),
+    Account(Person),
     // The account signs in again before its stores send or take anything.
-    Paused(AccountId),
+    Paused(Person),
 }
 
 impl SignedIn {
     pub fn account(&self) -> Option<&AccountId> {
         match self {
             SignedIn::Nobody => None,
-            SignedIn::Account(account) | SignedIn::Paused(account) => Some(account),
+            SignedIn::Account(person) | SignedIn::Paused(person) => Some(person.account()),
         }
     }
 }
@@ -181,9 +182,12 @@ impl<'s> PhoneStores<'s> {
         for store in &self.beside {
             is_paused |= store.read(ReadStanding)?.into_parts().0.is_paused();
         }
+        // Where the phone's file lost their name they are signed in all the same.
+        let shown = self.phone.person()?.filter(|person| *person.account() == account);
+        let person = shown.unwrap_or_else(|| Person::new(account, "", ""));
         Ok(match is_paused {
-            true => SignedIn::Paused(account),
-            false => SignedIn::Account(account),
+            true => SignedIn::Paused(person),
+            false => SignedIn::Account(person),
         })
     }
 

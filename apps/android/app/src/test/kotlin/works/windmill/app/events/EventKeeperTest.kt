@@ -69,9 +69,9 @@ class EventKeeperTest {
     }
 
     private suspend fun signIn(phone: PhoneDevice) {
-        vault.keep(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        vault.keep(Session("John Doe", Credential("first-token")))
         phone.Lane().ask { device ->
-            device.beginSignIn("John Doe", listOf("John Doe"))
+            device.beginSignIn("John Doe", "John", "john@example.com", listOf("John Doe"))
             device.hearFirstHellos("John Doe", LaneName.entries.map { HelloAnswer(it, answer = null) }, listOf("John Doe"))
         }
     }

@@ -329,7 +329,7 @@ fn acted(scene: &Scene, input: &Value) -> Option<Result<Came, RecordRefusal>> {
                 let turn = RunningMark::message_id(&key).map(|id| scene.turn(&id));
                 (key, turn)
             });
-            Came::new(RecoverTurns.decision(rows.collect()), marks)
+            Came::new(RecoverTurns.decision(rows.collect(), true), marks)
         }
         "InterruptStaleTurn" => {
             let server_now = EpochMillis::new(asked["serverNow"].as_u64().unwrap());

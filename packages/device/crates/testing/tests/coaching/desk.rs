@@ -4,6 +4,7 @@ use std::sync::{Arc, Barrier};
 use std::thread;
 
 use device_account::ai_answers::AiFeature;
+use device_account::person::Person;
 use device_account::phone_file::PhoneFile;
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassNumber, PassSeat};
@@ -177,7 +178,8 @@ fn a_change_of_account_ends_the_turn_before_it_goes_on() {
     }
     assert_eq!(process.product.held().told(), r#"running "One ""#);
 
-    let (progress, turned) = process.device.begin_sign_in(john(), &[john()]);
+    let person = Person::new(john(), "John", "john@example.com");
+    let (progress, turned) = process.device.begin_sign_in(person, &[john()]);
     assert!(matches!(progress, Progress::Stands(_)));
     assert!(turned.changed().contains(&Lane::Roadmap));
     assert_eq!(process.product.held().told(), r#"interrupted "One ""#);
@@ -215,7 +217,7 @@ fn a_sign_out_that_was_answered_before_a_kill_ends_the_turn_that_the_next_proces
     Process::new(&folder).sending();
 
     let place = DataPlace::new(&folder.0, &folder.0);
-    let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
+    let phone = PhoneFile::new(&place).unwrap();
     let answered = AnsweredSignOut::new(john(), SignOutAnswer::Keep, vec![]);
     phone.keep_answered_sign_out(&answered).unwrap();
     drop(phone);

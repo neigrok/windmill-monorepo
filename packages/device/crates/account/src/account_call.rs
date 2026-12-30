@@ -4,6 +4,7 @@ use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
+use crate::person::Person;
 use crate::sign_in_methods::Provider;
 
 // What a phone holds for a person and prints nowhere: the credential of a session, what Google says of who somebody is, or what they wrote to us.
@@ -29,10 +30,8 @@ impl fmt::Debug for Secret {
 // The session that a door opened, for whose account the phone keeps its credential.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OpenedSession {
-    pub account: AccountId,
+    pub person: Person,
     pub credential: Secret,
-    pub name: String,
-    pub email: String,
 }
 
 impl OpenedSession {
@@ -42,11 +41,10 @@ impl OpenedSession {
         let shown = |name: &str| user.get(name).and_then(Json::as_str).unwrap_or_default();
         let credential = opened.get("session")?.as_str().filter(|session| !session.is_empty())?;
 
+        let account = AccountId::new(user.get("id")?.as_str()?).ok()?;
         Some(OpenedSession {
-            account: AccountId::new(user.get("id")?.as_str()?).ok()?,
+            person: Person::new(account, shown("name"), shown("email")),
             credential: Secret::new(credential),
-            name: shown("name").to_owned(),
-            email: shown("email").to_owned(),
         })
     }
 }

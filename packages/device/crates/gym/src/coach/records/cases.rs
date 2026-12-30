@@ -219,7 +219,7 @@ impl Case<'_> {
         let mark = self.mark();
         let turn = mark.message().map(|message| self.turn(message));
 
-        let (left, draft) = RecoverTurn.decision(&mark, turn.as_ref()).into_parts();
+        let (left, draft) = RecoverTurn.decision(&mark, turn.as_ref(), true).into_parts();
         self.assert_decided(Ok((!draft.is_empty()).then_some(draft)));
 
         let named = |name: Option<&str>| name.map_or(Json::Null, |name| Json::String(name.into()));

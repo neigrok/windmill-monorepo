@@ -128,36 +128,40 @@ impl DataPlace {
 }
 
 // The copy of a store's fork guard that is kept outside every backup.
-struct GuardFile {
+pub struct GuardFile {
     path: PathBuf,
 }
 
 impl GuardFile {
-    fn new(path: PathBuf) -> GuardFile {
+    pub fn new(path: PathBuf) -> GuardFile {
         GuardFile { path }
     }
 
     // None where there is no file. One that is there and cannot be read is a fault, which may pass; one whose bytes are no text is another's guard, and the store names itself anew, which loses nothing.
-    fn read(&self) -> io::Result<Option<ForkGuard>> {
+    pub fn read(&self) -> Result<Option<ForkGuard>, StoreError> {
         match fs::read(&self.path) {
             Ok(bytes) => Ok(Some(ForkGuard::new(&String::from_utf8_lossy(&bytes)))),
             Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-            Err(error) => Err(error),
+            Err(error) => Err(StoreError::Guard(error.kind())),
         }
     }
 
     // Whole or not at all, and on the disk once it answers.
-    fn write(&self, guard: &ForkGuard) -> io::Result<()> {
+    pub fn write(&self, guard: &ForkGuard) -> Result<(), StoreError> {
         let unfinished = self.path.with_extension("guard.new");
-        let mut file = File::create(&unfinished)?;
-        file.write_all(guard.as_str().as_bytes())?;
-        file.sync_all()?;
-        fs::rename(&unfinished, &self.path)?;
+        let written = || -> io::Result<()> {
+            let mut file = File::create(&unfinished)?;
+            file.write_all(guard.as_str().as_bytes())?;
+            file.sync_all()?;
+            fs::rename(&unfinished, &self.path)?;
 
-        match self.path.parent() {
-            Some(folder) => File::open(folder)?.sync_all(),
-            None => Ok(()),
-        }
+            match self.path.parent() {
+                Some(folder) => File::open(folder)?.sync_all(),
+                None => Ok(()),
+            }
+        };
+
+        written().map_err(|error| StoreError::Guard(error.kind()))
     }
 }
 
@@ -174,7 +178,7 @@ struct Opening {
 impl Opening {
     // A guard that the start made is kept once the start is written: a process that dies between the two names its store anew at the next start and loses nothing.
     fn open(&self) -> Result<LoggedEngine, StoreError> {
-        let guard = self.guard.read().map_err(|error| StoreError::Guard(error.kind()))?;
+        let guard = self.guard.read()?;
 
         let (engine, started) = Engine::new(
             StoreFile::new(&self.store),
@@ -185,7 +189,7 @@ impl Opening {
         )
         .map_err(StoreError::Start)?;
         if let Some(guard) = started.next().keep_guard() {
-            self.guard.write(guard).map_err(|error| StoreError::Guard(error.kind()))?;
+            self.guard.write(guard)?;
         }
 
         let hooks = StoreHooks::new(self.product.clone(), self.rows.clone());

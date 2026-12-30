@@ -8,6 +8,7 @@ use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::turn::Lane;
 use device_kit::day::EpochMillis;
+use device_kit::store::DataPlace;
 use rusqlite::Connection;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
@@ -28,7 +29,7 @@ fn not_closed(why: NotClosed) -> Progress {
 }
 
 fn phone_file(folder: &Folder) -> PhoneFile {
-    PhoneFile::new(&folder.path().join("stores/phone/phone.db")).unwrap()
+    PhoneFile::new(&DataPlace::new(folder.path(), folder.path())).unwrap()
 }
 
 // John is signed in, with a page that the journal's service has.
@@ -132,9 +133,9 @@ fn a_sign_in_ends_the_word_of_the_deleted_account() {
     assert_eq!(phone.device.closed_until().0, None);
 }
 
-// No store asks anything for an account that may be closed. What its person writes meanwhile stays on the phone, and goes out once the account is known to be open.
+// No store asks anything for an account that may be closed. What its person writes meanwhile stays on the phone: it goes out once the account shows itself, and goes with the rest once it is told to be closed.
 #[test]
-fn a_deletion_that_no_answer_came_to_leaves_all_as_it_is_and_nothing_goes_out_meanwhile() {
+fn a_deletion_that_no_answer_came_to_touches_nothing_until_the_service_says_what_came_of_it() {
     for reach in [Reach::Unreached, Reach::AnswerLost] {
         let services = Services::new();
         let folder = Folder::new(&format!("no_answer_{reach:?}"));
@@ -152,18 +153,21 @@ fn a_deletion_that_no_answer_came_to_leaves_all_as_it_is_and_nothing_goes_out_me
         // Nobody confirmed a second deletion, so the account is looked for.
         phone.reach = Reach::Answers;
         services.accounts.asked.borrow_mut().clear();
+        assert_eq!(phone.resumes(), rests());
         match reach {
             Reach::Unreached => {
-                assert_eq!(phone.resumes(), rests());
                 assert_eq!(*services.accounts.asked.borrow(), ["read"]);
                 assert!(!services.accounts.is_closed("John Doe"));
                 phone.comes_to_the_front();
                 assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
             }
+            // The close ended the session, so the account shows itself no more, and the deletion is told again with its day.
             Reach::AnswerLost | Reach::Answers => {
-                assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
                 assert_eq!(*services.accounts.asked.borrow(), ["read", "delete"]);
-                assert_eq!(phone.shown()[1], ["Small day"]);
+                assert_eq!(phone.credentials, []);
+                assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
+                let until = EpochMillis::new(1_802_592_000_000);
+                assert_eq!(phone.device.closed_until().0, Some(until));
             }
         }
     }
@@ -184,25 +188,35 @@ fn a_deletion_that_is_tried_again_is_heard_like_the_first() {
     assert!(phone.device.closed_until().0.is_some());
 }
 
-// The answer to the deletion was lost, and the phone cannot say whether the account is closed. Both ways on are the person's own: they sign in, which brings the account back, or they sign out.
+// The deletion never arrived, and the account was signed out elsewhere meanwhile, so the phone cannot say what came of it. Both ways on are the person's own: they sign in, which shows the account, or they sign out.
 #[test]
 fn whoever_signs_in_or_out_is_done_with_a_deletion_that_nobody_confirmed() {
     for signs_in in [true, false] {
         let services = Services::new();
         let folder = Folder::new(&format!("unconfirmed_{signs_in}"));
         let mut phone = johns_phone(&folder, &services);
-        phone.reach = Reach::AnswerLost;
+        phone.reach = Reach::Unreached;
         phone.deletes("John Doe");
-        assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
+        assert_eq!(
+            phone.device.signed_in().0,
+            Some(SignedIn::Account(WholePhone::person(john())))
+        );
         phone.reach = Reach::Answers;
+        services.accounts.ends_session("John Doe");
         for _ in 0..2 {
             assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
-            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
+            assert_eq!(
+                phone.device.signed_in().0,
+                Some(SignedIn::Paused(WholePhone::person(john())))
+            );
         }
 
         if signs_in {
             assert_eq!(phone.signs_in("John Doe"), rests());
-            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
+            assert_eq!(
+                phone.device.signed_in().0,
+                Some(SignedIn::Account(WholePhone::person(john())))
+            );
             assert!(!services.accounts.is_closed("John Doe"));
             phone.makes_routine("Small day");
             assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
@@ -245,7 +259,10 @@ fn an_ended_session_deletes_nothing_and_confirms_nothing() {
         not_closed(NotClosed::Unconfirmed)
     );
     assert_eq!(*services.accounts.asked.borrow(), [""; 0]);
-    assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
+    assert_eq!(
+        phone.device.signed_in().0,
+        Some(SignedIn::Paused(WholePhone::person(john())))
+    );
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
 }
 
@@ -282,7 +299,7 @@ fn a_deletion_of_an_account_that_is_not_signed_in_now_is_let_go_of() {
     assert!(!services.accounts.is_closed("John Doe"));
 }
 
-// The service said that the account is closed, and the disk did not take it. No service of today says so twice, so this process remembers it, and nothing goes before it is written.
+// The service said that the account is closed, and the disk did not take it. This process remembers it and asks nobody again, and nothing goes before it is written.
 #[test]
 fn a_closed_account_that_the_disk_did_not_take_is_kept_at_the_next_try() {
     let services = Services::new();

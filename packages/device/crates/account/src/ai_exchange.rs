@@ -217,6 +217,7 @@ mod tests {
     use std::path::PathBuf;
     use std::{env, fs, process};
 
+    use device_kit::store::DataPlace;
     use sync_core::json::ObjectBuilder;
     use sync_replica_sqlite::keyed_table::{Entry, EntryWrite, KeyedTable};
 
@@ -284,7 +285,7 @@ mod tests {
             fs::create_dir_all(&folder).unwrap();
 
             Phone {
-                file: PhoneFile::new(&folder.join("phone.db")).unwrap(),
+                file: PhoneFile::new(&DataPlace::new(&folder, &folder)).unwrap(),
                 folder,
                 exchange: AiExchange::new(),
             }
@@ -292,7 +293,7 @@ mod tests {
 
         // As a process does that starts anew.
         fn starts_again(&mut self) {
-            self.file = PhoneFile::new(&self.folder.join("phone.db")).unwrap();
+            self.file = PhoneFile::new(&DataPlace::new(&self.folder, &self.folder)).unwrap();
             self.exchange = AiExchange::new();
         }
 
@@ -592,7 +593,7 @@ mod tests {
         let mut phone = Phone::new("unreadable");
         phone.answers(AiFeature::Coach, true, 10);
 
-        let table = KeyedTable::new(&phone.folder.join("phone.db")).unwrap();
+        let table = KeyedTable::new(&phone.folder.join("stores/phone/phone.db")).unwrap();
         for unread in ["", "{}", "on"] {
             let kept = Entry::new(b"ai/answers", unread.as_bytes());
             table.write(&[EntryWrite::Put(kept)]).unwrap();

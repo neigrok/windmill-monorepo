@@ -1,4 +1,4 @@
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -8,6 +8,7 @@ use std::time::Duration;
 
 use device_account::account_call::{AccountAnswer, AccountCall, CallMethod};
 use device_account::account_desk::{FirstHello, Standstill};
+use device_account::person::Person;
 use device_app::account::Progress;
 use device_app::device::{Device, DeviceStart};
 use device_app::gym::TypedRoutine;
@@ -50,23 +51,30 @@ pub struct Accounts {
     closed: RefCell<BTreeSet<String>>,
     // The accounts whose last session has ended. A sign-in opens another, and brings a closed account back.
     ended: RefCell<BTreeSet<String>>,
-    // It knows a session that closed its account, and tells it so again.
-    pub remembers: Cell<bool>,
+    // Those whose thirty days are over. It says no more of one than of an account it never had.
+    erased: RefCell<BTreeSet<String>>,
     // What it was asked, by its doors.
     pub asked: RefCell<Vec<&'static str>>,
 }
 
 impl Accounts {
-    // What it answers to a call with the session that the phone has of the account.
-    pub fn answer(&self, account: &AccountId, call: &AccountCall) -> (u16, Vec<u8>) {
+    // What it answers to a call with the session that the phone has of the account, or with none.
+    pub fn answer(
+        &self,
+        account: &AccountId,
+        call: &AccountCall,
+        has_session: bool,
+    ) -> (u16, Vec<u8>) {
         let account = account.as_str();
-        let is_ended = self.ended.borrow().contains(account);
-        let is_closed = self.closed.borrow().contains(account);
+        let is_ended = !has_session || self.ended.borrow().contains(account);
+        let is_erased = self.erased.borrow().contains(account);
+        let is_closing = self.closed.borrow().contains(account) && !is_erased;
         let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
 
         let is_deletion = call.method() == CallMethod::Delete;
         self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
-        if is_ended && !(is_deletion && is_closed && self.remembers.get()) {
+        // The session that closed the account ended with it, so a closing one is answered alike to whoever asks.
+        if is_ended && !(is_deletion && is_closing) {
             return (401, br#"{"error":"unauthenticated"}"#.to_vec());
         }
         if !is_deletion {
@@ -82,6 +90,10 @@ impl Accounts {
 
     pub fn is_closed(&self, account: &str) -> bool {
         self.closed.borrow().contains(account)
+    }
+
+    pub fn erases_what_it_closed(&self) {
+        self.erased.borrow_mut().extend(self.closed.borrow().iter().cloned());
     }
 
     // The account signed out elsewhere, or everywhere.
@@ -241,6 +253,14 @@ impl<'s> WholePhone<'s> {
         store.change_account(sign_in).unwrap();
     }
 
+    // Whoever has the account, as their own pages show them.
+    pub fn person(account: AccountId) -> Person {
+        let name = account.as_str().to_owned();
+        let email = format!("{}@example.com", name.to_lowercase().replace(' ', "."));
+
+        Person::new(account, &name, &email)
+    }
+
     // Signs in, and does all of it that asks nothing of the person.
     pub fn signs_in(&mut self, account: &str) -> Progress {
         let account = AccountId::new(account).unwrap();
@@ -248,7 +268,8 @@ impl<'s> WholePhone<'s> {
         self.credentials.retain(|kept| *kept != account);
         self.credentials.push(account.clone());
 
-        let begun = self.device.begin_sign_in(account, &self.credentials);
+        let person = WholePhone::person(account);
+        let begun = self.device.begin_sign_in(person, &self.credentials);
         self.settle(begun)
     }
 
@@ -295,6 +316,13 @@ impl<'s> WholePhone<'s> {
             assert!(taken < 100, "it stands still for the same again and again");
             self.follow(turn);
             (progress, turn) = match progress {
+                // A sign-in that no credential is left for ends there.
+                Progress::Stands(Standstill::Greets(hellos))
+                    if !self.credentials.contains(hellos[0].request().account()) =>
+                {
+                    let account = hellos[0].request().account().clone();
+                    self.device.cancel_sign_in(account, &self.credentials)
+                }
                 Progress::Stands(Standstill::Greets(hellos)) => {
                     let account = hellos[0].request().account().clone();
                     let answers: Vec<_> = hellos.iter().map(|hello| self.greet(hello)).collect();
@@ -317,8 +345,9 @@ impl<'s> WholePhone<'s> {
                     self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
                 Progress::Stands(Standstill::Calls { account, call }) => {
+                    let has_session = self.credentials.contains(&account);
                     let answer = (self.reach != Reach::Unreached)
-                        .then(|| self.services.accounts.answer(&account, &call));
+                        .then(|| self.services.accounts.answer(&account, &call, has_session));
                     let answer = answer.filter(|_| self.reach == Reach::Answers);
                     let answer = answer.as_ref().map(|(status, body)| (*status, body.as_slice()));
                     let (progress, turn, _) =
@@ -511,8 +540,12 @@ impl<'s> WholePhone<'s> {
     }
 
     pub fn writes_page(&mut self, day: &str) {
+        self.writes_over(day, "", "Big task");
+    }
+
+    pub fn writes_over(&mut self, day: &str, typed_over: &str, words: &str) {
         let room = self.device.journal_room().0.unwrap();
-        let typed = TypedPage::new(Day::new(day).unwrap(), "Big task", "");
+        let typed = TypedPage::new(Day::new(day).unwrap(), words, typed_over);
         let answer = self.device.save_page(&room, typed);
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
@@ -546,6 +579,19 @@ impl<'s> WholePhone<'s> {
         let answer = self.device.save_routine(&gym, typed.edited());
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
+    }
+
+    // It is sent once its person leaves the app, who could undo it until then.
+    pub fn deletes_routine(&mut self, name: &str) {
+        let gym = self.gym();
+        let routines = gym.shown().program().routines().all();
+        let routine = routines.iter().find(|held| held.name().as_str() == name).unwrap();
+        let answer = self.device.delete_routine(&gym, routine.id().clone());
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+
+        let left = self.device.hear(Lane::Gym, Heard::Behind);
+        self.follow(left);
     }
 
     // Without a line it is no routine.
