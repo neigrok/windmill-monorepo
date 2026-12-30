@@ -96,7 +96,13 @@ abstract class CargoTask @Inject constructor(private val processes: ExecOperatio
         val declared = written.readText()
         val kept = declared.replace(checksum, "")
         check(kept != declared && "uniffi_device_android_checksum_" !in kept) { "UniFFI declares its checksums in another way: $written" }
-        written.writeText(kept)
+
+        // Every call passes this function, and it brings the library in before anything else (Library.kt). A call that
+        // answers as a future would go past it.
+        val callStart = "callback: (Pointer) -> U): U {\n    val status = UniffiRustCallStatusBuffer.get()\n"
+        val guarded = kept.replace(callStart, callStart.replace("{\n", "{\n    works.windmill.core.Library.load()\n"))
+        check(kept.split(callStart).size == 2 && "uniffiRustCallAsync" !in kept) { "UniFFI begins its calls in another way: $written" }
+        written.writeText(guarded)
     }
 
     protected fun featureArguments(features: List<String>): List<String> =

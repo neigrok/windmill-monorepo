@@ -158,6 +158,13 @@ export async function installProbe({ abi, built }) {
   await bringToRest();
 }
 
+// What each thread of the app is at, in its own words, after those Android asked for where the app gave no answer. An
+// emulator hands them out, and a phone does not.
+function threadsOfTheApp() {
+  const told = phone(`su 0 kill -3 $(pidof ${APP}) 2>/dev/null && sleep 1; su 0 sh -c 'cat /data/anr/*' 2>/dev/null || true`);
+  return told.includes(APP) ? told : '';
+}
+
 // What a walk stood before, and what Android and the app said until then, while it can still be asked.
 export function keepMoment(name) {
   mkdirSync(pictures, { recursive: true });
@@ -165,6 +172,8 @@ export function keepMoment(name) {
 
   writeFileSync(`${kept}.png`, picture());
   writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '40000'));
+  const threads = threadsOfTheApp();
+  if (threads !== '') writeFileSync(`${kept}-threads.txt`, threads);
   console.log(`         kept as ${basename(kept)}, with ${windowInFront()}`);
 }
 

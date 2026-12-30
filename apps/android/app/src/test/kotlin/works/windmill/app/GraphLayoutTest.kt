@@ -11,7 +11,6 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import works.windmill.core.CaseStep
-import works.windmill.core.Library
 import works.windmill.core.Probe
 
 // The shared layouts, as they come through the binding. The crate's own tests hold it to the rest of each file.
@@ -47,7 +46,6 @@ class GraphLayoutTest {
 
     @Test
     fun `every step and every link stands to the last bit where the web has it`() {
-        Library.load()
         val files = File("../../../packages/api-contract/roadmap/layout").listFiles { file -> file.extension == "json" }.orEmpty()
         val cases = files.sortedBy { it.name }.associateWith { JSONObject(it.readText()) }
 

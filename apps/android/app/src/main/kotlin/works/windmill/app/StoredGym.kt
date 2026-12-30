@@ -13,7 +13,6 @@ import works.windmill.core.HeldMovement
 import works.windmill.core.HeldRoutine
 import works.windmill.core.LaneName
 import works.windmill.core.LastTrained as StoredTraining
-import works.windmill.core.Library
 import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
 import works.windmill.core.MovementLoading
@@ -157,7 +156,6 @@ internal fun shownWhy(why: RefusedWhy): WhyRefused = when (why) {
 // The rules a form asks as it is filled in, by the library.
 object LibraryRules : ProgramRules {
     override val limits by lazy {
-        Library.load()
         val limits = gymLimits()
         Limits(
             nameLength = limits.nameLength.toInt(),
