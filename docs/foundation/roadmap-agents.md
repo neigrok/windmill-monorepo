@@ -5,9 +5,9 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** The runner is built and works one roadmap (§9). Nothing of the service's part is built (§3 to §7). §8 is
-put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree *Agents on
-the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
+**Status:** The runner is built and works one roadmap (§9). Nothing of the service's part is built (§3 to §7, §10).
+§8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
+*Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
 time, asks the owner before it guesses, and goes on when it is answered. Many agents run at once. This document
@@ -18,9 +18,11 @@ settles:
 - what the service relies on in the runner beside each agent (§9);
 - what an agent can still do that the owner may not expect (§11).
 
-**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) gains the tables (§4) and the tool (§7.2).
-[sync-server.md](sync-server.md) gains one value a call carries to the projection (§10 here). The node that builds each
-part updates the document it changes.
+**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) gains the tables (§6.3) and the tool (§7.2). Its
+§7.4 says that no tool reads the product's own tables, so that the replay needs no database, and that the replay fails
+for a tool of the catalogue it never calls. `take_node` is the first exception to one and is not seen by the other, so
+the node that builds it says how it is tested. [sync-server.md](sync-server.md) gains one value a call carries to the
+projection (§10 here). The node that builds each part updates the document it changes.
 
 A *step* is what MCP calls a node.
 
@@ -62,8 +64,8 @@ line that holds:
 - **A step above it** is the step that holds its roadmap, the step that holds that one, and so on up to the root.
   Today a step in a subtree reads available while the step that opens the subtree is locked. To an agent it is
   `Locked`. What `get_tree` answers does not change.
-- **Only a subtree's holder counts, never a pointer.** A pointer opens a root roadmap, and a root is never locked from
-  outside: several steps may point at it, some locked and some not, and some in other folders (R-3).
+- **Only a subtree's holder counts, never a pointer.** Several steps may point at one roadmap, some locked and some not,
+  and some in other folders (R-3).
 - **Opening counts in any status**, a dangling pointer included: what the step meant to open is the owner's to say.
 - **Kinds match by name**, trimmed and with ASCII case folded, as folder names are. They never match by id: in the
   Windmill roadmap the kind `backend` is labelled Owner. A step whose hue no kind wears, or whose kind has no label,
@@ -90,7 +92,7 @@ back for no reason the tree shows would only be handed out again, often to the s
 A step is **ready** for an agent when it is `Workable` and no other agent holds it. Another agent's assignment counts as
 a hold while the step's standing for that agent is `Workable` or `Locked`, and either
 - that agent's lease runs, or
-- the agent that asks has not run for `Agent::SETTLED` yet, 2 minutes (§9.1).
+- the agent that asks has not run for `Agent::SETTLED` yet, 5 minutes (§9.1).
 
 `ReadySteps` answers them in one order:
 1. the folder's root roadmaps, the oldest first, then by id. The action hands them over in that order, since the
@@ -104,6 +106,8 @@ finishes what was started. If folders ever get an order of their own, it replace
 **A folder may hold work of more than one repository.** The service does not know which checkout an agent was started
 in, and a subtree's steps come with the roadmap above it. So where a roadmap is worked in another repository, its kinds
 MUST carry names of their own, such as `Runner developer`, and the agent started in that checkout serves that name.
+Windmill's folder needs this before an agent serves it: the runner's own roadmap is a subtree there, and its kind is
+`Developer` today.
 
 ## §5 What the service stores
 
@@ -118,16 +122,16 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 | `name` | what the owner reads, 1 to 60 characters; two agents may share one |
 | `folder` | the folder it serves |
 | `kinds` | 1 to 6 kind names |
-| `running_since` | when the lease last began anew, after none or one that had ended |
+| `running_since` | since when it has asked with no silence of `Agent::SETTLED` or longer |
 | `lease_ends_at` | when it stops counting as running |
 | `version` | moved by every save |
 
 **`roadmap.assignments`**, primary key `(tree, step)`: the `owner` and the `agent` that holds the step, `taken_at` and
 `version`.
 
-- **An account has 50 agents at most.** One more takes the place of the one whose lease ended first, and that one's
-  assignments go with it. Where all 50 run, it is refused. So nobody has to clean up, and ids that a faulty client makes
-  up do not pile up.
+- **An account has 50 agents at most.** One more takes the place of the one that has been silent longest, if that is a
+  day or more, and that one's assignments go with it. Otherwise it is refused. So nobody has to clean up, and ids that a
+  faulty client makes up do not pile up.
 - **Purges.** A purged roadmap's assignments go with it (`scopes_purged`). An erased account's agents and assignments
   go with it (`account_erased`).
 - **Every save an action makes goes through the account's own write** (`Store::write`), which holds the account's lock
@@ -142,22 +146,29 @@ The runner calls `roadmap_take_node` with:
 
 | Argument | Is |
 |---|---|
-| `agent` | the agent's id, which the runner made and keeps (§9) |
-| `name`, `folder`, `kinds` | what the owner chose in the runner's menu |
+| `agent` | the agent's id, which the runner made and keeps (§9): 1 to 64 letters, digits, `-` and `_` |
+| `name` | what the owner reads. The runner makes it of its checkout's folder and the kind: `windmill · Developer` |
+| `folder` | the id of the folder the owner chose in the runner's menu |
+| `kinds` | the names of the kinds chosen there |
 | `ready` | whether the agent is ready for a new step |
 
 It is one action, `TakeNode`, that reads and decides in a snapshot and saves in one transaction at its end:
 
 1. Load the agent by its id, or make it. Give it the name, folder and kinds that were sent, and renew its lease:
-   `Agent::LEASE`, 15 minutes. Where the lease had ended, the agent runs since now.
+   `Agent::LEASE`, 15 minutes. Where it is new, or its last request (the lease's end less `LEASE`) is `SETTLED` or more
+   ago, it runs since now.
 2. Read the owner's roadmaps, agents and assignments.
-3. End each of the agent's holds whose step is neither `Workable` nor `Locked`.
-4. If a step it holds is `Workable`, answer it: the first taken, where there are several.
-5. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, or take over the one there.
-6. Save all of it in one batch, at the versions read.
+3. If a step it holds is `Workable`, answer it: the first taken, where there are several.
+4. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, or take over the one there.
+   Where it took one, delete its assignments whose step is neither `Workable` nor `Locked`.
+5. Save all of it in one batch, at the versions read.
 
-**An agent that is not ready is given nothing new.** It may be signed out, waiting for a permission or talking to a
-person. Its runner still asks, which renews the lease.
+**An agent that is not ready is given nothing new.** It may be at work, waiting for a permission or talking to a person.
+Its runner still asks, which renews the lease.
+
+**A hold that is over is deleted only when its agent takes another step.** Until then the assignment stays and counts
+for nothing (§4). So where the owner renames a kind or moves a roadmap, and undoes it a minute later, the step is still
+with the agent that is at work on it, unless another has taken it meanwhile.
 
 **Two agents never get one step.** The primary key lets one insert win, and a takeover is a save of the version read.
 **A takeover also saves the agent it takes from**, unchanged, at its version. Renewing a lease saves that same row. So
@@ -165,9 +176,9 @@ when an agent comes back at the moment its step is taken over, one of the two sa
 Without this, both would believe they hold the step. Every change of a hold moves the holder's row in this way, which
 also covers an assignment that was deleted and inserted again between a read and its save.
 
-**A refused save runs the whole action again**, from step 1, and so does a transient fault. No number of tries is set:
-each refusal means that another agent's save landed, so agents that ask together all finish within as many rounds as
-there are agents.
+**A save refused for a version runs the whole action again**, from step 1. No number of tries is set: each such refusal
+means that another agent's save landed, so agents that ask together all finish within as many rounds as there are
+agents. A transient fault is not tried again. It answers `busy`, as every tool's does, and gives its place back.
 
 **A lapsed lease takes nothing away by itself.** It only lets another agent take over. An agent that comes back first
 renews the lease and holds what it held.
@@ -179,7 +190,6 @@ the same steps before a new one is handed out.
 
 ```json
 {
-  "leaseMillis": 900000,
   "node": {"treeId": "t_0123456789abcdef", "nodeId": "big-task"},
   "holds": [
     {"treeId": "t_0123456789abcdef", "nodeId": "big-task", "standing": "workable"},
@@ -190,14 +200,14 @@ the same steps before a new one is handed out.
 
 - `node` is the step to work on next, or `null` when there is none. A runner whose agent is at work does not switch to
   it.
-- `holds` is every step the agent holds after this request. A step that left it is no longer the agent's, whatever
-  the reason. Only the service can tell the runner this, since `get_tree` does not show a lock from above.
-- `leaseMillis` is a length, not a time, so two machines' clocks are never compared.
+- `holds` is every step the agent holds after this request that is `workable` or `locked`. A step that left it is no
+  longer the agent's. Only the service can tell the runner this, since `get_tree` does not show a lock from above.
 - Asking again is safe. While a step the agent holds is `Workable`, no answer hands it a new one. A lost answer is
   asked for again, so the tool takes no `requestId`.
 - The answer is as old as its snapshot. A step completed or locked just after it is judged again at the next request.
 
-**Refusals:** a folder that is gone, and an account whose 50 agents all run. Each says what to do next.
+**Refusals:** a folder that is gone, and an account with 50 agents of which none has been silent for a day. Each says
+what to do next.
 
 **It needs the read grant.** A hold is a row of the service's own and changes no roadmap, so the runner's sign-in stays
 as it is, `roadmap:read`.
@@ -218,7 +228,7 @@ measured.
 
 **An agent is registered by its first request.** The owner chooses the folder and the kind in the runner's menu, and
 that is how they configure which kinds have agents. There is no tool to register, change or retire one:
-- a request with another folder or other kinds changes the agent, and the holds that no longer fit end;
+- a request with another folder or other kinds changes the agent, and the holds that no longer fit are over;
 - an agent that no longer runs loses its steps to the next one, once its lease has ended.
 
 **An id is not a secret.** Whoever may read the owner's roadmaps may ask under any id. All it opens is a hold.
@@ -245,7 +255,15 @@ written in the agent's row, which gains the key's id (never the token) and `may_
   roadmap service answers there on its public listener, and to agents' keys alone. The address is closed today
   ([agents-gateway.md](agents-gateway.md) §7).
 - **At the main `/mcp`** it opens nothing, gym's tools included. The gateway passes a bearer on unread (agents-gateway.md
-  D-7), so the services refuse a credential that carries `roadmap:agent`, whatever else it names.
+  D-7), so the roadmap service refuses there a credential that carries `roadmap:agent`, whatever else it names. Gym is
+  told of gym's grants alone, and such a key has none.
+- **Its row is the owner's to write.** With the key, the row is a boundary. So `take_node` no longer changes the folder,
+  the kinds or `may_delete` of an agent that has a key: a tool of the owner's does, which refuses an agent's key and
+  asks for the delete grant where `may_delete` is set.
+- **The owner names the key by its id,** which `GET /v1/mcp-keys` answers and no screen shows today. A leaked key is
+  revoked, the row is given a new one, and the agent keeps what it holds.
+- **Its connection is told how to work a step** at `initialize`, in place of how to plan a person's goals. `tools/list`
+  leaves out what it can never call.
 
 In the accounts service (`services/accounts/crates/domain`):
 - `AgentKey::new` gives every key `ToolScope::every()`, and `POST /v1/mcp-keys` takes a name alone. It has to take a
@@ -313,27 +331,41 @@ service relies on this:
   and holds a lock on it while it runs. A second runner in the same checkout takes another id. The id cannot come from
   the sign-in: all runners on one Mac share one, under one client name. A runner started again asks under the same id,
   and gets back what it held.
-- **It asks every 30 seconds** for as long as the agent runs, whatever the agent does, which renews the lease. It asks
-  at once when the agent gets ready.
+- **It asks every 30 seconds** for as long as the agent runs, which renews the lease, and at once when the agent gets
+  ready.
+- **It stops asking for an agent that did not start.** A step typed in three times with no answer means that the agent
+  is signed out, or its provider refused it, though it says that it is ready. The lease then frees the step. The runner
+  asks again once the agent begins to work.
 - **`ready` is the agent's own word**, from its status reports. An agent that sends none is never ready.
-- **It never switches an agent that is at work**, and types nothing while the step it handed over is `workable` and
-  stands as it did.
+- **It reads the step itself** with `get_nodes`, its prerequisites too, and the guides with `get_tree`. `take_node`
+  answers ids alone.
+- **It never switches an agent that is at work.** While the step it handed over is `workable` and has the prerequisites
+  it had then, it types nothing. Other prerequisites mean that the agent asked something. If the step is workable again,
+  the answer is there, however fast it came, and the runner tells the agent.
 
-An agent that stops with its step open is reminded once, and then left alone (the node `catch-a-silent-stop`).
+The one exception is the reminder. An agent that stops with its step open is reminded once, after 10 minutes in which no
+person pressed a key, and is then left alone. This was settled on `catch-a-silent-stop`, and `runner-remind-once` in the
+runner's own roadmap builds it.
 
 ### §9.1 An agent whose lease has ended
 
-The service cannot stop an agent. A lease ends in one of three ways:
+The service cannot stop an agent. What happens depends on why the runner stopped asking:
 
-- **The runner ended.** The agent runs in the runner's terminal and ends with it.
-- **The whole machine stood still:** a Mac that slept, or a network that was down. Every lease on it ends, and its
-  agents go on as it wakes. The first runner to ask would find the others' steps free and take them from agents that
-  are at work. So an agent takes over nothing until it has run for 2 minutes (§4). Each runner asks every 30 seconds, so
-  by then every one that lives has renewed. The same rule covers a service that was down.
-- **One machine of several was cut off** for longer than the lease. An agent elsewhere may then take its step, rightly.
-  When the first one is back, its runner reads from `holds` that the step is gone, says so in its status line at once,
-  and tells the agent as soon as it is ready. Until then **nothing stops that agent**: it can push, merge and complete
-  the step. §9.3 lowers the harm. Only §8 would refuse the completion.
+- **The runner ended.** The agent runs in the runner's terminal and ends with it. Claude Code 2.1.358 and OpenCode did
+  when a stand-in for the runner was killed, on 2026-12-30. What an agent started with `nohup` goes on.
+- **All runners stood still together:** a Mac that slept, a network or a service that was down. The leases end, and the
+  agents go on. The first runner to ask would find the others' steps free and take them from agents that are at work. So
+  an agent takes over nothing until it has asked for 5 minutes, and any silence of 5 minutes starts that count again
+  (§4, §5). The count goes by the silence and not by the lease, since leases end some seconds apart and the last of them
+  may still run. In 5 minutes each runner asks at least four times, even where each request waits out its 30 seconds.
+- **One machine of several was cut off** for longer than the lease, or its runners' sign-in ended. An agent elsewhere
+  may then take a step from it, rightly.
+
+In the last case **nothing stops the first agent**: it can push, merge and complete the step. The same is true where the
+owner takes a step back (§3). Once its runner is answered again, a step it handed over is missing from `holds`. The
+runner then reads the step. If it is complete, opens a roadmap, is of another kind or is gone, the agent is done with it
+or the owner took it back. Otherwise another agent has it. The runner says so in its status line at once, and tells the
+agent as soon as it is ready. §9.3 lowers the harm. Only §8 would refuse the completion.
 
 ### §9.2 A question
 
@@ -361,6 +393,8 @@ service.
 
 ## §10 Who did what
 
+The node `agent-name-in-activity` builds this. It needs nothing of §5 to §7.
+
 An agent works in the owner's account, so `roadmap.activity` names the owner for its edits. The service knows more: the
 `Caller` of packages/service's `crates/mcp` carries the connection's name, such as Claude Code's, and roadmap drops it as
 it makes its own. The row gains it as a nullable column, so the owner can tell an agent's edits from those they made in
@@ -372,7 +406,7 @@ sees the owner, as today.
   back unread.
 - **What the feed leaves out today.** It tells of a step's label and colour, of links and of kinds. It tells nothing of
   a step's description, or of a roadmap's title or guide. Those are how an agent could change what the owner asked for
-  or what other agents are told, so the same node adds a deed for each.
+  or what other agents are told, so that node adds a deed for each.
 - **What it goes on leaving out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of
   them. So the feed never shows who completed a step.
 
@@ -381,7 +415,8 @@ sees the owner, as today.
 - **INV-1** Two agents never hold one step.
 - **INV-2** While a step an agent holds is `Workable`, it is handed no other.
 - **INV-3** An agent that is not ready is handed nothing new.
-- **INV-4** An agent takes over nothing before it has run for 2 minutes.
+- **INV-4** An agent takes over no step before it has asked for 5 minutes, unless the step's agent has been silent for a
+  day.
 
 They are about who is handed what. **Until §8 is built, no invariant limits what an agent may edit.** It has whatever the
 owner's connection opens, and only its rules hold it back. It can:
@@ -396,6 +431,8 @@ With §8, a key's agent would write only in its folder, and only on a step it ho
 could still cut a link, reword a step, or give the owner's step its own kind and be handed it.
 
 What the service cannot see:
+- **An agent that stands still.** One that waits for a permission, or stopped with its step open, keeps the step for as
+  long as its runner lives. The Board shows who holds it (§7).
 - **Two runners with one id.** Both are the same agent to the service, and both are handed the same step. The lock of
   §9 covers one machine, and an id is not copied to another.
 - **The machine.** What an agent does there, and on GitHub, is for its own permissions and GitHub's to limit.
@@ -420,7 +457,9 @@ them:
 
 ## §13 Rulings
 
-The owner's, by date, are on the node `decide-how-agents-run`. These are the design's own:
+The owner's stand in three places: those of 2026-12-12 and 2026-12-22 on the nodes `decide-how-agents-run` and
+`scope-an-agent-to-a-folder`, that of 2026-12-24 in [agents-gateway.md](agents-gateway.md) §7, and those of 2026-12-30 in
+the tree's guide. These are the design's own:
 
 - **R-1 One new tool, `take_node`.** `complete_node` and `ask_question` would repeat what the tree already says, and a
   tool to register an agent what its runner's request says.
@@ -433,5 +472,7 @@ The owner's, by date, are on the node `decide-how-agents-run`. These are the des
   account-wide one: both answer the same three grants.
 - **R-6 One lease for each agent, not for each step.** A step that waits days on the owner stays with its agent for as
   long as the runner lives.
-- **R-7 Two minutes before a takeover.** Without it, a Mac that wakes from sleep would let its own runners take each
+- **R-7 Five minutes before a takeover.** Without it, a Mac that wakes from sleep would let its own runners take each
   other's steps. A longer lease would not help, since a sleep may last longer than any lease.
+- **R-8 `take_node` answers ids, and the runner reads the rest.** The tree has one way to be read, and an answer that
+  repeated it could disagree with it.
