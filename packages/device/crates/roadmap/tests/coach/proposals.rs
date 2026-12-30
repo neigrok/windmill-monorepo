@@ -3,6 +3,7 @@ use std::process::Command;
 use std::time::Instant;
 use std::{env, process};
 
+use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
 use device_coach::product::{Abilities as _, ProductFailure, TurnRecords as _};
 use device_kit::acts::{Outcome, Unwritten};
@@ -16,6 +17,8 @@ use device_roadmap::coach::proposals::forget_replaced_words::ForgetReplacedWords
 use device_roadmap::coach::proposals::reject_proposal::RejectProposal;
 use device_roadmap::coach::proposals::review_proposal::ReviewProposal;
 use device_roadmap::coach::proposals::settle_applying::SettleApplying;
+use device_roadmap::coach::records::chat_drafts::Chat;
+use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
 use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
@@ -346,9 +349,40 @@ fn a_roadmap_whose_delete_can_be_undone_is_gone_for_coach_and_for_what_it_propos
         "refused: unknown-roadmap"
     );
 
-    let gone = Err(RecordRefusal::GoneRoadmap(Phone::tree()));
+    let gone = Err(RecordRefusal::GoneProposal(id.clone()));
     assert_eq!(phone.act(21_000, ReviewProposal::new(id.clone())), gone);
     assert_eq!(applied(&phone, 22_000, &id), gone);
+}
+
+#[test]
+fn a_deleted_roadmap_takes_along_what_coach_and_the_phone_keep_about_it_and_nothing_else() {
+    let (mut asked, id) = proposed("taken_along", every_part());
+    let end = TurnEnd::new(EndState::Completed, words("Done"), false, None);
+    asked.turn.end(&end).unwrap();
+    let phone = &asked.phone;
+    applied(phone, 20_000, &id).unwrap();
+    phone.ask("Small task?");
+
+    let everywhere = Chat::new(None, None);
+    let typed = ChatDraft::new("Every task?".to_owned(), None);
+    phone.act(21_000, KeepChatDraft::new(everywhere.clone(), typed, None));
+
+    let rows = [
+        Phone::chat().row_key(),
+        format!("picture:{}", Phone::PICTURE),
+        format!("replaced:{}", id.as_str()),
+        everywhere.row_key(),
+    ];
+    let there = || rows.each_ref().map(|row| phone.row(row).is_some());
+    let kept = || (phone.held().conversations, phone.held().proposals);
+    assert_eq!((kept(), there()), ((1, 1), [true; 4]));
+
+    phone.act(22_000, DeleteRoadmap::new(Phone::tree()));
+    assert_eq!((kept(), there()), ((0, 0), [false, false, false, true]));
+
+    // The records come back with the roadmap while that can be, and the phone's own rows went at once.
+    phone.take_back(23_000);
+    assert_eq!((kept(), there()), ((1, 1), [false, false, false, true]));
 }
 
 #[test]

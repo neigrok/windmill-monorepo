@@ -138,6 +138,24 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         self.proposals(held, about)
     }
 
+    // The conversations about a roadmap, without any this build cannot read.
+    pub fn threads_about(&mut self, tree: TreeId) -> Result<Vec<ThreadId>, ReadingError> {
+        let view = self.about(DrawnRecord::THREAD, tree)?;
+        let threads = CoachReading::alive(&view);
+
+        let threads = threads.iter().filter_map(|drawn| CoachRecord::new(drawn).thread().ok());
+        Ok(threads.map(|thread| thread.id().clone()).collect())
+    }
+
+    // The proposals about it, without any this build cannot read.
+    pub fn proposal_ids_about(&mut self, tree: TreeId) -> Result<Vec<ProposalId>, ReadingError> {
+        let view = self.about(DrawnRecord::PROPOSAL, tree)?;
+        let proposals = CoachReading::alive(&view);
+
+        let held = proposals.iter().filter_map(|drawn| CoachRecord::new(drawn).proposal().ok());
+        Ok(held.map(|held| held.id().clone()).collect())
+    }
+
     pub fn history(&mut self, current: Option<TreeId>) -> Result<History, ReadingError> {
         let threads = self.every_thread()?;
         let messages = self.every_message(ViewKind::Drawn)?;
@@ -159,8 +177,7 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         about: BTreeSet<TreeId>,
     ) -> Result<HeldProposals, ReadingError> {
         for tree in about {
-            let named = RecordId::named(&tree.text());
-            let view = self.referring(DrawnRecord::PROPOSAL, "treeId", named, ViewKind::Drawn)?;
+            let view = self.about(DrawnRecord::PROPOSAL, tree)?;
             held.extend(CoachReading::held(&view)?);
         }
 
@@ -282,6 +299,12 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let names = ScopeNames::new(RoadmapScope::Account.reference()?, names);
 
         Ok(self.reading.store().read(&ViewQuery::new(ScopePart::Named(names), ViewKind::Drawn))?)
+    }
+
+    fn about(&mut self, type_name: &'static str, tree: TreeId) -> Result<View, ReadingError> {
+        let named = RecordId::named(&tree.text());
+
+        self.referring(type_name, "treeId", named, ViewKind::Drawn)
     }
 
     fn referring(

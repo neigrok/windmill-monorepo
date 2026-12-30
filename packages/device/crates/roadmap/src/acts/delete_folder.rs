@@ -6,11 +6,11 @@ use product_roadmap::records::{Life, Tree};
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
-use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::acts::list_draft::ListDraft;
 use crate::drawn::RoadmapScope;
 use crate::errors::ActError;
 use crate::reading::RoadmapReading;
+use crate::removal::RoadmapRemoval;
 
 // A folder's end, with the roadmaps a person was asked about or with none, which waits on the phone as a roadmap's does.
 #[derive(Clone)]
@@ -37,19 +37,11 @@ impl DeleteFolder {
         roots.filter(is_in_it).map(Tree::id).collect()
     }
 
-    // The phone's own rows of the roadmaps that go, and of what stands under them.
-    pub fn notes(&self, folders: &Folders, trees: &[Tree]) -> BTreeSet<Box<str>> {
-        let taken = self.taken(folders, trees).into_iter();
-
-        taken.flat_map(|tree| DeleteRoadmap::new(tree).notes(trees)).collect()
-    }
-
-    // The rows go at once, those of them the phone holds.
     pub fn decision(
         &self,
         folders: &Folders,
         trees: &[Tree],
-        notes: &BTreeSet<Box<str>>,
+        removal: &RoadmapRemoval,
     ) -> Decision<()> {
         let ended = folders.ending(self.folder);
         if ended.is_empty() {
@@ -58,8 +50,8 @@ impl DeleteFolder {
 
         let draft = ended.writes().into_iter().fold(ListDraft::new(), ListDraft::with_folder);
         let taken = self.taken(folders, trees).into_iter();
-        let draft = taken.fold(draft, ListDraft::with_deleted).into_draft().held();
-        let draft = notes.iter().fold(draft, |draft, note| draft.with_device_row(note, None));
+        let draft = taken.fold(draft, ListDraft::with_deleted).into_draft();
+        let draft = removal.written(draft).held();
         Decision::new((), Some((RoadmapScope::Account, draft)))
     }
 }
@@ -71,8 +63,9 @@ impl RoadmapAct for DeleteFolder {
         let mut reading = RoadmapReading::new(desk.store())?;
         let trees = reading.every_tree()?;
         let folders = reading.folders()?;
-        let notes = reading.held_rows(self.notes(&folders, &trees))?;
+        let removal = RoadmapRemoval::new(&self.taken(&folders, &trees), &trees);
+        let removal = removal.read_talks(&mut reading)?.read_rows(&mut reading)?;
 
-        Ok(self.decision(&folders, &trees, &notes))
+        Ok(self.decision(&folders, &trees, &removal))
     }
 }
