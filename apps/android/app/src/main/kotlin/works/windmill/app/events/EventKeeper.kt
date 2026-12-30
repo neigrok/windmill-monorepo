@@ -53,18 +53,24 @@ class EventKeeper(
         scope.launch { post() }
     }
 
-    // Every batch that may go now, one after another. A round that is still under way, even one that was called off, ends first.
-    suspend fun post() = posting.withLock {
-        while (true) {
-            val next = lane.ask { it.nextEvents() }
-            phone.tell(next.turn)
-            val batch = next.batch ?: break
+    // Every batch that may go now, one after another, once the round before has ended. Whoever stops waiting for a round does
+    // not call it off: a request may have arrived, and what comes of it is heard.
+    suspend fun post() {
+        val round = scope.launch {
+            posting.withLock {
+                while (true) {
+                    val next = lane.ask { it.nextEvents() }
+                    phone.tell(next.turn)
+                    val batch = next.batch ?: break
 
-            batch.use { waiting ->
-                val answer = sent(waiting)
-                phone.tell(lane.ask { it.hearEvents(waiting, answer?.status?.toUShort(), answer?.body ?: ByteArray(0)) })
+                    batch.use { waiting ->
+                        val answer = sent(waiting)
+                        phone.tell(lane.ask { it.hearEvents(waiting, answer?.status?.toUShort(), answer?.body ?: ByteArray(0)) })
+                    }
+                }
             }
         }
+        round.join()
     }
 
     // A person's events go by their own credential, and all others by none.
