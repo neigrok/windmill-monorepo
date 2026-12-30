@@ -3,9 +3,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 
 use crate::account::Account;
-use crate::errors::{PlanError, RootWrite, RowList, Unnamed};
+use crate::errors::{PlanError, RowList, Unnamed};
 use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
-use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
+use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, Write, Writes};
 use crate::reads::diagnostics::{GraphFaults, Listed, PointerDiagnostics, TreeLoop};
 use crate::reads::graph::FollowGraph;
 use crate::reads::reader::Reader;
@@ -486,12 +486,11 @@ impl Filing {
 
     // The folder the filing names, refused where the account holds no such folder.
     pub fn held_folder(self, account: &Account) -> Result<Option<FolderId>, PlanError> {
-        match self {
-            Filing::Into(folder) if account.folders().read_as(folder).is_none() => {
-                Err(PlanError::NoSuchFolder { folder })
-            }
-            Filing::Into(_) | Filing::Out => Ok(self.folder()),
+        if let Some(folder) = self.folder() {
+            account.folders().held(folder)?;
         }
+
+        Ok(self.folder())
     }
 
     pub fn tree_write(
@@ -499,15 +498,9 @@ impl Filing {
         account: &Account,
         tree: &Tree,
     ) -> Result<Option<Write<Tree>>, PlanError> {
-        account.branches().refuse_subtree(tree, RootWrite::Folder).map_err(PlanError::from)?;
+        let filed = account.folders().filing(account.branches(), tree, self.folder())?;
 
-        let folder = self.held_folder(account)?;
-        if tree.folder() == folder {
-            return Ok(None);
-        }
-
-        let filed = tree.clone().with_folder(folder);
-        Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
+        Ok(filed)
     }
 }
 

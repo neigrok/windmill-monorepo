@@ -487,8 +487,26 @@ What Android does, and what the design makes of it:
     in again first. `409 identity-taken` is SH-39.
   - `DELETE /v1/me/sign-in-methods/google`: `204`, and a `404` is gone too, as was asked.
   - Only `attached: true` has added Google. A session in its place is an answer that cannot be read: its token is not
-    kept and nobody changes accounts by it. A phone without a Google account or without Google's services says the same
-    as a sheet that failed (SH-17), with the email beside it.
+    kept and nobody changes accounts by it.
+  - `CredentialManagerSheet`, in `system`, shows the sheet over the activity that stands there and hands its answer on
+    unread. Closed says nothing. Where the phone has no Google account or none of Google's services nothing went wrong,
+    so a quiet sentence under the doors says what this one needs, and that email does not. Whatever else ends the sheet
+    is SH-17, and we are told.
+  - Google ends some of its own refusals as if the person had closed the sheet, among them that of an app whose
+    certificate its console does not know [S48]. Only the text tells them apart. *Account reauth failed* is such a
+    refusal: SH-17, and `google.sheet_refused` for us. *[16] Cancelled by user* is reported of both, so it counts as
+    closed, and step 36 looks at it on a real phone.
+  - Whoever leaves while the statement is on its way is signed in by nothing that comes after, and the session that it
+    opened is ended. Once the account is open and the phone writes its session down there is nothing left to leave:
+    that person is signed in, and is not counted as one who left. Apple's walk ends the same way. Google's stays in the
+    app, so a process that dies on it leaves nothing to take up.
+  - As an account leaves the phone, by a sign-out or by a sign-in turned away, the sheet forgets whom it knew
+    (`clearCredentialState`), so that the next person is not taken for them.
+  - `windmill.googleClient`, a property of the build, is the name that Google knows the accounts service by. It is no
+    secret, but it is set only with the switch to the Rust accounts service, together with a client in Google's console
+    for each certificate that signs the app: Google answers no app that it does not know by both. Empty, as in every
+    build until then, offers nobody this door, and keeps Google's half of the sheet, with its activities, out of the
+    app.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
@@ -976,9 +994,14 @@ sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is adde
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
-- a type that is sorted, or collected into an ordered map or set, half a kilobyte. Until 2026-12-30 it was 4.9 KB;
-- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it was put through, so it should
-  be a good deal less now. It was not counted again.
+- a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
+  with ours it was 5.3 KB;
+- a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
+  and in the gym a routine, a movement of a person's own and one they changed.
+
+Both are counted in the library's list of functions, before it is stripped (`llvm-nm -S --demangle`), each address once:
+for a type all sorts written out for it, and for a record all code whose name carries the record's type. So a function
+that handles two records counts for both.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
@@ -1068,7 +1091,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 15 | **Roadmap: the step, kinds, the guide, Details, export.** | Editing text, notes, subtasks, links, requirements; the words of an unsaved step after a kill. | 14 | RM-039 to RM-043, RM-045 to RM-052, RM-058 to RM-062, RM-081 |
 | 16 | **Roadmap: the Graph.** | The layout's vectors bit for bit in Rust; drawing 5,000 steps under a finger. | 14 | RM-020 to RM-024 |
 | 17 | **Roadmap: roadmaps inside roadmaps.** | Openings, outlines, ways back, steps completed elsewhere. A roadmap is attached to a step and detached again. Making one under a step is left out, as on the iPhone (docs/design/ios/roadmap.md): no board has a door to it. A device could make one only once a `Draft` of the kit can call and predict in more than one scope; the client reads such commands already. | 15 | RM-063, RM-064, RM-066, RM-067, RM-070 to RM-074, RM-076 |
-| 17b | **Roadmap: folders.** The list by folder; a folder made, renamed, ungrouped and deleted, its guide, a roadmap filed in one or made in one. | `folders-actions.json`, `folders-undo.json` and the two cases of `roadmaps-actions.json` that name a folder. | 17 | the iPhone's boards of folders, carried over |
+| 17b | **Roadmap: folders.** The list by folder; a folder made, renamed, ungrouped and deleted, its guide, a roadmap filed in one or made in one. | `folders-actions.json` and the two cases of `roadmaps-actions.json` that name a folder; tests of two phones for what `folders-undo.json` says of a delete that stood. | 17 | the iPhone's boards of folders, carried over |
 
 **The account.** Needs the whole client.
 
@@ -1076,7 +1099,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 |---|---|---|---|---|
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
-| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
+| 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
@@ -1104,7 +1127,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. The request that sets that name is the first in which CI builds Google's half, so `check-app.sh` passes on its release before anything else is asked of it. The first thing tried on a real phone is that door, in a build that the console knows and in one that it does not, and closed by hand in both: how the sheet ends each time, and what *[16] Cancelled by user* stands for (§7.1). More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
@@ -1213,12 +1236,21 @@ The website and the iPhone file roadmaps in folders. Until this step the phone r
 would be wrong without them: the guide of a roadmap's folder stands before the roadmap's own, for Coach in `get_tree` and among the
 guides above it on its details.
 
-Everything else is this step's, and until then the list shows every roadmap without its folder: the list in
-folders, making, renaming, filing, ungrouping and deleting one, the settling of twins, and a roadmap made in a folder. Its
-cases stand in `folders-actions.json` and `folders-undo.json`, and two more in `roadmaps-actions.json`, which
-`device_roadmap` passes over by name. Its boards are the iPhone's approved ones of folders, carried over to Android's own
-parts, with pictures before the merge. It lands before the closed test (36): a person's folders would otherwise be missing
-on this phone alone.
+Everything else is this step's, in four requests:
+
+1. *The rules and the acts*, with no screen. The rules moved to `product_roadmap::folders`, and the service and the phone
+   both ask them. `device_roadmap` answers all 49 cases of `folders-actions.json` and the two of `roadmaps-actions.json` that
+   name a folder. What a deleted roadmap leaves of Coach's conversations is not taken with it yet, alone or with its folder,
+   and `cases.rs` leaves that part out by name. `folders-undo.json` is not claimed, since Android shows no Undo (as `undo.json`
+   is not), and what it says of a delete whose time has passed is tested between two phones.
+2. *The list by folder*, a folder's page, *Find*, a folder made and renamed, and a roadmap made in one.
+3. *Moving* a roadmap, from the list and from its details. The keeper of the list asks for twins to be settled once the
+   whole list is here; a reading never writes that by itself.
+4. *Deleting* a folder, and its guide.
+
+Until the second the list shows every roadmap without its folder. Its boards are the iPhone's approved ones of folders,
+carried over to Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's
+folders would otherwise be missing on this phone alone.
 
 ### Step 35: what our pages should say of a report
 
@@ -1458,3 +1490,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S45 | `EXTRA_PREFER_SMALL_ICON`, from API 37: the card shows the small icon instead of the app's own | developer.android.com/reference/android/app/Notification |
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
+| S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |

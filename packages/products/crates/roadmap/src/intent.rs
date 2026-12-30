@@ -163,6 +163,13 @@ impl AccountWrites {
         }
     }
 
+    pub fn with_folders(self, written: RecordWrites<Folder>) -> AccountWrites {
+        AccountWrites {
+            folders: self.folders.merge(written),
+            ..self
+        }
+    }
+
     pub fn trees(&self) -> &RecordWrites<Tree> {
         &self.trees
     }

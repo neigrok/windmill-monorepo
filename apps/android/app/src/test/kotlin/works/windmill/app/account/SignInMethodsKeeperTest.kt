@@ -23,7 +23,6 @@ import works.windmill.core.SignInOutcome
 import works.windmill.shell.MethodRefusal
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
-import works.windmill.system.GoogleSheet
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.Seal
@@ -82,7 +81,7 @@ class SignInMethodsKeeperTest {
         override fun open(closed: ByteArray) = closed
     }
 
-    private inner class Page(scope: CoroutineScope, sheet: GoogleSheet) {
+    private inner class Page(scope: CoroutineScope, sheet: AnsweredSheet) {
         val server = Server()
         val told = mutableListOf<AppEvent>()
         var askedForNewerApp = 0
@@ -114,7 +113,7 @@ class SignInMethodsKeeperTest {
     }
 
     private fun played(
-        sheet: GoogleSheet = GoogleSheet { nonce -> GoogleAnswer.Statement("John Doe by $nonce") },
+        sheet: AnsweredSheet = AnsweredSheet { nonce -> GoogleAnswer.Statement("John Doe by $nonce") },
         test: suspend (Page) -> Unit,
     ) = runBlocking { test(Page(this, sheet)) }
 
@@ -188,8 +187,8 @@ class SignInMethodsKeeperTest {
     }
 
     @Test
-    fun `whoever closes Google's sheet is told nothing, and a phone without Google is told that Google could not finish`() {
-        played(GoogleSheet { GoogleAnswer.Closed }) { page ->
+    fun `whoever closes Google's sheet is told nothing, and one that fails or cannot be shown is told as what it is`() {
+        played(AnsweredSheet { GoogleAnswer.Closed }) { page ->
             page.opens()
             page.keeper.addGoogle()
             page.rests()
@@ -197,11 +196,18 @@ class SignInMethodsKeeperTest {
             assertEquals(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.CANCELLED), page.signIns().last())
         }
 
-        played(GoogleSheet { GoogleAnswer.Failed }) { page ->
+        played(AnsweredSheet { GoogleAnswer.Failed }) { page ->
             page.opens()
             page.keeper.addGoogle()
             page.rests()
             assertEquals(MethodRefusal.GoogleFailed, page.keeper.refusal)
+        }
+
+        played(AnsweredSheet { GoogleAnswer.NotOnPhone }) { page ->
+            page.opens()
+            page.keeper.addGoogle()
+            page.rests()
+            assertEquals(MethodRefusal.GoogleNeedsAccount, page.keeper.refusal)
         }
     }
 
@@ -209,7 +215,7 @@ class SignInMethodsKeeperTest {
     fun `a question of the page goes with it, also one that comes after the page was left or for the next account`() {
         val chosen = List(3) { Job() }
         var sheets = 0
-        val sheet = GoogleSheet { nonce ->
+        val sheet = AnsweredSheet { nonce ->
             chosen[sheets++].join()
             GoogleAnswer.Statement("John Doe by $nonce")
         }

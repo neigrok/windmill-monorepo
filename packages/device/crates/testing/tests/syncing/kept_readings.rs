@@ -145,8 +145,39 @@ fn go_on(phone: &mut WholePhone<'_>, chance: &mut Chance) {
                 }
             }
         },
+        10..=12 => change_folders(phone, chance),
         _ => change_roadmap(phone, chance),
     }
+}
+
+// Few names, so that both phones make folders of one name.
+fn change_folders(phone: &mut WholePhone<'_>, chance: &mut Chance) {
+    let device = &phone.device;
+    let list = device.roadmaps().0.unwrap().into_parts().0;
+    let trees: Vec<TreeId> = list.shown().listings().iter().map(|listing| listing.tree()).collect();
+    let tree = (!trees.is_empty()).then(|| trees[chance.below(trees.len())]);
+    let name = ["Work", "Reading", "Old"][chance.below(3)];
+
+    let folders = list.shown().folders();
+    if folders.is_empty() || chance.below(4) == 0 {
+        let made = device.create_folder(&list, name, tree);
+        phone.follow(made.turn().clone());
+        return;
+    }
+
+    let folder = folders[chance.below(folders.len())].id();
+    let turn = match (chance.below(6), tree) {
+        (0, _) => device.rename_folder(&list, folder, name).turn().clone(),
+        (1, _) => device.write_folder_guide(&list, folder, name).turn().clone(),
+        (2, _) => {
+            let asked = trees.into_iter().take(chance.below(2)).collect();
+            device.delete_folder(&list, folder, asked).turn().clone()
+        }
+        (3, Some(tree)) => device.file_roadmap(&list, tree, None).turn().clone(),
+        (4, Some(tree)) => device.file_roadmap(&list, tree, Some(folder)).turn().clone(),
+        (_, _) => device.settle_folders(&list).turn().clone(),
+    };
+    phone.follow(turn);
 }
 
 fn change_roadmap(phone: &mut WholePhone<'_>, chance: &mut Chance) {

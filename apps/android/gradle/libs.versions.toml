@@ -10,6 +10,9 @@ browser = "1.10.0"
 # The system's splash, also on Android 11, which has none of its own.
 splashscreen = "1.2.0"
 coroutines = "1.11.0"
+# Shows Google's own sheet, on an older Android through Google's services, and reads its answer. Only `system` names them.
+credentials = "1.6.0"
+googleid = "1.2.1"
 # The stack of pages, with the system's preview of Back, and what writes the stack down for Android to keep.
 navigation = "1.2.2"
 serialization = "1.13.0"
@@ -31,11 +34,14 @@ androidx-activity-compose = { module = "androidx.activity:activity-compose", ver
 androidx-annotation = { module = "androidx.annotation:annotation", version.ref = "annotation" }
 androidx-browser = { module = "androidx.browser:browser", version.ref = "browser" }
 androidx-core-splashscreen = { module = "androidx.core:core-splashscreen", version.ref = "splashscreen" }
+androidx-credentials = { module = "androidx.credentials:credentials", version.ref = "credentials" }
+androidx-credentials-play = { module = "androidx.credentials:credentials-play-services-auth", version.ref = "credentials" }
 androidx-navigation = { module = "androidx.navigation3:navigation3-ui", version.ref = "navigation" }
 compose-bom = { module = "androidx.compose:compose-bom", version.ref = "compose-bom" }
 compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-material3 = { module = "androidx.compose.material3:material3" }
 compose-ui-test = { module = "androidx.compose.ui:ui-test-junit4" }
+googleid = { module = "com.google.android.libraries.identity.googleid:googleid", version.ref = "googleid" }
 jna = { module = "net.java.dev.jna:jna", version.ref = "jna" }
 junit = { module = "junit:junit", version.ref = "junit" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }

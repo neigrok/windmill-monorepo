@@ -6,6 +6,7 @@
     <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_these">Tout cela est supprimé de cet appareil : %1$s. C’est irréversible.</string>
+    <string name="google_needs_account">Il faut un compte Google sur cet appareil pour continuer avec Google. Utilise plutôt l’e-mail.</string>
     <string name="join_it_question">Cet appareil contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de cet appareil.</string>
     <string name="join_them_question">Cet appareil contient %1$s d’avant ta connexion. Ton compte contient déjà %2$s. Ajoute ce contenu, ou supprime-le de cet appareil.</string>
     <string name="keep_working_here">Continuer à travailler sur cet appareil</string>

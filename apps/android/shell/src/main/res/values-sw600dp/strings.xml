@@ -6,6 +6,7 @@
     <string name="discards_it">It is deleted from this device. You can’t undo this.</string>
     <string name="discards_them">They are deleted from this device. You can’t undo this.</string>
     <string name="discards_these">%1$s are deleted from this device. You can’t undo this.</string>
+    <string name="google_needs_account">Continuing with Google needs a Google account on this device. Use email instead.</string>
     <string name="join_it_question">This device has %1$s from before you signed in. Your account already has %2$s. Add it, or discard it from this device.</string>
     <string name="join_them_question">This device has %1$s from before you signed in. Your account already has %2$s. Add them, or discard them from this device.</string>
     <string name="keep_working_here">Keep working on this device</string>

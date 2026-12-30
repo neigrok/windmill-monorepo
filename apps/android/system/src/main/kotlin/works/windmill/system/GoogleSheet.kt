@@ -7,11 +7,18 @@ sealed interface GoogleAnswer {
 
     data object Closed : GoogleAnswer
 
-    // The phone has no Google account or no Google services, or the sheet did not come to its end.
+    // The phone has no Google account or no Google services. Nothing went wrong.
+    data object NotOnPhone : GoogleAnswer
+
+    // The sheet did not come to its end.
     data object Failed : GoogleAnswer
 }
 
-// Google's own sheet, over whatever is on the screen. The nonce goes to Google exactly as it is.
-fun interface GoogleSheet {
+// Google's own sheet, over whatever is on the screen.
+interface GoogleSheet {
+    // The nonce goes to Google exactly as it is.
     suspend fun ask(nonce: String): GoogleAnswer
+
+    // Whoever chose an account here has left, and nobody is taken for them.
+    suspend fun forget()
 }
