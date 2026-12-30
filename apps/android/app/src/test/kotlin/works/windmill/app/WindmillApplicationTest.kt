@@ -7,6 +7,9 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import kotlinx.coroutines.async
@@ -32,6 +35,7 @@ import works.windmill.core.AiFeature
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
+import works.windmill.core.StoreOnPhone
 import works.windmill.gym.GymWay
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
@@ -144,6 +148,31 @@ class WindmillApplicationTest {
     }
 
     @Test
+    @Config(application = BrokenGymApplication::class)
+    fun `a sign-in that a shut store held up stands until its person's word, though the app comes back to a store that opens`() =
+        runEmptyComposeUiTest {
+            val unread = "Couldn’t read the account. Your work stays on this phone. Try again."
+            fun isAsked() = onAllNodes(hasText(unread)).fetchSemanticsNodes().isNotEmpty()
+
+            val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+            waitUntilSo { app.remembered.firstPage != null }
+            app.signIn.typeCode("john@example.com", "123456")
+            waitUntilSo { isAsked() }
+
+            phone.pause().stop()
+            checkNotNull(app as? BrokenGymApplication).gymFile.delete()
+            phone.restart().resume()
+            waitForIdle()
+            assertEquals(AccountProgress.Shut(listOf(StoreOnPhone.GYM)), app.account.progress)
+            assertEquals(true, isAsked())
+
+            onNode(hasText("Try again") and hasClickAction()).performClick()
+            waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+            waitUntilSo { !isAsked() }
+            phone.close()
+        }
+
+    @Test
     fun `whoever leaves takes along what they typed for Coach and the photo they took for it`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
@@ -229,7 +258,7 @@ class WindmillApplicationTest {
 }
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
-class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
     override fun offersApple() = true
@@ -281,5 +310,16 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray) = closed
+    }
+}
+
+// Its gym does not open from the start, for as long as the file is there.
+class BrokenGymApplication : PlayedApplication() {
+    val gymFile get() = File(filesDir, "stores/gym/gym.db")
+
+    override fun onCreate() {
+        gymFile.parentFile?.mkdirs()
+        gymFile.writeText("Original entity ".repeat(100))
+        super.onCreate()
     }
 }
