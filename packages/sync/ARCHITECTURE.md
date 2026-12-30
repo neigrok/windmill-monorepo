@@ -1088,12 +1088,13 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the file, until a commit ends unsettled (sync-client.md §5.4). Its `turn` takes the store's one write as it begins
     and its `empty_log` moves the log into the file and leaves it empty, for a host that has just removed what
     must not stay; and `Reader`, one query over one state of the store, whatever is written meanwhile.
-  - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. `decide` ends the
-    turn: it evaluates again over what each `Lacks` names, with the ids and the random bytes it asks for minted
-    and drawn in the same turn, applies the writes, commits, and answers only then, so an instance is adopted by
-    its host after the store holds what it stands for. A turn that ends any other way leaves the store as it found
-    it, but for a commit that failed otherwise than for want of room, which says that it does not know. The
-    `Rounds` are its host's, which can tell of a call that took too many.
+  - `turn`: `Turn`, one transaction and the replica asked inside it. `read` answers a query. Behind it stands one way
+    for all queries, which a phone's library therefore holds once: `Question`, a query with its last answer, is all
+    the way knows of any of them. `decide` ends the turn: it evaluates again over what each `Lacks` names, with the
+    ids and the random bytes it asks for minted and drawn in the same turn, applies the writes, commits, and answers
+    only then, so an instance is adopted by its host after the store holds what it stands for. A turn that ends any
+    other way leaves the store as it found it, but for a commit that failed otherwise than for want of room, which
+    says that it does not know. The `Rounds` are its host's, which can tell of a call that took too many.
   - `function`: what a product's code runs through. `ReadingFunction`, `WritingFunction` and `ActingFunction` are the kinds, each a
     named type of the product's. A `LentStore` answers either's questions and keeps the first that failed; a
     `WritingDesk` lends the second the head and ids beside it. `Drafted` is what a writing function made, `Written`
