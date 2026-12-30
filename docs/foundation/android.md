@@ -881,7 +881,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.8 MB; passing it stops the work for a look. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1050,6 +1050,27 @@ The budget was 7 MB until step 18, whose driver brings the whole of the sync cli
 | The same with pulling, the live connection and forgetting, *estimated* from what they add to the web's module | 7.3 MB | 3.7 MB |
 
 So 7.4 MB leaves step 18 a tenth of a megabyte beyond the estimate and no more.
+
+Roadmap's Coach (step 28) is why it is 7.8 MB. Without it the library was 6.69 MB, and with it 7.64 MB, or 3.61 and 4.13 MB
+with gzip. Of the 0.94 MB 0.75 MB is code, and the rest the constants and tables that go with it:
+
+| What it is for | Code |
+|---|---|
+| The turn, and its records: kept so that a turn whose process has died goes on, and read as the iPhone and the web write them | 214 KB |
+| A proposal: folded over the roadmap as it is, shown change by change, and written once it is applied | 183 KB |
+| The abilities that read | 119 KB |
+| Rules of `product_roadmap` that the screens have no use for | 116 KB |
+| The room: a conversation, the list of them, what an answer read | 41 KB |
+| The calls and their types for Kotlin | 40 KB |
+| Rust's own collections of these types, and the like | 33 KB |
+
+Nothing single in it can go. The largest function takes 20 KB, a fortieth of the code, and it is the one that folds a proposal. The
+turn, the call to the service and the picture are shared with Gym's Coach already and cost nothing a second time. Whatever
+else is left out is something that a person would miss, or that the iPhone has. `z` for `device_roadmap` stays refused, since
+the Board is made there, and the pieces of code kept once stay the reserve until a phone has confirmed them.
+
+7.8 MB leaves 0.16 MB. The folders (step 17b), whose acts are counted in the 7.64 MB already, and the end of an account
+(step 22) were put at 0.13 MB together.
 
 ## §12 The build order
 
