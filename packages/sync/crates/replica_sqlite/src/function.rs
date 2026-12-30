@@ -27,7 +27,7 @@ use sync_replica::views::view::{View, ViewKind};
 use crate::entropy::Entropy;
 use crate::errors::TurnError;
 use crate::kept_views::KeptViews;
-use crate::turn::{ActSoFar, Turn};
+use crate::turn::{ActSoFar, Question, Turn};
 use crate::watch::Settled;
 
 // What a product reads of its store in several questions over one state of it, each asked in the light of those before.
@@ -151,9 +151,16 @@ impl<'l, 't> LentStore<'l, 't> {
     }
 
     pub fn read<Q: TypedQuery>(&mut self, query: &Q) -> Result<Q::Answer, TurnError> {
-        self.basis = mem::take(&mut self.basis).joined(query.basis());
+        let question = Question::new(query);
+        self.answer(&question)?;
+
+        Ok(question.into_answer())
+    }
+
+    fn answer(&mut self, question: &dyn TypedQuery<Answer = ()>) -> Result<(), TurnError> {
+        self.basis = mem::take(&mut self.basis).joined(question.basis());
         let act = self.act.as_mut().filter(|act| !act.is_empty());
-        let answered = self.turn.read_through(act, query);
+        let answered = self.turn.answer(act, question);
         self.heed(answered)
     }
 

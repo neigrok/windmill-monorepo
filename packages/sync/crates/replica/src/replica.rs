@@ -189,7 +189,7 @@ impl Replica {
     }
 
     // One evaluation of a query over a slice it borrows. A read writes nothing, so it spends nothing.
-    pub fn read<Q: TypedQuery>(&self, query: &Q, loaded: &Slice) -> Reading<Q::Answer> {
+    pub fn read<Q: TypedQuery + ?Sized>(&self, query: &Q, loaded: &Slice) -> Reading<Q::Answer> {
         let mut reader = SliceReader::new(loaded);
 
         let ended = query.answer(&self.registry, &mut reader);
@@ -198,7 +198,7 @@ impl Replica {
     }
 
     // The same query over what the segments of an act so far would leave, which nothing has written: what an act's next segment reads. An act that lacks a body, an id or bytes of its own is lacked before the query is asked, and one a segment of which is refused is read no further.
-    pub fn read_through<Q: TypedQuery>(
+    pub fn read_through<Q: TypedQuery + ?Sized>(
         &self,
         act: &CommitAct,
         query: &Q,
