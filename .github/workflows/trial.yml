@@ -1,0 +1,49 @@
+# Mistakes planted in the room of Talk in the Android app, in the offer of an account, and in what of its call came with the room.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  mistakes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - { plants: call.py, parts: desk steps check }
+          - { plants: room.py, parts: keeper }
+          - { plants: room.py, parts: offer }
+          - { plants: room.py, parts: lock room }
+    steps:
+      - uses: actions/checkout@v5
+      - if: matrix.plants == 'room.py'
+        uses: ./.github/actions/android-tools
+        with:
+          rust-target: aarch64-linux-android
+      - if: matrix.plants == 'call.py'
+        run: rustup toolchain install
+        working-directory: packages/device
+      - env:
+          PLANTS: ${{ matrix.plants }}
+          PARTS: ${{ matrix.parts }}
+        run: |
+          broken=0
+          for part in $PARTS; do python3 -I ".github/trial/$PLANTS" "$part" || broken=1; done
+          exit $broken
