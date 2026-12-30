@@ -80,6 +80,8 @@ fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded
     let renamed = second.device.rename_step(&open, step(&open, "Big task"), "Bigger task");
     did(&mut second, renamed);
     second.marks_the_first_step();
+    let renamed = second.device.rename_step(&open, step(&open, "Small task"), "Smaller task");
+    did(&mut second, renamed);
     let saving = Saving::new(note("Two at a time."), StepDraft::default());
     let noted = second.device.save_step(&open, step(&open, "Small task"), saving);
     did(&mut second, noted);
@@ -103,16 +105,17 @@ fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded
         told(kept),
         [
             format!("{head}: Bigger task StepEdited: Bigger task"),
-            format!("{head}: Small task NoteEdited: Two at a time."),
+            format!("{head}: Smaller task StepEdited: Smaller task"),
+            format!("{head}: Smaller task NoteEdited: Two at a time."),
             format!("{head}: Last task StepEdited: Not saved."),
         ]
     );
     assert_eq!(list(&first).shown().set_aside().count(), 0);
 
-    let some = [ids(kept)[0].clone(), ids(kept)[2].clone()];
+    let some = [0, 1, 3].map(|place| ids(kept)[place].clone());
     let discarded = second.device.discard_set_aside(&read, &some);
     did(&mut second, discarded);
-    let left = [format!("{head}: Small task NoteEdited: Two at a time.")];
+    let left = [format!("{head}: Smaller task NoteEdited: Two at a time.")];
     assert_eq!(told(list(&second).shown().set_aside()), left);
 
     // Nothing of the roadmap is known to an app that starts now, so the note goes by its own first line.
