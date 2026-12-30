@@ -97,7 +97,7 @@ private val UnderTheFirstPage = 136.dp
 // keyboard and come back as it goes: it covers the one, and the other slides away as it rises, and as a person reads on.
 // The echoes of a page are read under it, on a sheet that leaves the pages in use.
 // Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
-// offered that would keep the pages.
+// offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes.
 @Composable
 fun JournalPage(
     writing: Writing,
@@ -107,6 +107,7 @@ fun JournalPage(
     window: Window,
     refusedDays: Set<LocalDate> = emptySet(),
     onKeep: (() -> Unit)? = null,
+    isWaiting: Boolean = false,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     menu: @Composable () -> Unit,
@@ -125,7 +126,7 @@ fun JournalPage(
     val answerNotSent = stringResource(R.string.answer_not_sent)
 
     val barAway = { slidingBar.away.coerceAtLeast(ime.getBottom(density).toFloat()) }
-    val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0
+    val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0 && !isWaiting
     val hasRoomToSpare = LocalWindowInfo.current.containerDpSize.height >= 600.dp && !largeText
     val keepsNoteRoom =
         writing.openedWithNote && writing.firstOpen != Writing.FirstOpen.Over && earlier.count == 0 && hasRoomToSpare
@@ -155,8 +156,11 @@ fun JournalPage(
     LaunchedEffect(field, list) {
         if (field.goesOn) list.scrollToItem(earlier.count, TO_THE_FOOT)
     }
-    LaunchedEffect(asksToWrite) {
-        if (asksToWrite) {
+    LaunchedEffect(isWaiting) {
+        if (isWaiting && field.isWritten) endWriting()
+    }
+    LaunchedEffect(asksToWrite, isWaiting) {
+        if (asksToWrite && !isWaiting) {
             list.scrollToItem(earlier.count, TO_THE_FOOT)
             field.writeOnceThere(window)
             onAsked()
@@ -240,7 +244,7 @@ fun JournalPage(
                 field,
                 earlier,
                 refusedDays,
-                onWrite = { field.write(window) },
+                onWrite = { if (!isWaiting) field.write(window) },
                 onDelete = deletion::ask,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
@@ -256,6 +260,7 @@ fun JournalPage(
                     field.Content(
                         writing,
                         window,
+                        isWaiting,
                         onRefused = {
                             val standing = said.currentSnackbarData
                             if (standing?.visuals?.message != tooLong) {

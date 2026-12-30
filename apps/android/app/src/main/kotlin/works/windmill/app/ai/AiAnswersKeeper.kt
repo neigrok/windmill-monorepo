@@ -1,6 +1,7 @@
 package works.windmill.app.ai
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlin.time.Duration.Companion.seconds
@@ -47,11 +48,17 @@ class AiAnswersKeeper(
     var refused by mutableStateOf(emptyList<AiFeature>())
         private set
 
+    // The account's answers are on their way, and may hold one that this phone does not have yet.
+    val isReading get() = readings > 0
+    private var readings by mutableIntStateOf(0)
+
     // The app has started, the account has changed, or the network is back.
     fun readAgain() {
+        readings += 1
         scope.launch {
             hear(lane.ask { it.readAiAnswers() })
             exchange()
+            readings -= 1
         }
     }
 
