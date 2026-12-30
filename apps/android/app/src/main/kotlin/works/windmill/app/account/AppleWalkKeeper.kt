@@ -57,6 +57,9 @@ class AppleWalkKeeper(
     private class Way(val walk: AppleWalk) {
         val wish = walk.wish()
         var carrying: Job? = null
+
+        // Apple's account is open, and the phone is writing its session down.
+        var isOpen = false
     }
 
     private val lane = phone.Lane()
@@ -120,10 +123,11 @@ class AppleWalkKeeper(
         return (stand as? AppleStand.AsksWhose)?.refusal
     }
 
-    // The person goes without an answer.
+    // The person goes without an answer. Whose account is open already is signed in, and has nothing left to leave.
     fun leave() {
         ended = null
-        if (way == null) return
+        val left = way
+        if (left == null || left.isOpen) return
 
         take(null)
         tell(AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.CANCELLED))
@@ -245,6 +249,7 @@ class AppleWalkKeeper(
     private suspend fun end(carried: Way, end: AppleEnd) {
         when (end) {
             is AppleEnd.SignedIn -> {
+                carried.isOpen = true
                 end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
                 // It is still there where the credential could not be written, and what it holds is spent all the same.
                 if (way === carried && vault.attempt() != null) vault.forgetAttempt()

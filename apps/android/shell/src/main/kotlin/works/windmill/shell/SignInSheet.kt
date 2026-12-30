@@ -38,10 +38,11 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 
-// What an offer leads to. Apple's door stands where the phone has a way to its page, and all of them rest while a walk to it is brought to its end.
+// What an offer leads to. Apple's door and Google's stand where the phone has a way to them, and all of them rest while something is done at one.
 class SignInDoors(
     val onEmail: () -> Unit,
     val onApple: (() -> Unit)? = null,
+    val onGoogle: (() -> Unit)? = null,
     val isFinishing: Boolean = false,
     val refusal: SignInRefusal? = null,
 )
@@ -95,10 +96,11 @@ internal fun Offer(offer: SignInOffer, isOffline: Boolean, doors: SignInDoors, a
     }
 }
 
-// One under another, and email last. That a walk to Apple is brought to its end is said in the place of email, as Apple's own
-// button takes no other words.
+// One under another, and email last. That something is done at another door is said in the place of email, as Google's own
+// button and Apple's take no other words.
 @Composable
 internal fun Doors(doors: SignInDoors, size: ButtonSize, isOffline: Boolean) = Column(verticalArrangement = Arrangement.spacedBy(Space.line)) {
+    doors.onGoogle?.let { GoogleButton(size, isResting = isOffline || doors.isFinishing, it) }
     doors.onApple?.let { AppleButton(size, isResting = isOffline || doors.isFinishing, it) }
     EmailDoor(
         size,
