@@ -904,7 +904,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; a plain word of what the
   microphone and the camera are for, before the system asks, since a health app owes it [S37], which *Turn on Talk?*
   (SH-54) and the privacy policy give; the web address for deleting an account; pictures and texts for the listing in
-  eight languages.
+  eight languages. The answers are drafted, form by form and each with the file it rests on, in
+  [declarations.md](../marketing/play-store/declarations.md), which also says what is missing before they can be filed.
 - **Thresholds that cost visibility:** 1.09 % of people meeting a crash in a day, 0.47 % meeting a freeze [S11]. Both
   are read with every upload.
 
@@ -1036,7 +1037,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.06 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.01 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1149,6 +1150,10 @@ sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is adde
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
+- a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
+  since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
+  asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
+  `replica_sqlite`), and the library holds 79 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
@@ -1162,6 +1167,11 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+One way was looked into on 2026-12-30 and left for a quieter time: **the end of `Acting::run`** in Roadmap and in Gym's
+Coach, which turns what an act decided into what the store writes. It is written out for each act, 50 KB in 71 copies.
+All that differs there is what the act made and hands back; parted from it, the end could stand once in each product,
+and win perhaps 20 KB.
 
 Two more ways were looked into on 2026-12-29 and left:
 
@@ -1240,7 +1250,11 @@ read and 2 for its page, by which it is raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
-and constants. That is a lot of small rules, each there once.
+and constants. That is a lot of small rules, each there once. Its room, which is nearly all Kotlin, took 3 more, and its
+microphone is Kotlin alone.
+
+The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
+to it, and the limit falls by the other 54.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
@@ -1248,11 +1262,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 | Still to come | KB | Like |
 |---|---|---|
 | The rest of sharing and links (step 23) | 78 | the folders, 98 |
-| The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 113 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.2 MB.
+That is 108 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
 
@@ -1319,7 +1332,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). **Left:** the room and the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). Its room: the button, the line, the words and all that Talk says (`journal/talk`, `app/talk/JournalTalk`). **Left:** the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
@@ -1468,8 +1481,32 @@ own buffer of the connection holds cannot be taken back.
 **The last words come while the app is behind.** At the lock, Home or a call the microphone closes and nothing more is sent
 but the end, and the job of D-12 keeps the process for the fifteen seconds in which the service may still answer.
 
+**The room draws what Rust shows.** `journal/talk` has the interface `Talk` and knows neither the call nor the microphone. While
+a take runs the page is `SpokenPage`, the typed words and the spoken ones together, and nobody types: the field keeps what was
+typed, so a take that comes to nothing changes nothing. A word that may still change is dim, and TalkBack is not given it. What
+a take left is lit until it is touched.
+
+**A press comes after what was typed.** `JournalTalk` hands on what a finger does in its order, and a press only once the typed
+words are in the store and the page is today's. Where they cannot be kept the page says so, and no take opens over them.
+
+**A finger that holds keeps its button.** `TalkFinger` says whether it taps, holds or has locked, and while it is down the
+button stays under it: Stop comes in its place only as it lifts, and a question waits for that too. In large text a press is a
+tap for everybody.
+
+**TalkBack does not speak into the microphone.** It says a new description or state of the element it stands on aloud, a state
+even while the app records, and the time of a take is new each second. So while Talk listens, the line has its state and its
+time as a text, which is read only to whoever touches it.
+
+**A press that had to ask goes on, but for one.** After a sign-in it goes on by itself, once the account rests and its answers
+about AI are read. The page makes that press as a finger would, and only once nothing stands over it, so the microphone is
+never open with Stop out of sight. After *Turn on* the next press takes, since nobody is to be recorded by the answer to a
+question.
+
 What is otherwise than on the iPhone, and stands:
 
+- **A press that is owed after a sign-in is lost** where its person leaves the app before it goes on, where Android ends the
+  app on the way, or where Apple asks whose account it is. The next one takes. So nothing listens by itself once somebody
+  comes back.
 - **On Android 11 earbuds do not record,** though journal-talk.md has them record where they are worn (R-9): the phone's own
   microphone does. Android 11 opens theirs only to an app with a second permission, `MODIFY_AUDIO_SETTINGS`, which one old
   version is not worth.
@@ -1558,8 +1595,10 @@ them. By `SentReport` a report holds:
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
 - **no language, no start time and no memory.** The page names all three for Android and iOS together.
 
-**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
-connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+**The connection's address.** The page says that an iPhone's report asks Sentry not to take one from the connection.
+Android's asks nothing of the kind, and need not by Sentry's documentation (read on 2026-12-30): the address is read off
+the connection only where the library is told to send what it knows of the user, and ours is not. The switch *Prevent
+Storing of IP Addresses* in Sentry's project makes it certain, and whether it is on is the owner's to look up.
 
 **A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
 person's question right before the answer, the answer and the words they add; the account's id where they are signed in;

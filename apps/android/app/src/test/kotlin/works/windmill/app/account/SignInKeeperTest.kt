@@ -22,6 +22,8 @@ import works.windmill.app.Page
 import works.windmill.app.StoredArrival
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.phoneDevice
+import works.windmill.shell.Room
+import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -191,6 +193,46 @@ class SignInKeeperTest {
             signIn.hearNetwork(isThere = true)
             assertEquals(SignInRefusal.TooManyCodes, signIn.refusal)
             assertEquals(false, signIn.isUnderWay)
+        }
+
+    @Test
+    fun `whoever made an offer hears what comes of it, until it is declined or its person comes out on another page`() =
+        played { server, signIn ->
+            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
+            val heard = mutableListOf<OfferTurn>()
+            val room = Page.InRoom(Room.Journal)
+            suspend fun signsIn(code: String) {
+                signIn.types(code)
+                server.answers(200, opened)
+                until { signIn.reached == Reached.End }
+                signIn.follow()
+            }
+
+            signIn.standOn(room)
+            signIn.offer(SignInOffer.KeepPages, heard::add)
+            signIn.declineOffer()
+            signIn.standOn(Page.You)
+            assertEquals(listOf(OfferTurn.Declined), heard)
+
+            heard.clear()
+            signIn.standOn(room)
+            signIn.offer(SignInOffer.Talk, heard::add)
+            signIn.standOn(Page.EmailAddress)
+            signIn.standOn(room)
+            assertEquals(emptyList<OfferTurn>(), heard)
+            signsIn("123456")
+            signIn.standOn(room)
+            assertEquals(listOf(OfferTurn.SignedIn), heard)
+            signIn.standOn(Page.You)
+            assertEquals(listOf(OfferTurn.SignedIn, OfferTurn.Strayed), heard)
+
+            heard.clear()
+            signIn.standOn(room)
+            signIn.offer(SignInOffer.Again, heard::add)
+            signIn.standOn(Page.EmailAddress)
+            signIn.standOn(Page.You)
+            signsIn("654321")
+            assertEquals(listOf(OfferTurn.Strayed), heard)
         }
 
     @Test

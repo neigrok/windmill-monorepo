@@ -231,7 +231,7 @@ class SignInTest {
         val pages = Pages(first)
         scope.launch { app.account.resume() }
         app.activity.get().setContent {
-            val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
+            val keep = { app.signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) app.journal.declineKeep() } }
             val journal = @Composable { menu: @Composable () -> Unit ->
                 KeptJournal(app.journal, app.lookingBack, app.activity.get().window, keep, menu = menu)
             }

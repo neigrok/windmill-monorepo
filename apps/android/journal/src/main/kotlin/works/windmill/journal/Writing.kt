@@ -123,6 +123,14 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         arrived(DayPage(day, read(day)))
     }
 
+    // Whether all that was typed is kept, so that another may write on.
+    suspend fun handsOver(): Boolean {
+        save()
+        while (true) (saving ?: break).join()
+
+        return !unsaved
+    }
+
     // At once: the keyboard left, the app goes to the back, or a person asked to try again.
     fun save() {
         if (!unsaved) return
