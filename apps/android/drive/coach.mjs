@@ -125,6 +125,10 @@ const LONG = Array.from({ length: 40 }, (_, at) => `Part ${at + 1}\n\n`).join(''
 const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
 const hasJob = () => new RegExp(`JOB #\\S+/${JOB}:.*${APP}`).test(phone(`dumpsys jobscheduler ${APP}`));
 
+// Android looks through its jobs when something happens to one, and nothing may happen on an emulator for minutes. With -s it
+// starts the job only where everything the job waits for is there, and says so where it is not.
+const askForJob = () => phone(`cmd jobscheduler run -s ${APP} ${JOB} 2>&1 || true`);
+
 const walk = new Walk('coach');
 const services = new Services();
 
@@ -179,12 +183,16 @@ async function killed() {
   say((await within(20_000, () => running() !== process)) !== null, `the process ${process} is dead while its answer comes`);
   say(services.results.length === 0, `until its death nothing but the question was asked: ${services.sent.length} sent, ${services.results.length} read again`);
 
-  const isRead = await within(RESTART, () => services.results.length > 0);
-  say(isRead !== null, `Android starts the app again by itself, as process ${running()}, and it asks for the rest of the answer`);
+  const isReadAgain = () => within(RESTART, () => services.results.length > 0);
+  const isReadByItself = (await isReadAgain()) !== null;
+  if (!isReadByItself) console.log(`         Android has put the job off for ${RESTART / 1000} seconds and is asked for it once: ${askForJob()}`);
+  const isRead = isReadByItself || (await isReadAgain()) !== null;
+  const starter = isReadByItself ? 'Android starts the app again by itself' : 'Asked once, Android starts the app again';
+  say(isRead, `${starter}, as process ${running()}, and it asks for the rest of the answer`);
   const starts = phone('logcat -d -b system,main -s ActivityManager:I').split('\n').filter((line) => line.includes('Start proc') && line.includes(`:${APP}/`));
   const reason = starts.at(-1)?.split(' for ').at(-1) ?? 'nothing it tells of';
   say(reason.includes('BehindService'), `Android started it for the job, and for no page: ${reason}`);
-  if (isRead === null) console.log(phone(`dumpsys jobscheduler ${APP}`));
+  if (!isRead) console.log(phone(`dumpsys jobscheduler ${APP}`));
   say((await within(20_000, () => !hasJob())) !== null, 'the job is over with the turn');
 
   await openApp();
