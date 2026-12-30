@@ -157,6 +157,10 @@ class WindmillApplicationTest {
         assertEquals(CoachRefusal(CoachRefusal.Why.LogArriving), coach.calls.refusal)
         assertEquals("Big task", field?.words?.text?.toString())
 
+        // As where the account has changed before the turn has said how it ended.
+        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onKeepRoutines = null, onUpdate = {})
+        assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
+
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }
         waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
         app.account.answer(LeaveAnswer.DISCARD)

@@ -38,7 +38,7 @@ pub trait CoachProduct: TurnRecords + Abilities + Send {
     // Whether anything but the words of the answer was written since this was asked last.
     fn take_change(&mut self) -> bool;
 
-    // How often the words of the answer were written.
+    // How often the words of the answer were written, or may have been.
     fn text_writes(&self) -> u32;
 
     // What the turn told of itself, as an event of the product's, where it has one for that.
@@ -215,7 +215,7 @@ impl CoachTurn {
         self.standing().product.conversation().map(str::to_owned)
     }
 
-    // How often the words of the answer were written. They are read again as it grows, and nothing else of the product's.
+    // How often the words of the answer were written, or may have been. They are read again each time, and nothing else of the product's.
     pub fn text_writes(&self) -> u32 {
         self.standing().product.text_writes()
     }

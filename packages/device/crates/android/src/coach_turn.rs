@@ -28,7 +28,7 @@ impl CoachTurn {
         self.0.conversation()
     }
 
-    // How often the words of the answer were written. Where it has grown, the conversation is read again.
+    // How often the words of the answer were written, or may have been. The conversation is read again each time.
     pub fn text_writes(&self) -> u32 {
         self.0.text_writes()
     }

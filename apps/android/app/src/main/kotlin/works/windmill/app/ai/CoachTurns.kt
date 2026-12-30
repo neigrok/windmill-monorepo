@@ -43,7 +43,7 @@ class RunningTurn(val lane: LaneName) {
     var conversation by mutableStateOf<String?>(null)
         internal set
 
-    // How often the words of its answer were written. Only its conversation is read again for them.
+    // How often the words of its answer were written, or may have been. Only its conversation is read again for them.
     var textWrites by mutableIntStateOf(0)
         internal set
 
