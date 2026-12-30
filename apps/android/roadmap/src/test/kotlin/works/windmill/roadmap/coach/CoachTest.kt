@@ -240,7 +240,7 @@ class CoachTest {
 
         tap("Every roadmap")
         tap("Small roadmap")
-        assertEquals(listOf("Small talk | Small roadmap · 2 changes | Jan 29"), history())
+        assertEquals(listOf("Other conversations", "Small talk | Small roadmap · 2 changes | Jan 29"), history())
     }
 
     @Test

@@ -16,7 +16,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.res.stringResource
 import works.windmill.coach.field.CoachField
 import works.windmill.coach.field.FieldActs
 import works.windmill.coach.field.NoticeActs

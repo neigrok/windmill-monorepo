@@ -12,7 +12,6 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
-import works.windmill.gym.R
 import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalStanding

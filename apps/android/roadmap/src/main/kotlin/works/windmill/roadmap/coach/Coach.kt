@@ -10,7 +10,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachWords
-import works.windmill.coach.Conversation
 import works.windmill.coach.FieldKey
 import works.windmill.coach.OverField
 import works.windmill.coach.R as OfCoach

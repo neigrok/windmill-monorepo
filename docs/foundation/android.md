@@ -1220,12 +1220,13 @@ foot does (`PartsInSight`).
 does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
 what it was.
 
-**The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
-app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
-conversation. Whoever signs in goes on typing where they were (`GymKeeper.followSignIn`): a field that was opened signed out
-is read again as theirs, for the gym's file takes nothing more under the phone's name. Whoever signs out takes it along
-(`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
-`CoachCalls`.
+**The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one field for as long as the app
+lives, and writes it down as it changes, so what was on its way as a screen closed still comes to that field. A field
+has a `FieldKey`, what its question is about: one conversation in the gym, a roadmap or a step of it in Roadmap. Whoever
+signs in goes on typing where they were (`GymKeeper.followSignIn`): a field that was opened signed out is read again as
+theirs, for the gym's file takes nothing more under the phone's name. Whoever signs out takes it along
+(`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands
+in `CoachCalls`.
 
 **From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
 and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
@@ -1253,6 +1254,33 @@ camera or files, so neither the place it was taken at nor anything else its file
 address in one folder of the cache (`TakenPhotoProvider`), lent for that one photo and to write alone; the file goes once
 it is read, when the camera is left, at a sign-out and at the next start. The app does not declare `CAMERA`: once it did, Android would
 refuse the phone's camera to it until a person allowed that.
+
+### Step 28: its screens
+
+They come in two pull requests: the room, with the chat, History, what Coach read and the way there from the foot; then the
+proposals with their review, which opens the door. Until then the app gives the room no Coach
+(`RoadmapKeeper.coach` is none), and nothing leads there. What stands in `coach` is used as it is; what only Roadmap has
+stands in `roadmap/coach`.
+
+**The foot says what Coach does.** On the Board and the Graph the way to Coach is wide, *Ask Coach*, and beside the act of a
+step it is round, with no words but TalkBack's. While an answer comes it shows the line of its conversation; once that has
+ended with nobody looking it says *Answer ready*, or that Coach could not finish, and leads there until somebody has
+looked. An answer that its person stopped is not announced. `RoadmapCoachKeeper` keeps those that nobody has seen, for as
+long as the app lives.
+
+**A chat is about a step, a roadmap, or all of them.** `ChatSubject` is read with the conversation, by the names of now,
+and a new chat takes it from where Coach was asked. The words that wait belong to that, not to a conversation: whoever
+begins a question about a step finds it there again, in a new chat and in an old one about the same step.
+
+**A receipt is one line and leads to its step.** `Receipt` says what a call of Coach's has written, in the words of the
+shared cases (`packages/api-contract/roadmap/coach/receipts.json`), which its test reads. A step that is gone keeps its
+line and leads nowhere, and what was taken back on the web reads *Undone*. There is no Undo here, as on the iPhone.
+
+**Names lead to steps.** Where an answer names a step of its roadmap, the name opens that step (`AnswerNames`), also
+while the answer still grows.
+
+**History begins with this roadmap.** Its own conversations stand first and the others under *Other conversations*, and the
+title's menu narrows it to one roadmap. A tag says what a conversation is about and what came of it.
 
 ### Step 27: what its screens still need from Rust
 

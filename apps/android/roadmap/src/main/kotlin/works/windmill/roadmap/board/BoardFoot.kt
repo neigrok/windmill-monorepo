@@ -45,7 +45,6 @@ import works.windmill.design.over.MenuHead
 import works.windmill.design.over.MenuItem
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.widest
-import works.windmill.design.words.number
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.R
 import works.windmill.roadmap.coach.CoachDoor
