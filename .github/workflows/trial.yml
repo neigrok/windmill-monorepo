@@ -1,0 +1,43 @@
+# The start of every trial or probe on GitHub: copy it to .github/workflows/trial.yml on the throwaway branch, `try/…`.
+#
+# GitHub runs about twenty jobs of ours at once, and pull requests wait behind whatever trials take. So all trials of
+# all sessions stand in one line, `trials`: one run at a time, of four jobs at most. `queue: max` lets a hundred wait,
+# where GitHub would otherwise cancel the one that waits for the one that came after it. Cancel a run of your own that
+# a later push has made useless (`gh run cancel <id>`): nothing does it for you.
+#
+# A trial that needs a Mac (`runs-on: macos-…`) stands in a line of its own: name its group `trials-mac` and set
+# `max-parallel: 1`. Macs are few and slow to come, and a trial that waits for one would hold up all that need none. A
+# trial with jobs of both kinds is two workflows, one in each line.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 170
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: ['law', 'device', 'keeper', 'pages']
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+      CARGO_PROFILE_TEST_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v5
+      - if: matrix.part == 'keeper' || matrix.part == 'pages'
+        uses: ./.github/actions/android-tools
+        with:
+          rust-target: aarch64-linux-android
+      - run: python3 .github/mistakes.py ${{ matrix.part }}
