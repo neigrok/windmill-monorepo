@@ -39,6 +39,7 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     PickUp(Design.drawable.person_check, R.string.pick_up, R.string.pick_up_words),
     Talk(symbol = null, R.string.talk_signed_out, R.string.talk_signed_out_words),
     ShareRoadmap(symbol = null, R.string.sign_in_to_share_roadmap, words = null),
+    ForkRoadmap(symbol = null, R.string.sign_in_to_fork_roadmap, words = null),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 

@@ -293,7 +293,7 @@ pub enum AccountAction {
     CreateAccount,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum ApiOperation {
     RequestCode,
     VerifyCode,
@@ -317,6 +317,7 @@ pub enum ApiOperation {
     ReadEchoes,
     MarkEchoes,
     ReportAnswer,
+    ForkRoadmap,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -604,6 +605,7 @@ impl ApiOperation {
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
             ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
+            ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
         }
     }
 }

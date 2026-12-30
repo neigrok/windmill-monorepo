@@ -649,4 +649,15 @@
     <string name="link_opens_online_with_subtrees">Dieser Link funktioniert, sobald die Änderung Windmill erreicht — wenn du wieder online bist. Dann können alle mit dem Link diese Roadmap ansehen und kopieren, Unterbäume eingeschlossen, und sie kann in der öffentlichen Galerie erscheinen.</string>
     <string name="link_opens_until_heard">Der Link funktioniert weiter, bis die Änderung Windmill erreicht.</string>
     <string name="link_opens_until_online">Der Link funktioniert weiter, bis die Änderung Windmill erreicht — sobald du wieder online bist.</string>
+    <string name="a_copied_link">Ein kopierter Link</string>
+    <string name="pasted_link">Eingefügter Link</string>
+    <string name="someone_elses_readable">Von jemand anderem · du kannst sie lesen</string>
+    <string name="fork_it_first">Die Roadmap einer anderen Person? Kopiere sie zuerst — die Kopie gehört dir.</string>
+    <string name="no_roadmap_at_address">Unter dieser Adresse gibt es keine Roadmap, die du lesen kannst.</string>
+    <string name="sign_in_to_open">Melde dich an, um diese Roadmap zu öffnen.</string>
+    <string name="fork_roadmap">Roadmap kopieren</string>
+    <string name="sign_in_to_fork">Zum Kopieren anmelden</string>
+    <string name="forking">Wird kopiert…</string>
+    <string name="forking_needs_connection">Zum Kopieren braucht es eine Verbindung.</string>
+    <string name="not_forked">Diese Roadmap ließ sich nicht kopieren. Versuch es noch einmal.</string>
 </resources>

@@ -22,23 +22,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AiUse
 import works.windmill.core.AppEvent
-import works.windmill.core.CallMethod
 import works.windmill.core.EchoCall
 import works.windmill.core.EchoStep as CountedStep
 import works.windmill.core.HeldEchoes
-import works.windmill.core.echoRequest
+import works.windmill.core.echoDoorCall
 import works.windmill.journal.Echo
 import works.windmill.journal.EchoStep
 import works.windmill.journal.Echoes
 import works.windmill.journal.Verdict
 import works.windmill.system.Holding
-import works.windmill.system.Method
 import works.windmill.system.Network
-import works.windmill.system.ServiceRequest
 import works.windmill.system.SessionVault
 
 // What the journal's service has found in the pages of whoever is signed in. It is held in memory alone and read anew as
@@ -48,7 +44,7 @@ class EchoKeeper(
     private val phoneFile: PhoneDevice.Lane,
     private val journal: JournalKeeper,
     private val aiAnswers: AiAnswersKeeper,
-    private val network: Network,
+    network: Network,
     private val vault: SessionVault,
     private val tell: (AppEvent) -> Unit,
     private val clock: TimeSource = SinceBoot,
@@ -60,6 +56,7 @@ class EchoKeeper(
     // What it hangs on whether the service is asked. As one of these changes, everything is read anew.
     private data class Grounds(val account: String?, val isOnline: Boolean, val isEchoesOn: Boolean?)
 
+    private val calls = ServiceCalls(network, tell, LONGEST_WAIT, LONGEST_ANSWER)
     private val awaited = MutableStateFlow<Awaited?>(null)
     private var isOnline by mutableStateOf(true)
 
@@ -193,22 +190,13 @@ class EchoKeeper(
             Holding.Nothing, Holding.Unknown -> return false
         }
 
-        val asked = checkNotNull(echoRequest(call)) { "a day of Kotlin's is none of the journal's" }
-        val method = when (asked.method) {
-            CallMethod.GET -> Method.GET
-            CallMethod.POST -> Method.POST
-            CallMethod.DELETE -> Method.DELETE
+        val asked = checkNotNull(echoDoorCall(call)) { "a day of Kotlin's is none of the journal's" }
+        val heard = asked.use { door ->
+            calls.carry(door, credential) { status, body ->
+                val answer = withContext(Dispatchers.Default) { before.hear(call, status, body) }
+                answer to answer.failure
+            }
         }
-        val body = if (method == Method.POST) "" else null
-        val request = ServiceRequest(asked.path, headers = emptyMap(), credential, body, LONGEST_ANSWER, method)
-
-        val began = TimeSource.Monotonic.markNow()
-        val answer = withTimeoutOrNull(LONGEST_WAIT) { network.send(request) }
-        val took = began.elapsedNow().inWholeMilliseconds.toUInt()
-
-        val status = answer?.status?.toUShort()
-        val heard = withContext(Dispatchers.Default) { before.hear(call, status, answer?.body ?: ByteArray(0)) }
-        heard.failure?.let { tell(AppEvent.ApiRequestFailed(asked.operation, it, status, took)) }
 
         known = heard.echoes ?: return false
         true

@@ -18,8 +18,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
+import works.windmill.app.ServiceCalls
 import works.windmill.app.StoredJournal
-import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.OpenedSession
 import works.windmill.app.ai.AiPasses
@@ -56,7 +56,7 @@ class TalkKeeperTest {
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         private val service = PlayedTalk(PlainNetwork(origin, lostAnswers = 0))
         private val passes = AiPasses(phone, lane, service, vault, { }, scope)
-        private val line = TalkLine(service, service, passes, AccountDoors(service) { }, vault)
+        private val line = TalkLine(service, service, passes, ServiceCalls(service, { }), vault)
         private val driver = Driver(phone, service, vault::holding, { }, scope)
         private val account = AccountKeeper(phone, service, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
         val microphone = PlayedMicrophone()

@@ -3,15 +3,15 @@ use std::mem;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::errors::Refusal;
+use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::sender::ServerAsk;
 use sync_replica::model::replica_meta::Binding;
 use sync_replica::model::unread_scopes::UnreadScopes;
 use sync_replica::outcome::{DecidedAnswer, Next, Outbound};
 use sync_replica::puller::pull_answer::PullAnswer;
-use sync_replica::queries::due::{Due, DueQuery};
+use sync_replica::queries::due::{Due, DueQuery, Silence};
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::{AskedRequest, SaidWord};
 use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
@@ -23,7 +23,9 @@ use crate::errors::StoreError;
 use crate::syncing::awaits::Awaits;
 use crate::syncing::exchange::Exchange;
 use crate::syncing::live::LiveSocket;
-use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Socket, SocketId, Stepped};
+use crate::syncing::orders::{
+    AskId, Heard, Order, Question, Request, Socket, SocketId, Speaker, Stepped,
+};
 use crate::turn_log::LoggedEngine;
 
 // What the store sends of its own. A pull is asked for beside it.
@@ -44,6 +46,10 @@ pub(crate) struct StoreSync {
     schema: u64,
     // The opening of the store it speaks for.
     engine: Weak<LoggedEngine>,
+    // What is held open of what others show, each as often as it was opened. The engine of a new opening is told of it again.
+    followed: Vec<OpenScope>,
+    // The engine follows all of it, and holds nothing of what was open where a process died.
+    is_followed: bool,
     // The last number given, to a request or to a socket.
     last_ask: u64,
     is_behind: bool,
@@ -84,6 +90,8 @@ impl StoreSync {
         StoreSync {
             schema,
             engine: Weak::new(),
+            followed: Vec::new(),
+            is_followed: false,
             last_ask: 0,
             is_behind: false,
             is_left: false,
@@ -108,6 +116,57 @@ impl StoreSync {
 
     pub fn kick(&mut self) {
         self.is_kicked = true;
+    }
+
+    // What somebody else shows is asked for as it is opened, and then as it changes.
+    pub fn follow(
+        &mut self,
+        engine: &Arc<LoggedEngine>,
+        scope: &OpenScope,
+    ) -> Result<(), CallError<TurnError>> {
+        self.speak_for(engine);
+        self.follow_again(engine)?;
+
+        engine.decide(AskedRequest::Subscribe(scope.clone()))?;
+        self.followed.push(scope.clone());
+        self.kick();
+        Ok(())
+    }
+
+    // With the last of those who had it open it goes from the store too.
+    pub fn let_go(
+        &mut self,
+        engine: &Arc<LoggedEngine>,
+        scope: &OpenScope,
+    ) -> Result<(), CallError<TurnError>> {
+        self.speak_for(engine);
+        self.follow_again(engine)?;
+
+        let Some(held) = self.followed.iter().position(|held| held == scope) else {
+            return Ok(());
+        };
+        engine.decide(AskedRequest::Unsubscribe(scope.clone()))?;
+        self.followed.remove(held);
+        self.kick();
+        Ok(())
+    }
+
+    // An engine that opened the store follows nothing yet, and may hold what was open where a process died. It says whether anything of that was dropped.
+    fn follow_again(&mut self, engine: &LoggedEngine) -> Result<bool, CallError<TurnError>> {
+        if self.is_followed {
+            return Ok(false);
+        }
+
+        for scope in &self.followed {
+            engine.decide(AskedRequest::Subscribe(scope.clone()))?;
+        }
+        let reconciled = engine.decide(AskedRequest::Reconcile)?;
+        let dropped = Stepped::default().with_turn(reconciled.decided());
+        let has_dropped = dropped.has_changed();
+
+        self.owed = mem::take(&mut self.owed).followed_by(dropped);
+        self.is_followed = true;
+        Ok(has_dropped)
     }
 
     // Whoever signs in again may be the same, and the replica cannot tell the old credential from the new one: only this can.
@@ -219,6 +278,10 @@ impl StoreSync {
     fn go_on(&mut self, now: &Now<'_>) -> Result<Stepped, CallError<TurnError>> {
         let mut stepped = Stepped::default();
 
+        if self.follow_again(now.engine)? {
+            return Ok(stepped.with_more());
+        }
+
         if self.is_leaving {
             let released = now.engine.decide(AskedRequest::ReleaseAll)?;
             self.is_leaving = false;
@@ -227,7 +290,7 @@ impl StoreSync {
         }
 
         let due = now.due()?;
-        let awaits = Awaits::new(due.silence(), self.has_network);
+        let awaits = self.awaits(&due);
         if awaits != mem::replace(&mut self.awaits, awaits) {
             self.owed = mem::take(&mut self.owed).with_change();
         }
@@ -255,19 +318,18 @@ impl StoreSync {
             stepped = self.adopt(&next, stepped);
         }
 
-        let asks_for = due.asks_for().filter(|_| !self.is_silent);
-        let speaks_as = asks_for.and_then(|binding| Some((binding, binding.account()?)));
-        if let (Exchange::Idle, Some((binding, account))) = (&self.sending, speaks_as) {
+        let asks_for = self.asks_for(&due);
+        if let (Exchange::Idle, Some(binding)) = (&self.sending, asks_for) {
             match self.next {
                 Some(ServerAsk::Hello { at }) if at <= now.moment.mono() => {
-                    let hello = self.request(Question::Hello, account);
+                    let hello = self.request(Question::Hello, binding);
                     self.next = None;
                     let asked = Sent::Hello(binding.clone());
                     self.sending = Exchange::sent(hello.ask(), asked, now.moment);
                     stepped = stepped.with_order(Order::Send(hello));
                 }
                 Some(ServerAsk::Push { at }) if at <= now.moment.mono() => {
-                    return self.push(account, now, stepped);
+                    return self.push(binding, now, stepped);
                 }
                 Some(ServerAsk::Hello { .. } | ServerAsk::Push { .. }) | None => {}
             }
@@ -294,8 +356,8 @@ impl StoreSync {
             return self.pulled(pulled, stepped);
         }
         let is_pull_due = self.pull_waited_for().is_some_and(|at| at <= now.moment.mono());
-        match speaks_as {
-            Some((_, account)) if is_pull_due => self.pull(account, now, stepped),
+        match asks_for {
+            Some(binding) if is_pull_due => self.pull(binding, now, stepped),
             Some(_) | None => Ok(stepped.with_order(self.wait(&due, now.moment))),
         }
     }
@@ -315,6 +377,7 @@ impl StoreSync {
         let owed = given_up.fold(mem::take(&mut self.owed), Stepped::with_order);
         *self = StoreSync {
             engine: Arc::downgrade(engine),
+            followed: mem::take(&mut self.followed),
             last_ask: self.last_ask,
             is_behind: self.is_behind,
             is_silent: self.is_silent,
@@ -550,7 +613,7 @@ impl StoreSync {
 
     fn push(
         &mut self,
-        account: &AccountId,
+        binding: &Binding,
         now: &Now<'_>,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
@@ -564,7 +627,7 @@ impl StoreSync {
         let Some(DecidedAnswer::Push(Some(push))) = numbered.decided().answer() else {
             return Ok(stepped);
         };
-        let push = self.request(Question::Push(push.body().clone()), account);
+        let push = self.request(Question::Push(push.body().clone()), binding);
         self.next = None;
         self.sending = Exchange::sent(push.ask(), Sent::Push, now.moment);
         Ok(stepped.with_order(Order::Send(push)))
@@ -572,7 +635,7 @@ impl StoreSync {
 
     fn pull(
         &mut self,
-        account: &AccountId,
+        binding: &Binding,
         now: &Now<'_>,
         stepped: Stepped,
     ) -> Result<Stepped, CallError<TurnError>> {
@@ -585,19 +648,39 @@ impl StoreSync {
         let Some(DecidedAnswer::Pull(Some(scopes))) = named.decided().answer() else {
             return Ok(stepped);
         };
-        let pull = self.request(Question::Pull(scopes.clone()), account);
+        let pull = self.request(Question::Pull(scopes.clone()), binding);
         self.pulling = Exchange::sent(pull.ask(), Pull, now.moment);
         Ok(stepped.with_order(Order::Send(pull)))
     }
 
-    fn request(&mut self, question: Question, account: &AccountId) -> Request {
+    fn request(&mut self, question: Question, binding: &Binding) -> Request {
         self.last_ask += 1;
         Request::new(
             AskId::new(self.last_ask),
             question,
-            account.clone(),
+            Speaker::new(binding),
             self.schema,
         )
+    }
+
+    // The replica the service is asked for now. Where nobody is signed in it hears of the phone only while something of somebody else's is open here.
+    fn asks_for<'d>(&self, due: &'d Due) -> Option<&'d Binding> {
+        if self.is_silent {
+            return None;
+        }
+
+        let reads_for = due.reads_for().filter(|_| !self.followed.is_empty());
+        due.asks_for().or(reads_for)
+    }
+
+    // What the rest of the store waits for. Whoever is signed out needs a newer app only while something of somebody else's is open here, since they ask for nothing else.
+    pub fn awaits(&self, due: &Due) -> Awaits {
+        let silence = due.silence().filter(|silence| match silence {
+            Silence::CredentialFails | Silence::BuildRefused => true,
+            Silence::ReaderRefused => !self.followed.is_empty(),
+        });
+
+        Awaits::new(silence, self.has_network)
     }
 
     // Behind nothing is pulled, since nobody looks: the app does it as it comes back.
@@ -627,7 +710,7 @@ impl StoreSync {
                 _,
             ) => None,
         };
-        let asks_at = due.asks_for().filter(|_| !self.is_silent).and_then(|_| {
+        let asks_at = self.asks_for(due).and_then(|_| {
             let asks_at = sends_at.into_iter().chain(self.pull_waited_for());
             asks_at.min()
         });

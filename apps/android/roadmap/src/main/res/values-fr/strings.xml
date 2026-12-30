@@ -721,4 +721,15 @@
     <string name="link_opens_online_with_subtrees">Ce lien s’ouvrira une fois la modification arrivée sur Windmill, quand tu seras de nouveau en ligne. Toute personne qui l’a pourra alors voir et dupliquer ce parcours, sous-arbres compris, et il pourra apparaître dans la galerie publique.</string>
     <string name="link_opens_until_heard">Le lien continue de s’ouvrir jusqu’à ce que la modification atteigne Windmill.</string>
     <string name="link_opens_until_online">Le lien continue de s’ouvrir jusqu’à ce que la modification atteigne Windmill, une fois que tu seras de nouveau en ligne.</string>
+    <string name="a_copied_link">Un lien copié</string>
+    <string name="pasted_link">Lien collé</string>
+    <string name="someone_elses_readable">À quelqu’un d’autre · tu peux le lire</string>
+    <string name="fork_it_first">Le parcours de quelqu’un d’autre ? Duplique-le d’abord — la copie est à toi.</string>
+    <string name="no_roadmap_at_address">Aucun parcours lisible par toi ne se trouve à cette adresse.</string>
+    <string name="sign_in_to_open">Connecte-toi pour ouvrir ce parcours.</string>
+    <string name="fork_roadmap">Dupliquer le parcours</string>
+    <string name="sign_in_to_fork">Se connecter pour dupliquer</string>
+    <string name="forking">Duplication…</string>
+    <string name="forking_needs_connection">Dupliquer nécessite une connexion.</string>
+    <string name="not_forked">Impossible de dupliquer ce parcours. Réessaie.</string>
 </resources>

@@ -8,8 +8,10 @@ use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_roadmap::PRODUCT;
 use product_roadmap::ids::{StepId, TreeId};
+use sync_core::id;
 use sync_core::json::Json;
 use sync_replica::clock::ClockReading;
+use sync_replica::instance::open::OpenScope;
 use sync_replica::instance::presence::Presence;
 use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
@@ -26,9 +28,11 @@ use crate::open::Asked;
 use crate::openable::OpenableRoadmaps;
 use crate::own_rows::RoadmapRows;
 use crate::reading::{
-    ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadStepLosses, ReadUnfinished,
+    ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadShared, ReadStepLosses,
+    ReadUnfinished,
 };
 use crate::set_aside::known_names::KnownNames;
+use crate::shared_roadmap::SharedRoadmap;
 
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
@@ -141,6 +145,25 @@ impl Roadmaps {
         self.store.read(ReadOpenable::new(tree))
     }
 
+    // A roadmap that somebody else shows is asked for from now on, for as long as something here has it open.
+    pub fn follow(&self, tree: TreeId) -> Result<(), StoreError> {
+        self.store.follow(&Roadmaps::steps_scope(tree))
+    }
+
+    pub fn let_go_of(&self, tree: TreeId) -> Result<(), StoreError> {
+        self.store.let_go_of(&Roadmaps::steps_scope(tree))
+    }
+
+    pub fn shared(
+        &self,
+        tree: TreeId,
+        app_version: &str,
+    ) -> Result<Observed<Result<SharedRoadmap, Unreadable>>, StoreError> {
+        let awaits = self.store.awaits(app_version)?;
+
+        self.store.read(ReadShared::new(tree, awaits))
+    }
+
     pub fn act<A: RoadmapAct>(
         &self,
         plan: WritePlan,
@@ -235,6 +258,13 @@ impl Roadmaps {
                 }
                 Outcome::Refused(_) => unreachable!("the rules were asked before it was left"),
             }
+        }
+    }
+
+    fn steps_scope(tree: TreeId) -> OpenScope {
+        match id::TreeId::new(&tree.text()) {
+            Ok(tree) => OpenScope::Tree(tree),
+            Err(_) => unreachable!("the id of a roadmap names a scope"),
         }
     }
 

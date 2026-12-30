@@ -82,7 +82,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     }
 
     val offered = when (signIn.offer) {
-        SignInOffer.Talk, SignInOffer.ShareRoadmap, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
+        SignInOffer.Talk, SignInOffer.ShareRoadmap, SignInOffer.ForkRoadmap, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
         SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
     }
     if (signIn.isOffering) Viewed(signIn, offered)

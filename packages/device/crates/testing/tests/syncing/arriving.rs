@@ -1,4 +1,3 @@
-use device_coach::changes::Changes;
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -6,6 +5,7 @@ use std::sync::Arc;
 
 use device_ai::ids::CallId;
 use device_coach::asked::ChatDraft;
+use device_coach::changes::Changes;
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::coach::records::chat::Chat;
@@ -72,7 +72,7 @@ impl Service for ReadAnew {
             return self.service.answer(request, server_now);
         }
 
-        let account = request.account().as_str();
+        let account = request.speaker().account().unwrap().as_str();
         let reset = format!(
             r#"{{"serverTime":{server_now},"epoch":"ep-1","as":"{account}","pages":[{{"scope":"self/gym","kind":"reset"}}]}}"#
         );

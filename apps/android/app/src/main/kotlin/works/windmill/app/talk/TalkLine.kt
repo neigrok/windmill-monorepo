@@ -4,10 +4,10 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import works.windmill.app.account.AccountDoors
+import works.windmill.app.ServiceCalls
 import works.windmill.app.ai.AiPasses
 import works.windmill.app.ai.Passed
-import works.windmill.core.AccountDoorCall
+import works.windmill.core.DoorCall
 import works.windmill.core.LineLoss
 import works.windmill.core.TalkHeard
 import works.windmill.core.TalkRequest
@@ -28,7 +28,7 @@ class TalkLine(
     private val network: Network,
     private val live: LiveNetwork,
     private val passes: AiPasses,
-    private val doors: AccountDoors,
+    private val calls: ServiceCalls,
     private val vault: SessionVault,
 ) {
     // An account without a credential hears what its service would answer.
@@ -39,8 +39,8 @@ class TalkLine(
             Holding.Unknown -> return TalkHeard.PlanRead(number, status = null, ByteArray(0))
         }
 
-        return AccountDoorCall.readsSubscription().use { call ->
-            doors.carry(call, credential) { status, body ->
+        return DoorCall.readsSubscription().use { call ->
+            calls.carry(call, credential) { status, body ->
                 val heard = hearSubscription(status, body)
                 heard.plan?.close()
                 TalkHeard.PlanRead(number, status, body) to heard.failure

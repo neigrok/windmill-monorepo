@@ -2,6 +2,7 @@ package works.windmill.app
 
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.rules.TemporaryFolder
@@ -11,6 +12,7 @@ import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -20,6 +22,8 @@ import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.Roadmaps
+import works.windmill.roadmap.kept.SharedRoadmap
+import works.windmill.roadmap.kept.SharedRoadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
@@ -132,7 +136,16 @@ internal suspend fun CoroutineScope.look(keeper: RoadmapKeeper) {
 
 internal suspend fun CoroutineScope.untilAtRest() = coroutineContext.job.children.forEach { it.join() }
 
-internal suspend fun CoroutineScope.keeper(shelf: RoadmapShelf) = RoadmapKeeper(shelf, this).also { look(it) }
+internal suspend fun CoroutineScope.keeper(shelf: RoadmapShelf) = RoadmapKeeper(shelf, NobodyShares, this).also { look(it) }
+
+// For the tests in which nobody pastes a link.
+internal object NobodyShares : SharedRoadmaps {
+    override suspend fun addressed(words: String): String? = null
+
+    override fun seen(roadmap: String) = flowOf(SharedRoadmap.Missing)
+
+    override suspend fun fork(roadmap: String, copyId: String) = ForkEnd.Refused
+}
 
 internal val RoadmapKeeper.roadmaps: Roadmaps get() = checkNotNull(roadmap).roadmaps
 

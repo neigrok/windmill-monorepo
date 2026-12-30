@@ -1,4 +1,3 @@
-use device_account::account_call::AccountAnswer;
 use device_account::event_queue::EventSource;
 use device_ai::passes::PassNumber;
 use device_app::talk::answer::{TalkAnswer, TalkFeel, TalkSentence};
@@ -11,6 +10,7 @@ use device_app::turn::Turn;
 use device_journal::talk::passage::{ShownPage, Utf16Range};
 use device_journal::talk::pause_rule::Loudness;
 use device_journal::talk::step::{TakePhase, TalkPhase};
+use device_kit::service_call::ServiceAnswer;
 
 use crate::ai_call::CallRequest;
 use crate::ai_passes::PassUseIo;
@@ -162,7 +162,7 @@ impl TalkHeardIn {
                 let answer = status.map(|status| (status, body.as_slice()));
                 hear(TalkHeard::PlanRead {
                     number: RequestNumber::new(number),
-                    answer: PlanAnswer::new(AccountAnswer::new(answer)),
+                    answer: PlanAnswer::new(ServiceAnswer::new(answer)),
                 })
             }
             TalkHeardIn::Unopened {

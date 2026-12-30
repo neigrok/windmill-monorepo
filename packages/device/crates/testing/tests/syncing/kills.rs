@@ -4,7 +4,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::rc::Rc;
 use std::{env, iter};
 
-use device_kit::syncing::orders::{AskId, Heard, Request, Socket, SocketId};
+use device_kit::syncing::orders::{AskId, Heard, Request, Socket, SocketId, Speaker};
 use device_testing::line::Line;
 use device_testing::phone::Phone;
 use device_testing::service::{self, LiveService, Service};
@@ -19,7 +19,7 @@ struct ServiceOfTheParent;
 
 impl Service for ServiceOfTheParent {
     fn answer(&self, request: &Request, server_now: u64) -> (u16, Vec<u8>) {
-        let account = request.account().as_str();
+        let account = request.speaker().account().unwrap().as_str();
         let body = request.body().unwrap_or_default();
         println!(
             "\nREQUEST\t{server_now}\t{account}\t{}\t{}\t{body}",
@@ -261,8 +261,8 @@ fn run_phone(
         };
 
         let question = service::question(door, body.as_bytes());
-        let account = AccountId::new(account).unwrap();
-        let request = Request::new(AskId::new(1), question, account, schema.parse().unwrap());
+        let speaker = Speaker::Account(AccountId::new(account).unwrap());
+        let request = Request::new(AskId::new(1), question, speaker, schema.parse().unwrap());
         let (status, body) = service.answer(&request, server_now.parse().unwrap());
         writeln!(answers, "{status}\t{}", String::from_utf8(body).unwrap()).unwrap();
     }

@@ -1,12 +1,16 @@
 package works.windmill.roadmap.kept
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset.UTC
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
 
 // A step that waits for those of `after`.
 data class FakeStep(
@@ -111,6 +115,8 @@ class RoadmapFake(
     private val now = Instant.parse("2030-01-31T12:00:00Z")
 
     override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80, folderName = 40)
+
+    override val shared = SharedFake()
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -661,6 +667,37 @@ class RoadmapFake(
     }
 }
 
+// What others show, each at the address that ends with its id.
+class SharedFake : SharedRoadmaps {
+    val known = mutableStateMapOf<String, SharedRoadmap>()
+
+    // Those that somebody looks at just now.
+    val lookedAt = mutableListOf<String>()
+
+    // The copies that were asked for, and what the next ones come to where they are not made.
+    val asked = mutableListOf<Fork>()
+    var end: ForkEnd? = null
+    var held: CompletableDeferred<Unit>? = null
+
+    override suspend fun addressed(words: String) = words.substringAfter("https://windmill.works/t/", "").ifEmpty { null }
+
+    override fun seen(roadmap: String) = flow {
+        lookedAt += roadmap
+        try {
+            emitAll(snapshotFlow { known[roadmap] ?: SharedRoadmap.Missing })
+        } finally {
+            lookedAt -= roadmap
+        }
+    }
+
+    override suspend fun fork(roadmap: String, copyId: String): ForkEnd {
+        held?.await()
+        val came = end ?: ForkEnd.Made(copyId)
+        asked += Fork(copyId, came)
+        return came
+    }
+}
+
 private class FakeOpenable(private val roadmaps: List<FakeRoadmap>, private val from: String) : Openable {
     private val byId = roadmaps.associateBy { it.id }
 
@@ -669,21 +706,26 @@ private class FakeOpenable(private val roadmaps: List<FakeRoadmap>, private val 
         return above(under) + under
     }
 
+    override suspend fun row(roadmap: String) = byId[roadmap]?.let { row(it) }
+
     override suspend fun rows(words: String, unfolded: Set<String>): List<OpenableRow> {
         val named = roadmaps.filter { it.title.orEmpty().contains(words, ignoreCase = true) }.map { it.id }
         val found = named.flatMap { above(it) + it }.toSet()
         val shown = if (words.isEmpty()) roadmaps.filter { unfolded.containsAll(above(it.id)) } else roadmaps.filter { it.id in found }
 
-        return shown.map { roadmap ->
-            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
-            val leadsBack = when {
-                roadmap.id == from -> LeadsBack.This
-                roadmap.id in above(from) -> LeadsBack.Holds
-                from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
-                else -> null
-            }
-            OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
+        return shown.map { row(it) }
+    }
+
+    private suspend fun row(roadmap: FakeRoadmap): OpenableRow {
+        val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+        val leadsBack = when {
+            roadmap.id == from -> LeadsBack.This
+            roadmap.id in above(from) -> LeadsBack.Holds
+            from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
+            else -> null
         }
+
+        return OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
     }
 
     private fun reached(roadmap: String, before: Set<String>): Set<String> {

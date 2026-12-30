@@ -1,5 +1,5 @@
-use device_account::account_call::Secret;
 use device_account::apple_walk::{AppleWalk, AppleWish};
+use device_kit::service_call::Secret;
 use sync_core::id::AccountId;
 use sync_replica_sqlite::entropy::SystemEntropy;
 

@@ -9,6 +9,7 @@ import works.windmill.core.LeadsBack as StoredLeadsBack
 import works.windmill.core.LineTarget as StoredTarget
 import works.windmill.core.NoteBlock as StoredBlock
 import works.windmill.core.NoteRun as StoredRun
+import works.windmill.core.OpenableRow as StoredOpenableRow
 import works.windmill.core.StepLink as StoredLink
 import works.windmill.core.StepPage as StoredPage
 import works.windmill.core.StepPageDraft
@@ -76,23 +77,23 @@ internal class StoredChoices(private val held: HeldChoices, private val kinds: M
 
 // A person's roadmaps, of which one step may open one.
 internal class StoredOpenable(private val held: HeldOpenable, private val lane: PhoneDevice.Lane) : Openable {
-    override suspend fun rows(words: String, unfolded: Set<String>) = lane.ask {
-        held.rows(wellFormed(words), unfolded.toList()).map { row ->
-            val counts = row.counts?.let(::shownCounts)
-            OpenableRow(
-                row.id,
-                row.title?.ifBlank { null },
-                counts,
-                row.depth.toInt(),
-                row.holdsOthers,
-                row.leadsBack?.let(::shownLeadsBack),
-                row.isOnItsWay,
-            )
-        }
-    }
+    override suspend fun rows(words: String, unfolded: Set<String>) =
+        lane.ask { held.rows(wellFormed(words), unfolded.toList()).map(::shownOpenable) }
+
+    override suspend fun row(roadmap: String) = lane.ask { held.row(roadmap)?.let(::shownOpenable) }
 
     override suspend fun above(roadmap: String) = lane.ask { held.above(roadmap) }
 }
+
+private fun shownOpenable(held: StoredOpenableRow) = OpenableRow(
+    held.id,
+    held.title?.ifBlank { null },
+    held.counts?.let(::shownCounts),
+    held.depth.toInt(),
+    held.holdsOthers,
+    held.leadsBack?.let(::shownLeadsBack),
+    held.isOnItsWay,
+)
 
 private fun shownLeadsBack(held: StoredLeadsBack): LeadsBack = when (held) {
     StoredLeadsBack.THIS -> LeadsBack.This

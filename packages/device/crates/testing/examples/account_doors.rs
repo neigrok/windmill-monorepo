@@ -2,9 +2,7 @@ use std::io::{self, Lines, StdinLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, process};
 
-use device_account::account_call::{
-    AccountAnswer, AccountCall, CallMethod, OpenedSession, Secret, hear_report,
-};
+use device_account::account_call::{AccountCall, OpenedSession, hear_report};
 use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
 use device_account::closing::Closing;
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
@@ -12,6 +10,7 @@ use device_account::plan::Plan;
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 use device_coach::answer_report::AnswerReport;
 use device_kit::day::EpochMillis;
+use device_kit::service_call::{CallMethod, Secret, ServiceAnswer};
 use sync_core::id::AccountId;
 use sync_replica_sqlite::entropy::SystemEntropy;
 
@@ -31,7 +30,7 @@ fn main() {
         }
         ["methods"] => {
             let (status, body) = carry(&AccountCall::ReadMethods, &mut heard);
-            let methods = SignInMethods::heard(AccountAnswer::new(Some((status, &body)))).unwrap();
+            let methods = SignInMethods::heard(ServiceAnswer::new(Some((status, &body)))).unwrap();
             format!(
                 "{} {:?} {:?}",
                 methods.email(),
@@ -41,7 +40,7 @@ fn main() {
         }
         ["subscription"] => {
             let (status, body) = carry(&AccountCall::ReadSubscription, &mut heard);
-            let plan = Plan::heard(AccountAnswer::new(Some((status, &body))));
+            let plan = Plan::heard(ServiceAnswer::new(Some((status, &body))));
             let read = plan.map(|plan| (plan.standing(EpochMillis::new(0)), plan.charge()));
             format!("{read:?}")
         }
@@ -58,7 +57,7 @@ fn main() {
             let (status, body) = carry(&call, &mut heard);
             format!(
                 "{:?}",
-                hear_report(AccountAnswer::new(Some((status, &body))))
+                hear_report(ServiceAnswer::new(Some((status, &body))))
             )
         }
         _ => {
@@ -89,7 +88,7 @@ fn walk_google(wish: GoogleWish, heard: &mut Lines<StdinLock<'static>>) -> Strin
         };
 
         let (status, body) = carry(&call, heard);
-        door.hear_call(AccountAnswer::new(Some((status, &body))));
+        door.hear_call(ServiceAnswer::new(Some((status, &body))));
     }
 }
 
@@ -117,7 +116,7 @@ fn walk_apple(
             }
             AppleStep::Calls(call) => {
                 let (status, body) = carry(&call, heard);
-                walk.hear_call(AccountAnswer::new(Some((status, &body))));
+                walk.hear_call(ServiceAnswer::new(Some((status, &body))));
             }
             AppleStep::AsksWhose { refusal } => {
                 println!("whose {refusal:?}");
@@ -138,14 +137,14 @@ fn walk_apple(
 
 fn remove(provider: Provider, heard: &mut Lines<StdinLock<'static>>) -> String {
     let (status, body) = carry(&AccountCall::RemoveMethod(provider), heard);
-    let removal = hear_removal(AccountAnswer::new(Some((status, &body))));
+    let removal = hear_removal(ServiceAnswer::new(Some((status, &body))));
     format!("{removal:?}")
 }
 
 fn close(mut closing: Closing, heard: &mut Lines<StdinLock<'static>>) -> String {
     while let Some(call) = closing.call() {
         let (status, body) = carry(&call, heard);
-        closing.hear(AccountAnswer::new(Some((status, &body))));
+        closing.hear(ServiceAnswer::new(Some((status, &body))));
     }
 
     format!("{:?}", closing.step())
@@ -158,6 +157,7 @@ fn signed_in(session: &OpenedSession) -> String {
 }
 
 fn carry(call: &AccountCall, heard: &mut Lines<StdinLock<'static>>) -> (u16, Vec<u8>) {
+    let call = call.request();
     let method = match call.method() {
         CallMethod::Get => "GET",
         CallMethod::Post => "POST",
