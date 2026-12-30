@@ -1,16 +1,20 @@
 use std::collections::BTreeSet;
 
 use device_coach::picture::{PictureBytes, PictureRow};
-use product_roadmap::coach::{CoachMessage, CoachThread, CoachWriteFate};
+use product_roadmap::coach::{
+    CoachMessage, CoachThread, CoachWriteFate, MessageRole, MessageState,
+};
 use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, ThreadId, TreeId};
 use product_roadmap::records::Life;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
+use sync_replica::clock::ClockReading;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::device_rows::DeviceRowsPart;
+use sync_replica::queries::freshness::Freshness;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::view::ViewQuery;
@@ -202,6 +206,25 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         }
         let proposals = self.proposals_of(thread)?;
         Ok(Some(Conversation::new(held, messages, fates, &proposals)))
+    }
+
+    // The answers that some device is still writing, as far as is known here, without any message this build cannot read.
+    pub fn running_answers(&mut self) -> Result<Vec<MessageId>, ReadingError> {
+        let view = self.every(DrawnRecord::MESSAGE, ViewKind::Drawn)?;
+        let messages = CoachReading::alive(&view);
+
+        let read = messages.iter().filter_map(|drawn| CoachRecord::new(drawn).message().ok());
+        let answers = read.filter(|message| {
+            message.role() == Some(MessageRole::Coach) && message.state() == MessageState::Running
+        });
+        Ok(answers.map(|answer| answer.id().clone()).collect())
+    }
+
+    // Whether the server tells of the person's own scope as it changes, and if so what its clock reads at a moment of this phone's.
+    pub fn freshness(&mut self, moment: &ClockReading) -> Result<Freshness, ReadingError> {
+        let account = RoadmapScope::Account.reference()?;
+
+        Ok(self.reading.store().freshness(&account, moment)?)
     }
 
     // The server's time of its last write to a message. None of one it has not taken.
