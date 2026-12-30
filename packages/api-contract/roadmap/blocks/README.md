@@ -19,7 +19,7 @@ answer, a refusal or a line names an owner. The service replays `doors.json` aga
 ## What a client goes by
 
 - `PUT` and `DELETE` carry no body and answer `204`, however often they are sent. A `404 no-such-tree` of a `PUT` is one's
-  own roadmap, one the caller may not read, one nobody holds, or another roadmap of an owner he blocked already.
+  own roadmap, one the caller may not read, one nobody holds, or another roadmap of an owner blocked already.
 - `GET /v1/trees/{id}/block` answers `{"blocked": true}` only of the roadmap the block was pressed on. Of any other it
   answers `false`, also of one nobody holds and of one whose owner is blocked by another.
 - `GET /v1/blocks` answers `limit` blocks (50, at most 100) past `offset`, newest first, and `count`, how many there are.

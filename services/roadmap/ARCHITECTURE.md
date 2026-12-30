@@ -537,7 +537,7 @@ back through the doors. The functional tests in
 (`Service::start` takes the `Clock` every part reads): a fork from the web, its resend from the iPhone and one asking
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, the gallery
 paged anonymous and signed in, the contract's session of blocks (`packages/api-contract/roadmap/blocks`) word for word,
-and a blocked owner's roadmap gone from a follower's socket, pull and gallery until he takes the block back;
+and a blocked owner's roadmap gone from a follower's socket, pull and gallery until the follower takes the block back;
 `tests/api/internal/mcp.rs` through `/mcp` a roadmap made, its legend changed, filed in a new
 folder, branched, read back and deleted; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its

@@ -410,7 +410,7 @@ There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments,
 - **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
 
 A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
-reads on: a tree closed to him, one of an owner he blocked among them, answers `no such tree` as one nobody holds does,
+reads on: a tree closed to them, one of an owner they blocked included, answers `no such tree` as one nobody holds does,
 after the same two statements, whatever the owner's account holds. It then loads the roadmaps around the tree, as C++'s `Around::tree` does: the
 tree, what its steps open in turn and every roadmap above those, through the listing worker's
 `StoredNeighbourhood` in a fixed number of statements a wave, so its cost follows the tree's neighbourhood, not
@@ -640,7 +640,7 @@ anonymous and reads what is open to readers.
 | `GET /v1/blocks?offset&limit` | Android | the account's blocks, newest first, `limit ≤ 100`, with the count: each roadmap's id, when it was pressed, and its title while anybody may read it |
 
 **Blocks.** Nothing tells who made a public roadmap, so an account blocks its owner by naming the roadmap, and nothing
-the doors answer or log names him. From then on everything of his is to the account as if nobody held it: in the sync's
+the doors answer or log names them. From then on everything of theirs is to the account as if nobody held it: in the sync's
 pull and live scopes, the reads above, the fork, the gallery and MCP, all by `Reader::may_read` and the engine's own rule
 over the same rows. Whoever blocks does see which roadmaps go together. The doors of a block never say of a second
 roadmap that it is the same owner's: its `GET` answers `false`, its `PUT` `404`, and its `DELETE` changes nothing. The

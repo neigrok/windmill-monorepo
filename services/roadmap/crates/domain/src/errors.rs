@@ -1315,7 +1315,7 @@ pub enum CopyId {
     Derived,
 }
 
-// Why a press on a roadmap blocks nobody: to its reader there is none, or he holds as many blocks as one may.
+// Why a press on a roadmap blocks nobody: to its reader there is none, or they hold as many blocks as one may.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum BlockError {
     NoSuchTree { tree: TreeId },

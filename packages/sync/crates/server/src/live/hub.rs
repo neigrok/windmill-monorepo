@@ -235,7 +235,7 @@ impl LiveHub {
         }
     }
 
-    // Ends the account's sockets as `revoke` does, once its product hides an owner from it or shows him again.
+    // Ends the account's sockets as `revoke` does, once its product hides an owner from it or shows them again.
     pub fn change_access(&self, account: &AccountId) {
         let sockets = self.roster.find_by_account(account);
         for socket in &sockets {
@@ -271,7 +271,7 @@ impl LiveHub {
         audience.ask(scope, socket);
     }
 
-    // `trees` are the heads the socket's `sub` read after it asked, and `reader` its principal as that read found him.
+    // `trees` are the heads the socket's `sub` read after it asked, and `reader` its principal as that read found them.
     pub(crate) fn decide(
         &self,
         scope: &ScopeKey,

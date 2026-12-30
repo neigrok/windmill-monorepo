@@ -41,7 +41,7 @@ impl Reader {
         }
     }
 
-    // A roadmap is its owner's to read, and once its meta reaches the public, that of everyone who did not block him.
+    // A roadmap is its owner's to read, and once its meta reaches the public, that of everyone who did not block them.
     pub fn may_read(&self, owner: &AccountId, meta: Option<&Meta>) -> bool {
         let public = meta.is_some_and(|meta| meta.reach() == Visibility::Public);
         let hidden = match self {
