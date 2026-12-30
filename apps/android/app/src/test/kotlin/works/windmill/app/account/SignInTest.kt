@@ -118,8 +118,8 @@ class SignInTest {
         // What Apple's door answers next, the last one again and again.
         var apples = listOf(ServiceAnswer(200, """{"appleTicket":"a-ticket","expiresAt":900000}""".toByteArray()))
 
-        // Whom Google's door opens an account for, and until when its answer stays out.
-        var googles = OPENED
+        // What Google's door answers, and until when its answer stays out.
+        var googles = ServiceAnswer(200, OPENED.toByteArray())
         var googleAnswersAt: Job? = null
 
         // The doors that take only a newer app.
@@ -141,7 +141,7 @@ class SignInTest {
                 request.path == "/v1/auth/apple/browser" -> apples.first().also { apples = apples.drop(1).ifEmpty { apples } }
                 request.path == "/v1/auth/apple/create" -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
                 request.path == "/v1/auth/google/nonce" -> ServiceAnswer(201, """{"nonce":"first-nonce"}""".toByteArray())
-                request.path == "/v1/auth/google/native" -> ServiceAnswer(200, googles.toByteArray()).also { googleAnswersAt?.join() }
+                request.path == "/v1/auth/google/native" -> googles.also { googleAnswersAt?.join() }
                 request.path != "/v1/auth/verify-code" -> null
                 "appleTicket" in body && "jane@example.com" in body -> ServiceAnswer(404, """{"code":"no-account"}""".toByteArray())
                 "\"code\":\"222222\"" in body -> ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
@@ -678,6 +678,8 @@ class SignInTest {
             tap("Sign in")
             walk(app)
             waitUntilSo { stand() == listOf("Already on Windmill?") }
+            // As on You, where the doors stand on the page and no offer lies under the question.
+            runOnIdle { app.signIn.lowerOffer() }
             runOnIdle { app.update.refuseSignIn() }
             waitUntilSo { app.update.isAsked }
             waitForIdle()
@@ -904,7 +906,7 @@ class SignInTest {
         assertEquals(SignInRefusal.AnotherAccount, app.signIn.refusal)
         waitUntilSo { "/v1/auth/logout" in app.server.asked }
 
-        app.server.googles = OPENED.replace("John Doe", "Jane Doe")
+        app.server.googles = ServiceAnswer(200, OPENED.replace("John Doe", "Jane Doe").toByteArray())
         val timesForgotten = app.sheet.timesForgotten
         runOnIdle { app.signIn.continueWithGoogle() }
         waitUntilSo { app.signIn.doorRefusal == SignInRefusal.AnotherAccount && !app.signIn.isFinishing }
@@ -956,6 +958,41 @@ class SignInTest {
             assertEquals(listOf(1, 0), listOf(count("Couldn’t open your training"), count("Update required")))
         }
     }
+
+    @Test
+    fun `what the account's page asks waits for the answer about the newer app, and leaves nothing behind that holds it back`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            val inUse = "Google account already in use"
+            val signOut = "Sign out?"
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { count("Update required") == 1 }
+
+            app.server.googles = ServiceAnswer(409, """{"code":"identity-taken"}""".toByteArray())
+            tap("Continue with Google")
+            waitUntilSo { app.methods.isGoogleInUse }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(inUse), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+
+            app.signIn.update.refuseSignIn()
+            waitUntilSo { app.signIn.update.isAsked }
+            waitForIdle()
+            assertEquals(listOf(1, 0), listOf(count(inUse), count("Update required")))
+            runOnIdle { pages.back() }
+            waitUntilSo { count("Update required") == 1 }
+            assertEquals(0, count(inUse))
+
+            runOnIdle { pages.open(Page.Account) }
+            tap("Sign out")
+            waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+            waitForIdle()
+            assertEquals(listOf(0, 1), listOf(count(signOut), count("Update required")))
+            tap("Keep working on this phone")
+            assertEquals(listOf(1, 0), listOf(count(signOut), count("Update required")))
+        }
 
     private fun ComposeUiTest.count(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().size
 

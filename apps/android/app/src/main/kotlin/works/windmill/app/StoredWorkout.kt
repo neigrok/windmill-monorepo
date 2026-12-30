@@ -9,7 +9,6 @@ import works.windmill.core.GymAnswer
 import works.windmill.core.GymRecord
 import works.windmill.core.GymRefusal
 import works.windmill.core.HeldGym
-import works.windmill.core.Library
 import works.windmill.core.LineRevision
 import works.windmill.core.LoggedSet as StoredSet
 import works.windmill.core.PersonalRecord
@@ -111,18 +110,14 @@ class StoredWorkout(private val held: HeldGym, private val writes: GymWrites) : 
 // What the rack asks as it is used, by the library.
 class LibraryWorkoutRules(private val phone: PhoneDevice) : WorkoutRules {
     override val limits by lazy {
-        Library.load()
         val limits = setLimits()
         WorkoutLimits(reps = limits.reps.toInt(), noteBytes = limits.noteBytes.toInt())
     }
 
     override fun now(): Instant = phone.now()
 
-    override fun loadSteps(loadKg: Double): List<LoadStep> {
-        Library.load()
-
-        return loadSteps(fromKg = loadKg).map { LoadStep(it.byKg, it.toKg) }
-    }
+    override fun loadSteps(loadKg: Double): List<LoadStep> =
+        loadSteps(fromKg = loadKg).map { LoadStep(it.byKg, it.toKg) }
 }
 
 private fun shownWorkout(rack: Rack) = Workout(
