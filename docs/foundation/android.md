@@ -491,14 +491,21 @@ What Android does, and what the design makes of it:
     unread. Closed says nothing. Where the phone has no Google account or none of Google's services nothing went wrong,
     so a quiet sentence under the doors says what this one needs, and that email does not. Whatever else ends the sheet
     is SH-17, and we are told.
+  - Google ends some of its own refusals as if the person had closed the sheet, among them that of an app whose
+    certificate its console does not know [S48]. Only the text tells them apart. *Account reauth failed* is such a
+    refusal: SH-17, and `google.sheet_refused` for us. *[16] Cancelled by user* is reported of both, so it counts as
+    closed, and step 36 looks at it on a real phone.
   - Whoever leaves while the statement is on its way is signed in by nothing that comes after, and the session that it
-    opened is ended. The walk stays in the app, so a process that dies on it leaves nothing to take up.
+    opened is ended. Once the account is open and the phone writes its session down there is nothing left to leave:
+    that person is signed in, and is not counted as one who left. Apple's walk ends the same way. Google's stays in the
+    app, so a process that dies on it leaves nothing to take up.
   - As an account leaves the phone, by a sign-out or by a sign-in turned away, the sheet forgets whom it knew
     (`clearCredentialState`), so that the next person is not taken for them.
   - `windmill.googleClient`, a property of the build, is the name that Google knows the accounts service by. It is no
     secret, but it is set only with the switch to the Rust accounts service, together with a client in Google's console
     for each certificate that signs the app: Google answers no app that it does not know by both. Empty, as in every
-    build until then, offers nobody this door.
+    build until then, offers nobody this door, and keeps Google's half of the sheet, with its activities, out of the
+    app.
 - *Email.* `POST /v1/auth/magic-link` with `door: "app"` and `POST /v1/auth/verify-code` with a bearer session, as the
   iPhone has it. No change on the server.
 - *Apple* has no sheet on Android, only its page in a browser. This door is a walk out of the app and back, told whole
@@ -1037,7 +1044,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
-| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
+| 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. The first thing tried on a real phone is that door, in a build that the console knows and in one that it does not, and closed by hand in both: how the sheet ends each time (§7.1). More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
 
 - **What can begin before the Rust client is done:** steps 1 to 6, step 16's layout, step 26's turn, step 32, the
   products' new reads and Coach's abilities as pure functions over given records, and every screen, drawn from scenes.
@@ -1360,3 +1367,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S45 | `EXTRA_PREFER_SMALL_ICON`, from API 37: the card shows the small icon instead of the app's own | developer.android.com/reference/android/app/Notification |
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
+| S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |

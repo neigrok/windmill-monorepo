@@ -25,6 +25,8 @@ import kotlinx.coroutines.flow.first
 
 // What went wrong at Google's sheet that its person cannot help. The report's type is its word.
 enum class SheetFault(val word: String) {
+    // Google would not name the person to this app, as where its console does not know the app's certificate.
+    Refused("google.sheet_refused"),
     Broken("google.sheet_broken"),
     Unreadable("google.statement_unreadable"),
 }
@@ -58,8 +60,11 @@ class CredentialManagerSheet(
 
         return try {
             read(credentials.getCredential(activity, wish).credential)
-        } catch (_: GetCredentialCancellationException) {
-            GoogleAnswer.Closed
+        } catch (ended: GetCredentialCancellationException) {
+            if (REFUSAL !in ended.message.orEmpty()) return GoogleAnswer.Closed
+
+            tell(SheetFault.Refused)
+            GoogleAnswer.Failed
         } catch (_: NoCredentialException) {
             GoogleAnswer.NotOnPhone
         } catch (_: GetCredentialProviderConfigurationException) {
@@ -88,5 +93,10 @@ class CredentialManagerSheet(
     } catch (_: GoogleIdTokenParsingException) {
         tell(SheetFault.Unreadable)
         GoogleAnswer.Failed
+    }
+
+    private companion object {
+        // Google ends its sheet as if its person had closed it, also where it refuses the app. Only these words of its own say which it was.
+        const val REFUSAL = "Account reauth failed"
     }
 }

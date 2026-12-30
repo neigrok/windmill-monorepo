@@ -122,16 +122,19 @@ class CredentialManagerSheetTest {
             return sheet.ask("first-nonce")
         }
 
-        assertEquals(GoogleAnswer.Closed, answered(GetCredentialCancellationException("John Doe")))
+        assertEquals(GoogleAnswer.Closed, answered(GetCredentialCancellationException("activity is cancelled by the user.")))
+        assertEquals(GoogleAnswer.Closed, answered(GetCredentialCancellationException("[16] Cancelled by user.")))
+        assertEquals(GoogleAnswer.Closed, answered(GetCredentialCancellationException()))
         assertEquals(GoogleAnswer.NotOnPhone, answered(NoCredentialException("John Doe")))
         assertEquals(GoogleAnswer.NotOnPhone, answered(GetCredentialProviderConfigurationException("John Doe")))
         assertEquals(GoogleAnswer.NotOnPhone, answered(GetCredentialUnsupportedException("John Doe")))
         assertEquals(GoogleAnswer.Failed, answered(GetCredentialInterruptedException("John Doe")))
         assertEquals(emptyList<SheetFault>(), faults)
 
+        assertEquals(GoogleAnswer.Failed, answered(GetCredentialCancellationException("[16] Account reauth failed.")))
         assertEquals(GoogleAnswer.Failed, answered(GetCredentialUnknownException("John Doe")))
         assertEquals(GoogleAnswer.Failed, answered(CustomCredential("another", Bundle())))
-        assertEquals(listOf(SheetFault.Broken, SheetFault.Unreadable), faults)
+        assertEquals(listOf(SheetFault.Refused, SheetFault.Broken, SheetFault.Unreadable), faults)
     }
 
     @Test

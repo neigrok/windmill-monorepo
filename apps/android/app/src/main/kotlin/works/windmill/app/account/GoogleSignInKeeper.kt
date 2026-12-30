@@ -27,7 +27,10 @@ class GoogleSignInKeeper(
     private val scope: CoroutineScope,
 ) {
     // One press of the button, for as long as its person waits.
-    private class Try
+    private class Try {
+        // Google's account is open, and the phone is writing its session down.
+        var isOpen = false
+    }
 
     private var waiting by mutableStateOf<Try?>(null)
 
@@ -46,22 +49,26 @@ class GoogleSignInKeeper(
         tell(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE))
         scope.launch {
             val end = doors.google(session = null) { nonce -> if (waiting === begun) sheet.ask(nonce) else GoogleAnswer.Closed }
-            if (waiting === begun) hear(end) else letGo(end)
+            if (waiting === begun) hear(begun, end) else letGo(end)
             if (waiting === begun) waiting = null
         }
     }
 
-    // The person goes without an answer.
+    // The person goes without an answer. Whose account is open already is signed in, and has nothing left to leave.
     fun leave() {
         refusal = null
-        if (!isUnderWay) return
+        val left = waiting
+        if (left == null || left.isOpen) return
 
         waiting = null
         tell(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.CANCELLED))
     }
 
-    private suspend fun hear(end: GoogleEnd) = when (end) {
-        is GoogleEnd.SignedIn -> end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+    private suspend fun hear(begun: Try, end: GoogleEnd) = when (end) {
+        is GoogleEnd.SignedIn -> {
+            begun.isOpen = true
+            end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+        }
         GoogleEnd.Closed -> tell(AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.CANCELLED))
         is GoogleEnd.Refused -> refuse(end.why)
         // The library adds a door only for whoever is signed in.

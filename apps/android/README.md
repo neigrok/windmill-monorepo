@@ -57,8 +57,9 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `CARGO_TARGET_DIR` says.
 
 `-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email, and
-`-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. No build that goes to anybody shows
-either before the accounts service knows it ([android.md](../../docs/foundation/android.md), §7.1).
+`-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
+half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
+([android.md](../../docs/foundation/android.md), §7.1).
 
 ## The look
 

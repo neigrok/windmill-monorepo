@@ -182,7 +182,22 @@ class SignInTest {
             told::add,
             scope,
         )
-        val google = GoogleSignInKeeper(doors, sheet, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, told::add, scope)
+
+        // Until when the phone writes the session of Google's door down, once it has begun to.
+        var googleIsWrittenAt: Job? = null
+        var isWritingGoogle = false
+        val google = GoogleSignInKeeper(
+            doors,
+            sheet,
+            { session ->
+                isWritingGoogle = true
+                googleIsWrittenAt?.join()
+                signIn.signInByGoogle(session)
+            },
+            update::refuseSignIn,
+            told::add,
+            scope,
+        )
         val signIn: SignInKeeper =
             SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), told::add, scope), told::add, scope, apple, google)
         val methods = SignInMethodsKeeper(doors, vault, sheet, apple, update::refuseSignIn, told::add, scope)
@@ -603,6 +618,22 @@ class SignInTest {
             waitUntilSo { app.server.asked.count { it == "/v1/auth/google/nonce" } == 2 }
             waitForIdle()
             assertEquals(1, sheets)
+        }
+
+    @Test
+    fun `whoever closes the offer while Google's account is written down is signed in by it, and is not counted as one who left`() =
+        played(Page.WhereToStart) { app, _ ->
+            val written = Job()
+            app.googleIsWrittenAt = written
+            tap("Sign in")
+            tap("Continue with Google")
+            waitUntilSo { app.isWritingGoogle }
+            runOnIdle { app.signIn.declineOffer() }
+            assertEquals(true, app.signIn.isFinishing)
+
+            written.complete()
+            waitUntilSo { app.account.whose is Whose.Persons && !app.signIn.isFinishing }
+            assertEquals(listOf(AppEvent.AuthSignInStarted(SignInDoor.GOOGLE), AppEvent.AuthSignedIn(SignInDoor.GOOGLE, SignInOutcome.OK)), app.signIns())
         }
 
     @Test

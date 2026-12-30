@@ -111,6 +111,8 @@ class AppleWalkKeeperTest {
         var askedForNewerApp = 0
         var stopsInBrowser = false
         var stopsInSignIn = false
+        var isWriting = false
+        var isWrittenAt: Job? = null
         var keepsSessions = true
         var isFull = false
         val faults = mutableListOf<String>()
@@ -130,6 +132,8 @@ class AppleWalkKeeperTest {
             seat = this,
             signIn = {
                 if (stopsInSignIn) awaitCancellation()
+                isWriting = true
+                isWrittenAt?.join()
                 if (keepsSessions) vault.keep(it)
                 signedIn += "${it.account} ${it.name} ${it.email}"
             },
@@ -435,5 +439,27 @@ class AppleWalkKeeperTest {
         assertNull(phone.vault.attempt())
         assertNull(phone.keeper.stand)
         assertEquals(AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.CANCELLED), phone.signIns().last())
+    }
+
+    @Test
+    fun `whoever leaves while the session is written down is signed in by it, and is not counted as one who left`() = played {
+        val phone = app()
+        phone.keeper.press(AppleWish.PICK_UP)
+        phone.stands(AppleStand.Away(null))
+        phone.keeper.hear(link(server.code))
+        phone.stands(AppleStand.AsksWhose(null))
+
+        val written = Job()
+        phone.isWrittenAt = written
+        phone.keeper.createAccount()
+        phone.until { phone.isWriting }
+        phone.keeper.leave()
+        assertTrue(phone.keeper.isUnderWay)
+        written.complete()
+        phone.until { !phone.keeper.isUnderWay }
+
+        assertEquals(listOf("Jane Doe Jane jane@example.com"), phone.signedIn)
+        assertNull(phone.vault.attempt())
+        assertEquals(listOf<AppEvent>(AppEvent.AuthSignInStarted(SignInDoor.APPLE)), phone.signIns())
     }
 }
