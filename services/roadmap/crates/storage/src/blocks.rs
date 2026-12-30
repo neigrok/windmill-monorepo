@@ -11,7 +11,7 @@ use sync_postgres::errors::{UnreadColumn, store_fault};
 use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
-// `roadmap.blocks`: one row for each owner a reader blocked, and the roadmap he pressed it on.
+// `roadmap.blocks`: one row for each owner a reader blocked, and the roadmap they pressed it on.
 #[derive(Default)]
 pub struct PgBlocks;
 

@@ -42,7 +42,7 @@
       ]
     },
     {
-      "name": "every roadmap of the owner is then to the reader as one nobody holds, and which are his is not told",
+      "name": "every roadmap of the owner is then to the reader as one nobody holds, and which are theirs is not told",
       "caller": "jane",
       "requests": [
         {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 404, "body": {"code": "no-such-tree", "error": "no tree t_0000000000000001 the caller may read"}},
@@ -56,7 +56,7 @@
       ]
     },
     {
-      "name": "nobody else is shown less, the blocked owner included, and he is not told",
+      "name": "nobody else is shown less, the blocked owner included, who is not told",
       "caller": "bob",
       "requests": [
         {"method": "GET", "path": "/v1/trees/t_0000000000000001/progress", "status": 200, "body": {"marks": [], "subtrees": []}},
