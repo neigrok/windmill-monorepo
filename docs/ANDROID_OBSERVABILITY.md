@@ -102,6 +102,8 @@ reported nowhere. A share far above that of Apple's door means a fault of ours a
 console does not know, before it means people who changed their minds.
 
 The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
-They stand in `phone.db` under a beginning of their own. Where that file does not open there are no events, and nothing else
-goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered` where our service failed, once
-until it takes a batch again, and `events.rejected` where it took a batch without some of its events.
+While a batch is under way no other goes, and one that was not taken goes again half a minute after its answer, or after it
+was given up, at the earliest. They stand in `phone.db` under a beginning of their own. Where that file does not open there
+are no events, and nothing else goes without. Three reports tell of the way itself: `events.full`, `events.not_delivered`
+where our service failed, once until it takes a batch again, and `events.rejected` where it took a batch without some of its
+events.

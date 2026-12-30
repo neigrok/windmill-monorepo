@@ -348,6 +348,8 @@ class AppLifeTest {
         app.life.comeToFront()
         until { posts() == 1 }
 
+        // The round that posted it looks for more before it ends, and would take along what is told until then.
+        app.events.post()
         app.events.tell(AppEvent.AuthCodeRequested)
         delay(500)
         assertEquals(1, posts())
