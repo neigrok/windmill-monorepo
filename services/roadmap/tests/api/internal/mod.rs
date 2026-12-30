@@ -1,3 +1,4 @@
+mod closed_roadmaps;
 mod erase_account;
 mod health;
 mod mcp;
