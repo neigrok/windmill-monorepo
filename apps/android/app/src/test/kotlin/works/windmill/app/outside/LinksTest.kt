@@ -106,7 +106,9 @@ class LinksTest {
         return (checkNotNull(app.gym.gym?.workouts).work.store.start(routine) as Outcome.Made).workout
     }
 
+    // The page takes no word before its question about echoes is answered.
     private fun ComposeUiTest.writeTonight(phone: ActivityController<MainActivity>, words: String) {
+        tap("Leave off")
         waitUntilSo { phone.get().pageField()?.isEnabled == true }
         runOnIdle { checkNotNull(phone.get().pageField()).setText(words) }
         waitForIdle()
