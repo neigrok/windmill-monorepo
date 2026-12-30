@@ -406,6 +406,8 @@ What Android does, and what the design makes of it:
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
   screens is saved state too, by ids and never by values. What was typed of a step still to be made goes to *Set aside* once
   its roadmap is deleted elsewhere, but not where Android had ended the app meanwhile: nobody can say any more whose it is.
+  One line is not kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step
+  once that is deleted elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
