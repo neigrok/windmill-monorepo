@@ -49,6 +49,10 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
         }
     }
 
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) = ended { shelf.keep(roadmap, step, words) }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) = ended { shelf.keep(roadmap, step) }
+
     private inner class ReadList(private val list: ListMoment) : ListMoment by list {
         override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
 
@@ -86,8 +90,6 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
         override suspend fun create(step: NewStep) = ended { moment.create(step) }
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = ended { moment.recolour(steps, hue) }
-
-        override suspend fun keep(step: String, words: StepWords) = ended { moment.keep(step, words) }
 
         override suspend fun save(step: String, saved: StepWords, left: StepWords) = ended { moment.save(step, saved, left) }
 

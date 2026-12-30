@@ -57,6 +57,9 @@ class StepEdit(
     private val store: RoadmapStore,
     private val scope: CoroutineScope,
 ) {
+    // The roadmap as its page last had it, for whose person the words are kept.
+    private var shown: OpenRoadmap? = null
+
     // The step as it was last read. It stays when the step is gone, for the words typed on it to be seen.
     var page by mutableStateOf<StepPage?>(null)
         private set
@@ -117,8 +120,14 @@ class StepEdit(
 
     val isReady get() = name.text.isNotBlank() && (line.typed == null || isLineReady)
 
-    // The page as it was read anew, or none once its step is gone.
-    fun follow(now: StepPage?) {
+    // The roadmap was read anew. The page has none to follow once its step is gone.
+    suspend fun follow(roadmap: OpenRoadmap) {
+        val now = roadmap.page(step)
+        shown = roadmap
+        follow(now)
+    }
+
+    private fun follow(now: StepPage?) {
         isGone = now == null
         if (now == null) return
 
@@ -211,6 +220,7 @@ class StepEdit(
     // At once: the page is left, or the app is.
     fun keep() {
         resting?.cancel()
+        val roadmap = shown ?: return
         val words = words
         // What a save leaves is known once it has ended, and its words are kept until then.
         if (isOver || isSaving || words == kept) return

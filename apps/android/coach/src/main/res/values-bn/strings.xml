@@ -29,7 +29,6 @@
     <string name="conversation_not_deleted">এই কথোপকথনটা মোছা গেল না। আবার চেষ্টা করুন।</string>
     <string name="conversations_listed_on_device">এই ডিভাইসে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।</string>
     <string name="conversations_listed_on_phone">এই ফোনে Coach-কে যা জিজ্ঞেস করবেন, তা এখানে দেখা যাবে।</string>
-    <string name="copied">কপি হয়েছে</string>
     <string name="copy_answer">উত্তর কপি করুন</string>
     <string name="copy_question">প্রশ্ন কপি করুন</string>
     <string name="delete_conversation">কথোপকথন মুছুন</string>

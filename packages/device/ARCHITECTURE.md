@@ -668,8 +668,10 @@ product's too (`written_plan`).
   note says something else or the app starts anew. What is left of a roadmap that is gone goes with its note (`DropLeft`).
   Steps pasted into a roadmap with something left go behind it, and are not pasted where that is refused.
 - **SetAside** (`set_aside/`): what a person wrote that no roadmap holds: a change the service refused, or a **LostDraft**, typed
-  on the page of a step that is gone by now. The list of roadmaps carries it, by roadmap and by why, as the `cannotLand` cases
-  of `landing-actions.json` say it. A change goes by the first of its records that has words, and Copy has the words of all.
+  on the page of a step that is gone by now, or of one that was never made, since its roadmap went first. The list of roadmaps
+  carries it, by roadmap and by why, as the `cannotLand` cases of `landing-actions.json` say it. Words are kept over the roadmap
+  as it was opened, so they are its person's or nobody's. What a person deletes here takes its words along, late ones too.
+  A change goes by the first of its records that has words, and Copy has the words of all.
   A refused mark or link between steps has none and is not listed, and a code that no person brings about is told to us, once.
   A roadmap that is gone is named by what the phone read of it since the app started (`KnownNames`), which nothing keeps.
   `DiscardSetAside` takes the changes as the list showed them, so what comes to one meanwhile stays.

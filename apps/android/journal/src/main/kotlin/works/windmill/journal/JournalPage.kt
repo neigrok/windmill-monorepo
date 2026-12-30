@@ -82,6 +82,7 @@ import works.windmill.design.bars.fade
 import works.windmill.design.over.SheetHeight
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.over.halfSheet
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
@@ -241,6 +242,7 @@ fun JournalPage(
                 earlier,
                 refusedDays,
                 onWrite = { field.write(window) },
+                onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
@@ -320,6 +322,7 @@ private fun Pages(
     earlier: EarlierPages,
     refusedDays: Set<LocalDate>,
     onWrite: () -> Unit,
+    onCopy: (words: String) -> Unit,
     onDelete: (LocalDate) -> Unit,
     room: PaddingValues,
     modifier: Modifier,
@@ -358,7 +361,12 @@ private fun Pages(
                 val page = earlier.page(at)
 
                 Day(closingUp(closesUp)) {
-                    EarlierPage(page, isBackedUp = page.day !in refusedDays, onDelete = { onDelete(page.day) }) { echoCount(page.day) }
+                    EarlierPage(
+                        page,
+                        isBackedUp = page.day !in refusedDays,
+                        onCopy,
+                        onDelete = { onDelete(page.day) },
+                    ) { echoCount(page.day) }
                 }
             }
 
