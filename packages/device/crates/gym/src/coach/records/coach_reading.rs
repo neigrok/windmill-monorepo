@@ -7,11 +7,13 @@ use product_gym::ids::{MessageId, ThreadId};
 use product_gym::time::EpochMillis;
 use sync_core::id::RecordId;
 use sync_core::json::Json;
+use sync_replica::clock::ClockReading;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
+use sync_replica::queries::freshness::Freshness;
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::views::view::ViewKind;
@@ -112,6 +114,19 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
             GymView::new(view.into()).records(GymScope::MESSAGE, StoredRecord::message)?;
         messages.sort_by(|one, other| one.message().id().cmp(other.message().id()));
         Ok(messages)
+    }
+
+    // The answers that some device is still writing, as far as is known here.
+    pub fn running_answers(&mut self) -> Result<Vec<MessageId>, ReadError> {
+        let drawn = GymView::drawn(self.store)?;
+        let answers = drawn.records(GymScope::MESSAGE, StoredRecord::running_answer)?;
+
+        Ok(answers.into_iter().flatten().collect())
+    }
+
+    // Whether the server tells of the gym as it changes, and if so what its clock reads at a moment of this phone's.
+    pub fn freshness(&mut self, moment: &ClockReading) -> Result<Freshness, ReadError> {
+        Ok(self.store.freshness(self.gym.scope(), moment)?)
     }
 
     // The server's time of its last write to a message. None of one it has not taken.

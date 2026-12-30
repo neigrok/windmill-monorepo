@@ -172,6 +172,15 @@ impl Device {
         self.sync(lane, None)
     }
 
+    // Ends the answers of Coach that a device left running and nobody will finish. Asked again and again while somebody looks at the app: an answer grows old by itself.
+    pub fn end_abandoned_turns(&self, lane: Lane) -> Turn {
+        match lane {
+            Lane::Journal => Turn::default(),
+            Lane::Gym => self.end_abandoned_gym_turns(),
+            Lane::Roadmap => self.end_abandoned_roadmap_turns(),
+        }
+    }
+
     fn sync(&self, lane: Lane, heard: Option<Heard>) -> Turn {
         let now = self.clock.now();
         match lane {
