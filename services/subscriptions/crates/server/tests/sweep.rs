@@ -1948,6 +1948,7 @@ fn sweep_reads_sandbox_history_while_production_refuses_the_key_before_release()
                     read(Environment::Sandbox, 1, 1),
                 ],
             },
+            ..HourlyPass::default()
         }
     );
     assert!(hourly_pass.ok());
@@ -2096,6 +2097,7 @@ fn sweep_reports_a_sandbox_401_and_a_production_401_as_two_issues_once_the_ledge
         due: DuePass::default(),
         drift: DriftPass::default(),
         history: HistoryPass { environments },
+        ..HourlyPass::default()
     };
     assert_eq!(sandbox_calls, ["history:production", "history:sandbox"]);
     assert_eq!(

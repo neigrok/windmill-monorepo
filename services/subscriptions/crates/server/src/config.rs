@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use app_store::server_api::{ApiKey, PrivateKey};
+use play_store::developer_api::ServiceAccountKey;
+use play_store::push::PushIdentity;
 use reqwest::Url;
 use sentry::types::Dsn;
 use storage::DatabaseUrl;
@@ -11,8 +13,8 @@ use tracing_subscriber::filter::LevelFilter;
 
 use crate::internal::BearerSecret;
 
-// The deployments that may turn on what only tests need, the forced-panic route, the App Store test root and an Apple of
-// the test's own, matched trimmed and in any case.
+// The deployments that may turn on what only tests need, the forced-panic route, the App Store test root and an Apple and
+// a Google of the test's own, matched trimmed and in any case.
 const TEST_DEPLOYMENTS: [&str; 4] = ["local", "development", "test", "ci"];
 
 #[derive(Debug, PartialEq)]
@@ -29,6 +31,8 @@ pub struct Config {
     pub app_store_test_root: Option<PathBuf>,
     pub app_store_api: AppStoreApiKey,
     pub app_store_api_test_url: Option<Url>,
+    pub play_store: PlayStoreSettings,
+    pub play_store_test_url: Option<Url>,
     pub internal_token: Option<BearerSecret>,
 }
 
@@ -46,6 +50,31 @@ impl AppStoreApiKey {
         match self {
             AppStoreApiKey::Set(key) => Some(key),
             AppStoreApiKey::Unset | AppStoreApiKey::Lacking(_) => None,
+        }
+    }
+}
+
+// What Google Play's door needs, from its four variables: the key of the service account that reads purchases, and who
+// brings Google's messages. One left unset leaves the door out, and the service starts without it, naming what is missing
+// when another is set.
+#[derive(Debug, PartialEq)]
+pub enum PlayStoreSettings {
+    Unset,
+    Lacking(Vec<&'static str>),
+    Set(PlayStoreAccess),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct PlayStoreAccess {
+    pub key: ServiceAccountKey,
+    pub push: PushIdentity,
+}
+
+impl PlayStoreSettings {
+    pub fn access(&self) -> Option<&PlayStoreAccess> {
+        match self {
+            PlayStoreSettings::Set(access) => Some(access),
+            PlayStoreSettings::Unset | PlayStoreSettings::Lacking(_) => None,
         }
     }
 }
@@ -163,6 +192,8 @@ impl Config {
             app_store_test_root: variables.optional("SUBSCRIPTIONS_APP_STORE_TEST_ROOT")?,
             app_store_api: variables.app_store_api_key()?,
             app_store_api_test_url: variables.base_url("SUBSCRIPTIONS_APP_STORE_API_TEST_URL")?,
+            play_store: variables.play_store()?,
+            play_store_test_url: variables.base_url("SUBSCRIPTIONS_PLAY_STORE_TEST_URL")?,
             internal_token: variables.optional("SUBSCRIPTIONS_INTERNAL_TOKEN")?,
         };
         let test_deployment = is_test_deployment(&config.environment);
@@ -178,6 +209,10 @@ impl Config {
             (
                 "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
                 config.app_store_api_test_url.is_some(),
+            ),
+            (
+                "SUBSCRIPTIONS_PLAY_STORE_TEST_URL",
+                config.play_store_test_url.is_some(),
             ),
         ];
         if let Some((variable, _)) = test_only
@@ -260,6 +295,50 @@ impl<F: Fn(&str) -> Option<String>> Variables<F> {
         })
     }
 
+    fn play_store(&self) -> Result<PlayStoreSettings, ConfigError> {
+        let key: Option<ServiceAccountKey> =
+            self.optional("SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY")?;
+        let audience: Option<String> = self.optional("SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE")?;
+        let service_account: Option<String> =
+            self.optional("SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT")?;
+        let subscription: Option<String> =
+            self.optional("SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION")?;
+        Ok(match (key, audience, service_account, subscription) {
+            (Some(key), Some(audience), Some(service_account), Some(subscription)) => {
+                PlayStoreSettings::Set(PlayStoreAccess {
+                    key,
+                    push: PushIdentity {
+                        audience,
+                        service_account,
+                        subscription,
+                    },
+                })
+            }
+            (None, None, None, None) => PlayStoreSettings::Unset,
+            (key, audience, service_account, subscription) => PlayStoreSettings::Lacking(
+                [
+                    (
+                        "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY",
+                        key.is_none(),
+                    ),
+                    ("SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE", audience.is_none()),
+                    (
+                        "SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT",
+                        service_account.is_none(),
+                    ),
+                    (
+                        "SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION",
+                        subscription.is_none(),
+                    ),
+                ]
+                .into_iter()
+                .filter(|(_, unset)| *unset)
+                .map(|(variable, _)| variable)
+                .collect(),
+            ),
+        })
+    }
+
     // An http or https URL a request path can follow.
     fn base_url(&self, variable: &'static str) -> Result<Option<Url>, ConfigError> {
         let url: Option<Url> = self.optional(variable)?;
@@ -295,7 +374,8 @@ impl<F: Fn(&str) -> Option<String>> Variables<F> {
 }
 
 // Names the variable, never its value: a value may be a secret, such as the key in SENTRY_DSN, the password in
-// SUBSCRIPTIONS_DATABASE_URL, SUBSCRIPTIONS_INTERNAL_TOKEN or SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY.
+// SUBSCRIPTIONS_DATABASE_URL, SUBSCRIPTIONS_INTERNAL_TOKEN, SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY or
+// SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY.
 #[derive(Debug, PartialEq)]
 pub struct ConfigError {
     pub variable: &'static str,

@@ -1,11 +1,13 @@
 use app_store::server_api::ApiKey;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use play_store::push::PushIdentity;
+use play_store_test_google::{AUDIENCE, PUSH_ACCOUNT, PUSH_SUBSCRIPTION, key_file};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use server::config::{
-    AppStoreApiConfig, AppStoreApiKey, Config, ConfigError, DatabaseConfig, Problem,
-    ReplayHistoryConfig,
+    AppStoreApiConfig, AppStoreApiKey, Config, ConfigError, DatabaseConfig, PlayStoreAccess,
+    PlayStoreSettings, Problem, ReplayHistoryConfig,
 };
 use storage::DatabaseUrl;
 use tracing_subscriber::filter::LevelFilter;
@@ -24,6 +26,7 @@ fn p8() -> String {
 #[test]
 fn every_variable_is_read_into_one_config() {
     let private_key = p8();
+    let play_store_key = key_file();
     let environment = [
         ("SUBSCRIPTIONS_PUBLIC_ADDRESS", "0.0.0.0:8082"),
         ("SUBSCRIPTIONS_INTERNAL_ADDRESS", "0.0.0.0:8083"),
@@ -50,6 +53,23 @@ fn every_variable_is_read_into_one_config() {
         (
             "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
             "http://127.0.0.1:18662",
+        ),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY",
+            &play_store_key,
+        ),
+        ("SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE", AUDIENCE),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT",
+            PUSH_ACCOUNT,
+        ),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION",
+            PUSH_SUBSCRIPTION,
+        ),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_TEST_URL",
+            "http://127.0.0.1:18663",
         ),
         (
             "SUBSCRIPTIONS_INTERNAL_TOKEN",
@@ -86,6 +106,15 @@ fn every_variable_is_read_into_one_config() {
                 private_key: private_key.parse().unwrap(),
             }),
             app_store_api_test_url: Some("http://127.0.0.1:18662".parse().unwrap()),
+            play_store: PlayStoreSettings::Set(PlayStoreAccess {
+                key: play_store_key.parse().unwrap(),
+                push: PushIdentity {
+                    audience: AUDIENCE.to_owned(),
+                    service_account: PUSH_ACCOUNT.to_owned(),
+                    subscription: PUSH_SUBSCRIPTION.to_owned(),
+                },
+            }),
+            play_store_test_url: Some("http://127.0.0.1:18663".parse().unwrap()),
             internal_token: Some("7c1f0e9a4b2d8c6e5f3a1b0c9d8e7f6a".parse().unwrap()),
         })
     );
@@ -111,6 +140,11 @@ fn an_empty_optional_variable_counts_as_unset() {
         ("SUBSCRIPTIONS_APP_STORE_API_KEY_ID", ""),
         ("SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY", ""),
         ("SUBSCRIPTIONS_APP_STORE_API_TEST_URL", ""),
+        ("SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY", ""),
+        ("SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE", ""),
+        ("SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT", ""),
+        ("SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION", ""),
+        ("SUBSCRIPTIONS_PLAY_STORE_TEST_URL", ""),
         ("SUBSCRIPTIONS_INTERNAL_TOKEN", ""),
     ];
 
@@ -139,14 +173,17 @@ fn an_empty_optional_variable_counts_as_unset() {
             app_store_test_root: None,
             app_store_api: AppStoreApiKey::Unset,
             app_store_api_test_url: None,
+            play_store: PlayStoreSettings::Unset,
+            play_store_test_url: None,
             internal_token: None,
         })
     );
 }
 
 #[test]
-fn the_configuration_never_prints_the_database_password_the_internal_token_or_the_private_key() {
+fn the_configuration_never_prints_the_database_password_the_internal_token_or_a_private_key() {
     let private_key = p8();
+    let play_store_key = key_file();
     let config = Config::from_environment(|variable| match variable {
         "SUBSCRIPTIONS_PUBLIC_ADDRESS" => Some("0.0.0.0:8082".to_owned()),
         "SUBSCRIPTIONS_INTERNAL_ADDRESS" => Some("0.0.0.0:8083".to_owned()),
@@ -161,16 +198,23 @@ fn the_configuration_never_prints_the_database_password_the_internal_token_or_th
         "SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID" => Some("issuer".to_owned()),
         "SUBSCRIPTIONS_APP_STORE_API_KEY_ID" => Some("key".to_owned()),
         "SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY" => Some(private_key.clone()),
+        "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY" => Some(play_store_key.clone()),
+        "SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE" => Some(AUDIENCE.to_owned()),
+        "SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT" => Some(PUSH_ACCOUNT.to_owned()),
+        "SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION" => Some(PUSH_SUBSCRIPTION.to_owned()),
         _ => None,
     })
     .unwrap();
 
     let printed = format!("{config:?}");
     let key_body = private_key.lines().nth(1).unwrap();
+    let (_, play_store_key_body) = play_store_key.split_once("KEY-----\\n").unwrap();
     assert!(config.app_store_api.key().is_some());
+    assert!(config.play_store.access().is_some());
     assert!(!printed.contains("secret-password"), "{printed}");
     assert!(!printed.contains("secret-token"), "{printed}");
     assert!(!printed.contains(&key_body[..16]), "{printed}");
+    assert!(!printed.contains(&play_store_key_body[..64]), "{printed}");
 }
 
 #[test]
@@ -207,6 +251,30 @@ fn a_key_set_in_part_turns_the_api_off_naming_what_it_lacks() {
 
         assert_eq!(config.app_store_api, AppStoreApiKey::Lacking(lacking));
     }
+}
+
+#[test]
+fn google_play_s_door_opens_with_all_four_of_its_variables_and_names_those_it_lacks() {
+    let key = key_file();
+    let config = Config::from_environment(|variable| match variable {
+        "SUBSCRIPTIONS_PUBLIC_ADDRESS" => Some("0.0.0.0:8082".to_owned()),
+        "SUBSCRIPTIONS_INTERNAL_ADDRESS" => Some("0.0.0.0:8083".to_owned()),
+        "SUBSCRIPTIONS_DATABASE_URL" => Some("postgresql://ledger@db/ledger".to_owned()),
+        "SENTRY_ENVIRONMENT" => Some("production".to_owned()),
+        "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY" => Some(key.clone()),
+        "SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE" => Some(AUDIENCE.to_owned()),
+        _ => None,
+    })
+    .unwrap();
+
+    assert_eq!(
+        config.play_store,
+        PlayStoreSettings::Lacking(vec![
+            "SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT",
+            "SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION",
+        ])
+    );
+    assert_eq!(config.play_store.access(), None);
 }
 
 #[test]
@@ -283,6 +351,11 @@ fn a_malformed_value_is_refused_by_its_name_and_never_repeated() {
             "mailto:secret@example.com",
         ),
         ("SUBSCRIPTIONS_APP_STORE_API_TEST_URL", "secret host"),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY",
+            r#"{"client_email":"reader@project.example","private_key_id":"1","private_key":"secret"}"#,
+        ),
+        ("SUBSCRIPTIONS_PLAY_STORE_TEST_URL", "ftp://secret-host/"),
     ] {
         let environment = [
             ("SUBSCRIPTIONS_PUBLIC_ADDRESS", "0.0.0.0:8082"),
@@ -366,6 +439,10 @@ fn what_only_tests_need_is_allowed_only_in_test_deployments() {
             "SUBSCRIPTIONS_APP_STORE_API_TEST_URL",
             "http://127.0.0.1:18662",
         ),
+        (
+            "SUBSCRIPTIONS_PLAY_STORE_TEST_URL",
+            "http://127.0.0.1:18663",
+        ),
     ] {
         for (environment_name, allowed) in [
             ("local", true),
@@ -400,7 +477,8 @@ fn what_only_tests_need_is_allowed_only_in_test_deployments() {
                     allowed
                         && (config.panic_route_enabled
                             || config.app_store_test_root.is_some()
-                            || config.app_store_api_test_url.is_some()),
+                            || config.app_store_api_test_url.is_some()
+                            || config.play_store_test_url.is_some()),
                     "{variable} in {environment_name:?}"
                 ),
                 Err(refusal) => {

@@ -9,12 +9,15 @@ use app_store::server_api::{AppStoreApi, Hosts, ServerApi};
 use app_store::verification::SignedDataVerifier;
 use domain::Environment;
 use futures_util::FutureExt;
+use play_store::developer_api::DeveloperApi;
+use play_store::push::PushVerifier;
 use server::config::{
-    AppStoreApiConfig, AppStoreApiKey, Config, DatabaseConfig, ReplayHistoryConfig,
+    AppStoreApiConfig, AppStoreApiKey, Config, DatabaseConfig, PlayStoreSettings,
+    ReplayHistoryConfig,
 };
 use server::internal;
 use server::listeners::Listener;
-use server::store_doors::{self, AppStoreDoor};
+use server::store_doors::{self, AppStoreDoor, PlayStoreDoor};
 use server::sweep::{self, HourlySweep, Sweep};
 use server::telemetry;
 use storage::{DatabaseUrl, Ledger, StorageError, Transfer};
@@ -360,6 +363,8 @@ fn run_server() -> ExitCode {
         app_store_test_root = config.app_store_test_root.is_some(),
         app_store_api = config.app_store_api.key().is_some(),
         app_store_api_test_url = config.app_store_api_test_url.is_some(),
+        play_store = config.play_store.access().is_some(),
+        play_store_test_url = config.play_store_test_url.is_some(),
         internal_token_set = config.internal_token.is_some(),
         "starting"
     );
@@ -368,6 +373,14 @@ fn run_server() -> ExitCode {
             tracing::warn!(
                 variable,
                 "{variable} is not set, so the App Store Server API is off"
+            );
+        }
+    }
+    if let PlayStoreSettings::Lacking(unset) = &config.play_store {
+        for variable in unset {
+            tracing::warn!(
+                variable,
+                "{variable} is not set, so Google Play's door is not opened"
             );
         }
     }
@@ -421,6 +434,16 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
         Arc::new(ServerApi::new(key.clone(), hosts, SystemTime::now)) as Arc<dyn AppStoreApi>
     });
     let app_store = AppStoreDoor::new(ledger.clone(), verifier, api, SystemTime::now);
+    // Google's hosts, or in a test deployment a Google of the test's own.
+    let play_store = config.play_store.access().map(|access| {
+        let hosts = match &config.play_store_test_url {
+            Some(url) => play_store::developer_api::Hosts::at(url),
+            None => play_store::developer_api::Hosts::google(),
+        };
+        let verifier = PushVerifier::new(access.push.clone(), hosts.keys.clone());
+        let api = DeveloperApi::new(access.key.clone(), hosts, SystemTime::now);
+        PlayStoreDoor::new(ledger.clone(), verifier, Arc::new(api), SystemTime::now)
+    });
     let stop = CancellationToken::new();
     let mut running = JoinSet::new();
     for listener in [Listener::Public, Listener::Internal] {
@@ -436,11 +459,11 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
         let bound = socket.local_addr().unwrap_or(address);
         tracing::info!(listener = listener.label(), address = %bound, "listening");
         let doors = match listener {
-            Listener::Public => store_doors::router(app_store.clone()),
+            Listener::Public => store_doors::router(app_store.clone(), play_store.clone()),
             Listener::Internal => internal::doors(
                 config.internal_token.clone(),
                 ledger.clone(),
-                store_doors::internal_router(app_store.clone()),
+                store_doors::internal_router(app_store.clone(), play_store.clone()),
             ),
         };
         let bounds = listener.bounds();
@@ -462,11 +485,12 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
     }
 
     // On start, so what the last run kept and left unsettled is applied first and missed history is recovered, then
-    // step 1 and store hints every minute and steps 2 to 4 every hour.
+    // step 1, store hints and acknowledgements every minute and steps 2 to 4 every hour.
     let sweep = tokio::spawn(
         Sweep::new(
             ledger.clone(),
             app_store.clone(),
+            play_store.clone(),
             sweep::EVERY,
             sweep::HOURLY,
         )
@@ -483,7 +507,7 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
     };
 
     // Both listeners stop accepting at once and the sweep stops after the row it is applying; each listener then waits
-    // for the requests it is answering, the App Store door for the deliveries it is applying, and the ledger's
+    // for the requests it is answering, each store's door for the deliveries it is applying, and the ledger's
     // connections close once nothing holds one.
     tracing::info!(signal, "stopping");
     stop.cancel();
@@ -491,6 +515,9 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
         running.join_all().await;
         let _ = sweep.await;
         app_store.drain().await;
+        if let Some(play_store) = &play_store {
+            play_store.drain().await;
+        }
         ledger.close().await;
     };
     if tokio::time::timeout(DRAIN_BOUND, drained).await.is_ok() {
@@ -498,7 +525,10 @@ async fn serve(config: Config, verifier: SignedDataVerifier) -> ExitCode {
         return ExitCode::SUCCESS;
     }
     // Whatever was kept and not applied is applied by the next start's sweep; a delivery not kept yet is sent again.
-    let abandoned_deliveries = app_store.deliveries_under_way();
+    let abandoned_deliveries = app_store.deliveries_under_way()
+        + play_store
+            .as_ref()
+            .map_or(0, PlayStoreDoor::deliveries_under_way);
     let sentry_event_id = (abandoned_deliveries > 0)
         .then(|| {
             telemetry::report(

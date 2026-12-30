@@ -5,11 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+mod play_store;
+mod refresh;
 mod server_api;
+mod write;
 
-pub use server_api::{
-    HintWritten, PullScope, SweepPull, TestNotificationOutcome, run_test_notification,
-};
+pub use play_store::{Acknowledged, PlayStoreDoor};
+pub use server_api::{HintWritten, TestNotificationOutcome, run_test_notification};
+pub use write::{PullScope, SweepPull};
 
 use app_store::decoding::{self, Awaiting, Decoded};
 use app_store::server_api::AppStoreApi;
@@ -57,26 +60,48 @@ const REPORTED_EVERY: Duration = Duration::from_secs(10 * 60);
 pub const REFUSAL_RATE_THRESHOLD: usize = 20;
 pub const REFUSAL_RATE_WINDOW: Duration = Duration::from_secs(5 * 60);
 
+// Each store's way into the ledger. A store without a door has no public route and answers no claim.
+#[derive(Clone)]
+struct StoreDoors {
+    app_store: AppStoreDoor,
+    play_store: Option<PlayStoreDoor>,
+}
+
 // The public doors through which the stores' statements reach the ledger (spec §5.1).
-pub fn router(app_store: AppStoreDoor) -> Router {
-    Router::new()
+pub fn router(app_store: AppStoreDoor, play_store: Option<PlayStoreDoor>) -> Router {
+    let app_store = Router::new()
         .route(
             "/v1/stores/app-store/notifications",
             post(app_store_notification),
         )
-        .with_state(app_store)
+        .with_state(app_store);
+    match play_store {
+        None => app_store,
+        Some(play_store) => app_store.merge(
+            Router::new()
+                .route(
+                    "/v1/stores/play-store/notifications",
+                    post(play_store::notification),
+                )
+                .with_state(play_store),
+        ),
+    }
 }
 
 // The backend's doors that pull a store's state into the ledger (spec §5.2), which the internal listener serves
 // behind its bearer secret.
-pub fn internal_router(app_store: AppStoreDoor) -> Router {
+pub fn internal_router(app_store: AppStoreDoor, play_store: Option<PlayStoreDoor>) -> Router {
     Router::new()
         .route("/internal/v1/app-store/claims", post(server_api::claim))
+        .route("/internal/v1/play-store/claims", post(play_store::claim))
         .route(
             "/internal/v1/subscriptions/{subscriptionId}/refresh",
-            post(server_api::refresh),
+            post(refresh::refresh),
         )
-        .with_state(app_store)
+        .with_state(StoreDoors {
+            app_store,
+            play_store,
+        })
 }
 
 // The App Store's way into the ledger: its notifications on the public listener (§5.1), and on the internal one a
@@ -211,7 +236,11 @@ impl AppStoreDoor {
         let (environment, redelivered, payload_differs, outcome) = match arrival {
             Arrival::Left => (None, None, None, Outcome::Left),
             Arrival::Refused(refused) => {
-                (refused.environment(), None, None, Outcome::Refused(refused))
+                let outcome = Outcome::Refused {
+                    code: refused.code(),
+                    signed: refused.signed(),
+                };
+                (refused.environment(), None, None, outcome)
             }
             Arrival::NotKept {
                 environment,
@@ -241,6 +270,7 @@ impl AppStoreDoor {
             }
         };
         Delivery {
+            store: Store::AppStore,
             environment,
             redelivered,
             payload_differs,
@@ -399,6 +429,11 @@ impl AppStoreDoor {
             KeptOutcome::Unsupported(code) => HistoryEntryOutcome::Unsupported(code),
             KeptOutcome::Unverifiable(code) => HistoryEntryOutcome::Unverifiable(code),
             KeptOutcome::Failed(failure) => HistoryEntryOutcome::Failed(failure),
+            KeptOutcome::AwaitsSuccessor
+            | KeptOutcome::AwaitsReading(_)
+            | KeptOutcome::StoreUnavailable(_) => {
+                unreachable!("only a message of Google Play's waits for a reading")
+            }
         }
     }
 
@@ -505,6 +540,12 @@ pub enum KeptOutcome {
     Unverifiable(&'static str),
     // Postponed until the subscription's status is pulled (§8).
     AwaitsStatus(Awaiting),
+    // Google Play ended the purchase for another one, whose own message is not here yet: asked again in an hour, for a day.
+    AwaitsSuccessor,
+    // The purchase is there and what Google Play says of it is not readable yet: asked again in an hour, for a day.
+    AwaitsReading(&'static str),
+    // Google Play takes no question now, whatever it is about: asked again with the next pass.
+    StoreUnavailable(&'static str),
     // Settled by another delivery or the sweep first: nothing changed.
     AlreadySettled,
     // Left unsettled, for the sweep.
@@ -519,6 +560,9 @@ impl KeptOutcome {
             KeptOutcome::Unsupported(_) => "unsupported",
             KeptOutcome::Unverifiable(_) => "unverifiable",
             KeptOutcome::AwaitsStatus(_) => "awaits_status",
+            KeptOutcome::AwaitsSuccessor => "awaits_successor",
+            KeptOutcome::AwaitsReading(_) => "awaits_reading",
+            KeptOutcome::StoreUnavailable(_) => "store_unavailable",
             KeptOutcome::AlreadySettled => "duplicate",
             KeptOutcome::Failed(_) => "apply_failed",
         }
@@ -526,10 +570,14 @@ impl KeptOutcome {
 
     pub fn code(&self) -> Option<&'static str> {
         match self {
-            KeptOutcome::Applied { .. } | KeptOutcome::AlreadySettled => None,
+            KeptOutcome::Applied { .. }
+            | KeptOutcome::AwaitsSuccessor
+            | KeptOutcome::AlreadySettled => None,
             KeptOutcome::Settled(code)
             | KeptOutcome::Unsupported(code)
-            | KeptOutcome::Unverifiable(code) => Some(code),
+            | KeptOutcome::Unverifiable(code)
+            | KeptOutcome::AwaitsReading(code)
+            | KeptOutcome::StoreUnavailable(code) => Some(code),
             KeptOutcome::AwaitsStatus(awaiting) => Some(awaiting.code()),
             KeptOutcome::Failed(failure) => Some(failure.code()),
         }
@@ -544,7 +592,8 @@ impl KeptOutcome {
 
     // A failure, and what the ledger cannot take from a notification it holds: a type the adapter does not map, a copy
     // that does not verify any more, a latest transaction Apple's renewal info does not confirm, which stalls its
-    // lineage until a status pull (§8).
+    // lineage until a status pull (§8); a purchase Google Play has and does not tell of readably, and a Google Play that
+    // takes no question (§8a).
     pub fn reported(&self) -> bool {
         matches!(
             self,
@@ -552,6 +601,8 @@ impl KeptOutcome {
                 | KeptOutcome::Unsupported(_)
                 | KeptOutcome::Unverifiable(_)
                 | KeptOutcome::AwaitsStatus(Awaiting::LatestUnconfirmed)
+                | KeptOutcome::AwaitsReading(_)
+                | KeptOutcome::StoreUnavailable(_)
         )
     }
 }
@@ -643,7 +694,10 @@ impl Refused {
 
 enum Outcome {
     Left,
-    Refused(Refused),
+    // `signed` when the store's own proof held, so what is refused is what it says.
+    Refused { code: &'static str, signed: bool },
+    // Answered 503: what would prove the delivery could not be read.
+    Unproven(&'static str),
     // Answered 503, so the store sends it again.
     NotKept(StorageError),
     // Settled already when it arrived: nothing changed.
@@ -655,7 +709,8 @@ impl Outcome {
     fn label(&self) -> &'static str {
         match self {
             Outcome::Left => "left",
-            Outcome::Refused(_) => "refused",
+            Outcome::Refused { .. } => "refused",
+            Outcome::Unproven(_) => "unproven",
             Outcome::NotKept(_) => "not_kept",
             Outcome::Duplicate => "duplicate",
             Outcome::Kept(kept) => kept.label(),
@@ -665,7 +720,7 @@ impl Outcome {
     fn code(&self) -> Option<&'static str> {
         match self {
             Outcome::Left | Outcome::Duplicate => None,
-            Outcome::Refused(refused) => Some(refused.code()),
+            Outcome::Refused { code, .. } | Outcome::Unproven(code) => Some(code),
             Outcome::NotKept(failure) => Some(failure.code()),
             Outcome::Kept(kept) => kept.code(),
         }
@@ -683,6 +738,7 @@ impl Outcome {
 // What one delivery came to, written as its one `store.notification` line. The line names no notification, payload,
 // transaction or account (§10).
 struct Delivery {
+    store: Store,
     environment: Option<Environment>,
     redelivered: Option<bool>,
     payload_differs: Option<bool>,
@@ -696,6 +752,7 @@ struct Delivery {
 impl Delivery {
     fn log(self, elapsed: Duration) {
         let Delivery {
+            store,
             environment,
             redelivered,
             payload_differs,
@@ -705,7 +762,7 @@ impl Delivery {
             ref refused_statements,
             ref refusal_rate,
         } = self;
-        let store = Store::AppStore.name();
+        let store = store.name();
         let store_environment = environment.map(Environment::name);
         let answered = answered.as_u16();
         let code = outcome.code();
@@ -715,12 +772,20 @@ impl Delivery {
             _ => None,
         };
         let failed = match outcome {
-            Outcome::NotKept(_) => true,
+            Outcome::NotKept(_) | Outcome::Unproven(_) => true,
             Outcome::Kept(kept) => kept.reported(),
             _ => false,
         };
-        let refused_statement = matches!(outcome, Outcome::Refused(refused) if refused.signed());
+        // Every delivery meets it while the store is down.
+        let recurring = matches!(
+            outcome,
+            Outcome::Unproven(_) | Outcome::Kept(KeptOutcome::StoreUnavailable(_))
+        );
+        let refused_statement = matches!(outcome, Outcome::Refused { signed: true, .. });
         let sentry_event_id = match code {
+            Some(code) if recurring => {
+                refused_statements.report(sentry::Level::Error, OPERATION, code, None)
+            }
             Some(code) if failed => {
                 telemetry::report(sentry::Level::Error, OPERATION, code, sqlstate)
             }
@@ -753,10 +818,12 @@ impl Delivery {
         match outcome {
             _ if failed => notification_line!(error),
             _ if refused_statement => notification_line!(warn),
-            Outcome::Kept(KeptOutcome::AwaitsStatus(_)) => notification_line!(warn),
+            Outcome::Kept(KeptOutcome::AwaitsStatus(_) | KeptOutcome::AwaitsSuccessor) => {
+                notification_line!(warn)
+            }
             _ => notification_line!(info),
         }
-        if matches!(outcome, Outcome::Refused(_))
+        if matches!(outcome, Outcome::Refused { .. })
             && let Some(refusals) = refusal_rate.record(delivered_at_ms)
             && let Some(burst_event_id) = refused_statements.try_report_with_extras(
                 sentry::Level::Warning,

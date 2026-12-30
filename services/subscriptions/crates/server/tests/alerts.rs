@@ -491,12 +491,12 @@ fn door_failures_fire_sentry_errors() {
         let verifier =
             SignedDataVerifier::windmill_also_trusting(TEST_ROOT, clock.reading()).unwrap();
         let door = AppStoreDoor::new(ledger.clone(), verifier, Some(api.clone()), clock.reading());
-        let public = store_doors::router(door.clone());
+        let public = store_doors::router(door.clone(), None);
         let token: BearerSecret = INTERNAL_SECRET.parse().unwrap();
         let internal_router = internal::doors(
             Some(token),
             ledger.clone(),
-            store_doors::internal_router(door.clone()),
+            store_doors::internal_router(door.clone(), None),
         );
 
         // 1. store.notification failure: unsupported notification type (ONE_TIME_CHARGE).
@@ -644,7 +644,7 @@ fn refused_delivery_burst_fires_warning_while_single_refusal_does_not() {
         let verifier =
             SignedDataVerifier::windmill_also_trusting(TEST_ROOT, clock.reading()).unwrap();
         let door = AppStoreDoor::new(ledger.clone(), verifier, None, clock.reading());
-        let public = store_doors::router(door.clone());
+        let public = store_doors::router(door.clone(), None);
 
         let send_forged = |public: Router| async move {
             assert_eq!(
@@ -917,7 +917,7 @@ fn drift_detection_fires_sentry_warning() {
         let verifier =
             SignedDataVerifier::windmill_also_trusting(TEST_ROOT, clock.reading()).unwrap();
         let door = AppStoreDoor::new(ledger.clone(), verifier, Some(api.clone()), clock.reading());
-        let public = store_doors::router(door.clone());
+        let public = store_doors::router(door.clone(), None);
 
         // Seed an active auto-renewing subscription.
         let seeded = signed_notification(
@@ -1013,7 +1013,7 @@ fn transfer_binding_and_replay_history_cli_preserve_invariants_and_redact_ids() 
         let verifier =
             SignedDataVerifier::windmill_also_trusting(TEST_ROOT, SystemTime::now).unwrap();
         let door = AppStoreDoor::new(ledger.clone(), verifier, None, SystemTime::now);
-        let public = store_doors::router(door.clone());
+        let public = store_doors::router(door.clone(), None);
 
         // Seed a subscription bound to ACCOUNT_A with one paid period.
         let seeded_payload = signed_notification(

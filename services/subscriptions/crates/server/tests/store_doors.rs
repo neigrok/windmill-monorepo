@@ -212,7 +212,7 @@ fn door_and_router(
     let router = Listener::Public.router(
         &config,
         ledger.clone(),
-        store_doors::router(door.clone()),
+        store_doors::router(door.clone(), None),
         Bounds::default(),
     );
     (door, router)
@@ -1337,7 +1337,7 @@ fn draining_the_door_waits_for_the_delivery_it_is_applying() {
             let router = Listener::Public.router(
                 &config,
                 ledger.clone(),
-                store_doors::router(door.clone()),
+                store_doors::router(door.clone(), None),
                 Bounds::default(),
             );
             // The lineage's lock holds the apply after the answer, for less than the apply's 5 s wait for it.

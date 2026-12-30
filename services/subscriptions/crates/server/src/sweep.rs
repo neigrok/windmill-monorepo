@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use app_store::decoding::Awaiting;
 use app_store::server_api::{ApiFailure, NotificationHistoryRequest};
-use domain::{Environment, Instant as EpochInstant, Store};
+use domain::{Environment, Instant as EpochInstant, Lineage, Store};
 use futures_util::FutureExt;
 use sentry::{Hub, SentryFutureExt};
 use storage::{InboxBacklog, Ledger, StorageError, SweepCandidate, SweepCursor};
@@ -12,8 +12,8 @@ use tokio::time::MissedTickBehavior;
 use tokio_util::sync::CancellationToken;
 
 use crate::store_doors::{
-    AppStoreDoor, HintWritten, HistoryEntryOutcome, KeptOutcome, POSTPONED_FOR, PullScope,
-    SweepPull,
+    Acknowledged, AppStoreDoor, HintWritten, HistoryEntryOutcome, KeptOutcome, POSTPONED_FOR,
+    PlayStoreDoor, PullScope, SweepPull,
 };
 use crate::telemetry::{self, Throttle};
 
@@ -63,11 +63,13 @@ pub fn history_max_window(environment: Environment) -> Duration {
 }
 
 // The sweep (spec §7): on start and every `every` (a minute in the service), step 1 (the inbox) and beside it the
-// hints claims owe the stores; on start and every `hourly_every` (an hour in the service), steps 2, 3 and 4 in order.
-// The hint and hourly steps each run as tasks of their own, so the inbox's step never waits on a store's API.
+// hints and the acknowledgements claims owe the stores; on start and every `hourly_every` (an hour in the service), steps
+// 2, 3 and 4 in order. The hint, acknowledgement and hourly steps each run as tasks of their own, so the inbox's step
+// waits on no store's API but where a message of Google Play's asks for a reading.
 pub struct Sweep {
     inbox: InboxSweep,
     store_hints: StoreHintSweep,
+    acknowledgements: Option<AcknowledgementSweep>,
     hourly: HourlySweep,
     every: Duration,
     hourly_every: Duration,
@@ -77,32 +79,46 @@ impl Sweep {
     pub fn new(
         ledger: Ledger,
         app_store: AppStoreDoor,
+        play_store: Option<PlayStoreDoor>,
         every: Duration,
         hourly_every: Duration,
     ) -> Sweep {
         Sweep {
-            inbox: InboxSweep::new(ledger.clone(), app_store.clone()),
+            inbox: InboxSweep::new(ledger.clone(), app_store.clone())
+                .with_play_store(play_store.clone()),
             store_hints: StoreHintSweep::new(app_store.clone()),
-            hourly: HourlySweep::new(ledger, app_store),
+            acknowledgements: play_store.clone().map(AcknowledgementSweep::new),
+            hourly: HourlySweep::new(ledger, app_store).with_play_store(play_store),
             every,
             hourly_every,
         }
     }
 
-    // All three tasks pass until `stop`, and the sweep returns once every one has.
+    // Every task passes until `stop`, and the sweep returns once all have.
     pub async fn run(self, stop: CancellationToken) {
         let Sweep {
             inbox,
             store_hints,
+            acknowledgements,
             hourly,
             every,
             hourly_every,
         } = self;
         let hub = Hub::current();
         let hints = tokio::spawn(store_hints.run(stop.clone(), every).bind_hub(hub.clone()));
+        let acknowledgements = acknowledgements.map(|acknowledgements| {
+            tokio::spawn(
+                acknowledgements
+                    .run(stop.clone(), every)
+                    .bind_hub(hub.clone()),
+            )
+        });
         let hourly = tokio::spawn(hourly.run(stop.clone(), hourly_every).bind_hub(hub));
         inbox.run(stop, every).await;
         let _ = hints.await;
+        if let Some(acknowledgements) = acknowledgements {
+            let _ = acknowledgements.await;
+        }
         let _ = hourly.await;
     }
 }
@@ -130,6 +146,7 @@ async fn passing<F: Future>(
 pub struct InboxSweep {
     ledger: Ledger,
     app_store: AppStoreDoor,
+    play_store: Option<PlayStoreDoor>,
     reports: Throttle,
 }
 
@@ -138,8 +155,13 @@ impl InboxSweep {
         InboxSweep {
             ledger,
             app_store,
+            play_store: None,
             reports: Throttle::every(REPORTED_EVERY),
         }
+    }
+
+    pub fn with_play_store(self, play_store: Option<PlayStoreDoor>) -> InboxSweep {
+        InboxSweep { play_store, ..self }
     }
 
     pub async fn run(self, stop: CancellationToken, every: Duration) {
@@ -151,6 +173,8 @@ impl InboxSweep {
     pub async fn pass(&self, stop: &CancellationToken) -> Pass {
         let started = Instant::now();
         let mut pass = Pass::default();
+        // Why Google Play took no question in this pass, once it has not: it is asked no other.
+        let mut play_store_unavailable: Option<&'static str> = None;
         'pages: while !stop.is_cancelled() {
             let page = match self.ledger.unsettled(PAGE).await {
                 Ok(page) => page,
@@ -167,10 +191,14 @@ impl InboxSweep {
                 if stop.is_cancelled() {
                     break 'pages;
                 }
-                let outcome = match kept.notification().store {
-                    Store::AppStore => self.app_store.apply_kept(&kept).await,
-                    // No door of this build keeps such a notification, so none can be applied yet.
-                    Store::PlayStore | Store::Paddle => {
+                let outcome = match (kept.notification().store, &self.play_store) {
+                    (Store::AppStore, _) => self.app_store.apply_kept(&kept).await,
+                    (Store::PlayStore, Some(play_store)) => match play_store_unavailable {
+                        None => play_store.apply_kept(&kept).await,
+                        Some(code) => play_store.leave_unread(&kept, code).await,
+                    },
+                    // No door of this deployment takes such a notification, so none can be applied yet.
+                    (Store::PlayStore, None) | (Store::Paddle, _) => {
                         match self
                             .ledger
                             .postpone(&kept, POSTPONED_FOR.as_millis() as i64)
@@ -185,6 +213,9 @@ impl InboxSweep {
                         }
                     }
                 };
+                if let KeptOutcome::StoreUnavailable(code) = outcome {
+                    play_store_unavailable = Some(code);
+                }
                 moved |= !matches!(outcome, KeptOutcome::Failed(_));
                 pass.count(outcome);
             }
@@ -294,11 +325,67 @@ impl StoreHintSweep {
     }
 }
 
+// The acknowledgements Google Play waits for (§8a), sent at once when a purchase comes to be somebody's and here when
+// that did not reach Google.
+pub struct AcknowledgementSweep {
+    play_store: PlayStoreDoor,
+}
+
+impl AcknowledgementSweep {
+    pub fn new(play_store: PlayStoreDoor) -> AcknowledgementSweep {
+        AcknowledgementSweep { play_store }
+    }
+
+    pub async fn run(self, stop: CancellationToken, every: Duration) {
+        let sweep = &self;
+        passing(every, &stop, move || sweep.pass()).await;
+    }
+
+    // One pass; each acknowledgement logs its own `store.acknowledgement` line.
+    pub async fn pass(&self) -> Acknowledged {
+        self.play_store.acknowledge_owed().await
+    }
+}
+
+// A store the hourly pass pulls subscriptions from. Each store has passes of its own, so one that is down keeps no other
+// from being asked.
+#[derive(Clone, Copy)]
+enum PulledStore<'a> {
+    AppStore(&'a AppStoreDoor),
+    PlayStore(&'a PlayStoreDoor),
+}
+
+impl PulledStore<'_> {
+    fn store(self) -> Store {
+        match self {
+            PulledStore::AppStore(_) => Store::AppStore,
+            PulledStore::PlayStore(_) => Store::PlayStore,
+        }
+    }
+
+    fn now(self) -> EpochInstant {
+        match self {
+            PulledStore::AppStore(door) => door.now(),
+            PulledStore::PlayStore(door) => door.now(),
+        }
+    }
+
+    async fn pull(self, lineage: &Lineage) -> SweepPull {
+        match self {
+            PulledStore::AppStore(door) => door.pull_for_sweep(lineage).await,
+            PulledStore::PlayStore(door) => door.pull_for_sweep(lineage).await,
+        }
+    }
+}
+
 // Steps 2, 3 and 4 (§7): due subscriptions, stale-record drift detection, and notification history replay, run in
-// strict order each hour and watched by a Sentry Cron Monitor. Without an App Store API key each pass skips cleanly.
+// strict order each hour and watched by a Sentry Cron Monitor. A store whose API the deployment holds no key for is left
+// out, and without any the pass skips cleanly. Google Play has no step 4: Google Cloud itself keeps a message until the
+// service has taken it (§8a).
 pub struct HourlySweep {
     ledger: Ledger,
     app_store: AppStoreDoor,
+    play_store: Option<PlayStoreDoor>,
     reports: Throttle,
     max_pages: usize,
 }
@@ -308,9 +395,14 @@ impl HourlySweep {
         HourlySweep {
             ledger,
             app_store,
+            play_store: None,
             reports: Throttle::every(REPORTED_EVERY),
             max_pages: MAX_PAGES,
         }
+    }
+
+    pub fn with_play_store(self, play_store: Option<PlayStoreDoor>) -> HourlySweep {
+        HourlySweep { play_store, ..self }
     }
 
     pub fn with_max_pages(mut self, max_pages: usize) -> HourlySweep {
@@ -325,7 +417,8 @@ impl HourlySweep {
 
     // Runs steps 2, 3 and 4 in strict order, watched by the Sentry Cron Monitor.
     pub async fn pass(&self, stop: &CancellationToken) -> HourlyPass {
-        if !self.app_store.has_store_api() || stop.is_cancelled() {
+        let pulls_nothing = !self.app_store.has_store_api() && self.play_store.is_none();
+        if pulls_nothing || stop.is_cancelled() {
             return HourlyPass {
                 skipped: true,
                 ..Default::default()
@@ -334,11 +427,9 @@ impl HourlySweep {
         let check_in =
             telemetry::start_monitor_check_in(HOURLY_MONITOR_SLUG, HOURLY_MONITOR_INTERVAL_MINUTES);
         let due = self.pass_due(stop).await;
-        let drift = if stop.is_cancelled() {
-            DriftPass::default()
-        } else {
-            self.pass_drift(stop).await
-        };
+        let play_store_due = self.pass_play_store_due(stop).await;
+        let drift = self.pass_drift(stop).await;
+        let play_store_drift = self.pass_play_store_drift(stop).await;
         let history = if stop.is_cancelled() {
             HistoryPass::default()
         } else {
@@ -347,7 +438,9 @@ impl HourlySweep {
         let pass = HourlyPass {
             skipped: false,
             due,
+            play_store_due,
             drift,
+            play_store_drift,
             history,
         };
         check_in.finish(pass.ok());
@@ -357,12 +450,28 @@ impl HourlySweep {
     // Step 2 (§7): pull store state for every subscription whose accessUntil falls within the next hour or has passed
     // while its state still grants access, or is on_hold.
     pub async fn pass_due(&self, stop: &CancellationToken) -> DuePass {
+        if !self.app_store.has_store_api() || stop.is_cancelled() {
+            return DuePass::default();
+        }
+        self.pull_due(PulledStore::AppStore(&self.app_store), stop)
+            .await
+    }
+
+    // Step 2 for Google Play, which also reads a plan whose pause was to end within the hour.
+    pub async fn pass_play_store_due(&self, stop: &CancellationToken) -> DuePass {
+        match &self.play_store {
+            Some(play_store) if !stop.is_cancelled() => {
+                self.pull_due(PulledStore::PlayStore(play_store), stop)
+                    .await
+            }
+            Some(_) | None => DuePass::default(),
+        }
+    }
+
+    async fn pull_due(&self, pulled: PulledStore<'_>, stop: &CancellationToken) -> DuePass {
         let started = Instant::now();
         let mut pass = DuePass::default();
-        if !self.app_store.has_store_api() {
-            return pass;
-        }
-        let pass_started_at = self.app_store.now();
+        let pass_started_at = pulled.now();
         let horizon = pass_started_at + DUE_WITHIN;
         let mut cursor: Option<SweepCursor> = None;
         let mut down = DownEnvironments::default();
@@ -374,7 +483,7 @@ impl HourlySweep {
             let page = match self
                 .ledger
                 .due_subscriptions(
-                    Store::AppStore,
+                    pulled.store(),
                     horizon,
                     pass_started_at,
                     cursor.as_ref(),
@@ -397,12 +506,10 @@ impl HourlySweep {
                 if stop.is_cancelled() {
                     break 'pages;
                 }
-                if candidate.lineage.store != Store::AppStore
-                    || down.is_down(candidate.lineage.environment)
-                {
+                if down.is_down(candidate.lineage.environment) {
                     continue;
                 }
-                match self.app_store.pull_for_sweep(&candidate.lineage).await {
+                match pulled.pull(&candidate.lineage).await {
                     SweepPull::Applied { events } => {
                         pass.checked += 1;
                         if events > 0 {
@@ -428,19 +535,34 @@ impl HourlySweep {
                 break;
             }
         }
-        pass.log(started.elapsed(), &self.reports);
+        pass.log(pulled.store(), started.elapsed(), &self.reports);
         pass
     }
 
     // Step 3 (§7): pull every non-expired, non-revoked subscription whose verifiedAt is absent or older than 7 days.
     // A pull that records any event means a notification was missed (or ledger state drifted): log and report Warning.
     pub async fn pass_drift(&self, stop: &CancellationToken) -> DriftPass {
+        if !self.app_store.has_store_api() || stop.is_cancelled() {
+            return DriftPass::default();
+        }
+        self.pull_drift(PulledStore::AppStore(&self.app_store), stop)
+            .await
+    }
+
+    pub async fn pass_play_store_drift(&self, stop: &CancellationToken) -> DriftPass {
+        match &self.play_store {
+            Some(play_store) if !stop.is_cancelled() => {
+                self.pull_drift(PulledStore::PlayStore(play_store), stop)
+                    .await
+            }
+            Some(_) | None => DriftPass::default(),
+        }
+    }
+
+    async fn pull_drift(&self, pulled: PulledStore<'_>, stop: &CancellationToken) -> DriftPass {
         let started = Instant::now();
         let mut pass = DriftPass::default();
-        if !self.app_store.has_store_api() {
-            return pass;
-        }
-        let pass_started_at = self.app_store.now();
+        let pass_started_at = pulled.now();
         let stale_before = EpochInstant::from_epoch_millis(
             pass_started_at
                 .epoch_millis()
@@ -456,7 +578,7 @@ impl HourlySweep {
             }
             let page = match self
                 .ledger
-                .stale_subscriptions(Store::AppStore, stale_before, cursor.as_ref(), PAGE)
+                .stale_subscriptions(pulled.store(), stale_before, cursor.as_ref(), PAGE)
                 .await
             {
                 Ok(page) => page,
@@ -474,12 +596,10 @@ impl HourlySweep {
                 if stop.is_cancelled() {
                     break 'pages;
                 }
-                if candidate.lineage.store != Store::AppStore
-                    || down.is_down(candidate.lineage.environment)
-                {
+                if down.is_down(candidate.lineage.environment) {
                     continue;
                 }
-                match self.app_store.pull_for_sweep(&candidate.lineage).await {
+                match pulled.pull(&candidate.lineage).await {
                     SweepPull::Applied { events } => {
                         pass.checked += 1;
                         if events > 0 {
@@ -522,7 +642,12 @@ impl HourlySweep {
                 break;
             }
         }
-        pass.log(started.elapsed(), &self.reports, drift_event_id);
+        pass.log(
+            pulled.store(),
+            started.elapsed(),
+            &self.reports,
+            drift_event_id,
+        );
         pass
     }
 
@@ -808,6 +933,10 @@ fn record_pull_failure(
                     down.mark_down(environment);
                     down.all_down()
                 }
+                PullScope::Store => {
+                    down.mark_all_down();
+                    true
+                }
             }
         }
         SweepPull::LedgerFailed(failure) => {
@@ -918,13 +1047,19 @@ pub struct HintPass {
 pub struct HourlyPass {
     pub skipped: bool,
     pub due: DuePass,
+    pub play_store_due: DuePass,
     pub drift: DriftPass,
+    pub play_store_drift: DriftPass,
     pub history: HistoryPass,
 }
 
 impl HourlyPass {
     pub fn ok(&self) -> bool {
-        self.due.ok() && self.drift.ok() && self.history.ok()
+        self.due.ok()
+            && self.play_store_due.ok()
+            && self.drift.ok()
+            && self.play_store_drift.ok()
+            && self.history.ok()
     }
 }
 
@@ -944,7 +1079,7 @@ impl DuePass {
         self.unread.is_none() && self.failed == 0
     }
 
-    fn log(&mut self, elapsed: Duration, reports: &Throttle) {
+    fn log(&mut self, store: Store, elapsed: Duration, reports: &Throttle) {
         let sentry_event_id = report_errors(
             DUE_OPERATION,
             None,
@@ -964,7 +1099,7 @@ impl DuePass {
             .first()
             .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
-        let store = Store::AppStore.name();
+        let store = store.name();
         macro_rules! due_line {
             ($level:ident) => {
                 tracing::$level!(
@@ -1006,7 +1141,13 @@ impl DriftPass {
         self.unread.is_none() && self.failed == 0
     }
 
-    fn log(&mut self, elapsed: Duration, reports: &Throttle, drift_event_id: Option<String>) {
+    fn log(
+        &mut self,
+        store: Store,
+        elapsed: Duration,
+        reports: &Throttle,
+        drift_event_id: Option<String>,
+    ) {
         let sentry_event_id = report_errors(
             DRIFT_OPERATION,
             None,
@@ -1027,7 +1168,7 @@ impl DriftPass {
             .first()
             .and_then(|reported| reported.sqlstate.as_deref());
         let duration_ms = elapsed_ms(elapsed);
-        let store = Store::AppStore.name();
+        let store = store.name();
         macro_rules! drift_line {
             ($level:ident) => {
                 tracing::$level!(
@@ -1233,6 +1374,8 @@ pub struct Pass {
     pub awaiting: usize,
     pub duplicate: usize,
     pub failed: usize,
+    // Left for the next pass: messages of a Google Play that takes no question now.
+    pub store_unavailable: usize,
     // Kept notifications the ledger cannot take, settled: unsupported, or no longer verifiable.
     pub refused: usize,
     // Postponed: notifications of a store no door of this build serves.
@@ -1253,7 +1396,10 @@ impl Pass {
         match outcome {
             KeptOutcome::Applied { .. } => self.applied += 1,
             KeptOutcome::Settled(_) => self.settled += 1,
-            KeptOutcome::AwaitsStatus(_) => self.awaiting += 1,
+            KeptOutcome::AwaitsStatus(_)
+            | KeptOutcome::AwaitsSuccessor
+            | KeptOutcome::AwaitsReading(_) => self.awaiting += 1,
+            KeptOutcome::StoreUnavailable(_) => self.store_unavailable += 1,
             KeptOutcome::AlreadySettled => self.duplicate += 1,
             KeptOutcome::Failed(_) => self.failed += 1,
             KeptOutcome::Unsupported(_) | KeptOutcome::Unverifiable(_) => self.refused += 1,
@@ -1266,6 +1412,7 @@ impl Pass {
             + self.awaiting
             + self.duplicate
             + self.failed
+            + self.store_unavailable
             + self.refused
             + self.without_door
     }
@@ -1280,12 +1427,22 @@ impl Pass {
         );
         let rows = self.rows();
         let nonzero = |count: usize| (count > 0).then_some(count);
-        let (applied, settled, awaiting, duplicate, failed, refused, without_door) = (
+        let (
+            applied,
+            settled,
+            awaiting,
+            duplicate,
+            failed,
+            store_unavailable,
+            refused,
+            without_door,
+        ) = (
             nonzero(self.applied),
             nonzero(self.settled),
             nonzero(self.awaiting),
             nonzero(self.duplicate),
             nonzero(self.failed),
+            nonzero(self.store_unavailable),
             nonzero(self.refused),
             nonzero(self.without_door),
         );
@@ -1306,6 +1463,7 @@ impl Pass {
                     awaiting,
                     duplicate,
                     failed,
+                    store_unavailable,
                     refused,
                     without_door,
                     code,

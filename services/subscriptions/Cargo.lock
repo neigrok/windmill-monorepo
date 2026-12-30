@@ -2196,6 +2196,8 @@ dependencies = [
  "futures-util",
  "hyper",
  "hyper-util",
+ "play_store",
+ "play_store_test_google",
  "rcgen",
  "reqwest",
  "ring",
