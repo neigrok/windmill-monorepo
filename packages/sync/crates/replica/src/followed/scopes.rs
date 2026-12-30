@@ -33,7 +33,7 @@ pub struct Followed<'r> {
     // The records whose rows moved where a view reads them, and the scopes that were replaced whole.
     moved: Vec<(ScopeRef, RecordName)>,
     replaced: BTreeSet<ScopeRef>,
-    // The scopes whose first pull ended.
+    // The scopes of which it moved whether all of them is here.
     arrived: BTreeSet<ScopeRef>,
 }
 
@@ -101,10 +101,12 @@ impl<'r> Followed<'r> {
     pub fn learn(&mut self, scope: &ScopeRef, kind: KnownKind) {
         let known = KnownScope::learned(self.handle.clone(), scope.clone(), kind);
         self.known.insert(scope.clone(), Some(known));
+        self.arrived.insert(scope.clone());
     }
 
     pub fn unlearn(&mut self, scope: &ScopeRef) {
         self.known.insert(scope.clone(), None);
+        self.arrived.insert(scope.clone());
     }
 
     // The birth the server gave a record of a scope: its row's, or its spent id's.

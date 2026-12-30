@@ -672,8 +672,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     anything the active replica shows: the records by their scopes, the device rows, the entries that stand, the
     entries that ended with how, and the scopes whose notices moved, by names alone, which is what a host tells
     its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. Beside
-    it stands `arrived`, the scopes whose first pull ended, which a host of the crate tells likewise: the last of a
-    pull may bring no record. The door leaves it out, since the corpus lists none. A
+    it stands `arrived`, the scopes of which it moved whether all is here, which a host of the crate tells likewise: the
+    last of a pull may bring no record, and a scope may be learned to be gone. The door leaves it out, since the corpus
+    lists none. What the steps of a `Work` moved is told in one place, `Work::decided`. A
     `Prepared` holds the instance and a `Next`. Only the library makes a `Decided`, a `Lacks` or a `Prepared`.
   - `given` holds `Given`, what a host gives a call beside its arguments: the instance of its tab, the clocks read
     once for the call, the gesture ids it minted for it, random bytes, and for a start the replica ids, the actor
@@ -801,7 +802,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     once), `view` (`ViewQuery`, a scope and drawn or stored) and `subscriptions` (`SubscriptionsQuery`, the
     instance). `Replica::read` names each and says in one place what an evaluation that lacked anything answers.
     `basis` holds `Basis`, what an answer was made from, in the parts a `StoreChange` names (`BasisPart`): a scope, a
-    type or records there, a product's rows, the queue, the notices, or the whole store with what the instance holds.
+    type or records there, a product's rows, the queue, the notices, whose the active replica is (`Binding`), whether all
+    of a scope is here (`Arrival`), or the whole store with what the instance holds.
     Every query answers its own, and `Basis::is_touched_by` says of a `Decided` whether the answer may differ after it.
     `kept_view` holds `KeptView`, what is drawn of a scope's part, kept by a host between the turns of its store. `after`
     takes in the records a decision's change names, `unread` is the question of those alone, and `with_read` puts
@@ -837,7 +839,10 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
     the registry for it, as `Request::decode` does. `anchorPlace` (`AnchorPlaceQuery`) answers the key a
     commit would give a record dropped below another, and `pulled` (`PulledQuery`) a `PulledScope`, how far a scope was
-    pulled. `undoOffers` (`UndoOffersQuery`) answers a scope's
+    pulled. Two questions only a host in Rust asks, and each stands on less: `received` (`ReceivedQuery`, a `ScopePart`)
+    is what a server gave of its records and draws none, so an entry that is only sent or answered does not move it, and
+    `whole` (`WholeQuery`, a scope) is whether all of it is here, which asks nothing of what governs it.
+    `undoOffers` (`UndoOffersQuery`) answers a scope's
     gestures that can still be taken back. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.
   - `views`: what `read` answers of a scope (engine.md §7.6). `view` holds `View`, `ViewRecord`, `ViewKind`,
@@ -855,12 +860,12 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
     the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
-    and a host in Rust reads by its type: the two views of the names asked, folded from one source, with each
-    record's confirmed row (`row`, with the server's order and times of it and each text's rev) and whether an
-    entry of the queue still draws it in the scope (`is_pending`): one that only guards it or refers to it
-    leaves it not pending. It keeps the rows by the name of their record,
-    since no view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. Its
-    `canonical` is the door's form and the proof's.
+    and a host in Rust reads by its type: the two views of the names asked, folded from one source, beside its
+    `ReceivedRecords` (`received_records`): each record's confirmed row (`row`, with the server's order and times of
+    it and each text's rev) and whether an entry of the queue still draws it in the scope (`is_pending`): one that
+    only guards it or refers to it leaves it not pending. Those are the rows by the name of their record, since no
+    view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. The `canonical` of
+    `NamedRecords` is the door's form and the proof's.
     `candidates` holds `Candidates`, the records of one type a reader folds without the type's other rows: the
     confirmed rows a key of the reader's met (`ConfirmedBy`: none, a parent's children, the last places of a
     list), with the records of the type the queue touches in the scope. A view holds a record otherwise than its

@@ -99,6 +99,7 @@ impl Subscribe {
 
         // A scope not found is asked for again, so what was learned of it goes, and with a tree what was learned of its overlay. An overlay known gone stays so.
         let not_found = known.iter().filter(|known| known.kind() == KnownKind::NotFound);
+        let awaited = not_found.clone().map(KnownScope::scope).cloned().collect();
         let forgotten: BTreeSet<Key> = not_found.flat_map(Entity::keys).collect();
         if !forgotten.is_empty() {
             batch.delete(KeySet::keys(forgotten));
@@ -114,6 +115,6 @@ impl Subscribe {
         let overlay = overlay.filter(|overlay| !gone(overlay));
         let followed: Vec<ScopeRef> = followed.into_iter().chain(overlay).collect();
         let puller = instance.puller().clone().subscribed(&followed);
-        Ok(decided.with_instance(instance.with_puller(puller)))
+        Ok(decided.with_instance(instance.with_puller(puller)).with_arrived(awaited))
     }
 }
