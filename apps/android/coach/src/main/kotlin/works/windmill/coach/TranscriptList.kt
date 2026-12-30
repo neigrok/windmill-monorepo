@@ -67,7 +67,7 @@ private val AroundAnswer = Space.close
 
 internal class TranscriptActs(
     val onOlder: () -> Unit,
-    val onLink: (String) -> Unit,
+    val links: AnswerLinks,
     val onCopy: (String) -> Unit,
     val onSelect: (String?) -> Unit,
     val onSteps: (String) -> Unit,
@@ -150,9 +150,9 @@ internal fun <P : AnswerPart> TranscriptList(
                             .drawBehind { if (held == item.answer.id) drawGround(lit, item.at, item.isLast, gap) }
                             .padding(top = gap),
                         onHeld = { isHeld -> held = item.answer.id.takeIf { isHeld } },
-                    ) { AnswerBlockView(item.block, acts.onLink, arrival = item.arrival) }
+                    ) { AnswerBlockView(item.block, acts.links, arrival = item.arrival) }
 
-                    is TalkItem.Selectable -> SelectableAnswer(item.blocks, gap, at, place, acts.onLink)
+                    is TalkItem.Selectable -> SelectableAnswer(item.blocks, gap, at, place, acts.links)
 
                     is TalkItem.Stamp,
                     is TalkItem.Photo,
@@ -217,7 +217,7 @@ private fun DrawScope.drawGround(ink: Color, block: Int, isLast: Boolean, gap: D
 
 // The words of a whole answer under the phone's own handles. What stood at the top of the page stays there.
 @Composable
-private fun SelectableAnswer(blocks: List<AnswerBlock>, gap: Dp, at: Int, place: SelectingPlace, onLink: (String) -> Unit) {
+private fun SelectableAnswer(blocks: List<AnswerBlock>, gap: Dp, at: Int, place: SelectingPlace, links: AnswerLinks) {
     val lit = MaterialTheme.colorScheme.primaryContainer
 
     Box(Modifier.fillMaxWidth().drawBehind { drawGround(lit, block = 0, isLast = true, gap) }.padding(top = gap)) {
@@ -227,7 +227,7 @@ private fun SelectableAnswer(blocks: List<AnswerBlock>, gap: Dp, at: Int, place:
                     val above = if (index == 0) 0.dp else block.gap(blocks[index - 1])
                     AnswerBlockView(
                         block,
-                        onLink,
+                        links,
                         Modifier.onPlaced { place.found(index, at, it.positionInParent().y) }.padding(top = above),
                     )
                 }

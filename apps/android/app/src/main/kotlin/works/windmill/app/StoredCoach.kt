@@ -6,6 +6,7 @@ import works.windmill.coach.AskedPicture
 import works.windmill.coach.ComesTo
 import works.windmill.coach.Conversation
 import works.windmill.coach.ConversationRow
+import works.windmill.coach.FieldKey
 import works.windmill.coach.KeptPicture
 import works.windmill.coach.Message
 import works.windmill.coach.SentPicture
@@ -101,8 +102,8 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         return read.conversation?.let { held -> lane.ask { held.report(report.answer, wellFormed(report.words)) } }
     }
 
-    override suspend fun question(conversation: String?): QuestionMoment? {
-        val read = lane.ask { it.gymQuestion(conversation) }
+    override suspend fun question(field: FieldKey): QuestionMoment? {
+        val read = lane.ask { it.gymQuestion(field.of) }
         phone.tell(read.turn)
 
         return read.question?.let { held -> lane.ask { ReadQuestion(held) } }
@@ -160,7 +161,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     private inner class ReadConversations(private val held: HeldGymConversations) : ConversationsMoment {
         override val isWhole = held.isWhole()
         override val count = held.count().toInt()
-        override val hasUnsent = held.hasUnsent()
+        override val current = count
 
         override fun window(first: Int, size: Int) = held.window(first.toUInt(), size.toUInt())?.map(::shownRow)
 
@@ -174,17 +175,22 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         override val text = held.text()
         override val picture = held.picture()?.let { KeptPicture(it.id, it.bytes) }
 
-        override suspend fun keep(text: String, picture: AskedPicture?): GymEnd<Nothing> {
+        override suspend fun keep(text: String, picture: AskedPicture?): QuestionEnd {
             val stored = when (picture) {
                 is AskedPicture.Kept -> QuestionPicture.Kept(picture.id)
                 is AskedPicture.Chosen -> QuestionPicture.Chosen(picture.id, picture.mediaType, picture.original, picture.model)
                 null -> null
             }
 
-            return writes.write({ it.keepGymQuestion(held, wellFormed(text), stored) }, ::neverRefused)
+            return when (writes.write({ it.keepGymQuestion(held, wellFormed(text), stored) }, ::neverRefused)) {
+                GymEnd.Done -> QuestionEnd.Kept
+                is GymEnd.Refused, GymEnd.NotWritten -> QuestionEnd.NotWritten
+                GymEnd.NotKnown -> QuestionEnd.NotKnown
+            }
         }
 
-        override fun begin(device: Device, account: String?): CoachTurn? = begun(device.askGymCoach(held, account))
+        // The field of a conversation asks in that one.
+        override fun begin(device: Device, conversation: String?, account: String?): CoachTurn? = begun(device.askGymCoach(held, account))
     }
 
     private inner class ReadSetup(private val held: HeldGymSetup) : CoachSetup {

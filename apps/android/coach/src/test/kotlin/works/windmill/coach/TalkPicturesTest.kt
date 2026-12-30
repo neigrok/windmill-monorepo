@@ -13,6 +13,7 @@ import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.coach.answer.AnswerLinks
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.design.words.rememberDates
@@ -70,7 +71,7 @@ class TalkPicturesTest {
             NoTalks,
             rememberDates(NoTalks.today),
             rememberLazyListState(),
-            TranscriptActs({}, {}, {}, {}, {}, {}, onSignIn = {}),
+            TranscriptActs({}, remember { AnswerLinks(names = null, {}, {}) }, {}, {}, {}, {}, onSignIn = {}),
         ) {}
     }
 
@@ -78,8 +79,6 @@ class TalkPicturesTest {
         override val today: LocalDate = LocalDate.parse("2030-06-15")
 
         override suspend fun conversation(id: String) = null
-
-        override suspend fun conversations() = null
 
         override suspend fun sentPicture(id: String) = SentPicture.Unread
     }

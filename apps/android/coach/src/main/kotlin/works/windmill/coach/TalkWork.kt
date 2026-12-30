@@ -10,7 +10,7 @@ import works.windmill.coach.field.TypedQuestion
 // What a person asks of the conversations with Coach, from the tap to its answer. It outlives the screen, and lives on the
 // main thread.
 class TalkWork(private val store: TalkStore, private val scope: CoroutineScope) {
-    private val questions = mutableMapOf<String?, TypedQuestion>()
+    private val questions = mutableMapOf<FieldKey, TypedQuestion>()
     private val asked = AskedActs<String, Outcome>(scope)
 
     // The oldest that no screen has taken yet.
@@ -18,26 +18,26 @@ class TalkWork(private val store: TalkStore, private val scope: CoroutineScope) 
 
     fun take(outcome: Outcome) = asked.take(outcome)
 
-    // The one of a conversation, or of the next that begins, the same for as long as the app lives. It suspends so that no
-    // drawing can begin one: what a drawing makes may be thrown away with it, and this stays.
-    suspend fun question(conversation: String?): TypedQuestion =
-        questions.getOrPut(conversation) { TypedQuestion(scope) { store.question(conversation) } }
+    // The one of a field, the same for as long as the app lives. It suspends so that no drawing can begin one: what a drawing
+    // makes may be thrown away with it, and this stays.
+    suspend fun question(field: FieldKey): TypedQuestion =
+        questions.getOrPut(field) { TypedQuestion(scope) { store.question(field) } }
 
-    fun toQuestion(conversation: String?, act: TypedQuestion.() -> Unit) {
-        scope.launch { question(conversation).act() }
+    fun toQuestion(field: FieldKey, act: TypedQuestion.() -> Unit) {
+        scope.launch { question(field).act() }
     }
 
     // The question goes from its field once it stands in a conversation, and the one it began is opened.
-    fun send(conversation: String?, sent: suspend (conversation: String?) -> String?) = toQuestion(conversation) {
+    fun send(field: FieldKey, conversation: String?, sent: suspend (FieldKey, String?) -> String?) = toQuestion(field) {
         send {
-            val standsIn = sent(conversation)
-            if (conversation == null && standsIn != null) asked.tell(Outcome.Begun(standsIn))
+            val standsIn = sent(field, conversation)
+            if (conversation == null && standsIn != null) asked.tell(Outcome.Begun(field, standsIn))
             standsIn != null
         }
     }
 
     // For a drawing: none until somebody has begun it.
-    fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
+    fun begunQuestion(field: FieldKey): TypedQuestion? = questions[field]
 
     // Whoever typed them signed out goes on with them as they sign in.
     fun followSignIn() = questions.values.forEach { scope.launch { it.followSignIn() } }
@@ -77,6 +77,6 @@ class TalkWork(private val store: TalkStore, private val scope: CoroutineScope) 
         data class Reported(val report: AnswerReport, val trouble: ReportTrouble?) : Outcome
 
         // The conversation that a question from a new chat began.
-        data class Begun(val conversation: String) : Outcome
+        data class Begun(val field: FieldKey, val conversation: String) : Outcome
     }
 }

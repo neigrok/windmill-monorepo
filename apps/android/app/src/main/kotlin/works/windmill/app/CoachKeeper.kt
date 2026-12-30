@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
-import works.windmill.coach.AskedPicture
+import works.windmill.coach.FieldKey
 import works.windmill.coach.TalkStore
 import works.windmill.coach.field.QuestionField
 import works.windmill.gym.coach.CoachRecords
@@ -77,25 +77,7 @@ class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, 
 
     override fun length(note: String): NoteLength = store.length(note)
 
-    override suspend fun question(conversation: String?): QuestionField? = store.question(conversation)?.let { KeptQuestion(conversation, it) }
-
-    // Nothing else shows what is typed, so the gym is not read again at each letter.
-    private inner class KeptQuestion(private val conversation: String?, private val kept: QuestionMoment) : QuestionField {
-        override val text get() = kept.text
-        override val picture get() = kept.picture
-
-        override suspend fun keep(text: String, picture: AskedPicture?): Boolean = when (kept.keep(text, picture)) {
-            GymEnd.Done -> true
-            is GymEnd.Refused, GymEnd.NotWritten -> false
-            GymEnd.NotKnown -> isKept(text, picture)
-        }
-
-        private suspend fun isKept(text: String, picture: AskedPicture?): Boolean {
-            val now = store.question(conversation) ?: return false
-
-            return now.text == text && now.picture?.id == picture?.id
-        }
-    }
+    override suspend fun question(field: FieldKey): QuestionField? = store.question(field)?.let { KeptQuestion(store, field, it) }
 
     override val questionBytes: Int get() = store.questionBytes
 

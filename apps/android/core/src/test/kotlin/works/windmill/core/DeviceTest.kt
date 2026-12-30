@@ -267,7 +267,7 @@ class DeviceTest {
             assertEquals(listOf(note), checkNotNull(device.notes().notes).all())
 
             val conversations = checkNotNull(device.gymConversations().conversations)
-            assertEquals(listOf(0u, emptyList<GymConversationRow>(), true), conversations.run { listOf(count(), window(0u, 5u), hasUnsent()) })
+            assertEquals(listOf(0u, emptyList<GymConversationRow>()), conversations.run { listOf(count(), window(0u, 5u)) })
             val gone = checkNotNull(device.gymConversation("gone-talk").conversation)
             assertEquals(listOf(null, 0u, emptyList<GymMessage>()), gone.run { listOf(title(), count(), window(0u, 5u)) })
 

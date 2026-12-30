@@ -19,6 +19,7 @@ import works.windmill.coach.AwaitedAnswer
 import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.CoachStands
+import works.windmill.coach.FieldKey
 import works.windmill.coach.ReportTrouble
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
@@ -95,7 +96,9 @@ class CoachCallsKeeper(
                 is NotTaken.HeldUp -> others?.takeIf { it === notTaken.by }?.let { answersElsewhere(it.lane) }
                 null -> null
             },
-            onSend = { conversation -> if (isPaused) refuse(person.account, CoachAccess.SIGN_IN) else send(person?.account, conversation) },
+            onSend = { field, conversation ->
+                if (isPaused) refuse(person.account, CoachAccess.SIGN_IN) else send(person?.account, field, conversation)
+            },
             onStop = turns::stop,
             onSignIn = seat.onSignIn.takeIf { person == null || isPaused },
             onUpdate = seat.onUpdate,
@@ -104,12 +107,12 @@ class CoachCallsKeeper(
     }
 
     // The conversation that the question stands in now, or none where it is still in its field.
-    private suspend fun send(account: String?, conversation: String?): String? {
+    private suspend fun send(account: String?, field: FieldKey, conversation: String?): String? {
         refused = null
         if (!isTurnedOn()) return null
 
-        val question = store.question(conversation) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
-        val turn = when (val asked = turns.ask(question::begin)) {
+        val question = store.question(field) ?: return refuse(account, CoachAccess.DID_NOT_ANSWER)
+        val turn = when (val asked = turns.ask(field) { device, whose -> question.begin(device, conversation, whose) }) {
             is AskedTurn.Runs -> asked.turn
             is AskedTurn.HeldUp -> {
                 refused = Refused(account, NotTaken.HeldUp(asked.by))

@@ -8,7 +8,7 @@ import works.windmill.coach.R
 // What is said of one product's Coach alone.
 class CoachWords(
     // In a field where nothing is typed yet.
-    @param:StringRes val hint: Int,
+    val hint: String,
     @param:StringRes val notRead: Int,
     @param:StringRes val notAllHere: Int,
     @param:StringRes val needsSignIn: Int,

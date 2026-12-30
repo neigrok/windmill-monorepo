@@ -17,6 +17,8 @@ import works.windmill.coach.CoachFoot
 import works.windmill.coach.CoachWords
 import works.windmill.coach.Conversation
 import works.windmill.coach.HistoryButton
+import works.windmill.coach.HistoryPage
+import works.windmill.coach.OverField
 import works.windmill.coach.OverTalk
 import works.windmill.coach.Read
 import works.windmill.coach.TalkPage
@@ -80,7 +82,7 @@ internal class CoachPlace(
 // What Coach's pages say of the gym.
 internal val gymCoachWords: CoachWords
     @Composable get() = CoachWords(
-        hint = R.string.ask_about_training,
+        hint = stringResource(R.string.ask_about_training),
         notRead = gymNotRead,
         notAllHere = R.string.history_needs_a_connection,
         needsSignIn = R.string.coach_needs_sign_in,
@@ -121,11 +123,11 @@ internal fun CoachTab(place: CoachPlace, talk: Read<Conversation<GymPart>>?) {
 // The field under it, and over that how one begins with Coach.
 @Composable
 internal fun CoachTabFoot(place: CoachPlace, talk: Read<Conversation<GymPart>>?) {
-    val firstSteps = @Composable { onPhoto: (PhotoSource) -> Unit ->
-        FirstSteps(onScreenshot = { onPhoto(PhotoSource.Library) }, place.onBuildOwn)
+    val firstSteps = @Composable { field: OverField ->
+        if (!field.isTyping) FirstSteps(onScreenshot = { field.onPhoto(PhotoSource.Library) }, place.onBuildOwn)
     }
 
-    CoachFoot(place.talk, talk, firstSteps.takeIf { place.greets })
+    CoachFoot(place.talk, talk, over = firstSteps.takeIf { place.greets })
 }
 
 // Coach over the workout: a page without tabs, whose bar says which set waits and how long the rest has been.
@@ -149,6 +151,10 @@ internal fun CoachOverWorkout(place: CoachPlace, talk: Read<Conversation<GymPart
         foot = { CoachTabFoot(place, talk) },
     ) { inside -> Box(Modifier.padding(inside)) { CoachTab(place, talk) } }
 }
+
+@Composable
+internal fun CoachHistory(place: CoachPlace) =
+    HistoryPage(place.talk, read(place.talks, "history", place.open.talk.isHistory) { conversations() })
 
 // What waits on the person's routines, as rows over them.
 @Composable

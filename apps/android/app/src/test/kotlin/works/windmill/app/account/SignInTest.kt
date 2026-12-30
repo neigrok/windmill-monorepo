@@ -66,6 +66,7 @@ import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.app.syncing.Driver
+import works.windmill.coach.FieldKey
 import works.windmill.coach.field.TakenPhotoProvider
 import works.windmill.coach.field.TypedPhoto
 import works.windmill.coach.field.TypedQuestion
@@ -776,7 +777,7 @@ class SignInTest {
 
     private fun ComposeUiTest.question(app: App): Pair<String, Boolean> {
         waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-        val question = checkNotNull(app.gym.gym?.coach).talk.begunQuestion(null)
+        val question = checkNotNull(app.gym.gym?.coach).talk.begunQuestion(FieldKey())
         waitUntilSo { question?.stands == TypedQuestion.Stands.Here && question.photo !is TypedPhoto.Preparing }
 
         return checkNotNull(question).words.text.toString() to (question.photo is TypedPhoto.Here)

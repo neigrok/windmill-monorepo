@@ -166,7 +166,7 @@ class CoachActivity : ComponentActivity() {
         override suspend fun conversations() = object : Conversations {
             override val isWhole = true
             override val count = 1
-            override val hasUnsent = false
+            override val current = 1
 
             override fun window(first: Int, size: Int) =
                 listOf(ConversationRow("long", talk.title, talk.messages.last().at, ComesTo.Words)).drop(first).take(size)

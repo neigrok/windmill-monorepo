@@ -49,12 +49,12 @@ internal fun columnWidths(wanted: List<Int>, bound: Int, room: Int): List<Int> {
 // moves under a word that comes. A table that is wider than its page is pushed sideways. TalkBack reads a row at a time,
 // each value after the name of its column.
 @Composable
-internal fun TableOfWords(table: AnswerBlock.Table, onLink: (String) -> Unit) {
+internal fun TableOfWords(table: AnswerBlock.Table, links: AnswerLinks) {
     val headStyle = MaterialTheme.typography.labelLarge
     val style = MaterialTheme.typography.bodyMedium
     val columns = maxOf(table.head.size, table.rows.maxOfOrNull(List<AnswerText>::size) ?: 0)
     val settled = if (table.isLastOpen) table.rows.dropLast(1) else table.rows
-    val wanted = wantedWidths(columns, table.head, settled, headStyle, style)
+    val wanted = wantedWidths(columns, table.head, settled, headStyle, style, links)
     val density = LocalDensity.current
 
     BoxWithConstraints(
@@ -68,14 +68,14 @@ internal fun TableOfWords(table: AnswerBlock.Table, onLink: (String) -> Unit) {
         val whole = widths.fold(between, Dp::plus)
 
         Column(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Space.side).width(whole)) {
-            RowOfTable(table.head, widths, headStyle, onLink, Modifier.semantics(mergeDescendants = true) { heading() }, isHead = true)
+            RowOfTable(table.head, widths, headStyle, links, Modifier.semantics(mergeDescendants = true) { heading() }, isHead = true)
             for (row in table.rows) {
                 val said = row.withIndex().joinToString { (at, cell) ->
                     listOfNotNull(table.head.getOrNull(at), cell).map(AnswerText::words).filter(String::isNotBlank).joinToString(": ")
                 }
 
                 HorizontalDivider()
-                RowOfTable(row, widths, style, onLink, Modifier.semantics(mergeDescendants = true) { contentDescription = said })
+                RowOfTable(row, widths, style, links, Modifier.semantics(mergeDescendants = true) { contentDescription = said })
             }
         }
     }
@@ -89,12 +89,13 @@ private fun wantedWidths(
     rows: List<List<AnswerText>>,
     headStyle: TextStyle,
     style: TextStyle,
+    links: AnswerLinks,
 ): List<Int> {
     val measurer = rememberTextMeasurer(cacheSize = 0)
 
-    return remember(measurer, columns, head, rows, headStyle, style) {
+    return remember(measurer, columns, head, rows, headStyle, style, links) {
         fun width(cell: AnswerText?, style: TextStyle) =
-            if (cell == null) 0 else measurer.measure(cell.annotated(style.color) {}, style, softWrap = false).size.width
+            if (cell == null) 0 else measurer.measure(links.annotated(cell, style.color), style, softWrap = false).size.width
 
         List(columns) { at -> maxOf(width(head.getOrNull(at), headStyle), rows.maxOfOrNull { width(it.getOrNull(at), style) } ?: 0) }
     }
@@ -105,7 +106,7 @@ private fun RowOfTable(
     cells: List<AnswerText>,
     widths: List<Dp>,
     style: TextStyle,
-    onLink: (String) -> Unit,
+    links: AnswerLinks,
     modifier: Modifier,
     isHead: Boolean = false,
 ) {
@@ -114,7 +115,7 @@ private fun RowOfTable(
     Row(modifier.padding(vertical = Space.line), Arrangement.spacedBy(BesideColumn)) {
         widths.forEachIndexed { at, width ->
             Box(Modifier.width(width)) {
-                cells.getOrNull(at)?.let { Words(it, style, onLink, ink = ink) }
+                cells.getOrNull(at)?.let { Words(it, style, links, ink = ink) }
             }
         }
     }

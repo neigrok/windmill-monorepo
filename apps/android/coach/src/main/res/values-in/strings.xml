@@ -46,6 +46,7 @@
     <string name="no_coach_here">Windmill ini tidak memiliki Coach</string>
     <string name="no_connection_question_kept">Tidak ada koneksi. Pertanyaanmu disimpan di sini.</string>
     <string name="no_conversations_yet">Belum ada percakapan</string>
+    <string name="other_conversations">Percakapan lain</string>
     <string name="photo">Foto</string>
     <string name="photo_library">Perpustakaan Foto</string>
     <string name="photo_unavailable">Foto tidak tersedia</string>

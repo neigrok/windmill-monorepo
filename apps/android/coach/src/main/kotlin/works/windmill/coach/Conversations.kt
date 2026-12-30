@@ -110,8 +110,8 @@ interface Conversations {
 
     val count: Int
 
-    // Something is typed or chosen for a conversation that has not begun.
-    val hasUnsent: Boolean
+    // So many of the first ones belong to what the person has open. The others stand apart from them.
+    val current: Int
 
     // Fewer than `size` where the list ends, and none where one of them cannot be read.
     fun window(first: Int, size: Int): List<ConversationRow>?
@@ -120,7 +120,16 @@ interface Conversations {
 }
 
 // None is said in one that has only just begun.
-data class ConversationRow(val id: String, val title: String, val lastSaidAt: Instant?, val comesTo: ComesTo)
+data class ConversationRow(
+    val id: String,
+    val title: String,
+    val lastSaidAt: Instant?,
+    val comesTo: ComesTo,
+    // Where a product has more than one thing to talk about.
+    val about: Worded? = null,
+    // What is deleted with it and still waits on the person.
+    val goesWithIt: Worded? = null,
+)
 
 // What a conversation came to, by the first of these that holds.
 sealed interface ComesTo {

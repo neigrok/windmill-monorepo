@@ -53,4 +53,7 @@ interface TalkPages {
     val talk: OpenTalk
 
     fun turn(change: OpenTalk.() -> OpenTalk)
+
+    // Another conversation in the place of the one in sight, or a new one where none is named.
+    fun show(conversation: String?)
 }

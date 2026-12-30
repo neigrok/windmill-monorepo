@@ -27,8 +27,8 @@ import works.windmill.app.BrokenStores
 import works.windmill.app.CoachCallsKeeper
 import works.windmill.app.CoachQuestions
 import works.windmill.app.CoachSeat
-import works.windmill.app.GymEnd
 import works.windmill.app.PhoneDevice
+import works.windmill.app.QuestionEnd
 import works.windmill.app.QuestionMoment
 import works.windmill.app.StoredCoach
 import works.windmill.app.account.AccountDoors
@@ -37,6 +37,7 @@ import works.windmill.app.phoneDevice
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.AskedPicture
 import works.windmill.coach.CoachRefusal
+import works.windmill.coach.FieldKey
 import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
@@ -80,7 +81,7 @@ class CoachTurnsTest {
         private val passes = AiPasses(phone, lane, server, vault, { }, own)
         private val storedCoach = StoredCoach(phone)
         private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }, ProductCoach(storedCoach::takeUp), third)
-        val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { overs += 1 }, own)
+        val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, turns::letGoOfOthers, own)
         private val doors = AccountDoors(server) { }
         val gym = CoachCallsKeeper(LaneName.GYM, storedCoach, turns, answers, doors, vault, own)
@@ -109,7 +110,7 @@ class CoachTurnsTest {
 
         fun types(question: String, whose: String? = null) = assertTrue(coach(whose).typeQuestion(question))
 
-        suspend fun sends() = turns.ask { device, account -> coach(account).ask(device, account) } is AskedTurn.Runs
+        suspend fun sends() = turns.ask(FieldKey()) { device, account -> coach(account).ask(device, account) } is AskedTurn.Runs
 
         suspend fun asks(question: String, whose: String? = null): Boolean {
             types(question, whose)
@@ -121,24 +122,24 @@ class CoachTurnsTest {
             val field = checkNotNull(gym.ask { it.gymQuestion(null) }.question)
             gym.ask { it.keepGymQuestion(field, question, null) }
 
-            return (turns.ask { device, account -> device.askGymCoach(field, account).coach } as? AskedTurn.Runs)?.turn
+            return (turns.ask(FieldKey()) { device, account -> device.askGymCoach(field, account).coach } as? AskedTurn.Runs)?.turn
         }
 
         fun calls(keeper: CoachCallsKeeper) = keeper.calls(CoachSeat(person = null, isChanging = false, onSignIn = { }, onUpdate = { }))
 
-        suspend fun sends(keeper: CoachCallsKeeper) = checkNotNull(calls(keeper).onSend)(null)
+        suspend fun sends(keeper: CoachCallsKeeper) = checkNotNull(calls(keeper).onSend)(FieldKey(), null)
 
-        suspend fun typesInGym(question: String) = checkNotNull(storedCoach.question(null)).keep(question, picture = null)
+        suspend fun typesInGym(question: String) = checkNotNull(storedCoach.question(FieldKey())).keep(question, picture = null)
 
         // What `types` has kept, as the field of a chat in Roadmap.
         private inner class TypedInRoadmap : CoachQuestions {
-            override suspend fun question(conversation: String?) = object : QuestionMoment {
+            override suspend fun question(field: FieldKey) = object : QuestionMoment {
                 override val text = checkNotNull(coach(null).chat().draft)
                 override val picture = null
 
-                override suspend fun keep(text: String, picture: AskedPicture?): GymEnd<Nothing> = GymEnd.NotWritten
+                override suspend fun keep(text: String, picture: AskedPicture?) = QuestionEnd.NotWritten
 
-                override fun begin(device: Device, account: String?) = coach(account).ask(device, account)
+                override fun begin(device: Device, conversation: String?, account: String?) = coach(account).ask(device, account)
             }
 
             override suspend fun report(report: AnswerReport): AccountDoorCall? = null
@@ -443,7 +444,7 @@ class CoachTurnsTest {
         val app = Process(folder.root, server, this, life = SupervisorJob(coroutineContext.job))
         app.turnsCoachOn()
 
-        val failed = runCatching { app.turns.ask { _, _ -> throw IOException("The disk is full.") } }
+        val failed = runCatching { app.turns.ask(FieldKey()) { _, _ -> throw IOException("The disk is full.") } }
         assertEquals("The disk is full.", failed.exceptionOrNull()?.message)
 
         assertEquals(true, app.asks("Big task"))

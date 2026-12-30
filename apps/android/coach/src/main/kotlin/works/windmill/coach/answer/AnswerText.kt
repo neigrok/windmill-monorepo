@@ -16,6 +16,9 @@ sealed interface MarkStyle {
     data object Code : MarkStyle
 
     data class Link(val address: String) : MarkStyle
+
+    // A name that the product knows, with what it leads to there.
+    data class Name(val leadsTo: String) : MarkStyle
 }
 
 private const val MARKS = "*_~"

@@ -28,16 +28,9 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import works.windmill.design.theme.Space
@@ -50,44 +43,44 @@ internal class Arrival(val from: Int) {
 }
 
 @Composable
-internal fun AnswerBlockView(block: AnswerBlock, onLink: (String) -> Unit, modifier: Modifier = Modifier, arrival: Arrival? = null) {
+internal fun AnswerBlockView(block: AnswerBlock, links: AnswerLinks, modifier: Modifier = Modifier, arrival: Arrival? = null) {
     val type = MaterialTheme.typography
 
     Box(modifier.fillMaxWidth()) {
         when (block) {
-            is AnswerBlock.Paragraph -> Words(block.text, type.bodyLarge, onLink, arrival = arrival)
+            is AnswerBlock.Paragraph -> Words(block.text, type.bodyLarge, links, arrival = arrival)
             is AnswerBlock.Heading -> Words(
                 block.text,
                 if (block.level <= 2) type.titleLarge else type.titleMedium,
-                onLink,
+                links,
                 Modifier.semantics { heading() },
                 arrival,
             )
-            is AnswerBlock.Item -> ItemOfList(block, onLink, arrival)
-            is AnswerBlock.Quote -> Quoted(block, onLink, arrival)
+            is AnswerBlock.Item -> ItemOfList(block, links, arrival)
+            is AnswerBlock.Quote -> Quoted(block, links, arrival)
             is AnswerBlock.Code -> CodeText(block)
-            is AnswerBlock.Table -> TableOfWords(block, onLink)
+            is AnswerBlock.Table -> TableOfWords(block, links)
             AnswerBlock.Divider -> HorizontalDivider(Modifier.padding(vertical = Space.hair))
         }
     }
 }
 
 @Composable
-private fun ItemOfList(item: AnswerBlock.Item, onLink: (String) -> Unit, arrival: Arrival?) {
+private fun ItemOfList(item: AnswerBlock.Item, links: AnswerLinks, arrival: Arrival?) {
     Row(
         Modifier.padding(start = Space.close + Space.side * item.level).semantics(mergeDescendants = true) {},
         Arrangement.spacedBy(Space.close),
     ) {
         Text(item.marker, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyLarge)
-        Words(item.text, MaterialTheme.typography.bodyLarge, onLink, arrival = arrival)
+        Words(item.text, MaterialTheme.typography.bodyLarge, links, arrival = arrival)
     }
 }
 
 @Composable
-private fun Quoted(quote: AnswerBlock.Quote, onLink: (String) -> Unit, arrival: Arrival?) {
+private fun Quoted(quote: AnswerBlock.Quote, links: AnswerLinks, arrival: Arrival?) {
     Row(Modifier.height(IntrinsicSize.Min), Arrangement.spacedBy(Space.line)) {
         Box(Modifier.width(2.dp).fillMaxHeight().background(MaterialTheme.colorScheme.outlineVariant))
-        Words(quote.text, MaterialTheme.typography.bodyLarge, onLink, arrival = arrival, ink = MaterialTheme.colorScheme.onSurfaceVariant)
+        Words(quote.text, MaterialTheme.typography.bodyLarge, links, arrival = arrival, ink = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -110,13 +103,13 @@ private fun CodeText(code: AnswerBlock.Code) {
 internal fun Words(
     text: AnswerText,
     style: TextStyle,
-    onLink: (String) -> Unit,
+    links: AnswerLinks,
     modifier: Modifier = Modifier,
     arrival: Arrival? = null,
     ink: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val accent = MaterialTheme.colorScheme.primary
-    val shown = remember(text, accent) { text.annotated(accent, onLink) }
+    val shown = remember(text, accent, links) { links.annotated(text, accent) }
     val laidOut = remember { arrayOfNulls<TextLayoutResult>(1) }
 
     Text(
@@ -126,24 +119,6 @@ internal fun Words(
         onTextLayout = { laidOut[0] = it },
         style = style,
     )
-}
-
-internal fun AnswerText.annotated(accent: Color, onLink: (String) -> Unit): AnnotatedString {
-    val built = AnnotatedString.Builder(words)
-
-    for (mark in marks) {
-        when (val style = mark.style) {
-            MarkStyle.Strong -> built.addStyle(SpanStyle(fontWeight = FontWeight.Bold), mark.start, mark.end)
-            MarkStyle.Emphasis -> built.addStyle(SpanStyle(fontStyle = FontStyle.Italic), mark.start, mark.end)
-            MarkStyle.Struck -> built.addStyle(SpanStyle(textDecoration = TextDecoration.LineThrough), mark.start, mark.end)
-            MarkStyle.Code -> built.addStyle(SpanStyle(fontFamily = FontFamily.Monospace), mark.start, mark.end)
-            is MarkStyle.Link -> {
-                val look = TextLinkStyles(SpanStyle(color = accent, textDecoration = TextDecoration.Underline))
-                built.addLink(LinkAnnotation.Url(style.address, look) { onLink(style.address) }, mark.start, mark.end)
-            }
-        }
-    }
-    return built.toAnnotatedString()
 }
 
 private class FadingPart(val from: Int) {

@@ -9,6 +9,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import java.time.LocalDate
+import kotlinx.serialization.Serializable
 import works.windmill.coach.field.QuestionField
 
 // What was said at one moment. A newer moment is another one of these. Each reading is none where it could not be read.
@@ -18,19 +19,20 @@ interface Talks<out P : AnswerPart> {
     // One that is gone is read, and has no title.
     suspend fun conversation(id: String): Conversation<P>?
 
-    suspend fun conversations(): Conversations?
-
     // A picture of a message.
     suspend fun sentPicture(id: String): SentPicture
 }
+
+// What is typed about: each such thing has one field, which the product tells from the others by these.
+@Serializable
+data class FieldKey(val of: String? = null, val part: String? = null)
 
 // Where the conversations of a product are kept. By the time it answers, what it made is in the newest moment.
 interface TalkStore {
     // Whether it is gone now. What Coach proposed in it stays.
     suspend fun delete(conversation: String): Boolean
 
-    // What is typed in a conversation, or in the one that its question will begin, where none is named.
-    suspend fun question(conversation: String?): QuestionField?
+    suspend fun question(field: FieldKey): QuestionField?
 
     // The most bytes a question may have.
     val questionBytes: Int

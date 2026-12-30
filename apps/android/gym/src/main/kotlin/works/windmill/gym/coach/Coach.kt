@@ -1,6 +1,7 @@
 package works.windmill.gym.coach
 
 import works.windmill.coach.CoachCalls
+import works.windmill.coach.Conversations
 import works.windmill.coach.TalkWork
 import works.windmill.coach.Talks
 
@@ -16,6 +17,8 @@ class Coach(
 
 // What was said about the gym at one moment, and what came of it.
 interface GymTalks : Talks<GymPart> {
+    suspend fun conversations(): Conversations?
+
     suspend fun proposals(): Proposals?
 
     suspend fun notes(): Notes?

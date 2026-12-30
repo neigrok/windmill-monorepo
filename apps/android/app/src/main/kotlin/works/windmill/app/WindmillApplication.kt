@@ -79,7 +79,7 @@ open class WindmillApplication(
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
-        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
+        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, { turn, _, _ -> events.tell(turn) }, scope)
     private val storedCoach = StoredCoach(phone)
     private val doors = AccountDoors(network, events::tell)
     val gymCoach = CoachCallsKeeper(LaneName.GYM, storedCoach, coachTurns, aiAnswers, doors, vault, scope)

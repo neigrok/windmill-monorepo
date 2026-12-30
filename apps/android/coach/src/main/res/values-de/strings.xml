@@ -46,6 +46,7 @@
     <string name="no_coach_here">In dieser Windmill-Version gibt es Coach nicht</string>
     <string name="no_connection_question_kept">Keine Verbindung. Deine Frage bleibt hier gespeichert.</string>
     <string name="no_conversations_yet">Noch keine Unterhaltungen</string>
+    <string name="other_conversations">Andere Unterhaltungen</string>
     <string name="photo">Foto</string>
     <string name="photo_library">Fotomediathek</string>
     <string name="photo_unavailable">Foto nicht verfügbar</string>

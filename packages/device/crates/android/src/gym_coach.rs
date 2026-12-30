@@ -508,11 +508,6 @@ impl HeldGymConversations {
         })
     }
 
-    // Whether something is typed or chosen for a conversation that has not begun.
-    pub fn has_unsent(&self) -> Result<bool, FailureOut> {
-        FailureOut::or_read("gym.has_unsent", || self.0.shown().unsent().is_some())
-    }
-
     // What there is of the rows asked for, or none where one of them cannot be read.
     pub fn window(
         &self,

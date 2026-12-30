@@ -46,6 +46,7 @@
     <string name="no_coach_here">এই Windmill-এ Coach নেই</string>
     <string name="no_connection_question_kept">ইন্টারনেট সংযোগ নেই। আপনার প্রশ্নটি এখানে রাখা আছে।</string>
     <string name="no_conversations_yet">এখনো কোনো কথোপকথন নেই</string>
+    <string name="other_conversations">অন্য কথোপকথন</string>
     <string name="photo">ছবি</string>
     <string name="photo_library">ফটো লাইব্রেরি</string>
     <string name="photo_unavailable">ছবি পাওয়া যাচ্ছে না</string>

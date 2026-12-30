@@ -12,6 +12,8 @@ class TalkPlace<P : AnswerPart>(
     val work: TalkWork,
     val calls: CoachCalls,
     val pages: TalkPages,
+    // Where one writes on. None for as long as nobody knows what the conversation in sight is about.
+    val field: FieldKey?,
     val words: CoachWords,
     val sources: PhotoSources,
     val inSight: PartsInSight<P>,

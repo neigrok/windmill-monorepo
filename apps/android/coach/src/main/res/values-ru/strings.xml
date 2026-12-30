@@ -46,6 +46,7 @@
     <string name="no_coach_here">В этом Windmill нет Coach</string>
     <string name="no_connection_question_kept">Нет связи. Твой вопрос сохранён здесь.</string>
     <string name="no_conversations_yet">Разговоров пока нет</string>
+    <string name="other_conversations">Другие разговоры</string>
     <string name="photo">Фото</string>
     <string name="photo_library">Медиатека</string>
     <string name="photo_unavailable">Фото недоступно</string>

@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.PhoneDevice
+import works.windmill.coach.FieldKey
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
 import works.windmill.core.LaneName
@@ -37,8 +38,8 @@ interface Staying {
     fun end()
 }
 
-// The turn under way, as a screen shows it.
-class RunningTurn(val lane: LaneName) {
+// The turn under way, as a screen shows it. Its field is none where an earlier process had asked.
+class RunningTurn(val lane: LaneName, val field: FieldKey? = null) {
     // Where its question stands, once the turn waits for something. None of one that an earlier process left.
     var conversation by mutableStateOf<String?>(null)
         internal set
@@ -85,7 +86,7 @@ class CoachTurns(
     private val coaches: () -> List<ProductCoach>,
     private val staying: Staying,
     private val onChanged: (LaneName) -> Unit,
-    private val onOver: (CoachTurn) -> Unit,
+    private val onOver: (CoachTurn, RunningTurn, TurnOver) -> Unit,
     private val scope: CoroutineScope,
 ) {
     private class Carried(val turn: CoachTurn, val job: Job)
@@ -107,7 +108,7 @@ class CoachTurns(
         private set
 
     // The turn of a question. It is not sent while another one is answered, and whatever an earlier process left is ended first. Whoever has only begun, as the app does at each start to see what was left, is through in a moment, and a question waits for that.
-    suspend fun ask(begin: (Device, String?) -> CoachTurn?): AskedTurn = scope.async {
+    suspend fun ask(field: FieldKey, begin: (Device, String?) -> CoachTurn?): AskedTurn = scope.async {
         while (!line.compareAndSet(Line.Free, Line.Begun)) {
             val held = line.first { it != Line.Begun }
             if (held is Line.Answers) return@async AskedTurn.HeldUp(held.turn)
@@ -118,7 +119,7 @@ class CoachTurns(
             takeUp()
             val turn = begun(begin) ?: return@async AskedTurn.NotSent
 
-            val shown = RunningTurn(turn.lane())
+            val shown = RunningTurn(turn.lane(), field)
             scope.launch {
                 try {
                     carry(turn, shown)
@@ -237,7 +238,7 @@ class CoachTurns(
                 }
                 when (next) {
                     is TurnNext.Over -> {
-                        if (next.over != TurnOver.Gone) onOver(turn)
+                        if (next.over != TurnOver.Gone) onOver(turn, shown, next.over)
                         shown.ended.complete(next.over)
                         return
                     }

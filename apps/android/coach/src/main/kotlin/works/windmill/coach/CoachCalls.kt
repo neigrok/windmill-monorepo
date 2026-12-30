@@ -16,9 +16,9 @@ class CoachCalls(
     // Why the last question was not taken, for as long as that is so.
     val refusal: CoachRefusal? = null,
 
-    // Asks what is kept in the field of a conversation, or begins one with it where none is named. It answers with the
+    // Asks what is kept in a field, in a conversation or in one that it begins where none is named. It answers with the
     // conversation that the question stands in now, or none where it is still in its field.
-    val onSend: (suspend (conversation: String?) -> String?)? = null,
+    val onSend: (suspend (field: FieldKey, conversation: String?) -> String?)? = null,
     val onStop: (() -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
     val onWindmillOne: (() -> Unit)? = null,

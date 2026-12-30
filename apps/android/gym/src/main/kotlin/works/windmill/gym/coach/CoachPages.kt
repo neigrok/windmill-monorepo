@@ -44,6 +44,8 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
         open = open.copy(talk = open.talk.change())
     }
 
+    override fun show(conversation: String?) = turn { OpenTalk(conversation) }
+
     fun openOverWorkout() {
         open = open.copy(isOverWorkout = true)
     }

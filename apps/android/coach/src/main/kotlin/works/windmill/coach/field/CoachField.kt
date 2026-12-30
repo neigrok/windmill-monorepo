@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -74,6 +76,7 @@ internal fun CoachField(
     sources: List<PhotoSource>,
     acts: FieldActs,
     interactions: MutableInteractionSource,
+    focus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
     val isOpen = question.stands == TypedQuestion.Stands.Here && !acts.isAnsweringHere
@@ -89,7 +92,7 @@ internal fun CoachField(
 
             Row(verticalAlignment = Alignment.Bottom) {
                 PhotoMenu(sources, acts.onPhoto.takeIf { isOpen && question.photo !is TypedPhoto.Preparing })
-                Words(question, hint, isOpen, interactions, Modifier.weight(1f))
+                Words(question, hint, isOpen, interactions, Modifier.weight(1f).focusRequester(focus))
 
                 if (acts.isAnsweringHere) {
                     acts.onStop?.let { IconButton(Design.drawable.stop_filled, stringResource(R.string.stop_response), it, enabled = !acts.isStopping) }

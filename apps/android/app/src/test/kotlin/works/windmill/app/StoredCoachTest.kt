@@ -81,8 +81,8 @@ class StoredCoachTest {
         assertEquals("", field.text)
         assertNull(field.picture)
         val chosen = AskedPicture.Chosen(id, "image/png", original = byteArrayOf(1, 2, 3), model = byteArrayOf(4))
-        assertEquals(GymEnd.Done, field.keep("Big", chosen))
-        assertEquals(GymEnd.Done, field.keep("Big task\uD83D", AskedPicture.Kept(id)))
+        assertEquals(QuestionEnd.Kept, field.keep("Big", chosen))
+        assertEquals(QuestionEnd.Kept, field.keep("Big task\uD83D", AskedPicture.Kept(id)))
 
         val coach = opened()
         val kept = coach.field()
@@ -90,12 +90,10 @@ class StoredCoachTest {
         assertEquals(id, kept.picture?.id)
         assertArrayEquals(byteArrayOf(1, 2, 3), kept.picture?.bytes)
         assertArrayEquals(byteArrayOf(1, 2, 3), (coach.sentPicture(id) as SentPicture.Here).bytes)
-        assertEquals(true, coach.conversations()?.hasUnsent)
 
-        assertEquals(GymEnd.Done, kept.keep("", picture = null))
+        assertEquals(QuestionEnd.Kept, kept.keep("", picture = null))
         assertEquals("", coach.field().text)
         assertEquals(SentPicture.Elsewhere, coach.sentPicture(id))
-        assertEquals(false, coach.conversations()?.hasUnsent)
     }
 
     @Test
