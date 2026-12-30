@@ -277,6 +277,9 @@ for (const { way, told, places, where } of failures) {
   if (envelope.trace?.sample_rand) fractions.push(envelope.trace.sample_rand);
 
   const named = places(event);
+  const { threads, debug_meta, ...report } = event;
+  console.log(`SAID ${way}, with ${threads?.values?.length ?? 0} threads and ${debug_meta?.images?.length ?? 0} libraries: ${JSON.stringify(report)}`);
+  console.log(`SAID ${way}, its places by our symbols: ${named.join(' | ')}`);
   say(named.some(where), `${way}: it names where${named.some(where) ? '' : `, and here only ${named.join(', ') || 'nothing'}`}`);
 
   const extra = unwanted(came);

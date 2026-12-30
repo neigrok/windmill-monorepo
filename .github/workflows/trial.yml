@@ -1,0 +1,97 @@
+# The app and the probe on Android 11 and 17 with the small standard library, over all that waits to be merged: the probe first, so that no walk keeps it from telling its reports, which are printed whole.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  emulator:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/android
+    strategy:
+      fail-fast: false
+      matrix:
+        android: ['android-30;google_apis', 'android-37.2;google_apis_ps16k']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - name: The probe, for the emulator's processor
+        run: ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+
+      - name: What the probe holds
+        run: ./check-app.sh probe x86_64
+
+      # Each walk goes on after one that failed, and none begins without an emulator to walk on.
+      - name: Start the emulator
+        id: emulator
+        timeout-minutes: 10
+        run: ./drive/start-emulator.sh 'system-images;${{ matrix.android }};x86_64' 180
+
+      - name: Drive the probe
+        timeout-minutes: 10
+        run: node drive/probe.mjs --built --abi x86_64 --starts 5
+
+      - name: Go through the app
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/app.mjs --built --abi x86_64
+
+      - name: Write on the journal's page
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
+
+      - name: Grow a roadmap
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/roadmap.mjs --built --abi x86_64
+
+      - name: Train a workout
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node drive/workout.mjs --built --abi x86_64
+
+      - name: Train outside the app
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node drive/outside.mjs --built --abi x86_64
+
+      - name: Ask Coach and leave
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/coach.mjs --built --abi x86_64
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-emulator-showed-${{ matrix.android }}
+          path: apps/android/build/drive
+          if-no-files-found: ignore
+
+      - name: Keep what the emulator said
+        if: failure()
+        run: |
+          tail -50 emulator.log
+          timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
+          echo "Who raised and lowered the keyboard, and what hung:"
+          grep -E 'ImeTracker|InsetsController|InputMethodManager|ANR in' said.log | cut -c1-240 | tail -300
+          echo "Which processes and pages came and went:"
+          grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
+          tail -500 said.log
