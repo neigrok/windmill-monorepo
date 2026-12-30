@@ -6,10 +6,14 @@ use sync_core::declarations::types::TypeDecl;
 use sync_core::id::ScopeRef;
 use sync_core::json::{Json, Object};
 
-use crate::errors::FrameFault;
+use crate::errors::{FrameFault, Stopped};
 use crate::model::references::RecordName;
+use crate::model::replica_meta::Replicas;
 use crate::queries::basis::{Basis, BasisPart};
-use crate::views::view::ViewPart;
+use crate::queue::ending::Ending;
+use crate::queue::value::Queue;
+use crate::store::slice::SliceReader;
+use crate::views::view::{ViewPart, ViewSource};
 
 // The records a reader of one type is asked of: a scope, and a type that scope holds, as a gesture's change names one.
 #[derive(Clone, Debug)]
@@ -56,7 +60,7 @@ impl ScopeType {
 }
 
 // The records a reader by name is asked of: a scope, and the names of records there, each a type and an id as a view's `visible` names one.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct ScopeNames {
     scope: ScopeRef,
     names: BTreeSet<RecordName>,
@@ -96,7 +100,7 @@ impl ScopeNames {
 }
 
 // The records a view is asked of: all a scope holds, those of one type, or those named. Each holds its scope with what was held to it where it was made.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum ScopePart {
     Whole(ScopeRef),
     OneType(ScopeType),
@@ -128,6 +132,29 @@ impl ScopePart {
             Self::OneType(of_type) => of_type.scope(),
             Self::Named(named) => named.scope(),
         }
+    }
+
+    // The rows of the active replica's records and what is queued for them, asked together, so one load brings both. A store of no active replica holds neither.
+    pub(crate) fn read(
+        &self,
+        registry: &Registry,
+        reader: &mut SliceReader<'_>,
+    ) -> Result<(ViewSource, Queue), Stopped> {
+        let Some(replicas) = Replicas::read(reader, registry)? else {
+            return Err(Stopped::Lacking);
+        };
+        let scope = self.scope();
+        let part = self.view_part();
+        let Some(active) = replicas.active() else {
+            let nothing = ViewSource::new(scope.clone(), part, Vec::new());
+            return Ok((nothing, Queue::new(Vec::new())));
+        };
+        let handle = active.handle();
+
+        let source = ViewSource::read(reader, registry, handle, scope, &part)?;
+        let writings = part.writings(handle, scope);
+        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
+        source.zip(queue).ok_or(Stopped::Lacking)
     }
 
     pub(crate) fn basis(&self) -> Basis {

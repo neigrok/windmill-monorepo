@@ -61,8 +61,7 @@ impl RoadmapAct for ReviewProposal {
             return Ok(settled);
         }
 
-        let standing = StandingReading::new(Extent::Around(tree)).with_every_step();
-        let roadmaps = standing.standing(&mut reading)?;
+        let roadmaps = StandingReading::new(Extent::Around(tree)).standing(&mut reading)?;
         Ok(self.decision(&proposals, &roadmaps))
     }
 }

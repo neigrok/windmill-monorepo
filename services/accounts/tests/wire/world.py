@@ -3,6 +3,7 @@ import http.client
 import http.server
 import json
 import os
+import random
 import re
 import signal
 import socket
@@ -29,10 +30,16 @@ def digest(secret):
     return hashlib.sha256(secret.encode()).hexdigest()
 
 
-def free_port():
-    with socket.socket() as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+# Below the ports a system gives to outgoing connections, one of which could take a port between this look and the server's.
+def free_ports(count):
+    free = []
+    for port in random.sample(range(20_000, 32_000), 100):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) != 0:
+                free.append(port)
+        if len(free) == count:
+            return free
+    raise AssertionError(f"not {count} free ports among a hundred")
 
 
 class Answer:
@@ -57,11 +64,12 @@ class Answer:
 
 # The mail service and the products' internal doors on one loopback port. Every request is kept; a mail is answered 200, a call
 # to a product 204, which acknowledges it, and either with the status `answers` holds for its method and path instead, or with
-# the status and the JSON.
+# the status and the JSON. A service with a state of its own is played by `play`, which answers whatever it knows of.
 class Outside:
     def __init__(self):
         self.requests = []
         self.answers = {}
+        self.play = lambda method, path, body: None
         self.lock = threading.Lock()
         outside = self
 
@@ -70,7 +78,8 @@ class Outside:
                 body = self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()
                 with outside.lock:
                     outside.requests.append((self.command, self.path, self.headers.get("Authorization", ""), body))
-                    status = outside.answers.get((self.command, self.path), 200 if self.path == "/emails" else 204)
+                    usual = 200 if self.path == "/emails" else 204
+                    status = outside.play(self.command, self.path, body) or outside.answers.get((self.command, self.path), usual)
                 status, said = status if isinstance(status, tuple) else (status, {})
                 self.send_response(status)
                 payload = b"" if status == 204 else json.dumps(said).encode()
@@ -118,8 +127,8 @@ class WireTest(unittest.TestCase):
 
         cls.outside = Outside()
         cls.closing.append(cls.outside.close)
-        cls.port = free_port()
-        cls.internal_port = free_port()
+        cls.prepare()
+        cls.port, cls.internal_port = free_ports(2)
         cls.log = tempfile.NamedTemporaryFile(prefix="accounts-wire-", suffix=".log")
         cls.closing.append(cls.log.close)
         environment = {
@@ -144,6 +153,11 @@ class WireTest(unittest.TestCase):
         cls.server = subprocess.Popen([program], stdout=cls.log, stderr=subprocess.STDOUT, env=environment)
         cls.closing.append(cls.stop)
         cls.wait(lambda: cls.listening(), "the server listens")
+
+    # What the outside plays from before the server's first call.
+    @classmethod
+    def prepare(cls):
+        pass
 
     @classmethod
     def close_all(cls):

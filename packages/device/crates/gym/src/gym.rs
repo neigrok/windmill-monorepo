@@ -462,7 +462,7 @@ mod tests {
         let shown = phone.gym.picture(EpochMillis::new(phone.now)).unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
         assert_eq!(again.outcome(), Outcome::Done(()));
-        assert!(!again.outdates(shown.watch()));
+        assert!(!phone.gym.store().outdates(shown.watch()));
 
         let order = vec![other.id().clone(), big.id().clone()];
         assert_eq!(phone.act(GymAct::ReorderRoutines(order)), Outcome::Done(()));

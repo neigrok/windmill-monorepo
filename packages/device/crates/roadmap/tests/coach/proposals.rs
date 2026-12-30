@@ -8,6 +8,7 @@ use device_coach::product::{Abilities as _, ProductFailure, TurnRecords as _};
 use device_kit::acts::{Outcome, Unwritten};
 use device_roadmap::acts::change_beside::{BesideChange, ChangeBeside};
 use device_roadmap::acts::change_step::ChangeStep;
+use device_roadmap::acts::delete_roadmap::DeleteRoadmap;
 use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::write_left::WriteLeft;
 use device_roadmap::coach::proposals::apply_proposal::ApplyProposal;
@@ -19,7 +20,6 @@ use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, StepId};
-use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{StepNoteText, SubtaskLabel};
 
 use crate::phone::{Asked, Folder, Phone, call, call_id, parsed, words};
@@ -287,17 +287,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
     let folder = Folder::new("full");
     let phone = Phone::new(folder.path());
     phone.make();
-    let steps: Vec<String> = (2..Roadmap::MAX_STEPS)
-        .map(|step| {
-            format!(
-                r#"{{"op":"create","t":"node","id":"step{step}","f":{{"label":"Task {step}"}}}}"#
-            )
-        })
-        .collect();
-    for chunk in steps.chunks(500) {
-        let chunk = format!("[{}]", chunk.join(","));
-        phone.write(1000, &format!("tree/{}", Phone::TREE), &chunk);
-    }
+    phone.fill();
 
     let changes = r#"{"treeId":"TREE","changes":[
         {"op":"remove_step","nodeId":"next"},{"op":"add_step","ref":"new:small","label":"Small task"}]}"#;
@@ -334,6 +324,31 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
     assert_eq!(phone.act(24_000, ReviewProposal::new(id.clone())), waits);
     assert_eq!(applied(&phone, 25_000, &id), waits);
     assert_eq!(phone.pending(), Some(id));
+}
+
+#[test]
+fn a_roadmap_whose_delete_can_be_undone_is_gone_for_coach_and_for_what_it_proposed() {
+    let (mut asked, id) = proposed("deleted_whole", rename());
+    let end = TurnEnd::new(EndState::Completed, words("Done"), false, None);
+    asked.turn.end(&end).unwrap();
+    let phone = asked.phone.clone();
+    let mut later = Asked::later(phone.clone());
+
+    phone.act(20_000, DeleteRoadmap::new(Phone::tree()));
+
+    let renamed = r#"{"treeId":"TREE","nodeId":"first","label":"Bigger task"}"#;
+    assert_eq!(
+        later.run("update_node", renamed),
+        "refused: unknown-roadmap"
+    );
+    assert_eq!(
+        later.run("propose_roadmap_change", rename()),
+        "refused: unknown-roadmap"
+    );
+
+    let gone = Err(RecordRefusal::GoneRoadmap(Phone::tree()));
+    assert_eq!(phone.act(21_000, ReviewProposal::new(id.clone())), gone);
+    assert_eq!(applied(&phone, 22_000, &id), gone);
 }
 
 #[test]

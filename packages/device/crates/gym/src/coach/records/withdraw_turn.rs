@@ -3,7 +3,6 @@ use device_kit::draft::{Draft, RecordWrite};
 use device_kit::picture_row::PictureRow;
 use sync_core::id::RecordId;
 use sync_core::json::ObjectBuilder;
-use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::records::act::{Changes, CoachAct, Decision};
@@ -143,7 +142,7 @@ impl CoachAct for WithdrawTurn {
         let mut reading = CoachReading::new(desk.store())?;
         let from = WithdrawnFrom::new(
             reading.thread(self.ids.thread())?.is_some(),
-            reading.messages(self.ids.thread(), ViewKind::Stored)?,
+            reading.stored_messages(self.ids.thread())?,
             reading.mark()?,
         );
         let typed = TypedSince::new(

@@ -110,8 +110,31 @@ export function screenAtRest() {
   });
 }
 
+// The one a drive sets where it needs a locked phone, and takes away again. The lock of a phone that somebody carries is not
+// touched: this may be its own PIN, and any other would count as a wrong try.
+export const PIN = '1234';
+export const isEmulator = () => phone('getprop ro.boot.qemu; getprop ro.kernel.qemu').split('\n').includes('1');
+
+export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
+
+// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed and nothing open.
+async function bringToRest() {
+  phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
+  if ((await within(3_000, () => !isLocked())) === null) {
+    if (!isEmulator()) throw new Error('the phone is locked. Unlock it by hand, and start the drive again');
+    phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
+  }
+  phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
+
+  const isAtRest = () =>
+    phone('dumpsys power').includes('mWakefulness=Awake') && !isLocked() && !/=null|NotificationShade|StatusBar/.test(windowInFront());
+  if (await within(20_000, isAtRest)) return;
+
+  throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : windowInFront()}`);
+}
+
 // Waits for a phone and puts the probe on it, which is the release with the probe's own page beside it.
-export function installProbe({ abi, built }) {
+export async function installProbe({ abi, built }) {
   if (!built) {
     const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
     const build = [':app:assembleProbe', `-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
@@ -137,6 +160,14 @@ export function installProbe({ abi, built }) {
   // has started by then. So none stands open.
   phone(`am force-stop ${APP}`);
   adb('install', '-r', join(outputs, 'apk/probe/app-probe.apk'));
+  await bringToRest();
+}
+
+// What each thread of the app is at, in its own words, after those Android asked for where the app gave no answer. An
+// emulator hands them out, and a phone does not.
+function threadsOfTheApp() {
+  const told = phone(`su 0 kill -3 $(pidof ${APP}) 2>/dev/null && sleep 1; su 0 sh -c 'cat /data/anr/*' 2>/dev/null || true`);
+  return told.includes(APP) ? told : '';
 }
 
 // What a walk stood before, and what Android and the app said until then, while it can still be asked.
@@ -145,7 +176,9 @@ export function keepMoment(name) {
   const kept = join(pictures, `${basename(process.argv[1], '.mjs')}-${name}`);
 
   writeFileSync(`${kept}.png`, picture());
-  writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '5000'));
+  writeFileSync(`${kept}.log`, adb('logcat', '-d', '-b', 'main,system,events,crash', '-t', '40000'));
+  const threads = threadsOfTheApp();
+  if (threads !== '') writeFileSync(`${kept}-threads.txt`, threads);
   console.log(`         kept as ${basename(kept)}, with ${windowInFront()}`);
 }
 

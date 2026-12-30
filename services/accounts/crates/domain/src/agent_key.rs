@@ -143,6 +143,20 @@ impl AgentKey {
     pub fn version(&self) -> Version {
         self.version
     }
+
+    pub fn is_live(&self, now: EpochMillis) -> bool {
+        self.expires_at.is_none_or(|expires_at| now < expires_at)
+    }
+
+    // None where this is still the use noted last.
+    pub fn used(&self, now: EpochMillis) -> Option<Self> {
+        let is_same_use =
+            self.last_used_at.is_some_and(|last| now < last.after(EpochMillis::ONE_USE));
+        (!is_same_use).then(|| Self {
+            last_used_at: Some(now),
+            ..self.clone()
+        })
+    }
 }
 
 #[cfg(test)]

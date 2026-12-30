@@ -45,6 +45,21 @@ fn a_held_page_goes_when_its_hold_ends_and_at_once_where_the_app_is_left() {
     assert_eq!(phone.waits(), None);
 }
 
+// Its Undo goes with it, so whoever shows the page reads it again.
+#[test]
+fn the_end_of_a_hold_is_told_though_nothing_is_sent() {
+    let folder = Folder::new("hold_told");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+
+    phone.writes_held_page("2026-01-01");
+    phone.run(8_999);
+    assert_eq!(phone.changes(), 0);
+
+    phone.run(1);
+    assert_eq!(phone.changes(), 1);
+}
+
 #[test]
 fn a_hold_that_ends_while_a_push_is_out_ends_when_it_said() {
     let folder = Folder::new("hold_beside_a_push");
@@ -238,6 +253,27 @@ fn what_a_person_writes_is_held_back_only_while_something_keeps_it_from_the_serv
     assert!(is_held_back(&phone));
     phone.run(60 * 1_000);
     assert!(!is_held_back(&phone));
+}
+
+// Its receipt is then all that comes of a page, and what was kept here is kept no longer.
+#[test]
+fn a_receipt_that_comes_after_the_network_went_is_told() {
+    let folder = Folder::new("receipt_after_the_network");
+    let service: Rc<dyn Service> = Rc::from(service::journal());
+    let mut phone = folder.phone(&service);
+    let is_held_back = |phone: &Phone| phone.store().is_held_back("1.0.0").unwrap();
+    phone.signs_in("John Doe");
+    phone.run(1_000);
+
+    phone.line().lay_down(&[Fate::Late(5_000)]);
+    phone.writes_page("2026-01-01");
+    phone.hear(Heard::NetworkGone);
+    assert!(is_held_back(&phone));
+
+    let before = phone.changes();
+    phone.run(5_000);
+    assert!(!is_held_back(&phone));
+    assert_eq!(phone.changes() - before, 1);
 }
 
 #[test]

@@ -153,6 +153,8 @@ fn roadmap(given: &Value) -> Roadmap {
 }
 
 fn stamps(given: &Value) -> Vec<RecordStamps> {
+    let written = |at: &str| sync_core::stamp::Stamp::parse(at).unwrap();
+
     let stamped = list(given).iter().map(|row| {
         let scope = row["scope"].as_str().unwrap();
         let of = TreeId::new(scope.rsplit('/').next().unwrap()).unwrap();
@@ -161,10 +163,10 @@ fn stamps(given: &Value) -> Vec<RecordStamps> {
             false => RoadmapScope::Overlay(of),
         };
         let made = RecordStamps::new(scope, row["t"].as_str().unwrap(), parsed(&row["id"]));
-        let made = made.with_life(row["life"].as_str());
+        let made = made.with_life(row["life"].as_str().map(written));
         let fields = row["f"].as_object().unwrap().iter();
         fields.fold(made, |made, (field, at)| {
-            made.with_field(field, at.as_str().unwrap())
+            made.with_field(field, written(at.as_str().unwrap()))
         })
     });
     stamped.collect()

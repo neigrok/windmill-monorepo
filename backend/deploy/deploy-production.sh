@@ -193,7 +193,7 @@ content_id() {
   docker image inspect --format '{{.Id}}' "$image"
 }
 # The backend's commit, BACKEND_TAG, names the embedder's image and the server's release, so an unchanged backend
-# keeps it too. Only the server and its migration are pinned by content ID: every other image the backend's services
+# keeps it too. Only the server is pinned by content ID: every other image the backend's services
 # run, the embedder's at that commit, Caddy's and PostgreSQL's at its digest among them, is pulled on every deploy, so a
 # compose file that names another one finds it here.
 backend_tag=$(live BACKEND_TAG)
@@ -205,7 +205,7 @@ if [[ -z "$backend_replaced" ]]; then
   printf 'NOTE backend: nothing it is built from changed, so it keeps its image, built at %s\n' "$backend_tag"
   unpinned=()
   for service in "${backend[@]}"; do
-    [[ "$service" == server || "$service" == migrate ]] || unpinned+=("$service")
+    [[ "$service" == server ]] || unpinned+=("$service")
   done
   "${candidate[@]}" pull "${unpinned[@]}"
 else
@@ -220,7 +220,7 @@ else
   write_candidate SERVER_IMAGE "$server_id"
 fi
 # A subscription service that changed runs the image built for this commit, pinned to the content ID it was pulled as,
-# like the server and the migration. A commit that has none, as an image built before Backend CI published the service,
+# like the server. A commit that has none, as an image built before Backend CI published the service,
 # keeps the container the live service runs, untouched: recreating it under the candidate compose could start an
 # older image on configuration it cannot read. Its container also keeps its image on the host through the prune.
 # A container kept for want of an image runs what the live inputs describe, so those are what the candidate records,
@@ -326,7 +326,14 @@ for settings, names in given.items():
                          f"({', '.join(settings)}); nothing was deployed\n")
 sys.exit(refused)
 PY
-# Every image is pinned, and every kernel setting taken, before any migration or container changes.
+# The server does not start on a setting it cannot read, and names it. So the candidate is asked first, in a container
+# that ends at once. An image from before the accounts service has no such question and is not asked.
+if ! "${candidate[@]}" run --rm --no-deps -T --entrypoint sh server -c \
+     '! command -v windmill-accounts > /dev/null || windmill-accounts --check-settings'; then
+  printf 'FAIL the server does not start on these settings; nothing was deployed\n' >&2
+  exit 1
+fi
+# Every image is pinned, and every setting taken, before any container changes.
 [[ ! -f .env ]] || cp .env .env.bak
 mv "$candidate_env" .env
 mv docker-compose.next.yml docker-compose.yml

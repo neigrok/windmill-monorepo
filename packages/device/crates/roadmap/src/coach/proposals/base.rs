@@ -4,6 +4,7 @@ use product_roadmap::ids::{KindId, StepId, TreeId};
 use product_roadmap::intent::{KindRegister, MarkRegister, StepRegister};
 use product_roadmap::records::EdgeKey;
 use sync_core::json::{Json, ObjectBuilder};
+use sync_core::stamp::Stamp;
 
 use crate::coach::stamps::{RecordStamps, StampedRecord};
 use crate::drawn::{DrawnRecord, RoadmapScope};
@@ -14,7 +15,7 @@ pub struct BaseRegister {
     type_name: Box<str>,
     id: Json,
     register: Box<str>,
-    stamp: Option<Box<str>>,
+    stamp: Option<Stamp>,
 }
 
 impl BaseRegister {
@@ -73,19 +74,17 @@ impl BaseRegister {
         BaseRegister::new(DrawnRecord::MARK, id, register)
     }
 
-    // None of what a record keeps that names no part of one.
+    // None of what a record keeps that names no part of one, or whose stamp cannot be read.
     pub fn from_json(kept: &Json) -> Option<BaseRegister> {
         let text = |name: &str| kept.get(name).and_then(Json::as_str);
         let register = BaseRegister::new(text("t")?, kept.get("id")?.clone(), text("register")?);
+        let stamp = text("stamp").map(Stamp::parse).transpose().ok()?;
 
-        Some(register.with_stamp(text("stamp")))
+        Some(register.with_stamp(stamp))
     }
 
-    pub fn with_stamp(self, stamp: Option<&str>) -> BaseRegister {
-        BaseRegister {
-            stamp: stamp.map(Box::from),
-            ..self
-        }
+    pub fn with_stamp(self, stamp: Option<Stamp>) -> BaseRegister {
+        BaseRegister { stamp, ..self }
     }
 
     // The same of a new record, under the id it is to have.
@@ -126,11 +125,13 @@ impl BaseRegister {
     }
 
     pub fn json(&self) -> Json {
+        let stamp = self.stamp.map(|stamp| stamp.to_string());
+
         ObjectBuilder::new()
             .str("t", &self.type_name)
             .json("id", self.id.clone())
             .str("register", &self.register)
-            .str_or_null("stamp", self.stamp.as_deref())
+            .str_or_null("stamp", stamp.as_deref())
             .object()
     }
 }
@@ -150,7 +151,7 @@ impl<'s> StampBook<'s> {
         }
     }
 
-    pub fn stamp(&self, register: &BaseRegister) -> Option<&'s str> {
+    pub fn stamp(&self, register: &BaseRegister) -> Option<Stamp> {
         let record = self.records.get(&register.record(self.tree))?;
 
         record.register(&register.register)
@@ -159,7 +160,7 @@ impl<'s> StampBook<'s> {
     // Whether any of what a proposal stands on was written since, or cannot be told.
     pub fn has_moved(&self, base: &[Json]) -> bool {
         base.iter().any(|kept| match BaseRegister::from_json(kept) {
-            Some(register) => self.stamp(&register) != register.stamp.as_deref(),
+            Some(register) => self.stamp(&register) != register.stamp,
             None => true,
         })
     }

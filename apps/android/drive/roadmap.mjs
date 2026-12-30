@@ -205,7 +205,7 @@ async function goInside() {
 }
 
 mkdirSync(pictures, { recursive: true });
-installProbe(asked);
+await installProbe(asked);
 phone(`pm clear ${APP}`);
 phone('logcat -b crash -c');
 

@@ -107,9 +107,7 @@ impl Push {
             .as_ref()
             .map(|request| PushOut::new(*meta.replica(), request.first_n(), request.count()));
         let sender = self.instance.sender().clone().with_out(out);
-        let decided = Decided::new().with_change(work.change());
-        let decided = decided.with_telemetry(work.telemetry().to_vec());
-        let decided = decided.with_answer(DecidedAnswer::Push(request));
+        let decided = work.decided().with_answer(DecidedAnswer::Push(request));
         Ok(decided.with_instance(self.instance.clone().with_sender(sender)))
     }
 

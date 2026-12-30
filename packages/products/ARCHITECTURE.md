@@ -67,7 +67,8 @@ Outside its tests it depends only on `sha2`, a pure hash with no I/O.
 - **Roadmap** (`roadmap.rs`): one tree's records, knowing its tree, with steps and kinds in authored order
   (`ord`, birth, id), and its capacities. `with_changes` answers the roadmap with the changes said of it applied,
   so a rule that runs later in a commit reads what earlier ones appended; `with_writes` answers it with the
-  writes said of it landed, touching only the records written.
+  writes said of it landed, touching only the records written. Its `Steps` (`steps.rs`) keep the order and each
+  step's place in it, and a step that is written takes its place without the others being sorted again.
 - **Account** (`account.rs`): the account model of §5.2, built from its owner, the tree records and the roadmaps
   read, holding the tree records as its `Branches` and the owner's `Folders` beside them.
   `Account::new` runs the stages in order, each an immutable type built from the ones before:

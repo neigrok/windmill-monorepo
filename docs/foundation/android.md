@@ -328,7 +328,8 @@ CREATE INDEX search_by_body ON search (body);
   which is what sync-client.md §4 asks of a host's queue. An answer is read beside the lane, before it is said to it.
 - **What is shown is read again after a store's own step** as after a person's write, by whoever keeps that room, and a
   room nobody has come to yet is not read. During a long first reading that is twice a second at most, and the last
-  change is always shown.
+  change is always shown. Roadmap's list reads every roadmap there is, so its keeper asks the store which of its readings
+  the change has made old, and reads those alone: the open roadmap at once, and the list where a page shows it.
 - **What is not all here is told from what is empty, gone or unreadable** in the domain, from what the replica has
   pulled, and never by a screen. Each such read says why the rest is not here: it is asked for, there is no network,
   the person is not signed in any more, or the service has no more answers for this version of the app. When the reason
@@ -529,17 +530,40 @@ checked the address yet, a small page of ours stands there with one button that 
 (SH-97). Whoever else gets hold of the link can do nothing with it, because the code opens only with the verifier, and
 that never left the phone. Any app can open such a link too, so an `error` in it is a word on the sheet of a walk that
 waits and ends nothing, and a code that comes while another is on its way is tried after it. After eight codes that
-the server did not take the walk ends and says so. And a link that reaches a phone with no attempt of its own is
+the server did not take the walk ends and says so. The codes that wait go with the process, so whoever dies with a
+stranger's code on its way presses once more. And a link that reaches a phone with no attempt of its own is
 dropped, so nobody is led into an account that is not theirs.
+
+One intent asks for either tab, since a browser without an Auth Tab reads it as a Custom Tab. So the app looks for no
+browser and asks Android for no list of them. `BrowserTab`, in `system`, sends it over the activity that stands there and
+is handed the answer, also through an activity made anew. A tab that was closed says nothing. Where the browser could
+not check the address, or found this app missing from the site's file, it keeps the link to itself: the sheet says that
+Apple could not finish, and we are told. Where the phone has no browser nothing went wrong, so a quiet sentence under the
+doors says that this one needs a browser, and that email does not.
+
+`windmill.offersApple`, a property of the build, says whether the app shows this door at all. It is off in every build
+until the accounts service knows the door. The shrinker takes a door that is not shown out of the app. CI builds the
+release as `gradle.properties` says and runs `check-app.sh` on it, so the request that turns the door on is the one that
+has its code checked.
 
 **The process dies while the browser is in front**, which on a small phone is the ordinary case.
 
 | When it dies | What happens |
 |---|---|
 | While the person is at Apple | The attempt is on the disk. The link starts the app, or brings the tab's answer to an activity made anew [S36], and both are the same word to Rust: *a link opened the app*. The walk goes on at 4. |
-| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says *Continue with Apple again*; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
+| After the link was heard, before the answer | The return code was written into the attempt when it was heard, and the next start sends it again. If the server had spent it and only the answer was lost, it refuses, and the sheet says that Apple could not finish, over its doors; a door that was being added is found by asking the account. Nothing is made twice: Apple names the same person the second time. |
 | While it is asked whose account it is | The ticket is in the attempt, and the question is asked again. |
 | After the answer | The write that keeps the token forgets the attempt. The sign-in is the engine's (engine.md §7.10), and a cut-short one stands on You (SH-24). |
+
+Where the token cannot be written nobody is signed in, the session is ended, and the attempt is forgotten too, since what
+it holds is spent. Where the disk does not take that either, the next start asks with it once more and says that its time
+ran out.
+
+A link that starts the app is heard before anybody knows who is signed in. So it waits until the stores and the file of
+the credentials have been read. The offer the walk began on rises again with it.
+
+A file that the phone cannot open is no lost one. The rooms are there without it, and each time the app comes to the
+front the account is looked at once more, with whatever waits for it. In between nobody asks.
 
 Closing the tab leaves the sheet as it was. A new press replaces the attempt. It is forgotten
 where another account is signed in than when it began, and where it stands more than fifteen minutes from the phone's
@@ -838,13 +862,26 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.4 MB; passing it stops the work for a look. 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
 | A call of Coach's over 5,000 steps: its list of roadmaps, and 100 changes proposed, reviewed or applied | 1 s each; 0.15 s and 0.2 s on an M-series Mac | step 28 |
 | Frames late while scrolling the Board, the log or an answer that arrives | 1 in 100 | steps 13, 14, 27 |
 | Memory after an hour of use | no growth between the second and the tenth pass through the rooms | step 20 |
+
+Two open points, both *estimated* from an M-series Mac at eight times its time. That is what a cheap phone of the
+Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
+confirm them.
+
+- **The first reading of the gym as the app starts.** Beside 300 workouts of 20 sets a process reads the gym for the
+  first time in 0.3 to 0.5 s, and in 0.9 to 1.7 s for somebody signed out, of whose year nothing was ever sent. That is
+  a large part of the second above, and is to be looked at before the closed test opens (step 35).
+- **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
+  second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
+  12 ms and 2,000 take 28 ms: no earlier message is read again, but all are gone through. Hardly anybody has such a
+  conversation, and none of it is on the screen's thread, so it is left. `long_conversation.rs` in
+  `packages/device/crates/testing` measures it.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
@@ -872,22 +909,80 @@ the programs that measure the Board, the Graph and the calls over 5,000 steps ta
 took; the Board asked for again takes 0.02 ms more on an M-series Mac. The slow phone has to confirm two figures first:
 the Board after a mark, and the Graph as it is first seated.
 
-With all three, and with the pages of what was not taken, the library is 7,120,824 bytes. Before them, on 2026-12-29, it
-was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite is 0.7
-MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+**Rust's own library is built with ours,** since 2026-12-30: 831,616 bytes less, and 0.40 MB less of a download. As
+Rust hands it out, it holds a large sort that is written out for each type that is sorted. Built with its own switch for
+size, `optimize_for_size`, it holds a small one, and sorting falls from 0.73 MB to 0.07. For that it has to be built
+here, out of the sources that come with the pinned compiler (`rust-src` in `packages/device/rust-toolchain.toml`).
+rustup brings them with the first build; one that does not find them says how to. Only the phone's library is built so,
+by `apps/android/core`. The tests, the services, the website and the iPhone keep what Rust hands out.
 
-- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the
-  most of what it decides;
-- a type that is sorted, or collected into an ordered map or set, 4.4 KB, and mostly between 3.5 and 7: the standard
-  library writes its sort out for each type, and for a map once more for each kind of iterator it is collected from;
-- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it is put through.
+- **Two flags of it are promised by nobody,** `-Zbuild-std` and `-Zbuild-std-features`. A released compiler takes them
+  only with `RUSTC_BOOTSTRAP=1`. That variable reaches the build scripts of all crates too, and two of them look for it:
+  `anyhow`, which then lets an error carry the way it came, and `proc-macro2`, which tells macros more of where a word
+  stands. Nothing of ours reads either.
+- **The day the pin moves,** build the library once with these flags and once without, on the new compiler, compare the
+  sizes and the table below, and only then raise the pin. If the flags are gone by then, the library is larger by as
+  much as they save, and passes its budget.
+- **Its `core` and `alloc` are built fast,** as Rust hands them out, since every loop runs through them. All of it built
+  small takes 40 KB less, and a roadmap of 5,000 steps is read in 1.04 to 1.05 of the cycles.
+- **Its `backtrace` is left out,** 104 KB. The report of a panic loses nothing by it: it names the call, the file and
+  the line, which our own hook is told. A crash outside of Rust's care is unwound by Android from the library's tables,
+  as before.
+- **A long list that is nearly in order is walked, not sorted.** The large sort sees that a list is nearly in order, and
+  does next to nothing; the small one begins from the front. Three places were changed for that: a roadmap's steps and
+  links with those that were just written (`product_roadmap`), and the view that the store keeps of a roadmap
+  (`View::with_read`). Whoever puts a few new ones into a long list does the same.
+
+What it may cost: a part that is measured takes at most 1.05 of the processor's cycles it took. A part under 5 ms on an
+M-series Mac, and not on the screen's thread, may take 1.25; below 0.1 ms for a whole act no line holds. Measured there
+on 2026-12-30, one program at a time, against the same code with the library as Rust hands it out. The first figure is
+by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of it is over a roadmap of 5,000 steps:
+
+| What | Takes | Cycles, before = 1 |
+|---|---|---|
+| **On the screen's thread, as a finger moves** | | |
+| Fifty rows of the Board, handed over | 0.007 ms | 1.00, 1.00 |
+| Fifty steps, handed to a screen reader on the map | 0.006 ms | 1.04, 1.05 |
+| **On the store's lane, as a finger moves** | | |
+| The names on the map placed anew, all of it in sight | 0.13 ms | 1.03, 1.06 |
+| The same, zoomed in | 0.19 ms | 1.03, 1.02 |
+| **Over the 1.05, and taken** | | |
+| A roadmap opened, by the call the app makes | 12 ms | 1.06, 1.06 |
+| A roadmap and its Board read, without that call around it | 9 ms | 1.06, 1.06 |
+| What goes with a step that is to be deleted | 8 ms | 1.09, 1.11 |
+| **Under 5 ms, on the lane** | | |
+| The Graph again, in the same seats | 4 ms | 1.09, 1.08 |
+| The page of a step | 3 ms | 1.10, 1.09 |
+| The steps it may follow | 2 ms | 1.17, 1.18 |
+| The Board after a mark | 0.4 ms | 1.07, 1.06 |
+
+- **What is over the line** is taken for what the library saves. Each is one call for one thing a person does, on the
+  lane and not on the screen's thread, in the largest roadmap there may be. The instructions rise by 1 to 2 %, and no
+  single place was found that costs the rest.
+- **Below 0.1 ms** the Board that is asked for from a roadmap already read takes twice its 0.07 ms, a routine's last
+  workouts 1.8 of 0.007 ms, a page of the log 1.14 of 0.009 ms, and the list of routines 1.07 of 0.006 ms. Each is asked
+  for once, as its page is drawn or has changed, and never for a row or a frame.
+- **All else that was measured stays within 1.05:** a step made or saved, a list of fifty roadmaps, a year of the gym, a
+  proposal of 100 changes, a push, a pull and sixty workouts, between 0.97 and 1.04. Coach's reads of one roadmap took
+  1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
+  to 0.92.
+
+With all of this the library is 6,361,592 bytes. On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a
+panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the
+ordered maps 0.4 MB. What is added costs so much:
+
+- a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
+  of what it decides;
+- a type that is sorted, or collected into an ordered map or set, half a kilobyte. Until 2026-12-30 it was 4.9 KB;
+- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it was put through, so it should
+  be a good deal less now. It was not counted again.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
-Three more ways were looked into on 2026-12-29 and left:
+Two more ways were looked into on 2026-12-29 and left:
 
 - **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
@@ -897,10 +992,8 @@ Three more ways were looked into on 2026-12-29 and left:
   that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
   is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
   and a phone has to confirm it.
-- **One sort for all types,** over their places in place of the values, takes up to 400 KB less by an estimate. It would
-  stand in the products' rules in place of the standard library's own, and is the next reserve.
-- **A standard library built with the app,** in place of the one that comes with Rust, would take 500 to 800 KB less by
-  an estimate. It needs a Rust that is not released, so it is refused.
+- **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
+  of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
 
 Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
 Coach in the library (2026-12-29).
@@ -911,14 +1004,16 @@ worst by the fewest cycles of a run.
 
 Since 2026-12-29 it is also built without what no store asks for: its JSON (45 KB), its dates (15 KB), a cache shared
 between connections (10 KB), databases handed over as bytes (6 KB) and its outdated calls (2 KB), as SQLite compiled
-alone for a phone tells it. Two more reserves lie there:
+alone for a phone tells it. One more reserve lies there, and one that was measured and refused:
 
 - **Its virtual tables, 71 KB** by the same measure. A store reads its settings through them (`pragma_…`) as it opens,
   which plain `PRAGMA` calls can do, and a test finds a photo's pages by `dbstat`, which it would have to find in the
   file itself. SQLite warns that not every part can be left out of the source it hands out ready-made, since its parser
   is made beforehand. So this is trusted once the whole corpus and the tests of the killed process and the failing disk
   have run over it.
-- **SQLite at `z`, about 106 KB** of the whole library. What it costs in speed is not measured.
+- **SQLite at `z` is refused.** It takes about 106 KB less of the whole library, and more than 1.05 of the processor's
+  cycles in four of six programs: 1.10 for the Board of 5,000 steps, 1.07 for fifty roadmaps in one and for a proposal
+  of 100 changes, 1.06 for Coach's reads. A year of the gym takes 1.02. A push and a pull were not measured.
 
 The budget was 7 MB until step 18, whose driver brings the whole of the sync client into the app:
 
@@ -979,7 +1074,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 18 | **The driver and the network.** Push, pull, the live connection, leaving, the job behind, against the local stack with a session given by the test. `android` joins the surfaces of roadmap's and journal's registries. The driver relies on the live cookie coming first in an answer, or that rule and its test go (Appendix A). | Two phones in one test; a kill between every order and its answer; no network, bad network, a frozen process. | client 8; one room of 9, 11, 14 | JO-10, RM-017, RM-018, RM-030 |
 | 19a | **Signing in and out, by email.** The two questions, You and Account signed in, syncing paused, the update asked for. The probe and the debug builds, and so the emulators of CI, already have an address of their own for the services, and `check-address.sh` holds every built app to it. | The lineage rules over three stores, and every cut-short sign-in taken up again. That no build but the release names production. | 18 | SH-13 to SH-15, SH-18 to SH-25, SH-28 to SH-30, SH-32 to SH-37, SH-40 to SH-42, SH-44, SH-45, GY-14 |
 | 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39) and the words. **Left:** Google's own sheet, whose libraries wait for the owner's yes, and with it the button in the sign-in sheet (SH-16, SH-17); until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
-| 19c | **The door with Apple**, with what the server lacks for it (§7.1). | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
+| 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the recoverable request of `backend/AUTH.md`, which waits for this step (§7.3, Appendix A). | The answer lost on the way, and the phone that asks again; both states that prove nothing closed, and what stays unconfirmed. **Open:** what becomes of the files that were set aside (§5.1). They go with the account, but one may hold another person's unsent work too, and nobody can tell them apart: this step's words have to say so. The Account page has no *Delete account* before this step can carry it out, and the public release at Google Play waits for it. | 19a | SH-47 to SH-52 |

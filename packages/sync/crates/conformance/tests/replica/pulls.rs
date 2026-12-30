@@ -4,7 +4,7 @@ use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
 use sync_conformance::replica::door_host::{DoorHost, DoorOutcome};
 use sync_conformance::replica::memory_host::MemoryHost;
-use sync_core::cursor::Cursor;
+use sync_core::cursor::{Cursor, CursorMode};
 use sync_core::digest::Digest;
 use sync_core::id::{GestureId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -800,6 +800,47 @@ fn a_board_that_arrives_brings_its_tree_and_its_overlay_in_the_next_pull() {
     assert_eq!(
         pull_wanted(&mut host, 2),
         ["tree/b_00000001", "self/overlay/b_00000001"]
+    );
+}
+
+// Whoever shows a scope learns that this is all of it, though the pull brings nothing to show. Later pulls, and one that is still halfway, say nothing of the kind.
+#[test]
+fn a_scope_is_named_as_arrived_where_its_first_pull_ends_and_never_again() {
+    let probe = small_turns();
+    // Of each turn that has anything to tell: how many scopes arrived, and whether it moved a record.
+    let told = |turns: Vec<Decided>| -> Vec<(usize, bool)> {
+        let turns = turns.iter().map(|turn| (turn.arrived().len(), turn.change().is_some()));
+        turns.filter(|turn| *turn != (0, false)).collect()
+    };
+
+    let mut empty = MemoryHost::new(&probe);
+    empty.request(&StepCall::seed_device(&johns(""))).unwrap();
+    pull(&mut empty, 1);
+    let nothing = answer("ep-1", &[page("self/probe", &[], 0, &[])]);
+    let first = told(hear(&mut empty, 200, &nothing, 2));
+    pull(&mut empty, 3);
+    let second = told(hear(&mut empty, 200, &nothing, 4));
+    assert_eq!((first, second), (vec![(1, false)], vec![]));
+
+    let mut filled = MemoryHost::new(&probe);
+    filled.request(&StepCall::seed_device(&johns(""))).unwrap();
+    let rows = cards(1..=5, "Task");
+    let boot = CursorMode::Boot {
+        as_of: Seq::new(5).unwrap(),
+    };
+    let halfway = Cursor::new("ep-1", boot, Seq::new(3).unwrap(), None).unwrap().encode();
+    let three = page("self/probe", &rows[..3], 3, &rows[..3]);
+    let three = three.replace(r#""more":false"#, r#""more":true"#);
+    let three = three.replace(&cursor("ep-1", 3), &halfway);
+
+    pull(&mut filled, 1);
+    let first = told(hear(&mut filled, 200, &answer("ep-1", &[three]), 2));
+    pull(&mut filled, 3);
+    let rest = answer("ep-1", &[page("self/probe", &rows[3..], 5, &rows)]);
+    let second = told(hear(&mut filled, 200, &rest, 4));
+    assert_eq!(
+        (first, second),
+        (vec![(0, true), (0, true)], vec![(1, true)])
     );
 }
 

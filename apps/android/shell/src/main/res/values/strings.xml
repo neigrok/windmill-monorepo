@@ -23,8 +23,18 @@
     <string name="ai_talk">Talk</string>
     <string name="ai_talk_shares">Your voice, as you speak</string>
     <string name="all_stays_in_account">Your work stays in your account and leaves this phone.</string>
+    <string name="already_on_windmill">Already on Windmill?</string>
+    <string name="already_on_windmill_words">This Apple ID doesn’t open a Windmill account yet. If you have one, confirm its email and Apple will open it too.</string>
     <string name="appearance">Appearance</string>
     <string name="apple">Apple</string>
+    <string name="apple_added">Apple added</string>
+    <string name="apple_in_use">Apple ID already in use</string>
+    <string name="apple_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Apple there first.</string>
+    <string name="apple_needs_browser">Continuing with Apple needs a browser. Use email instead.</string>
+    <string name="apple_not_finished">Couldn’t continue with Apple. Try again, or use email instead.</string>
+    <string name="apple_now_opens">Apple now opens %1$s.</string>
+    <string name="apple_opens_this_account">Apple will open this same account.</string>
+    <string name="apple_ran_out">Apple’s sign-in lasts 15 minutes, and this one ran out. Nothing was created.</string>
     <string name="backed_up">Backed up</string>
     <string name="bringing_it_back">Bringing it back</string>
     <string name="broken_pages">Couldn’t open your pages</string>
@@ -43,9 +53,12 @@
     <string name="code_refused">That code didn’t work. Check the digits, or send a fresh one.</string>
     <string name="code_sent_to">Sent to %1$s</string>
     <string name="codes_in_a_row">That’s a few codes in a row. Check your spam folder first, or try again in 10 minutes.</string>
+    <string name="continue_with_apple">Continue with Apple</string>
+    <string name="continue_with_apple_again">Continue with Apple again</string>
     <string name="continue_with_email">Continue with email</string>
     <string name="continue_with_google">Continue with Google</string>
     <string name="could_not_sign_out">Couldn’t sign out. Try again.</string>
+    <string name="create_account">Create account</string>
     <string name="dark">Dark</string>
     <string name="dawn">A lifter raises a barbell from the floor at dawn.</string>
     <string name="deep_night">A writer at a table, writing by candlelight under the moon.</string>
@@ -136,6 +149,8 @@
     <string name="map_what_you_learn_words">Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.</string>
     <string name="new_here">New here? This also creates your account.</string>
     <string name="next">Next</string>
+    <string name="no_account_at_email">No account at this email</string>
+    <string name="no_account_at_email_words">%1$s doesn’t open a Windmill account. Try the address you signed up with, or create one with Apple.</string>
     <string name="not_backed_up_yet">Not backed up yet</string>
     <string name="not_signed_in">Not signed in</string>
     <string name="nothing_opens_policy">No app here opens this link.</string>
@@ -182,6 +197,7 @@
     <string name="system">System</string>
     <string name="three_ways">Three ways to grow.</string>
     <string name="three_ways_words">A skill tree, a journal and a workout log under one roof. You can start without an account.</string>
+    <string name="try_another_email">Try another email</string>
     <string name="turn_on">Turn on</string>
     <string name="turn_on_coach">Turn on Coach?</string>
     <string name="turn_on_echoes">Turn on echoes?</string>
@@ -195,7 +211,9 @@
     <string name="update_required">Update required</string>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this phone.</string>
     <string name="update_to_sync">Update Windmill to keep syncing. Your work is saved on this phone.</string>
+    <string name="use_my_account">Use my account</string>
     <string name="we_send_a_code">We’ll send a six-digit code.</string>
+    <string name="we_send_a_code_to_confirm">We’ll send a code to confirm it’s yours.</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <plurals name="workouts_back">
@@ -204,5 +222,6 @@
     </plurals>
     <string name="works_with_ai_service">It works with an AI service we use. Everything else works without it.</string>
     <string name="you">You</string>
+    <string name="your_windmill_email">Your Windmill email</string>
     <string name="windmill" translatable="false">Windmill</string>
 </resources>

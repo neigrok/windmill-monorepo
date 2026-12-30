@@ -73,16 +73,32 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
         ))
     }
 
-    // Those of a conversation as they are drawn, or as they stand beneath a delete that can still be undone, in the order of their ids.
-    pub fn messages(
-        &mut self,
-        thread: &ThreadId,
-        kind: ViewKind,
-    ) -> Result<Vec<CoachMessage>, ReadError> {
+    // Those of a conversation as they are drawn, from what the engine keeps of the gym.
+    pub fn messages(&mut self, thread: &ThreadId) -> Result<Vec<CoachMessage>, ReadError> {
+        let drawn = GymView::drawn(self.store)?;
+        let mut said = drawn.records(GymScope::MESSAGE, StoredRecord::said)?;
+        said.retain(|said| said.thread() == thread);
+
+        let mut messages = Vec::new();
+        for said in &said {
+            let id = said.message().as_str();
+            let named = drawn.named(GymScope::MESSAGE, id, StoredRecord::message)?;
+            messages.extend(named.alive().cloned());
+        }
+        Ok(messages)
+    }
+
+    // The same as they stand beneath a delete that can still be undone, in the order of their ids.
+    pub fn stored_messages(&mut self, thread: &ThreadId) -> Result<Vec<CoachMessage>, ReadError> {
         let scope = self.gym.scope().clone();
         let of_type = ScopeType::new(self.store.registry(), scope, GymScope::MESSAGE)?;
         let named = RecordId::named(thread.as_str());
-        let view = self.store.read(&ReferringQuery::new(of_type, "threadId", named, kind)?)?;
+        let view = self.store.read(&ReferringQuery::new(
+            of_type,
+            "threadId",
+            named,
+            ViewKind::Stored,
+        )?)?;
 
         let mut messages =
             GymView::new(view.into()).records(GymScope::MESSAGE, StoredRecord::message)?;

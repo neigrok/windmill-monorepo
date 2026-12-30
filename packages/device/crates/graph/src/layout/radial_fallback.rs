@@ -119,6 +119,32 @@ mod tests {
     use super::*;
     use crate::steps::{Stamp, Step, StepId};
 
+    #[test]
+    fn steps_that_follow_none_stand_around_in_their_own_order_and_not_as_they_are_listed() {
+        let root = |id: &str, ord: &str| {
+            let born = Stamp::new(0, 0, "");
+            Step::new(StepId::new(id), "Big task", ord, born, "sky", vec![])
+        };
+        let in_order = vec![
+            root("first", "a0"),
+            root("second", "a1"),
+            root("third", "a2"),
+        ];
+        let listed = vec![
+            root("third", "a2"),
+            root("first", "a0"),
+            root("second", "a1"),
+        ];
+
+        let seats = RadialLayout.seats(&Roadmap::new(in_order).unwrap()).unwrap();
+        let listed_seats = RadialLayout.seats(&Roadmap::new(listed).unwrap()).unwrap();
+
+        let [first, second, third] = seats.values() else {
+            unreachable!("three steps were given")
+        };
+        assert_eq!(listed_seats.values(), [*third, *first, *second]);
+    }
+
     // The seats are the web's for the same steps.
     #[test]
     fn the_last_step_of_a_ring_and_the_first_keep_their_arc_as_well() {

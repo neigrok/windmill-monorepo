@@ -6,6 +6,7 @@ use actions::identify_caller::{CallerRequest, IdentifyCaller};
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, header};
+use domain::account::AccountId;
 use domain::caller::{Caller, Presented, SignedIn};
 use domain::secrets::Digest;
 use domain::session::UserAgent;
@@ -22,6 +23,15 @@ pub struct Visitor(pub Caller);
 impl Visitor {
     pub fn signed_in(&self, otherwise: &'static str) -> Result<&SignedIn, ApiError> {
         self.0.signed_in().ok_or_else(|| ApiError::unauthorized(otherwise))
+    }
+
+    // For a door open to anyone. Credentials that name nobody in particular are refused even there.
+    pub fn account_if_any(&self) -> Result<Option<AccountId>, ApiError> {
+        match &self.0 {
+            Caller::SignedIn(signed_in) => Ok(Some(signed_in.account().id())),
+            Caller::Anonymous | Caller::Lapsed => Ok(None),
+            Caller::Refused => Err(ApiError::disagreeing_credentials()),
+        }
     }
 }
 

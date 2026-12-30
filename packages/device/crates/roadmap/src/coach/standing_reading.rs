@@ -2,11 +2,11 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use product_roadmap::account::Account;
 use product_roadmap::ids::{StepId, TreeId};
-use product_roadmap::records::{Life, Step};
+use product_roadmap::records::Life;
 use product_roadmap::roadmap::Roadmap;
-use sync_replica::queries::arguments::{ScopePart, ScopeType};
-use sync_replica::queries::view::ViewQuery;
-use sync_replica::views::view::ViewKind;
+use sync_replica::queries::arguments::ScopePart;
+use sync_replica::queries::undo_offers::UndoOffersQuery;
+use sync_replica::views::undo_offers::UndoOffer;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
@@ -26,19 +26,10 @@ pub enum Extent {
     Around(TreeId),
 }
 
-// The steps a write may name.
-#[derive(Clone, Debug)]
-enum Written {
-    Named(Vec<StepId>),
-    Every,
-}
-
 // What a call reads of the store before it is answered.
 #[derive(Clone, Debug)]
 pub struct StandingReading {
     extent: Extent,
-    // The steps a write names, which may be under a delete that can still be undone.
-    written: Written,
     has_stamps: bool,
 }
 
@@ -46,23 +37,7 @@ impl StandingReading {
     pub fn new(extent: Extent) -> StandingReading {
         StandingReading {
             extent,
-            written: Written::Named(Vec::new()),
             has_stamps: false,
-        }
-    }
-
-    pub fn with_written(self, written: Vec<StepId>) -> StandingReading {
-        StandingReading {
-            written: Written::Named(written),
-            ..self
-        }
-    }
-
-    // For a set of changes, which may name any step and counts them all.
-    pub fn with_every_step(self) -> StandingReading {
-        StandingReading {
-            written: Written::Every,
-            ..self
         }
     }
 
@@ -113,7 +88,11 @@ impl StandingReading {
         copy: RoadmapCopy,
     ) -> Result<RoadmapCopy, ReadingError> {
         let copy = copy.with_workspaces(reading.workspaces(tree)?);
-        let copy = copy.with_leaving(self.leaving(reading, account.roadmap(tree), tree)?);
+        let copy = copy.with_leaving(StandingReading::leaving(
+            reading,
+            account.roadmap(tree),
+            tree,
+        )?);
         if !self.has_stamps {
             return Ok(copy);
         }
@@ -127,29 +106,25 @@ impl StandingReading {
         Ok(copy.with_stamps(stamps))
     }
 
-    // Those of the steps written that stand in the store and are drawn no more.
+    // The steps of a delete that can still be undone, which are few, whatever the roadmap holds.
     fn leaving(
-        &self,
         reading: &mut RoadmapReading<'_, '_, '_>,
         drawn: Option<&Roadmap>,
         tree: TreeId,
     ) -> Result<BTreeSet<StepId>, ReadingError> {
-        let part = match &self.written {
-            Written::Named(steps) if steps.is_empty() => return Ok(BTreeSet::new()),
-            Written::Named(steps) => ScopePart::Named(RoadmapReading::step_names(tree, steps)?),
-            Written::Every => {
-                let scope = RoadmapScope::Tree(tree).reference()?;
-                let registry = reading.store().registry();
-                ScopePart::OneType(ScopeType::new(registry, scope, DrawnRecord::STEP)?)
-            }
-        };
+        let scope = RoadmapScope::Tree(tree).reference()?;
+        let undoable = reading.store().read(&UndoOffersQuery::new(scope))?;
 
-        let view = reading.store().read(&ViewQuery::new(part, ViewKind::Stored))?;
-        let steps = RoadmapReading::drawn(&view, None);
-        let steps = steps.iter().filter(|step| step.record().is_alive()).map(DrawnRecord::step);
-        let steps = steps.collect::<Result<Vec<_>, Unreadable>>()?;
-        let is_shown = |step: &Step| drawn.is_some_and(|drawn| drawn.has_step(step.id()));
-        Ok(steps.iter().filter(|step| !is_shown(step)).map(|step| step.id().clone()).collect())
+        let records = undoable.offers().iter().flat_map(UndoOffer::records);
+        let steps = records.filter(|record| record.type_name() == DrawnRecord::STEP);
+        let steps = steps.map(|step| step.id().text().and_then(|id| StepId::new(&id).ok()));
+        let steps = steps.collect::<Option<Vec<StepId>>>();
+        let steps = steps.ok_or(Unreadable::Id {
+            type_name: DrawnRecord::STEP,
+        })?;
+
+        let is_shown = |step: &StepId| drawn.is_some_and(|drawn| drawn.has_step(step));
+        Ok(steps.into_iter().filter(|step| !is_shown(step)).collect())
     }
 }
 

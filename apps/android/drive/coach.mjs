@@ -278,7 +278,7 @@ async function otherReaders() {
   await walk.keepPicture('text-200');
 }
 
-installProbe(asked);
+await installProbe(asked);
 await services.listen();
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);

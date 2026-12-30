@@ -23,7 +23,7 @@ import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
 
 // A store that opens or not, and ends a write as it is told, whether it wrote or not.
-internal class Unsteady(private val shelf: RoadmapShelf) : RoadmapShelf by shelf {
+internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
     var opens = true
     var writes = true
     var isKnown = true

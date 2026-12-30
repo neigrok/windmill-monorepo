@@ -40,6 +40,7 @@ use device_roadmap::words::StepWords;
 use product_roadmap::coach::{CoachMessage, MessageRole, Payload};
 use product_roadmap::ids::{ProposalId, StepId, TreeId};
 use product_roadmap::records::{Life as _, Step};
+use product_roadmap::roadmap::Roadmap;
 use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 use sync_core::json::Json;
@@ -329,6 +330,22 @@ impl Phone {
         self.act(1000, made.with_id(first.clone()));
         let made = CreateStep::new(Phone::tree(), words("Next task"), vec![first]);
         self.act(1000, made.with_id(next));
+    }
+
+    // Steps beside the two made first, until the roadmap takes no more.
+    pub fn fill(&self) {
+        let steps: Vec<String> = (2..Roadmap::MAX_STEPS)
+            .map(|step| {
+                format!(
+                    r#"{{"op":"create","t":"node","id":"step{step}","f":{{"label":"Task {step}"}}}}"#
+                )
+            })
+            .collect();
+
+        for chunk in steps.chunks(500) {
+            let chunk = format!("[{}]", chunk.join(","));
+            self.write(1000, &format!("tree/{}", Phone::TREE), &chunk);
+        }
     }
 
     // A question about the roadmap that waits to be sent, with a picture beside it.

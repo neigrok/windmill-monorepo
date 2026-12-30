@@ -17,11 +17,14 @@ import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Place
 
 // The library over stores in this folder, as in the app.
-fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("${it.call} failed") }): PhoneDevice {
+fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("${it.call} failed") }) =
+    PhoneDevice({ storesIn(folder) }, tell)
+
+fun storesIn(folder: File): DeviceStart {
     val backedUp = File(folder, "backed_up").apply { mkdirs() }
     val leftOut = File(folder, "left_out").apply { mkdirs() }
 
-    return PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }, tell)
+    return DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
 }
 
 // For a gym whose pages alone are looked at.

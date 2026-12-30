@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use crate::account::{AccountId, DisplayName};
 use crate::agent_key::AgentKeyId;
+use crate::ai_answer::AiAnswer;
 use crate::clock::EpochMillis;
 use crate::connection::ConnectionId;
 use crate::session::SessionId;
@@ -18,6 +19,10 @@ pub enum ProductService {
 impl ProductService {
     pub const ALL: [Self; 3] = [Self::Roadmap, Self::Gym, Self::Journal];
 
+    pub fn parse(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|service| service.name() == name)
+    }
+
     pub fn name(self) -> &'static str {
         match self {
             Self::Roadmap => "roadmap",
@@ -33,6 +38,12 @@ pub enum Owing {
     AccountNamed {
         account: AccountId,
         name: DisplayName,
+    },
+    // Journal alone writes Echoes, so it alone is told.
+    EchoesAnswered {
+        account: AccountId,
+        answer: AiAnswer,
+        answered_at: EpochMillis,
     },
     // The account's records go everywhere, and whatever else was owed about it is owed no more.
     AccountEnded {

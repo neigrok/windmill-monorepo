@@ -398,12 +398,20 @@ impl View {
         &self.records
     }
 
-    // The view with the records of these names as a later reading of them alone holds them: one it holds no more is gone, and every other stands as it was.
+    // The view with the records of these names as a later reading of them alone holds them: one it holds no more is gone, and every other stands as it was. A view stands in the order of its names, which each lookup by a name relies on, so both are walked once and nothing is sorted.
     pub fn with_read(self, names: &BTreeSet<RecordName>, read: Self) -> Self {
         let others = self.records.into_iter().filter(|record| !names.contains(&record.name));
+        let mut read = read.records.into_iter().peekable();
 
-        let mut records: Vec<ViewRecord> = others.chain(read.records).collect();
-        records.sort_by(|one, another| one.name.cmp(&another.name));
+        let mut records = Vec::new();
+        for other in others {
+            while let Some(record) = read.next_if(|record| record.name < other.name) {
+                records.push(record);
+            }
+            records.push(other);
+        }
+        records.extend(read);
+
         Self { records }
     }
 
@@ -609,6 +617,62 @@ mod tests {
             drawn(&covered_at_home, "tree/b_00000002"),
             drawn(&awaited, "tree/b_00000002")
         );
+    }
+
+    // Every way in which four cards may have been held or not, moved or not, and be there afterwards or not.
+    #[test]
+    fn a_view_that_reads_anew_what_moved_is_the_view_a_reading_of_the_whole_would_make() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let scope = ScopeRef::new("self/probe").unwrap();
+
+        let card = |card: usize, title: &str| {
+            let row = format!(
+                r#"{{"t":"card","id":"cardAAAA000{card}","born":"1000:0:r_aaaaaaaaaaaa",
+                    "life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                    "f":{{"title":["{title}","1000:0:r_aaaaaaaaaaaa"]}},"seq":3,"rc":3000,"ru":3000}}"#
+            );
+            ConfirmedRow::new(
+                RowSet::new(handle.clone(), scope.clone(), 0),
+                &registry,
+                &Json::parse(row.as_bytes()).unwrap(),
+            )
+            .unwrap()
+        };
+        let view = |cards: Vec<ConfirmedRow>| {
+            let source = ViewSource::new(scope.clone(), ViewPart::Whole, cards);
+            View::new(&registry, ViewKind::Drawn, &source, &Queue::new(Vec::new()))
+        };
+
+        for case in 0..8usize.pow(4) {
+            let mut held = Vec::new();
+            let mut moved = BTreeSet::new();
+            let mut read = Vec::new();
+            let mut whole = Vec::new();
+
+            for place in 0..4 {
+                let [was_held, has_moved, is_there] =
+                    [0, 1, 2].map(|bit| case >> (3 * place + bit) & 1 == 1);
+
+                if was_held {
+                    held.push(card(place, "Small task"));
+                }
+                if has_moved {
+                    let id = RecordId::named(&format!("cardAAAA000{place}"));
+                    moved.insert(RecordName::new("card", id));
+                }
+                if has_moved && is_there {
+                    read.push(card(place, "Big task"));
+                    whole.push(card(place, "Big task"));
+                }
+                if was_held && !has_moved {
+                    whole.push(card(place, "Small task"));
+                }
+            }
+
+            let read_anew = view(held).with_read(&moved, view(read));
+            assert_eq!(read_anew, view(whole), "case {case}");
+        }
     }
 
     // A join does not care in which order its deltas come, and a text does: the store hands the queue back by its keys.

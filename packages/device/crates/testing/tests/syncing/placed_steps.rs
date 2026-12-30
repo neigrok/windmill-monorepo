@@ -1,7 +1,10 @@
+use std::time::Instant;
+
 use device_app::roadmap::TypedStep;
 use device_app::turn::{End, Lane};
 use device_kit::acts::Held;
 use device_kit::syncing::orders::Heard;
+use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::step::new_step::NewStep;
 use product_roadmap::account::OpeningStatus;
@@ -12,10 +15,11 @@ use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
 
 fn opened(phone: &WholePhone, title: &str) -> Held<OpenRoadmap> {
-    let list = phone.device.roadmaps().0.unwrap();
+    let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     let listed = list.shown().listings().iter().find(|listing| listing.title() == Some(title));
     let tree = listed.unwrap().tree();
-    let Some(Asked::Open(open)) = phone.device.open_roadmap(tree).0 else {
+    let asked = phone.device.open_roadmap(tree).0.unwrap();
+    let Asked::Open(open) = asked.into_parts().0 else {
         panic!("{title} is not read");
     };
 
@@ -114,7 +118,7 @@ fn steps_made_in_one_place_on_both_phones_both_stand_there() {
     makes_a_step_between(&mut first, "First task", Some("Other roadmap"));
     makes_a_step_between(&mut second, "Second task", None);
 
-    let list = second.device.roadmaps().0.unwrap();
+    let list = second.device.roadmaps().0.unwrap().into_parts().0;
     let other = opened(&second, "Other roadmap").shown().tree();
     let deleted = second.device.delete_roadmap(&list, other);
     assert_eq!(deleted.end(), &End::Done(()));
@@ -141,5 +145,44 @@ fn steps_made_in_one_place_on_both_phones_both_stand_there() {
         let mut before = places(phone, "Small task").0;
         before.sort();
         assert_eq!(before, ["First task", "Original roadmap", "Second task"]);
+    }
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_signed_in_phone_takes_to_read_its_roadmaps_is_told() {
+    let services = Services::new();
+    let folder = Folder::new("measured_signed_in");
+    let mut phone = WholePhone::signed_in(&folder, &services);
+    phone.comes_to_the_front();
+
+    let planted = |title: &str, steps: usize| {
+        let steps: String = (0..steps).map(|step| format!("- Task {step}\n")).collect();
+        format!("# {title}\n\n{steps}")
+    };
+    phone.plants_roadmap(&planted("Large roadmap", 5000));
+    for place in 1..20 {
+        phone.plants_roadmap(&planted(&format!("Roadmap {place}"), 250));
+    }
+
+    for round in 0..5 {
+        let started = Instant::now();
+        let list = phone.device.roadmaps().0.unwrap().into_parts().0;
+        println!("the list {:?}", started.elapsed());
+        assert_eq!(list.shown().listings().len(), 20);
+
+        for title in ["Large roadmap", "Roadmap 1"] {
+            let open = opened(&phone, title);
+            let step = open.shown().rows()[round].step().clone();
+            let mark = StepMark::Complete {
+                out_of_order: false,
+            };
+            let marked = phone.device.mark_step(&open, step, mark);
+
+            let started = Instant::now();
+            phone.device.open_roadmap(open.shown().tree());
+            println!("{title} after a mark {:?}", started.elapsed());
+            phone.follow(marked.turn().clone());
+        }
     }
 }

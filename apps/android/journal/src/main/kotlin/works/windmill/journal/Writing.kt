@@ -25,6 +25,9 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     var firstOpen by mutableStateOf(if (tonight.isFirstOpen) FirstOpen.NoteStands else FirstOpen.Over)
         private set
 
+    // A note may also come later, and then it finds a page that a finger may be on its way to.
+    val openedWithNote = tonight.isFirstOpen
+
     // Why the words are not kept, until a save of them is made.
     var trouble by mutableStateOf(fullness(tonight.page.words))
         private set
@@ -35,6 +38,9 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     // The text these words were typed over, always one that the field itself has held.
     private var over = tonight.page.words
     private var composing = false
+
+    // Until the person comes to write, the page may still learn that nobody has written in this journal.
+    private var isUntouched = true
 
     // The newest page from outside that the field could not take yet.
     private var waiting: DayPage? = null
@@ -59,8 +65,17 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         if (this.field === field) this.field = null
     }
 
+    // It is known only once all of the account is here, which may be after the page was opened.
+    fun invited(tonight: Tonight) {
+        if (!isUntouched || words.isNotEmpty()) return
+
+        if (tonight.offersHint) offersHint = true
+        if (tonight.isFirstOpen) firstOpen = FirstOpen.NoteStands
+    }
+
     // The person has come to write, which lifts the note, and has gone again.
     fun began() {
+        isUntouched = false
         if (firstOpen == FirstOpen.NoteStands) firstOpen = FirstOpen.Written
     }
 

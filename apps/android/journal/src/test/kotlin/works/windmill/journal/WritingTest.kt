@@ -338,6 +338,28 @@ class WritingTest {
     }
 
     @Test
+    fun `a page opened before the account was here is invited later, unless somebody has come to it by then`() = runTest {
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true)
+        val unknown = first.copy(offersHint = false, isFirstOpen = false)
+        val invitation = { writing: Writing -> Pair(writing.offersHint, writing.firstOpen) }
+
+        val untouched = Writing(unknown, pages, backgroundScope)
+        untouched.invited(first)
+        untouched.invited(unknown)
+        assertEquals(Pair(true, Writing.FirstOpen.NoteStands), invitation(untouched))
+
+        val left = Writing(unknown, pages, backgroundScope)
+        left.began()
+        left.ended()
+        left.invited(first)
+        assertEquals(Pair(false, Writing.FirstOpen.Over), invitation(left))
+
+        val written = Writing(unknown.copy(page = DayPage(tonight, "Big task")), pages, backgroundScope)
+        written.invited(first)
+        assertEquals(Pair(false, Writing.FirstOpen.Over), invitation(written))
+    }
+
+    @Test
     fun `the hint outlasts a blank and goes for good with the first word`() = runTest {
         val writing = writing()
 
