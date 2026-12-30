@@ -13,6 +13,10 @@ import io.sentry.protocol.SentryStackTrace
 import works.windmill.core.Cause
 import works.windmill.core.Report
 
+// Sentry waits 15 seconds for a report to be sent, and then deletes it. If the net has failed by then, the report stays for
+// the next start. Sentry's door has two addresses, and on a net that does not answer each takes as long as this.
+private const val LONGEST_SILENCE_MS = 7_000
+
 // What failed, told to us: a crash of the app or of its library, and a call that failed. SentReport says how much.
 class FailureReports {
     fun start(context: Context, dsn: String) {
@@ -24,6 +28,8 @@ class FailureReports {
     fun configure(options: SentryAndroidOptions, dsn: String) {
         options.dsn = dsn
         options.isMemoryLimiterEnabled = true
+        options.connectionTimeoutMillis = LONGEST_SILENCE_MS
+        options.readTimeoutMillis = LONGEST_SILENCE_MS
 
         options.isCollectAdditionalContext = false
         options.isEnableAutoSessionTracking = false
