@@ -512,7 +512,7 @@ class WorkoutTest {
         tap("Finish")
         restoration.emulateSaveAndRestore()
         onNodeWithText("Well done.").assertIsDisplayed()
-        onNodeWithText("32 min · 4 sets · 2,000 kg").assertIsDisplayed()
+        onNodeWithText("32 min · 4 sets · 2,000\u00A0kg").assertIsDisplayed()
         onNode(isToggleable()).assertIsOff()
         assertEquals(true, isInFront)
         tap("Done")

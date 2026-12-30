@@ -66,6 +66,7 @@ import works.windmill.gym.coach.openTalk
 import works.windmill.gym.coach.field.rememberPhotoSources
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
+import works.windmill.gym.coach.proposal.CardsInSight
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposalRows
 import works.windmill.gym.log.LogAnswers
@@ -258,6 +259,7 @@ fun GymRoom(
             snacks,
             snackbar,
             ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
+            remember { CardsInSight() },
             isWorkoutOpen = workouts?.open != null,
             numbers(gym.work.store.limits),
             rememberPhotoSources(it.work::toQuestion),

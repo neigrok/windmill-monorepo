@@ -44,6 +44,7 @@ import works.windmill.gym.coach.field.Greeting
 import works.windmill.gym.coach.field.PhotoSources
 import works.windmill.gym.coach.notes.DeleteNoteQuestion
 import works.windmill.gym.coach.notes.told
+import works.windmill.gym.coach.proposal.CardsInSight
 import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalPage
 import works.windmill.gym.coach.proposal.ProposalReader
@@ -76,6 +77,7 @@ internal class CoachPlace(
     val snacks: SnackbarHostState,
     val snackbar: @Composable () -> Unit,
     val reader: ProposalReader,
+    val cards: CardsInSight,
     val isWorkoutOpen: Boolean,
     val numbers: Numbers,
     val sources: PhotoSources,
@@ -203,6 +205,7 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
         )
     }
 
+    place.cards.Follow(items.orEmpty(), scroll)
     remember(conversation) { conversation.newestAnswer }?.let { SaysItsEnd(it, items.orEmpty()) }
 
     val answer = whileOpen(open.steps) ?: return
@@ -358,7 +361,9 @@ internal fun CoachReviewPage(place: CoachPlace) {
 
 // The question before a conversation is deleted, and what one must know of it afterwards.
 @Composable
+@Suppress("DEPRECATION")
 internal fun OverCoach(place: CoachPlace) {
+    val view = LocalView.current
     val pages = place.pages
     val work = place.coach.work
     val scope = rememberCoroutineScope()
@@ -383,7 +388,7 @@ internal fun OverCoach(place: CoachPlace) {
     val answer = work.answer
     val told = when (answer) {
         is CoachWork.Answer.Deleted -> notDeleted.takeIf { !answer.isGone }
-        is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
+        is CoachWork.Answer.Decided -> answer.told()
         is CoachWork.Answer.OfNote -> answer.told()
         CoachWork.Answer.NoNoteBegun -> stringResource(R.string.gym_not_saved)
         is CoachWork.Answer.Reported -> answer.told(isOpen = place.open.report?.answer == answer.report.answer)
@@ -406,7 +411,14 @@ internal fun OverCoach(place: CoachPlace) {
         // What was said of an earlier try is no longer so, except of another conversation.
         val isSilent = answer is CoachWork.Answer.Deleted && answer.isGone
         if (!isSilent) place.snacks.currentSnackbarData?.dismiss()
-        told?.let { words -> scope.launch { place.snacks.showSnackbar(words, duration = SnackbarDuration.Long) } }
+
+        // What a card in sight says itself is told to TalkBack alone, which reads no card again as it changes.
+        val isOnItsCard = answer is CoachWork.Answer.Decided && answer.outcome == Ended.Done && place.cards.has(answer.act.proposal.id)
+        when {
+            told == null -> Unit
+            isOnItsCard -> view.announceForAccessibility(told)
+            else -> scope.launch { place.snacks.showSnackbar(told, duration = SnackbarDuration.Long) }
+        }
         work.take(answer)
     }
 }
@@ -438,12 +450,12 @@ private fun CoachWork.Answer.Reported.told(isOpen: Boolean): String? = when (tro
     ReportTrouble.NoConnection, ReportTrouble.NotTaken -> stringResource(trouble.words).takeIf { !isOpen }
 }
 
-// What a person must be told of a decision. In a conversation the card says itself that it is done.
+// What a person must be told of a decision.
 @Composable
-private fun CoachWork.Answer.Decided.told(isReviewed: Boolean): String? = when (outcome) {
+private fun CoachWork.Answer.Decided.told(): String = when (outcome) {
     Ended.Done -> when (act.verdict) {
         Verdict.Apply -> act.proposal.applied()
-        Verdict.Dismiss -> act.proposal.rejected().takeIf { isReviewed }
+        Verdict.Dismiss -> act.proposal.rejected()
     }
     Ended.NotWritten -> stringResource(R.string.gym_not_saved)
     is Ended.Refused -> act.proposal.words(outcome.why)

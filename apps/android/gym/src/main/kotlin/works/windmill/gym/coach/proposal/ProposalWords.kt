@@ -136,7 +136,7 @@ private fun reps(count: Int?): String = count?.toString() ?: stringResource(R.st
 private fun load(kg: Double, movement: Movement?, numbers: Numbers): String {
     val isPair = movement?.equipment == Equipment.Dumbbell && movement.isPair
 
-    return "${numbers.load(kg)} ${stringResource(if (isPair) R.string.kg_each else R.string.kg)}"
+    return numbers.load(kg, stringResource(if (isPair) R.string.kg_each else R.string.kg))
 }
 
 @Composable

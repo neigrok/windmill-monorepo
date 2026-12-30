@@ -151,8 +151,8 @@
     <string name="enlarge_photo">Perbesar foto</string>
     <string name="equipment">Alat</string>
     <string name="estimated_best">Perkiraan terbaik · %1$s</string>
-    <string name="estimated_kg">perkiraan %1$s kg</string>
-    <string name="estimated_kg_on">perkiraan %1$s kg · %2$s · %3$s</string>
+    <string name="estimated_kg">perkiraan %1$s\u00A0kg</string>
+    <string name="estimated_kg_on">perkiraan %1$s\u00A0kg · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Grafik perkiraan kekuatan</string>
     <string name="fewer_reps">Kurangi rep</string>
@@ -190,8 +190,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg tambahan</string>
     <string name="kg_each">kg masing-masing</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilogram</string>
     <string name="last_done">Terakhir selesai</string>
@@ -385,7 +385,7 @@
     <string name="report_taken">Terima kasih. Windmill sudah menerima laporanmu.</string>
     <string name="report_this_answer">Laporkan jawaban ini</string>
     <string name="reps">Rep</string>
-    <string name="reps_at_load">%1$s %2$s dengan %3$s kg</string>
+    <string name="reps_at_load">%1$s %2$s dengan %3$s\u00A0kg</string>
     <string name="reps_out_of_range">Rep, 1 sampai %1$s.</string>
     <plurals name="reps_short">
         <item quantity="other">kurang %1$s</item>
@@ -509,7 +509,7 @@
     <string name="weigh_in_row">Catatan berat</string>
     <string name="weight">Berat</string>
     <string name="weight_not_a_number">Itu belum berupa angka.</string>
-    <string name="weight_out_of_range">Antara %1$s dan %2$s kg</string>
+    <string name="weight_out_of_range">Antara %1$s dan %2$s\u00A0kg</string>
     <string name="well_done">Kerja bagus.</string>
     <string name="what_a_report_holds">Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.</string>
     <string name="what_coach_read">Yang dibaca Coach</string>

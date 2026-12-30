@@ -163,8 +163,8 @@
     <string name="enlarge_photo">ছবি বড় করুন</string>
     <string name="equipment">সরঞ্জাম</string>
     <string name="estimated_best">আনুমানিক সেরা · %1$s</string>
-    <string name="estimated_kg">আনুমানিক %1$s kg</string>
-    <string name="estimated_kg_on">আনুমানিক %1$s kg · %2$s · %3$s</string>
+    <string name="estimated_kg">আনুমানিক %1$s\u00A0kg</string>
+    <string name="estimated_kg_on">আনুমানিক %1$s\u00A0kg · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">আনুমানিক শক্তির চার্ট</string>
     <string name="fewer_reps">রেপ কমান</string>
@@ -202,8 +202,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg অতিরিক্ত</string>
     <string name="kg_each">kg (প্রতিটি)</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg মোট</string>
     <string name="kilograms">%1$s কিলোগ্রাম</string>
     <string name="last_done">শেষবার করা</string>
@@ -404,7 +404,7 @@
     <string name="report_taken">ধন্যবাদ। Windmill আপনার রিপোর্ট পেয়েছে।</string>
     <string name="report_this_answer">এই উত্তরটা রিপোর্ট করুন</string>
     <string name="reps">রেপ</string>
-    <string name="reps_at_load">%1$s: %3$s kg-এ %2$s</string>
+    <string name="reps_at_load">%1$s: %3$s\u00A0kg-এ %2$s</string>
     <string name="reps_out_of_range">রেপ, 1 থেকে %1$s।</string>
     <plurals name="reps_short">
         <item quantity="one">%1$s রেপ কম</item>
@@ -536,7 +536,7 @@
     <string name="weigh_in_row">ওজন এন্ট্রি</string>
     <string name="weight">ওজন</string>
     <string name="weight_not_a_number">এটি এখনো সংখ্যা নয়।</string>
-    <string name="weight_out_of_range">%1$s থেকে %2$s kg-এর মধ্যে</string>
+    <string name="weight_out_of_range">%1$s থেকে %2$s\u00A0kg-এর মধ্যে</string>
     <string name="well_done">ভালো হয়েছে।</string>
     <string name="what_a_report_holds">আপনার প্রশ্ন, এই উত্তর আর এখানে যা লিখবেন, Windmill তা পাবে।</string>
     <string name="what_coach_read">Coach যা পড়েছে</string>

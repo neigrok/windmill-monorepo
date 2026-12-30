@@ -175,8 +175,8 @@
     <string name="enlarge_photo">Ampliar foto</string>
     <string name="equipment">Equipamiento</string>
     <string name="estimated_best">Mejor estimado · %1$s</string>
-    <string name="estimated_kg">%1$s kg est.</string>
-    <string name="estimated_kg_on">%1$s kg est. · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0kg est.</string>
+    <string name="estimated_kg_on">%1$s\u00A0kg est. · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Gráfico de fuerza estimada</string>
     <string name="fewer_reps">Menos repeticiones</string>
@@ -214,8 +214,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg de lastre</string>
     <string name="kg_each">kg cada una</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg en total</string>
     <string name="kilograms">%1$s kilogramos</string>
     <string name="last_done">Hecho por última vez</string>
@@ -423,7 +423,7 @@
     <string name="report_taken">Gracias. Windmill recibió tu reporte.</string>
     <string name="report_this_answer">Reportar esta respuesta</string>
     <string name="reps">Reps</string>
-    <string name="reps_at_load">%1$s: %2$s con %3$s kg</string>
+    <string name="reps_at_load">%1$s: %2$s con %3$s\u00A0kg</string>
     <string name="reps_out_of_range">Reps: de 1 a %1$s.</string>
     <plurals name="reps_short">
         <item quantity="one">%1$s por debajo</item>
@@ -563,7 +563,7 @@
     <string name="weigh_in_row">Pesaje</string>
     <string name="weight">Peso</string>
     <string name="weight_not_a_number">Eso aún no es un número.</string>
-    <string name="weight_out_of_range">Entre %1$s y %2$s kg</string>
+    <string name="weight_out_of_range">Entre %1$s y %2$s\u00A0kg</string>
     <string name="well_done">Bien hecho.</string>
     <string name="what_a_report_holds">Windmill recibe tu pregunta, esta respuesta y lo que escribas aquí.</string>
     <string name="what_coach_read">Lo que leyó Coach</string>

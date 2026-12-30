@@ -163,8 +163,8 @@
     <string name="enlarge_photo">Foto vergrößern</string>
     <string name="equipment">Gerät</string>
     <string name="estimated_best">Geschätzte Bestleistung · %1$s</string>
-    <string name="estimated_kg">%1$s kg geschätzt</string>
-    <string name="estimated_kg_on">%1$s kg geschätzt · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0kg geschätzt</string>
+    <string name="estimated_kg_on">%1$s\u00A0kg geschätzt · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Diagramm der geschätzten Kraft</string>
     <string name="fewer_reps">Weniger Wdh.</string>
@@ -202,8 +202,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg zusätzlich</string>
     <string name="kg_each">kg je Hantel</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg gesamt</string>
     <string name="kilograms">%1$s Kilogramm</string>
     <string name="last_done">Zuletzt erledigt</string>
@@ -404,7 +404,7 @@
     <string name="report_taken">Danke. Windmill hat deine Meldung bekommen.</string>
     <string name="report_this_answer">Diese Antwort melden</string>
     <string name="reps">Wdh.</string>
-    <string name="reps_at_load">%1$s: %2$s mit %3$s kg</string>
+    <string name="reps_at_load">%1$s: %2$s mit %3$s\u00A0kg</string>
     <string name="reps_out_of_range">Wdh.: 1 bis %1$s.</string>
     <plurals name="reps_short">
         <item quantity="one">%1$s zu wenig</item>
@@ -536,7 +536,7 @@
     <string name="weigh_in_row">Gewichtseintrag</string>
     <string name="weight">Gewicht</string>
     <string name="weight_not_a_number">Das ist noch keine Zahl.</string>
-    <string name="weight_out_of_range">Zwischen %1$s und %2$s kg</string>
+    <string name="weight_out_of_range">Zwischen %1$s und %2$s\u00A0kg</string>
     <string name="well_done">Gut gemacht.</string>
     <string name="what_a_report_holds">Windmill bekommt deine Frage, diese Antwort und was du hier schreibst.</string>
     <string name="what_coach_read">Was Coach gelesen hat</string>

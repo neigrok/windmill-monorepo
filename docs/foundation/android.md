@@ -1033,6 +1033,13 @@ no button.
 **Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
 review has Apply under all the changes. A removal is asked about there too.
 
+**A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
+foot does (`CardsInSight`).
+
+**A load stays with its unit.** No line's end comes between them: `Numbers.load(kg, unit)` joins the two, and `words.mjs`
+does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
+what it was.
+
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
 conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
@@ -1051,8 +1058,8 @@ shown as interrupted.
 says the whole answer, with how it ended, as it ends in sight.
 
 `drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
-under an answer, a change reviewed and applied, a reader who is not moved, what TalkBack is given, German and the largest
-text.
+under an answer, that answer reported, a change reviewed and applied, a reader who is not moved, what TalkBack is given,
+German and the largest text.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one

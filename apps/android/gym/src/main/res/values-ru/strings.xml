@@ -187,8 +187,8 @@
     <string name="enlarge_photo">Увеличить фото</string>
     <string name="equipment">Оборудование</string>
     <string name="estimated_best">Расчётный максимум · %1$s</string>
-    <string name="estimated_kg">%1$s кг расч.</string>
-    <string name="estimated_kg_on">%1$s кг расч. · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0кг расч.</string>
+    <string name="estimated_kg_on">%1$s\u00A0кг расч. · %2$s · %3$s</string>
     <string name="estimated_max">1ПМ %1$s</string>
     <string name="estimated_strength_chart">График расчётной силы</string>
     <string name="fewer_reps">Меньше повторений</string>
@@ -226,10 +226,10 @@
     <string name="kg">кг</string>
     <string name="kg_added">кг доп.</string>
     <string name="kg_each">кг каждая</string>
-    <string name="kg_in_all">%1$s кг</string>
-    <string name="kg_on">%1$s кг · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0кг</string>
+    <string name="kg_on">%1$s\u00A0кг · %2$s</string>
     <string name="kg_total">кг всего</string>
-    <string name="kilograms">%1$s кг</string>
+    <string name="kilograms">%1$s\u00A0кг</string>
     <string name="last_done">Последний раз</string>
     <string name="last_ninety_days">90 дней</string>
     <string name="last_time">Прошлый</string>
@@ -245,10 +245,10 @@
     <string name="load_too_big">Вес — до %1$s.</string>
     <string name="log_set">Записать подход</string>
     <plurals name="log_set_of">
-        <item quantity="one">Записать подход: %1$s кг, %2$s повторение</item>
-        <item quantity="few">Записать подход: %1$s кг, %2$s повторения</item>
-        <item quantity="many">Записать подход: %1$s кг, %2$s повторений</item>
-        <item quantity="other">Записать подход: %1$s кг, %2$s повторения</item>
+        <item quantity="one">Записать подход: %1$s\u00A0кг, %2$s повторение</item>
+        <item quantity="few">Записать подход: %1$s\u00A0кг, %2$s повторения</item>
+        <item quantity="many">Записать подход: %1$s\u00A0кг, %2$s повторений</item>
+        <item quantity="other">Записать подход: %1$s\u00A0кг, %2$s повторения</item>
     </plurals>
     <string name="log_still_arriving">Журнал ещё загружается на этот телефон. Спроси снова чуть позже.</string>
     <string name="log_still_readable">Свой журнал ты по-прежнему можешь читать.</string>
@@ -442,7 +442,7 @@
     <string name="report_taken">Спасибо. Windmill получил твою жалобу.</string>
     <string name="report_this_answer">Пожаловаться на этот ответ</string>
     <string name="reps">Повторения</string>
-    <string name="reps_at_load">%1$s: %2$s с весом %3$s кг</string>
+    <string name="reps_at_load">%1$s: %2$s с весом %3$s\u00A0кг</string>
     <string name="reps_out_of_range">Повторения — от 1 до %1$s.</string>
     <plurals name="reps_short">
         <item quantity="one">на %1$s меньше</item>
@@ -489,10 +489,10 @@
     <string name="set_current">Подход %1$s, текущий, %2$s</string>
     <string name="set_gone">Этого подхода больше нет.</string>
     <plurals name="set_logged">
-        <item quantity="one">Подход %1$s, записан, %2$s кг, %3$s повторение</item>
-        <item quantity="few">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
-        <item quantity="many">Подход %1$s, записан, %2$s кг, %3$s повторений</item>
-        <item quantity="other">Подход %1$s, записан, %2$s кг, %3$s повторения</item>
+        <item quantity="one">Подход %1$s, записан, %2$s\u00A0кг, %3$s повторение</item>
+        <item quantity="few">Подход %1$s, записан, %2$s\u00A0кг, %3$s повторения</item>
+        <item quantity="many">Подход %1$s, записан, %2$s\u00A0кг, %3$s повторений</item>
+        <item quantity="other">Подход %1$s, записан, %2$s\u00A0кг, %3$s повторения</item>
     </plurals>
     <string name="set_missed_workout">Подход остался без тренировки — повтор вернёт его на место.</string>
     <string name="set_not_sent">%1$s: не отправлено. %2$s</string>
@@ -590,7 +590,7 @@
     <string name="weigh_in_row">Взвешивание</string>
     <string name="weight">Вес</string>
     <string name="weight_not_a_number">Это пока не число.</string>
-    <string name="weight_out_of_range">От %1$s до %2$s кг</string>
+    <string name="weight_out_of_range">От %1$s до %2$s\u00A0кг</string>
     <string name="well_done">Хорошая работа.</string>
     <string name="what_a_report_holds">Windmill получит твой вопрос, этот ответ и то, что ты напишешь здесь.</string>
     <string name="what_coach_read">Что прочитал Coach</string>

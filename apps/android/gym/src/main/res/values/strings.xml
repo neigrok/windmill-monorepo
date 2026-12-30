@@ -163,8 +163,8 @@
     <string name="enlarge_photo">Enlarge photo</string>
     <string name="equipment">Equipment</string>
     <string name="estimated_best">Estimated best · %1$s</string>
-    <string name="estimated_kg">%1$s kg est</string>
-    <string name="estimated_kg_on">%1$s kg est · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0kg est</string>
+    <string name="estimated_kg_on">%1$s\u00A0kg est · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Estimated strength chart</string>
     <string name="fewer_reps">Fewer reps</string>
@@ -202,8 +202,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg added</string>
     <string name="kg_each">kg each</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilograms</string>
     <string name="last_done">Last done</string>
@@ -536,7 +536,7 @@
     <string name="weigh_in_row">Weigh-in</string>
     <string name="weight">Weight</string>
     <string name="weight_not_a_number">That is not a number yet.</string>
-    <string name="weight_out_of_range">Between %1$s and %2$s kg</string>
+    <string name="weight_out_of_range">Between %1$s and %2$s\u00A0kg</string>
     <string name="well_done">Well done.</string>
     <string name="what_a_report_holds">Windmill gets your question, this answer and what you write here.</string>
     <string name="what_coach_read">What Coach read</string>
