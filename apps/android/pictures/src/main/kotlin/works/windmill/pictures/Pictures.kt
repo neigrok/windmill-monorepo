@@ -28,7 +28,6 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.text.TextLayoutResult
-import com.dropbox.differ.SimpleImageComparator
 import com.github.takahirom.roborazzi.ExperimentalRoborazziApi
 import com.github.takahirom.roborazzi.RoborazziOptions
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -63,8 +62,10 @@ class Phone(
 }
 
 // One picture in the repository. It shows the whole screen, or a part that is as high as it needs to be, once what leads
-// there is done. Every machine draws it alike, unless it is marked: then any of its pixels may be a step off, and none two.
-// Whatever is scrolled or fades is marked from the beginning, for a fade under a bar may differ by such a step.
+// there is done. Every machine draws it alike, but for half-transparent layers: each rounds a colour once more, and another
+// processor may round it otherwise. `layers` is how many of them lie on each other, and a pixel may be one step off for each:
+// a sheet darkens the page under it and is one, and a dialog over that sheet darkens both and is the second. What else came
+// out otherwise somewhere, like a menu, a snackbar or words under a fade, has one.
 // A picture of something that is loaded beside the drawing, like a photo, names it, and is not taken before it is there.
 @OptIn(ExperimentalTestApi::class)
 class Picture(
@@ -72,7 +73,7 @@ class Picture(
     val name: String,
     val phone: Phone,
     val wholeScreen: Boolean = true,
-    val sameEverywhere: Boolean = true,
+    val layers: Int = 0,
     val loaded: SemanticsMatcher? = null,
     val lead: ComposeUiTest.() -> Unit = {},
     val content: @Composable () -> Unit,
@@ -176,8 +177,8 @@ fun ComposeUiTest.waitFor(what: SemanticsMatcher) {
     waitForIdle()
 }
 
-// Holds what a module draws to its pictures, to the last step of a colour, except for those that are marked. A picture
-// changes only together with what it shows, and README.md says how it is taken anew.
+// Holds what a module draws to its pictures, to the last step of a colour and one more for each layer. A picture changes
+// only together with what it shows, and README.md says how it is taken anew.
 @OptIn(ExperimentalTestApi::class, ExperimentalRoborazziApi::class)
 class Pictures(private val all: List<Picture>) {
     fun assertUnchanged(folder: String) {
@@ -205,7 +206,7 @@ class Pictures(private val all: List<Picture>) {
             compareOptions = RoborazziOptions.CompareOptions(
                 outputDirectoryPath = "build/outputs/roborazzi/${picture.folder}",
                 changeThreshold = 0f,
-                imageComparator = SimpleImageComparator(maxDistance = if (picture.sameEverywhere) 0f else ONE_STEP),
+                imageComparator = WithinSteps(picture.layers),
             ),
         )
 
@@ -237,10 +238,5 @@ class Pictures(private val all: List<Picture>) {
 
     private object MotionOff : MotionDurationScale {
         override val scaleFactor = 0f
-    }
-
-    private companion object {
-        // A step of a colour in all three channels is 0.0068 of a distance, and two steps in one of them are 0.0078.
-        const val ONE_STEP = 0.007f
     }
 }

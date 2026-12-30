@@ -130,7 +130,7 @@ jobs:
           node words.mjs --check
 
       - name: The look against Figma, all pictures, Back, the network and the driver, and what a report may hold
-        run: ./within-limits.sh ./gradlew :coach:testDebugUnitTest :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
+        run: ./within-limits.sh ./gradlew :coach:testDebugUnitTest :design:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :pictures:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :system:testDebugUnitTest :app:testProbeUnitTest --continue
 
       - name: Keep the pictures that differ
         if: failure()
