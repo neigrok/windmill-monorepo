@@ -10,6 +10,7 @@ use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::acts::added_subtasks::AddedSubtasks;
+use crate::coach::ability::RoadmapAbility;
 use crate::coach::records::facts::ReceiptFacts;
 use crate::coach::refusal::RefusalCode;
 use crate::step::workspace::{ItemId, Subtask};
@@ -278,11 +279,12 @@ impl CoachRun {
     }
 }
 
-// The phone's own row of a turn it runs: the round in flight, and the writes that stand of it.
+// The phone's own row of a turn it runs: the round in flight, what the turn did before that, and the writes that stand of it.
 #[derive(Clone, PartialEq)]
 pub struct RunningMark {
     message: MessageId,
     round: Option<RoundMark>,
+    latest: Option<RoadmapAbility>,
     runs: Vec<CoachRun>,
 }
 
@@ -299,6 +301,7 @@ impl RunningMark {
         RunningMark {
             message,
             round: None,
+            latest: None,
             runs: Vec::new(),
         }
     }
@@ -318,6 +321,7 @@ impl RunningMark {
         let mark = RunningMark {
             message,
             round: round.clone().flatten(),
+            latest: row.get("latest").and_then(Json::as_str).and_then(RoadmapAbility::named),
             runs,
         };
         (round.is_some() || mark.has_rest()).then_some(mark)
@@ -344,9 +348,10 @@ impl RunningMark {
         })
     }
 
-    pub fn with_round(self, round: RoundMark) -> RunningMark {
+    pub fn with_round(self, round: RoundMark, latest: Option<RoadmapAbility>) -> RunningMark {
         RunningMark {
             round: Some(round),
+            latest: latest.or(self.latest),
             ..self
         }
     }
@@ -371,6 +376,11 @@ impl RunningMark {
 
     pub fn round(&self) -> Option<&RoundMark> {
         self.round.as_ref()
+    }
+
+    // None until an ability has run.
+    pub fn latest(&self) -> Option<RoadmapAbility> {
+        self.latest
     }
 
     pub fn runs(&self) -> &[CoachRun] {
@@ -400,6 +410,10 @@ impl RunningMark {
                 self.round.as_ref().map(|round| round.call().as_str()),
             )
             .count("bytesBefore", bytes);
+        let row = match self.latest {
+            Some(latest) => row.str("latest", latest.name()),
+            None => row,
+        };
         if self.runs.is_empty() {
             return row.object();
         }

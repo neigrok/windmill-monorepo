@@ -117,6 +117,35 @@ pub enum TurnOver {
     Gone,
 }
 
+// Where an answer stands with the person who waits for it, by the abilities of the product that is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnswerStanding<A> {
+    // This phone runs its turn, though another device may have called it interrupted. What it did last is none until a call has run.
+    Working(Option<A>),
+    WorkingElsewhere,
+    Whole,
+    // It ended before all was said.
+    CutShort,
+    Declined,
+    Failed,
+    Stopped,
+    Interrupted,
+}
+
+impl<A> AnswerStanding<A> {
+    pub fn is_working(&self) -> bool {
+        match self {
+            AnswerStanding::Working(_) | AnswerStanding::WorkingElsewhere => true,
+            AnswerStanding::Whole
+            | AnswerStanding::CutShort
+            | AnswerStanding::Declined
+            | AnswerStanding::Failed
+            | AnswerStanding::Stopped
+            | AnswerStanding::Interrupted => false,
+        }
+    }
+}
+
 // What a person can do about a turn without an answer. The words for each are the product's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {

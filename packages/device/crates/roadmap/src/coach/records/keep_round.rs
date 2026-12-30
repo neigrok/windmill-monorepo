@@ -6,6 +6,7 @@ use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
+use crate::coach::ability::RoadmapAbility;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::running_mark::RunningMark;
@@ -20,6 +21,7 @@ pub struct KeepRound {
     message: MessageId,
     round: RoundMark,
     text: String,
+    latest: Option<RoadmapAbility>,
 }
 
 impl KeepRound {
@@ -28,7 +30,13 @@ impl KeepRound {
             message,
             round,
             text,
+            latest: None,
         }
+    }
+
+    // With what the turn did before it.
+    pub fn with_latest(self, latest: Option<RoadmapAbility>) -> KeepRound {
+        KeepRound { latest, ..self }
     }
 
     pub fn decision(&self, turn: &TurnMessage) -> Decision<Result<(), RecordRefusal>> {
@@ -47,7 +55,7 @@ impl KeepRound {
             draft = draft.with(update.with_value("text", Json::String(self.text.as_str().into())));
         }
         if mark.round() != Some(&self.round) {
-            let mark = mark.with_round(self.round.clone());
+            let mark = mark.with_round(self.round.clone(), self.latest);
             draft = draft.with_device_row(&RunningMark::key(&self.message), Some(mark.row()));
         }
 

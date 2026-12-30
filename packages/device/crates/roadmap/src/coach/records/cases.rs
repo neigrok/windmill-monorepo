@@ -224,11 +224,6 @@ fn refused(refusal: &RecordRefusal) -> Value {
             "rule": "coachMessage.refusal", "path": "refusal", "reason": "custom",
             "custom": "notACode",
         } }),
-        RecordRefusal::GoneProposal(_)
-        | RecordRefusal::GoneRoadmap(_)
-        | RecordRefusal::RoadmapUnavailable(_)
-        | RecordRefusal::RoadmapNotReady(_)
-        | RecordRefusal::FullRoadmap(_) => panic!("no case of a turn decides a proposal"),
     }
 }
 

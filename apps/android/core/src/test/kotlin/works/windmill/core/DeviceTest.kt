@@ -277,6 +277,44 @@ class DeviceTest {
         }
     }
 
+    @Test
+    fun `what is typed for Coach about a roadmap is there for the next device over the same stores`() {
+        val backedUp = phone.newFolder("backed_up")
+        val leftOut = phone.newFolder("left_out")
+        val written = RoadmapAnswer(RoadmapEnd.Done(RoadmapMade.Nothing), written(LaneName.ROADMAP))
+        val picture = "picture-of-the-big-task"
+        val original = byteArrayOf(1, 2, 3)
+
+        val roadmap = device(backedUp, leftOut).use { device ->
+            val list = device.roadmaps().list()
+            val id = (device.mintRoadmapId(list).made() as RoadmapMade.Roadmap).id
+            device.createRoadmap(list, id, readPlan("# Original roadmap\n\n- Big task\n"), name = "", folder = null)
+
+            val field = checkNotNull(device.roadmapQuestion(id, step = null).question)
+            val chosen = QuestionPicture.Chosen(picture, "image/png", original, model = byteArrayOf(4))
+            assertEquals(written, device.keepRoadmapQuestion(field, "Next task?", chosen))
+            id
+        }
+
+        device(backedUp, leftOut).use { device ->
+            val field = checkNotNull(device.roadmapQuestion(roadmap, step = null).question)
+            assertEquals("Next task?", field.text())
+            assertEquals(picture, field.picture()?.id)
+            assertArrayEquals(original, field.picture()?.bytes)
+            assertArrayEquals(original, (device.roadmapSentPicture(picture).picture as SentPicture.Here).bytes)
+            assertEquals("", checkNotNull(device.roadmapQuestion(null, step = null).question).text())
+
+            val conversations = checkNotNull(device.roadmapConversations(current = roadmap, only = null).conversations)
+            assertEquals(listOf(0u, emptyList<RoadmapConversationRow>()), conversations.run { listOf(count(), window(0u, 5u)) })
+            val gone = checkNotNull(device.roadmapConversation("gone-talk").conversation)
+            assertEquals(listOf(null, null, 0u), gone.run { listOf(title(), subject(), count()) })
+
+            assertEquals(OpenedRoadmapProposal.Gone, device.openRoadmapProposal(gone, "gone-proposal").opened)
+            val rejected = device.rejectRoadmapProposal(gone, "gone-proposal")
+            assertEquals(RoadmapProposalEnd.Refused(RoadmapProposalRefusal.GONE), rejected.end)
+        }
+    }
+
     private fun HeldRoadmap.steps(column: BoardColumnName): List<BoardStep> {
         val board = board(everyStep)
         val windows = generateSequence(0u) { first -> first + 2u }.map { first -> board.window(column, first, count = 2u) }
