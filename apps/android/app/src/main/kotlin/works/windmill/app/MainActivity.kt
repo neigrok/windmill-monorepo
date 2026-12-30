@@ -61,6 +61,7 @@ class MainActivity : ComponentActivity() {
                 app.signIn,
                 app.aiAnswers,
                 app.signInMethods,
+                app.deletion,
                 app::followLeaving,
             )
         }

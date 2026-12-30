@@ -51,7 +51,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/outside.mjs` | a workout trained from outside the app at a phone on the cable: *Log set* in the shade with the process dead, the notification swiped away and had again, a locked phone, the tile and the launcher's menu. It clears what the app has kept, and sets a PIN that it takes away again |
 | `node drive/coach.mjs` | a question to the probe's Coach on an emulator, whose process is killed while the answer comes: Android starts the app again by itself, and the answer is read to its end without a word sent twice. This machine plays the services. It clears what the app has kept |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it |
-| `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. Until somebody can sign in the small builds speak to nobody, and it says so |
+| `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
 
@@ -76,7 +76,8 @@ also as they start to, and the sheet beside a page also on a phone on its side a
 night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
 in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
-as About Windmill shows them; and You with work of its own, which no room keeps so far. The stained glass is heavy, so
+as About Windmill shows them; You with work of its own, which no room keeps so far; and the page on which an account is
+deleted, with whatever may stand in its way, and the one that says until when it comes back. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
 `gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a

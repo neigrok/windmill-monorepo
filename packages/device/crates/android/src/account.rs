@@ -7,7 +7,7 @@ use device_account::account_desk::{FirstHello, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::closing::NotClosed;
 use device_account::phone_stores::SignedIn;
-use device_account::questions::{CountedWork, UnsentCount};
+use device_account::questions::{CountedWork, DeletionQuestion, UnsentCount};
 use device_account::welcome::Waiting;
 use device_app::account::Progress;
 use device_app::report::{CallName, Cause, Report};
@@ -101,6 +101,16 @@ impl Device {
         AccountTurnOut::from(self.0.answer_sign_out(answer, &known(&credentials)))
     }
 
+    // Read while the page of a deletion stands, since the services take more meanwhile. None where a store does not say.
+    pub fn deletion_question(&self) -> DeletionQuestionTurnOut {
+        let (question, turn) = self.0.deletion_question();
+
+        DeletionQuestionTurnOut {
+            question: question.map(DeletionQuestionOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // The person of the account deletes it. Nothing of it leaves the phone before its service said that it is closed.
     pub fn begin_closing(&self, account: String, credentials: Vec<String>) -> AccountTurnOut {
         let call = CallName::new("account.begin_closing");
@@ -183,6 +193,37 @@ impl Device {
         NeedsUpdateTurnOut {
             needs_update,
             turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+// Whether what was typed is the address of the account that a person deletes.
+#[uniffi::export]
+pub fn confirms_deletion(typed: String, email: String) -> bool {
+    DeletionQuestion::is_confirmed(&typed, &email)
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "DeletionQuestionTurn")]
+pub struct DeletionQuestionTurnOut {
+    pub question: Option<DeletionQuestionOut>,
+    pub turn: TurnOut,
+}
+
+// What goes from this phone with the account, and no sign-in brings back.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "DeletionQuestion")]
+pub struct DeletionQuestionOut {
+    pub unsent: Vec<UnsentCountOut>,
+    // A damaged file was set aside here, and it may hold what somebody else has not sent.
+    pub has_set_aside: bool,
+}
+
+impl From<DeletionQuestion> for DeletionQuestionOut {
+    fn from(question: DeletionQuestion) -> Self {
+        DeletionQuestionOut {
+            unsent: question.unsent().iter().map(UnsentCountOut::from).collect(),
+            has_set_aside: question.has_set_aside(),
         }
     }
 }
