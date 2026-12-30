@@ -43,7 +43,10 @@ jobs:
           rust-target: x86_64-linux-android
 
       - name: Build
-        run: timeout 1500 ./gradlew -q :app:compileProbeUnitTestKotlin
+        run: |
+          timeout 1500 ./gradlew -q :app:compileProbeUnitTestKotlin
+          # The next one, and whatever it starts, keeps to the processors it is given.
+          ./gradlew --stop
 
       # One test in a process of its own each time, and what stood where it waited in vain.
       - name: Cold
