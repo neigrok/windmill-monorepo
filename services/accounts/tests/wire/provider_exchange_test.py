@@ -4,10 +4,10 @@ import os
 import re
 import subprocess
 import tempfile
+import threading
 import unittest
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from world import ORIGIN, WireTest, digest, now
@@ -27,9 +27,7 @@ def openssl(*arguments, given=None):
     return subprocess.run(["openssl", *arguments], input=given, capture_output=True, check=True, timeout=60).stdout
 
 
-# Apple's and Google's part played whole, their tokens signed as they sign them. The C++ server names both vendors' addresses
-# itself, so it is not judged here.
-@unittest.skipIf(Path(os.environ["ACCOUNTS_SERVER"]).name == "windmill_server", "the C++ server asks the real vendors")
+# Apple's and Google's part played whole, their tokens signed as they sign them.
 class ProviderExchangeTest(WireTest):
     @classmethod
     def setUpClass(cls):
@@ -180,6 +178,23 @@ class ProviderExchangeTest(WireTest):
         said["no keys"] = self.native(whole).said
 
         self.assertEqual(said, {why: FAILED for why in said})
+
+    def test_a_person_waits_for_apples_two_answers_at_once(self):
+        john, subject = self.person(), uuid.uuid4().hex
+        both_asked = threading.Barrier(2, timeout=2)
+        def once_both_are_asked(answer):
+            def told():
+                both_asked.wait()
+                return answer
+            return told
+        granted = {"id_token": self.token(john.email, subject), "refresh_token": "john-refresh-token"}
+        self.outside.answers["GET", "/auth/keys"] = once_both_are_asked((200, self.apple_keys))
+        self.outside.answers["POST", "/auth/token"] = once_both_are_asked((200, granted))
+
+        opened = self.native(self.token(john.email, subject), authorizationCode="a-code")
+
+        self.assertEqual((opened.status, opened.json["user"]["id"]), (200, john.account))
+        self.assertEqual(self.sql(f"select refresh_token_sealed is not null from user_identities where subject = '{subject}'"), "t")
 
     def test_a_code_is_redeemed_under_the_services_own_key(self):
         john, subject = self.person(), uuid.uuid4().hex

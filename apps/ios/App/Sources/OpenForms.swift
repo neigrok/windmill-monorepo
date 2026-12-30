@@ -27,7 +27,9 @@ struct OpenForm {
   func close(_ id: AnyHashable) { forms.removeAll { $0.id == id } }
 }
 
-// On the sheet's outermost view, since a page pushed inside the form takes the form's own page away.
+// On the sheet's outermost view, since a page pushed inside the form takes the form's own page away. A form that holds words
+// stays under a swipe and a tap beside it, so they go only by its Cancel or an answer to a door. Of two
+// `interactiveDismissDisabled` the outer one counts, so a form sets none of its own.
 struct HeldWords: ViewModifier {
   let changed: Bool
   let discard: @MainActor () -> Void
@@ -37,6 +39,7 @@ struct HeldWords: ViewModifier {
 
   func body(content: Content) -> some View {
     content
+      .interactiveDismissDisabled(changed)
       .onAppear { stand(changed) }
       .onChange(of: changed) { _, changed in stand(changed) }
       .onDisappear { forms?.close(id) }

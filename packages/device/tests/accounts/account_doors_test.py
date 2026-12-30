@@ -200,7 +200,7 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
     CLOSE = ("DELETE", "/v1/me")
     LOOK = ("GET", "/v1/me")
 
-    def test_an_account_is_closed_once_and_its_ended_session_confirms_nothing_until_its_person_signs_in_again(self):
+    def test_a_close_whose_answer_was_lost_is_confirmed_with_the_same_day_until_its_person_signs_in_again(self):
         john = self.person()
 
         calls, end = self.phone("close", john.account, bearer=john.session)
@@ -208,11 +208,13 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
         self.assertEqual((calls, end), ([(*self.CLOSE, 200)], f"ClosedUntil(EpochMillis({closes}))"))
 
         self.assertEqual(self.phone("close-found", john.account, bearer=john.session),
-                         ([(*self.LOOK, 401), (*self.CLOSE, 401)], "Unknown(Unconfirmed)"))
+                         ([(*self.LOOK, 401), (*self.CLOSE, 200)], f"ClosedUntil(EpochMillis({closes}))"))
 
         back = self.ask("POST", "/v1/auth/verify-code", {"email": john.email, "code": self.mailed_code(john.email),
                                                          "sessionTransport": "bearer"}).json
         self.assertEqual(back["user"]["id"], john.account)
+        self.assertEqual(self.phone("close-found", john.account, bearer=john.session),
+                         ([(*self.LOOK, 401), (*self.CLOSE, 401)], "Unknown(Unconfirmed)"))
         self.assertEqual(self.phone("close-found", john.account, bearer=back["session"]),
                          ([(*self.LOOK, 200)], "Open"))
 

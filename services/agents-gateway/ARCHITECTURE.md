@@ -101,8 +101,8 @@ Reaching the container's `mem_limit` kills the process. The most it can take is 
 | **the most** | **220** |
 | `mem_limit` | 256 |
 
-`backend/test/deploy/deploy_production_test.py` holds the sum to the sources and to compose, and
-`backend/test/deploy/product_compose_test.py` meets it in the container, each call with as long a head as is read, in 99
+`deploy/test/deploy_production_test.py` holds the sum to the sources and to compose, and
+`deploy/test/product_compose_test.py` meets it in the container, each call with as long a head as is read, in 99
 lines, while another agent is answered. The most it held in some runs of each on 2026-12-25, in MiB:
 
 | Under way | |

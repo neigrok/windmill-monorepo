@@ -72,8 +72,8 @@ Every door speaks `catalog/3`. An ability a version after the first added carrie
 **D-5 Agent door.** Coach or MCP.
 
 **D-6 Executor.** The code that runs an ability's rule against a store.
-- The **replica executor** (Swift, JavaScript) runs on a device against its replica (engine D-3).
-- The **server executor** (C++) runs on the server against Postgres, for MCP.
+- The **replica executor** (Swift, JavaScript, and Rust on Android) runs on a device against its replica (engine D-3).
+- The **server executor** (Rust) runs on the server against Postgres, for MCP.
 
 **D-7 Tool host.** Where a Coach turn's abilities run: the device's replica executor, which the turn's engine
 calls in the same process ([Coach engine](../coach-engine.md) §5). The shares go through the door the Share sheet
@@ -180,8 +180,8 @@ Under `packages/api-contract/gym/`:
   expect}`, where `expect` is `{result, writes}` or `{refused: code}`;
 - `rules/<rule>.json`: cases for each derived-read rule (INV-5).
 
-An executor **implements the catalog** iff it passes `abilities-3/` and `rules/` in CI: the C++ server
-executor, and the Swift and JavaScript replica executors. CI compares the SHA-256 of canonical bytes.
+An executor **implements the catalog** iff it passes `abilities-3/` and `rules/` in CI: the server
+executor, and the Swift, JavaScript and Rust replica executors. CI compares the SHA-256 of canonical bytes.
 The corpus MUST include ties, empty pages, a 10,000-set history, fractional loads, and text with
 emoji and combining marks.
 
@@ -351,8 +351,8 @@ The new Android app acquires, keeps and binds its credential as the iPhone does 
 ### §8.5 Deployment secrets
 
 `AI_INSTALLATIONS_ENABLED` requires `AI_INSTALLATION_IP_HMAC_KEY`.
-Production fixes `AI_INSTALLATION_PROXY_MODE=cloudflare` behind the Cloudflare-only Caddy gate;
-the server has no public host port. Defaults are ten credential issues per IP per UTC day and
+The server counts a caller by its `CF-Connecting-IP`, behind the Cloudflare-only Caddy gate, and
+has no public host port. Defaults are ten credential issues per IP per UTC day and
 thirty signed-out passes per IP per UTC hour (`AI_INSTALLATION_GENERATIONS_PER_HOUR`). Secrets and credentials never appear in logs.
 
 ---

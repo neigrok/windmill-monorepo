@@ -147,7 +147,7 @@ struct MovementForm: View {
           GymTransient(gym: gym, message: refusal, errorIdentifier: "gym-movement-editor-refusal")
         }
     }.modifier(GymPage()).presentationDetents([.large])
-      .interactiveDismissDisabled(draft.isDirty).holdsWords(draft.isDirty, discard: discard)
+      .holdsWords(draft.isDirty, discard: discard)
       .confirmationDialog("Discard movement changes?", isPresented: $discardChanges, titleVisibility: .visible) {
         Button("Discard", role: .destructive) { discard() }
         Button("Keep editing", role: .cancel) {}

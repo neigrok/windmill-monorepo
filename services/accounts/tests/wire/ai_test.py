@@ -19,7 +19,7 @@ class AiTest(WireTest):
     settings = {"AI_PASS_PRIVATE_SEED": VECTORS["privateSeed"], "AI_PASS_KID": VECTORS["kid"],
                 "AI_PASS_ENVIRONMENT": "development", "AI_PASS_MIN_VERSIONS": '{"coach": 2}',
                 "AI_INSTALLATIONS_ENABLED": "true", "AI_INSTALLATION_IP_HMAC_KEY": "k" * 40,
-                "AI_INSTALLATION_ISSUES_PER_DAY": "1000", "AI_INSTALLATION_PROXY_MODE": "cloudflare"}
+                "AI_INSTALLATION_ISSUES_PER_DAY": "1000"}
 
     # Every call comes through the edge, which alone says where a device is.
     def ask(self, method, path, body=None, headers=None, **asked):
