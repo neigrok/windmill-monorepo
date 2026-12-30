@@ -990,9 +990,14 @@ ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
-- a type that is sorted, or collected into an ordered map or set, half a kilobyte. Until 2026-12-30 it was 4.9 KB;
-- a record of a product 6 to 31 KB in the seven that were counted, most of it the sorts it was put through, so it should
-  be a good deal less now. It was not counted again.
+- a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
+  with ours it was 5.3 KB;
+- a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
+  and in the gym a routine, a movement of a person's own and one they changed.
+
+Both are counted in the library's list of functions, before it is stripped (`llvm-nm -S --demangle`), each address once:
+for a type all sorts written out for it, and for a record all code whose name carries the record's type. So a function
+that handles two records counts for both.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
