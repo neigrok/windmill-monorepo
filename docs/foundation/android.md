@@ -1235,11 +1235,8 @@ is set for what is built and for what is being built:
 | The rest of Roadmap's Coach (step 28), its room and its review with the marks on the Graph: an estimate | 20 |
 | Air, for mends | 50 |
 
-Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, by which it is raised.
-
-The mend that ends the answers of Coach which nobody finishes took 39 KB, all but 11 of the air, and nobody saw it, since alone
-it still fitted. It brought one read and one write for each of the two Coaches. The limit is raised by that, so that there is air
-again, and comes down by whatever a look at it wins back.
+Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, the read of the plan (step 31) 13 and Share (step 23)
+11, by which it is raised.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
