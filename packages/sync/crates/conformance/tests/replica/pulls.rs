@@ -4,7 +4,7 @@ use sync_conformance::probe::{PROBE_REGISTRY, load_probe_registry};
 use sync_conformance::replica::client_steps::{StepCall, StepHost, starting_actor};
 use sync_conformance::replica::door_host::{DoorHost, DoorOutcome};
 use sync_conformance::replica::memory_host::MemoryHost;
-use sync_core::cursor::Cursor;
+use sync_core::cursor::{Cursor, CursorMode};
 use sync_core::digest::Digest;
 use sync_core::id::{GestureId, ReplicaId, ScopeRef};
 use sync_core::jcs::Canonical;
@@ -824,11 +824,24 @@ fn a_scope_is_named_as_arrived_where_its_first_pull_ends_and_never_again() {
 
     let mut filled = MemoryHost::new(&probe);
     filled.request(&StepCall::seed_device(&johns(""))).unwrap();
+    let rows = cards(1..=5, "Task");
+    let boot = CursorMode::Boot {
+        as_of: Seq::new(5).unwrap(),
+    };
+    let halfway = Cursor::new("ep-1", boot, Seq::new(3).unwrap(), None).unwrap().encode();
+    let three = page("self/probe", &rows[..3], 3, &rows[..3]);
+    let three = three.replace(r#""more":false"#, r#""more":true"#);
+    let three = three.replace(&cursor("ep-1", 3), &halfway);
+
     pull(&mut filled, 1);
-    let rows = cards(1..=3, "Task");
-    let three = answer("ep-1", &[page("self/probe", &rows, 3, &rows)]);
-    let turns = told(hear(&mut filled, 200, &three, 2));
-    assert_eq!(turns, [(0, true), (1, true)]);
+    let first = told(hear(&mut filled, 200, &answer("ep-1", &[three]), 2));
+    pull(&mut filled, 3);
+    let rest = answer("ep-1", &[page("self/probe", &rows[3..], 5, &rows)]);
+    let second = told(hear(&mut filled, 200, &rest, 4));
+    assert_eq!(
+        (first, second),
+        (vec![(0, true), (0, true)], vec![(1, true)])
+    );
 }
 
 // The server says there is more and gives the cursor it was asked from. That brings the scope no further, so it is asked again after a sleep and not at once, over and over.

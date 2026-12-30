@@ -111,7 +111,6 @@ class JournalKeeper(private val store: JournalStore, private val scope: Coroutin
                 this@JournalKeeper.open = Open(tonight)
             } else {
                 open.writing.arrived(DayPage(today, tonight.page.words))
-                open.writing.invited(tonight)
             }
         }
     }
