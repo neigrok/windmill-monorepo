@@ -1283,7 +1283,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. **Left:** the call, the room and the microphone. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
@@ -1353,6 +1353,12 @@ account in for one call at a time, so a second turn beside it would be refused i
 asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
 this once it's done.* That goes as the answer ends, and Send is never blocked beforehand.
 
+**An answer that its phone left is ended by any other phone of the person's** ([coach-engine.md](coach-engine.md) §5, *A
+turn nobody ends*). While the app is in front it looks each minute, in the gym and in the roadmaps, for answers that are
+still being written and that no write has reached for half an hour, and calls them *interrupted*. The half hour is counted
+by the server's clock, so a phone that no service tells of a change as it is made ends none. The one that this phone writes
+itself is left alone, and a phone that comes back to its own goes on: its end stands over the other's word.
+
 **TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
 says the whole answer, with how it ended, as it ends in sight.
 
@@ -1417,7 +1423,7 @@ search finds it, and its record in German and in the largest text.
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
-`CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
+`GymCoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
 An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
 files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more
@@ -1437,7 +1443,7 @@ reach the model only through a change on all three sides.
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
-| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's, which `Device::end_abandoned_turns` asks each minute | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
 | GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |

@@ -14,7 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; and the passes it goes under |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
-| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open |
+| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open; and the rules of Talk |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
@@ -351,6 +351,8 @@ with no network in it: a caller carries out an `Ask` and gives back what came of
   refusal 64 KB, so a line that never ends is given up there. The shared cases are
   `packages/api-contract/ai/wire/fixtures.json`, and a test names each part of them that is not claimed.
 - **Allowance** (`wire/allowance.rs`): what an answer or a refusal says is left.
+- **LiveMessage, LiveResult and LiveCode** (`live.rs`): what the live door says while it listens, what asking for the words of
+  a call that was cut off is answered with, and why one ended. A code outside the list has no name here.
 - **PassDesk** (`passes.rs`): the one pass the phone holds, in memory alone and for one `PassUse`: who asks, for which use, at
   which version. It serves while a minute of it is left, counted from before it was asked for. A pass has a number, so two
   calls whose pass expired name the same one and share the next. One that was on its way while the desk forgot goes to its
@@ -406,7 +408,7 @@ of those it is given.
   run. **HeldDay** (`held.rs`): the day as the store holds it in the write's own turn, which makes the draft. Signed out
   there is no server to join two edits, so the phone joins them and writes the day whole in the place of its earlier
   saves. Both answer the contract's `page-actions.json`.
-- **PageAct** (`acts.rs`): a page saved or deleted, and its `JournalOutcome`.
+- **PageAct** (`acts.rs`): a page saved or deleted or spoken on, and its `JournalOutcome`.
 - **RefusedSave** (`refused.rs`): a save that the account did not take, for one with another device's words in it was longer
   than a page may be. No record holds its words, so the room shows the page with them joined in, by the shared text merge and
   whatever its length, and says on which days it does (`Room::refused_days`). The next save of that day writes the page whole over
@@ -425,6 +427,27 @@ of those it is given.
   that did not do what was asked makes none, and what was known stands.
 - **EchoCall** (`echo_call.rs`): the calls to that service: every page read or one, an echo followed or found useful, a page's
   echoes dismissed.
+
+**Talk** (`talk/`) is [journal-talk.md](../../docs/foundation/journal-talk.md) §5 as rules without a microphone, a connection
+or a store. They answer the contract's `journal/talk`, all of it: `pauses.json` beside `PauseRule`, `saves.json` beside
+`HeldDay`, and every story in `tests/takes`.
+
+- **Takes** (`takes.rs`): what the room has of Talk: the `Take` that a press began, the `TakeRecovery` of one that nobody
+  waits on any more, and the Undo that an ended one leaves. Its `step` is the one way to any of them. It is given one
+  `TakeInput`, its moment and the `HeldPage`, and answers a `TakeStep`: what to send, the `TakeOrder`s to carry out, the saves
+  to make in their order, the page to show and when to wake. Whoever drives it decides nothing.
+- **Take** (`take.rs`): one use of Talk from its press until its last words are saved, over its `Session`s (`session.rs`): a
+  lost connection begins another one, and the frames captured meanwhile are kept for it. A phone that is left sends
+  nothing more, not even what it had captured (INV-3), which a test holds at every step of every story.
+- **PauseRule** (`pause_rule.rs`): after which frame the service is to settle what it heard.
+- **Passage** (`passage.rs`): the words of a take on its page, after the text that was there before it: the page as it is
+  saved, and the page as it is shown with the words that are not settled.
+- **TakeMark** (`mark.rs`): the phone's own row beside the page: which calls the take made and how long the words of each are
+  on it, so that a recovery puts a call's whole text in the place of what was heard of it.
+- **SpokenSave** (`spoken_save.rs`): the one write of both, the page and the mark in one gesture. A recovery's and an Undo's
+  are made only while the page is the one they were decided over.
+- **StepDesk and SaveLedger** (`desk.rs`): what the parts share in one step. The ledger keeps what each save changed in what they
+  believe, so where the store did not take one the next step gives it back (`TakeInput::Unsaved`).
 
 ## `device_gym`
 
@@ -853,7 +876,7 @@ the load changes (`load_steps`).
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
-| `device_journal` | `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
+| `device_journal` | `device_ai`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_journal` |
 | `device_roadmap` | `device_ai`, `device_coach`, `device_graph`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_roadmap`; its tests, `product_vectors` |
 | `device_android` | `device_account`, `device_ai`, `device_app`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `product_gym`, `product_journal`, `product_roadmap`, `sync_core`, `sync_replica`; `uniffi`, pinned to one version; and by the feature `probe` alone `product_vectors`; its tests, `sync_replica_sqlite` |
 

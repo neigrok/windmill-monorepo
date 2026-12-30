@@ -1,4 +1,5 @@
-use std::fs;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::PermissionsExt;
 
 use device_account::account_desk::Standstill;
 use device_account::closing::{KeptClosing, NotClosed};
@@ -13,6 +14,7 @@ use rusqlite::Connection;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 
+use crate::closing_kills::files_with;
 use crate::pages::Folder;
 use crate::whole_phone::{Reach, Services, WholePhone};
 
@@ -56,6 +58,10 @@ fn a_deleted_account_leaves_nothing_a_person_sees_and_says_until_when_it_comes_b
     assert_eq!(phone.shown(), [vec![], vec![], Vec::<String>::new()]);
     let until = EpochMillis::new(1_802_592_000_000);
     assert_eq!(phone.device.closed_until().0, Some(until));
+
+    // Android ends a process without a word, so the logs are as empty while it runs as they are after it.
+    let his = ["John Doe", "2026-01-02", "Small day"];
+    assert_eq!(files_with(folder.path(), &his), [""; 0]);
 
     // It is told in the next process too, until its person has read it.
     drop(phone);
@@ -323,6 +329,31 @@ fn a_closed_account_that_the_disk_did_not_take_is_kept_at_the_next_try() {
     assert_eq!(phone.resumes(), rests());
     assert_eq!(*services.accounts.asked.borrow(), ["delete"]);
     assert_eq!(phone.shown()[0], [""; 0]);
+}
+
+// The folder of what was set aside does not let go of its file at first, and the deletion stands until it does.
+#[test]
+fn a_deletion_is_over_only_once_what_was_set_aside_is_gone() {
+    let services = Services::new();
+    let folder = Folder::new("held_aside");
+    let mut phone = johns_phone(&folder, &services);
+    let aside = folder.path().join("set_aside/journal-1");
+    fs::create_dir_all(&aside).unwrap();
+    fs::write(aside.join("journal.db"), "Original entity").unwrap();
+    let lets_go = |mode: u32| fs::set_permissions(&aside, Permissions::from_mode(mode)).unwrap();
+
+    lets_go(0o500);
+    assert_eq!(phone.deletes("John Doe"), Progress::Failed);
+    assert_eq!(phone.take_reports().len(), 1);
+    assert_eq!(
+        phone_file(&folder).closing(),
+        Ok(KeptClosing::Closed(john()))
+    );
+
+    lets_go(0o700);
+    assert_eq!(phone.resumes(), rests());
+    assert_eq!(phone_file(&folder).closing(), Ok(KeptClosing::Nothing));
+    assert_eq!(files_with(folder.path(), &["Original entity"]), [""; 0]);
 }
 
 // Nobody goes by what cannot be read: it is told once, and John stays signed in with all of his.

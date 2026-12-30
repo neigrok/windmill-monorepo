@@ -34,7 +34,7 @@ import works.windmill.gym.workout.Workouts
 // outlives every screen, so what was being saved as the last one went is saved.
 class GymKeeper(
     store: GymStore,
-    coachStore: CoachStore,
+    coachStore: GymCoachStore,
     rules: ProgramRules,
     workoutRules: WorkoutRules,
     weightLimits: () -> WeightLimits,
@@ -49,7 +49,7 @@ class GymKeeper(
     private val workoutWork = WorkoutWork(workouts, scope)
     private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
     private val notTakenWork = NotTakenWork(NotTakenKeeper(newest), scope)
-    private val coach = CoachKeeper(coachStore, newest, workoutRules::now)
+    private val coach = GymCoachKeeper(coachStore, newest, workoutRules::now)
     private val talkWork = TalkWork(coach, scope)
     private val coachWork = CoachWork(coach, scope)
 

@@ -21,6 +21,12 @@ impl Day {
         month: 12,
         day: 31,
     };
+    // The day that instants are counted from.
+    pub const EPOCH: Day = Day {
+        year: 1970,
+        month: 1,
+        day: 1,
+    };
 
     pub fn new(text: &str) -> Result<Day, DayError> {
         let bytes = text.as_bytes();

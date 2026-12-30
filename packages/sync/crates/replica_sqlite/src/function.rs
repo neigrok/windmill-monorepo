@@ -15,6 +15,7 @@ use sync_replica::outcome::ActRefusal;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::basis::Basis;
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::freshness::{Freshness, FreshnessQuery};
 use sync_replica::queries::kept_view::KeptView;
 use sync_replica::queries::pulled::PulledQuery;
 use sync_replica::queries::record_id::RecordIdQuery;
@@ -190,6 +191,21 @@ impl<'l, 't> LentStore<'l, 't> {
     // How much of a scope a server has sent, as a `PulledQuery` answers it, whether or not anybody is signed in.
     pub fn pulled(&mut self, scope: &ScopeRef) -> Result<PulledScope, TurnError> {
         self.read(&PulledQuery::new(scope.clone(), self.instance.clone()))
+    }
+
+    // Whether the server tells of a scope as it changes, and if so what its clock reads at a moment of the device's.
+    pub fn freshness(
+        &mut self,
+        scope: &ScopeRef,
+        moment: &ClockReading,
+    ) -> Result<Freshness, TurnError> {
+        let instance = self.instance.clone();
+
+        self.read(&FreshnessQuery::new(
+            scope.clone(),
+            instance,
+            moment.clone(),
+        ))
     }
 
     fn up_to_date(&self, whole: &ViewQuery) -> Result<Arc<View>, TurnError> {

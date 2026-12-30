@@ -10,12 +10,14 @@ use device_kit::watch::Observed;
 use product_gym::ids::{MovementId, NoteId, RoutineId, ThreadId, WorkoutId};
 use product_gym::movement::Seeds;
 use product_gym::time::EpochMillis;
+use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::{GymAct, MintId, RunAct};
 use crate::coach::records::act::{Acting, CoachAct};
 use crate::coach::records::chat::Chat;
+use crate::coach::records::interrupt_stale_turn::{InterruptStaleTurn, ReadRunningAnswers};
 use crate::coach::room::conversation::{ReadConversation, RoomConversation};
 use crate::coach::room::conversation_list::{ConversationList, ReadConversations};
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
@@ -123,6 +125,18 @@ impl Gym {
         chat: Chat,
     ) -> Result<Observed<Result<Held<ChatField<Chat>>, Unreadable>>, StoreError> {
         self.store.read(ReadTyped::new(chat))
+    }
+
+    // What would end each answer of Coach's that some device is still writing.
+    #[expect(
+        clippy::type_complexity,
+        reason = "an alias would hide what a read answers"
+    )]
+    pub fn running_answers(
+        &self,
+        moment: ClockReading,
+    ) -> Result<Observed<Result<Held<Vec<InterruptStaleTurn>>, Unreadable>>, StoreError> {
+        self.store.read(ReadRunningAnswers::new(moment))
     }
 
     pub fn sent_picture(
