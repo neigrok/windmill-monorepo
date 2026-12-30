@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/journal-service.md)
 the doors, the store and Echoes. Production runs it on a database of its own, and Caddy routes journal's paths to it. How it
 is deployed, its secrets and its database are in
-[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services). What every product's service does the same
+[deploy/README.md](../../deploy/README.md#the-product-services). What every product's service does the same
 way is said once, in [roadmap's runbook](../roadmap/RUNBOOK.md): the start and the stop, the health check, the doors of the
 accounts and the credentials, and the public layer. Read `journal` there for `roadmap`, 8090 for 8086 and 8091 for 8087.
 
@@ -65,7 +65,7 @@ In production the service holds at most 6 connections: the two pools and the ses
 ## Memory
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store. So
-the numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together. The most they can take is a
+the numbers in [docker-compose.yml](../../deploy/docker-compose.yml) are chosen together. The most they can take is a
 sum, in MiB:
 
 | | As deployed |
@@ -81,7 +81,7 @@ sum, in MiB:
 | **the most** | **489** |
 | `mem_limit` | 512 |
 
-`backend/test/deploy/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
+`deploy/test/deploy_production_test.py` holds the table to the compose file and the library's limits. What a
 connection and a live socket take was measured in [roadmap's container](../roadmap/RUNBOOK.md#memory), which bounds what
 the kernel holds of them alike; the same section says what it means when live sockets run out. Journal has no tools, so its
 internal connections are a few. One page is compared at a time, whoever asks, and its passages are let go before the

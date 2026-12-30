@@ -4,7 +4,7 @@ import subprocess
 import unittest
 
 
-WORKFLOW = Path(__file__).resolve().parents[3] / ".github/workflows/deploy.yml"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/deploy.yml"
 SETTINGS = {"APPLE_NATIVE_ENABLED": "0", "APPLE_CLIENT_ID": "", "APPLE_BROWSER_CLIENT_ID": ""}
 
 

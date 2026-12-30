@@ -123,7 +123,7 @@ The tier table holds its values in a section of its own:
 
 The table is [`services/ai/config/tiers.toml`](../../services/ai/config/tiers.toml), the one place the
 amounts are set; the backend quotes the `anonymous` and `one` amounts to devices (`AiTiers.h`), and
-`backend/test/deploy/ai_infrastructure_test.py` holds those equal to it. `large` is `claude-opus-5`,
+`deploy/test/ai_infrastructure_test.py` holds those equal to it. `large` is `claude-opus-5`,
 `medium` is `claude-sonnet-5` and `small` is `claude-haiku-4-5`. (R-4)
 
 - A class a tier serves as another is not refused: the call runs on the class served, and its answer
@@ -1289,7 +1289,7 @@ designed when the service is built, one integration at a time.
   Fund of that period arrives (§5.5). The backend's daily re-check of each running period's grant
   sends it again within 24 h. The
   amount a period funds has one home, this service's tier table; the iPhone's Windmill One screen quotes the backend's
-  copy of the `one` row's amount, which `backend/test/deploy/ai_infrastructure_test.py` holds equal to
+  copy of the `one` row's amount, which `deploy/test/ai_infrastructure_test.py` holds equal to
   it (§3).
 - **I-8 One ledger.** This service is the only ledger and the only caller of a provider: the backend
   holds no allowance, no provider client and no provider key, and no budget here carries anything the

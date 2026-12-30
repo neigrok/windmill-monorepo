@@ -138,7 +138,6 @@ None changed an answer a correct client gets.
   and a root file system the container can write; the old names in Sentry's rule *Windmill One · follower lag*
   ([RUNBOOK](../../services/subscriptions/RUNBOOK.md) §7); and the stopped container `windmill-migrate-1` on the host,
   which every deploy warns of.
-- **`backend/deploy` moves to `deploy/`**, since nothing else is left in `backend/`.
 - **Apple's doors on the iPhone** take a credential whose session has ended for signed out, so they may open another account,
   where Google's on a phone refuse it. To be decided once Apple's review of the iPhone's 1.0 is over.
 - **Draft PR #610** gives the database a role of its own for the server before this one. It is to be made again for this service.

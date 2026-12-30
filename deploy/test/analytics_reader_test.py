@@ -16,8 +16,8 @@ import time
 import unittest
 
 
-DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
-MIGRATIONS = Path(__file__).resolve().parents[3] / "services/accounts/migrations"
+DEPLOY = Path(__file__).resolve().parents[1]
+MIGRATIONS = Path(__file__).resolve().parents[2] / "services/accounts/migrations"
 HBA = "/var/lib/postgresql/data/pg_hba.conf"
 LEDGER_PASSED = "PASS windmill_analytics database: provisioned, refused to the backend role (rules unchanged)\n"
 

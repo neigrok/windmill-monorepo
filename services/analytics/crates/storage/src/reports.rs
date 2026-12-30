@@ -44,7 +44,7 @@ impl Session {
     // owner's REPORT_AT today once it has passed and yesterday's until then, the date before it and that date's
     // midnights, and the next REPORT_AT. None for a zone the service does not take: one Postgres does not name in
     // `pg_timezone_names`, or one it also reads as an abbreviation of a fixed offset, UTC and GMT aside, which mean the same
-    // either way. The deploy's analytics-db step (backend/deploy/subscriptions-db/provision.sh) asks the same.
+    // either way. The deploy's analytics-db step (deploy/subscriptions-db/provision.sh) asks the same.
     pub async fn report_clock(
         &mut self,
         zone: &TimeZone,

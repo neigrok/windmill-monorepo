@@ -25,10 +25,10 @@ on:
       - 'packages/api-contract/sync/corpus/derive/slug.json'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/roadmap-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/roadmap-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -48,10 +48,10 @@ on:
       - 'packages/api-contract/sync/corpus/derive/slug.json'
       - 'packages/api-contract/roadmap-addresses.json'
       - 'packages/api-contract/roadmap-link-urls.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/roadmap-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/roadmap-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/roadmap.yml'
       - '!services/roadmap/**/*.md'
       - 'services/roadmap/crates/mcp/src/quickstart.md'
@@ -204,4 +204,4 @@ jobs:
           docker logs roadmap | grep '"message":"the service stopped"'
 
       - name: As the production compose runs it, its internal listener answers on internal-doors alone
-        run: python3 backend/test/deploy/product_compose_test.py roadmap windmill-roadmap:ci -v
+        run: python3 deploy/test/product_compose_test.py roadmap windmill-roadmap:ci -v

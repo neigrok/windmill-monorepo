@@ -21,7 +21,7 @@ import time
 import unittest
 
 
-CADDYFILE = Path(__file__).resolve().parents[2] / "deploy/Caddyfile"
+CADDYFILE = Path(__file__).resolve().parents[1] / "Caddyfile"
 
 
 class CaddyfileRoutesTest(unittest.TestCase):

@@ -136,7 +136,7 @@ Chromium with the suite's flags then never answers either.
 
 `--cases` runs some of the cases, every one by default; the run fails when the cases begun are not those it names. The
 origin removes the session cookie and `X-Windmill-Installation` from every request to the AI service's routes, as
-production's proxy does (`backend/deploy/Caddyfile`, `ai_doors`). A browser adds its cookie to every WebSocket of its own
+production's proxy does (`deploy/Caddyfile`, `ai_doors`). A browser adds its cookie to every WebSocket of its own
 origin, so the live door's upgrades carry it: the evidence counts those removed. Any other request to the AI service that
 carries one fails the run, since the AI client sends its requests without credentials.
 

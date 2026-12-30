@@ -21,10 +21,10 @@ on:
       - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/journal-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/journal-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -40,10 +40,10 @@ on:
       - 'packages/api-contract/ai/wire/**'
       - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/sync/*.json'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/deploy/journal-db/**'
-      - 'backend/deploy/subscriptions-db/provision.sh'
-      - 'backend/test/deploy/product_compose_test.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/journal-db/**'
+      - 'deploy/subscriptions-db/provision.sh'
+      - 'deploy/test/product_compose_test.py'
       - '.github/workflows/journal.yml'
       - '!services/journal/**/*.md'
       - '!packages/sync/**/*.md'
@@ -191,4 +191,4 @@ jobs:
           docker logs journal | grep '"message":"the service stopped"'
 
       - name: As the production compose runs it, its internal listener answers on internal-doors alone
-        run: python3 backend/test/deploy/product_compose_test.py journal windmill-journal:ci -v
+        run: python3 deploy/test/product_compose_test.py journal windmill-journal:ci -v

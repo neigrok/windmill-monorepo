@@ -1,6 +1,6 @@
 name: PostgreSQL release
 
-# Production runs the PostgreSQL image backend/deploy/docker-compose.yml pins by digest, so only a pull request moves it.
+# Production runs the PostgreSQL image deploy/docker-compose.yml pins by digest, so only a pull request moves it.
 # Once a week this fails while postgres:16 is a newer minor release than the pinned one, and prints the line to pin. A
 # rebuild of the same release, as a Debian update brings, passes.
 
@@ -19,7 +19,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: backend/deploy
+          sparse-checkout: deploy
           persist-credentials: false
       - name: Compare the pinned release with postgres:16
         run: |
@@ -29,7 +29,7 @@ jobs:
               --format '{{range (index .Image "linux/amd64").Config.Env}}{{println .}}{{end}}' |
               sed -n 's/^PG_VERSION=\([0-9.]*\).*/\1/p'
           }
-          pinned=$(sed -n 's/^x-postgres: &postgres //p' backend/deploy/docker-compose.yml)
+          pinned=$(sed -n 's/^x-postgres: &postgres //p' deploy/docker-compose.yml)
           runs=$(release "$pinned") || true
           newest=$(release postgres:16) || true
           if [[ -z "$runs" || -z "$newest" ]]; then
@@ -38,7 +38,7 @@ jobs:
           fi
           if [[ "$runs" != "$newest" ]]; then
             digest=$(docker buildx imagetools inspect postgres:16 --format '{{.Manifest.Digest}}')
-            echo "::error::PostgreSQL $newest is out and production pins $runs. Pin postgres:16@$digest (backend/deploy/README.md, The database)"
+            echo "::error::PostgreSQL $newest is out and production pins $runs. Pin postgres:16@$digest (deploy/README.md, The database)"
             exit 1
           fi
           echo "Production pins PostgreSQL $runs, the newest 16.x"

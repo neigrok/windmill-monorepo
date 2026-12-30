@@ -13,7 +13,7 @@ passes it the three from the repository's secrets, all three or none
 writes to it. The [architecture](ARCHITECTURE.md) explains the lock, the cycle and health; the
 [specification](../../docs/foundation/analytics-service.md) what the service is for. Its database, its
 container and how a deploy treats it belong to the
-[deployment runbook](../../backend/deploy/README.md#the-analytics-service).
+[deployment runbook](../../deploy/README.md#the-analytics-service).
 
 ## Build and local checks
 
@@ -21,7 +21,7 @@ Run from `services/analytics`. Rustup reads the pinned toolchain. The storage, s
 disposable PostgreSQL 16 in `ANALYTICS_TEST_DATABASE_URL`, whose role is a superuser, as CI's `postgres` is: it
 creates, alters and drops databases, ends sessions and creates `windmill_analytics_reader`. Each test makes databases
 of its own and drops them. The backend source's tests build the backend's database from `services/accounts/migrations` and
-provision the reader on it with `backend/deploy/analytics-db/reader.sql`, both through `psql`, which must be on the
+provision the reader on it with `deploy/analytics-db/reader.sql`, both through `psql`, which must be on the
 `PATH`; the reader's role and its two sessions belong to the whole server, so those tests take turns.
 
 ```sh
@@ -31,9 +31,9 @@ cargo clippy --workspace --all-targets --locked -- -D warnings
 ANALYTICS_TEST_DATABASE_URL=postgresql://postgres:<password>@127.0.0.1:<port>/postgres cargo test --workspace --locked
 ```
 
-`python3 backend/test/deploy/analytics_db_test.py`, from the repository root, provisions
+`python3 deploy/test/analytics_db_test.py`, from the repository root, provisions
 `windmill_analytics` beside the subscription and AI ledgers on the production compose file's Postgres and
-needs Docker with compose. `python3 backend/test/deploy/analytics_reader_test.py` builds the backend's database from
+needs Docker with compose. `python3 deploy/test/analytics_reader_test.py` builds the backend's database from
 `services/accounts/migrations` there, provisions the reader on it and calls every function as the reader, as Analytics CI's
 `backend-reader` job does.
 
@@ -264,7 +264,7 @@ One entry for each rule of the catalog. Why the owner wants each is in the
 - **Clears**: a critical falls to a warning, by an edit, after 3 readings in a row at 90% or below; the alert resolves
   after 3 in a row at 75% or below, or at the first reading after the pool resets.
 - **What to do**: read what draws on the pool with **Ops · AI ledger read**, `budgets` for the pool and `since` for the
-  calls that ended since an instant ([deploy README](../../backend/deploy/README.md#read-the-ai-ledger)). To keep free
+  calls that ended since an instant ([deploy README](../../deploy/README.md#read-the-ai-ledger)). To keep free
   AI open until the reset, raise the `limit` of `day_pool` in both rows that carry it, `anonymous` and `free`, in
   `services/ai/config/tiers.toml`, through a reviewed change and deploy
   ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)). The new limit governs the pool's current day
@@ -308,7 +308,7 @@ ends: the same shares, message, rings and clearing, and the same actions on `mon
   minute while calls to that provider meet the open fuse ([ai-service.md](../../docs/foundation/ai-service.md) §5.7;
   [AI runbook](../ai/RUNBOOK.md#shutdown-recovery-and-acceptance)). Read what spent the hour with **Ops · AI ledger
   read**, `since` the epoch milliseconds of an hour ago
-  ([deploy README](../../backend/deploy/README.md#read-the-ai-ledger)). The fuse closes by itself as the hour's spend
+  ([deploy README](../../deploy/README.md#read-the-ai-ledger)). The fuse closes by itself as the hour's spend
   falls; Acknowledge stops the repetition meanwhile. A raised `hourly_fuse`, changed as a pool's limit is
   ([AI runbook](../ai/RUNBOOK.md#change-policy-or-rotate-credentials)), decides calls from the restart that loads it,
   in a change that also updates `HOURLY_FUSE` in ai-service.md §9, the fuse Echoes on the AI service §11 names and the
@@ -468,7 +468,7 @@ one for a date earlier than a report kept, as after a wall clock stepped back ac
 
 1. **Is it on?** `service.start` says `"report":true`. With `false`, the live `.env`'s `ANALYTICS_TIME_ZONE` is empty,
    or `malformed` because the secret is not one the render accepts ([deployment
-   runbook](../../backend/deploy/README.md#the-analytics-service)). Set it with `gh secret set ANALYTICS_TIME_ZONE`, a
+   runbook](../../deploy/README.md#the-analytics-service)). Set it with `gh secret set ANALYTICS_TIME_ZONE`, a
    name from `pg_timezone_names` given at the prompt that is no abbreviation, UTC and GMT aside (`Europe/Berlin`, not
    `CET`), and deploy. The same zone turns the backend's reader on, and no line of the service prints it.
 2. **Does it hold the lock?** The clock acts only while the lock is held: [When the service is down or
@@ -562,7 +562,7 @@ closed day it missed, back to 35 days, and every event past the cursor. By `caus
   left this container on the old one, or an `analytics-db` that has not run since. Run `analytics-db`, then `docker
   compose up -d --no-deps analytics`.
 - **`3D000`**: there is no database `windmill`, as in the middle of a restore. The restore procedure stops this service
-  first ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)).
+  first ([deploy README](../../deploy/README.md#restore-a-database-backup)).
 - **`22023`**: Postgres knows no time zone by the name `ANALYTICS_TIME_ZONE` holds. `analytics-db` fails on the same
   zone whether or not the reader's password is set, its last line saying so, and the report's clock writes
   `report.make` with `cause: zone_unknown`; set the GitHub secret to a name `pg_timezone_names` holds that is no
@@ -583,7 +583,7 @@ after a restore (below).
 
 ## After a restore of the backend's database
 
-The restore procedure ([deploy README](../../backend/deploy/README.md#restore-a-database-backup)) runs `analytics-db`,
+The restore procedure ([deploy README](../../deploy/README.md#restore-a-database-backup)) runs `analytics-db`,
 then starts this service and waits for its first `source.read` line with `"source":"backend","outcome":"ok"` before it
 starts the server and Caddy. When the dump was taken before the cursor passed its last events, that reading finds no
 client event as high as the cursor, places it again where a first reading would and counts nothing; otherwise it
@@ -611,7 +611,7 @@ as it to read the backend, on one session at a time. `analytics-db` provisions i
 are set, and the deploy prints its outcome: `PASS windmill_analytics_reader role: …`, `FAIL windmill_analytics_reader
 role: <what failed>`, `NOTE windmill_analytics_reader role: …` while either secret is empty, or `FAIL analytics
 reader: …` while the password is not 64 lowercase hex characters
-([deployment runbook](../../backend/deploy/README.md#the-reader-of-the-backends-database)). To call a function as the
+([deployment runbook](../../deploy/README.md#the-reader-of-the-backends-database)). To call a function as the
 reader, from `~/windmill`:
 
 ```sh
@@ -621,7 +621,7 @@ PGPASSWORD="$(sed -n 's/^ANALYTICS_READER_DB_PASSWORD=//p' .env)" docker compose
 
 ## Memory limit
 
-Production runs the container under `mem_limit: 64m` (`backend/deploy/docker-compose.yml`). Its cgroup's `memory.peak`,
+Production runs the container under `mem_limit: 64m` (`deploy/docker-compose.yml`). Its cgroup's `memory.peak`,
 which counts the process, the page cache it touched and kernel memory, reached at most 14,127,104 bytes (13.5 MiB) in a
 container that started, migrated, took the lock, checked in, read the AI source and kept its samples, then failed to
 read it for ten minutes with `status_401`, reporting it to Sentry once, until the source went stale; 8.1 MiB of it was

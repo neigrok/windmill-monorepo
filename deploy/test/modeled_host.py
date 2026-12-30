@@ -161,7 +161,7 @@ def compose(state, arguments):
     raise AssertionError("unmodeled docker command: " + repr(arguments))
 
 
-# The host's lock (backend/deploy/README.md, "The host's lock"), as `vpsOpsLock` holds it: free, held by another
+# The host's lock (deploy/README.md, "The host's lock"), as `vpsOpsLock` holds it: free, held by another
 # operation past the deploy's wait, or released by it while the deploy waits. The calls on a lock another operation
 # holds are kept, apart from docker's.
 def flock_shim(arguments):

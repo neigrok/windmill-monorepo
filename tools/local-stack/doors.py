@@ -6,7 +6,7 @@ from pathlib import Path
 import re
 
 ROOT = Path(__file__).resolve().parents[2]
-CADDYFILE = ROOT / "backend/deploy/Caddyfile"
+CADDYFILE = ROOT / "deploy/Caddyfile"
 
 
 # One matcher with its handle: the program its paths go to, as compose names it, the headers left behind on the way, and the

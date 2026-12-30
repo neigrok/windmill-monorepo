@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) describes the crates, storage model and sweep workers. The
 [specification](../../docs/foundation/subscriptions.md) defines every invariant (`INV-1`…`INV-14`)
 and wire contract. Host provisioning, image pins, Caddy routing and backups live in the
-[deployment runbook](../../backend/deploy/README.md#the-subscription-service).
+[deployment runbook](../../deploy/README.md#the-subscription-service).
 
 All host commands below run from `~/windmill` on the VPS over SSH. Never paste emails, signed
 payloads, store transaction IDs, original transaction IDs, account tokens or bearer secrets into

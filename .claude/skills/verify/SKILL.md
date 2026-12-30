@@ -31,7 +31,7 @@ skipped whole, the drive names the variables it missed and the script that sets 
 
 ## Launch
 
-The stack is every program behind one origin, which routes as production's Caddy does: it reads `backend/deploy/Caddyfile`.
+The stack is every program behind one origin, which routes as production's Caddy does: it reads `deploy/Caddyfile`.
 Postgres must be up (`pg_isready`); every program gets a throwaway database of its own.
 
 ```sh

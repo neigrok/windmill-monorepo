@@ -3,7 +3,7 @@
 The [architecture](ARCHITECTURE.md) describes the crates; the [specification](../../docs/foundation/roadmap-service.md)
 the doors, the store and the cut-over. Production runs it on a database of its own, and Caddy routes roadmap's paths to it.
 How it is deployed, its secrets and its database are in
-[backend/deploy/README.md](../../backend/deploy/README.md#the-product-services).
+[deploy/README.md](../../deploy/README.md#the-product-services).
 
 Never paste a session token, a cookie, `ROADMAP_PLATFORM_SECRET`, `ROADMAP_INTERNAL_SECRET` or a client's address
 into tickets, chat or logs. The service's own lines name none of them, nor any roadmap text.
@@ -66,7 +66,7 @@ The service holds at most 13 connections: the two pools and the session of the s
 ## Memory
 
 Reaching the container's `mem_limit` kills the process, and `restart: unless-stopped` starts it again on the same store.
-So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml) are chosen together: the workers
+So four numbers in [docker-compose.yml](../../deploy/docker-compose.yml) are chosen together: the workers
 (`ROADMAP_ENGINE_CONNECTIONS`), what requests may hold (`ROADMAP_DOORS_HELD_MIB`), what the kernel holds of a connection
 (`sysctls`) and the limit. The most they can take is a sum ([sync-server.md](../../docs/foundation/sync-server.md) §11), in MiB:
 
@@ -84,7 +84,7 @@ So four numbers in [docker-compose.yml](../../backend/deploy/docker-compose.yml)
 | **the most** | **744** | **1 016** |
 | `mem_limit` | 768 | 1 024 |
 
-`backend/test/deploy/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
+`deploy/test/deploy_production_test.py` holds the deployed column to the compose file and the library's limits.
 
 Measured on 2026-12-23 in the container as compose runs it, by the cgroup's `memory.peak`, with the settings deployed
 and with smaller ones, 2 workers and 128 MiB held in a limit of 512:
