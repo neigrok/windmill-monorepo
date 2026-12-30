@@ -18,7 +18,8 @@ module of screens takes `windmill.screens`, and one whose tests draw its screens
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
-pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. A walk that played
+the services and failed ends with what the app told them of itself.
 
 ## What a build needs
 

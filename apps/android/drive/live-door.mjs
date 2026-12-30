@@ -30,8 +30,15 @@ export class Session {
     this.call = call;
     this.#socket = socket;
     socket.on('data', (piece) => this.#read(piece));
-    socket.on('close', () => { this.isClosed = true; });
-    socket.on('error', () => { this.isClosed = true; });
+    socket.on('close', () => {
+      this.isClosed = true;
+      if (this.isEnded) return;
+
+      const now = new Date().toISOString().slice(11, 23);
+      console.log(`         at ${now} the app closed its line after ${this.sounds} sounds, and had not ended the take on it`);
+    });
+    // Whatever broke it, it is closed next.
+    socket.on('error', () => {});
   }
 
   get isEnded() {

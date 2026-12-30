@@ -182,7 +182,7 @@ try {
     await writeEarlier();
     await writeTonight();
     await followAndReturn();
-  });
+  }, () => services.told);
 } finally {
   phone(`am force-stop ${APP}`);
   setClock(Date.now());
