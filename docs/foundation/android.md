@@ -704,10 +704,12 @@ starts no second deletion.
   Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
   since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
   logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
-  says of iOS. Events go through `POST /v1/events` as `android`, with the iPhone's names and values, queued in
-  `phone.db`. An event names a failure by a word we wrote, never by a class's name, which the shrinker changes. Rust's
-  reports are a closed list of names, codes and counts. Every step of §12 ships with its events and its failures; there
-  is no later step for telemetry. [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
+  says of iOS. A crash whose report meets a net that does not answer is told by a later start: Sentry's library would
+  delete it after 15 seconds, so the app lets a connection fail sooner. Events go through `POST /v1/events` as
+  `android`, with the iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote,
+  never by a class's name, which the shrinker changes. Rust's reports are a closed list of names, codes and counts.
+  Every step of §12 ships with its events and its failures; there is no later step for telemetry.
+  [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless
   `words.json` holds it with its reason: it names Google, a gesture, or *phone*. A language needs one too where the
