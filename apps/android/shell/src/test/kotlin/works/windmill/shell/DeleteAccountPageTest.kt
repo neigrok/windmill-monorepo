@@ -23,6 +23,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.core.PlanCharge
+import works.windmill.core.PlanStanding
+import works.windmill.core.SeenPlan
+import works.windmill.core.Shop
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 
@@ -37,7 +41,7 @@ class DeleteAccountPageTest {
         val acts = DeletionActs({ done += "types" }, { done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
         setContent {
             WindmillTheme(Palette.Shell) {
-                DeleteAccountPage("john@example.com", PlanCharge.Nothing, goes, isUnderWay, refusal = null, { it == "john@example.com" }, acts, { done += "goes back" })
+                DeleteAccountPage("john@example.com", charged(PlanCharge.Nothing), goes, isUnderWay, refusal = null, { it == "john@example.com" }, acts, { done += "goes back" })
             }
         }
         // The bar names the page by the same words.
@@ -64,7 +68,7 @@ class DeleteAccountPageTest {
 
     @Test
     fun `nobody deletes their account before they could read who goes on charging them`() = runComposeUiTest {
-        var plan by mutableStateOf<PlanCharge>(PlanCharge.Loading)
+        var plan by mutableStateOf<KnownPlan>(KnownPlan.Loading)
         val acts = DeletionActs({}, {}, {}, {}, {})
         setContent {
             WindmillTheme(Palette.Shell) {
@@ -78,35 +82,33 @@ class DeleteAccountPageTest {
         deletes().assertIsNotEnabled()
 
         // Whoever cannot see it is told, since it comes after the page has opened.
-        fun said(told: PlanCharge): List<String> {
+        fun said(told: KnownPlan): List<String> {
             plan = told
             waitForIdle()
             deletes().assertIsEnabled()
             val sentences = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).fetchSemanticsNodes()
             return sentences.map { it.config[SemanticsProperties.Text].joinToString() }
         }
-        assertEquals(emptyList<String>(), said(PlanCharge.Nothing))
-        assertEquals(
-            listOf("Couldn’t load your plan. Any subscription keeps charging until you cancel."),
-            said(PlanCharge.Unknown),
-        )
+        assertEquals(emptyList<String>(), said(charged(PlanCharge.Nothing)))
+        val nobodyKnows = listOf("Couldn’t load your plan. Any subscription keeps charging until you cancel.")
+        listOf(KnownPlan.Unread, KnownPlan.NewerAppAlone, charged(null)).forEach { assertEquals(nobodyKnows, said(it)) }
         val everyShop = listOf(
             "Google Play keeps charging until you cancel.",
             "Apple keeps charging until you cancel. Cancel it on your iPhone.",
             "windmill.works keeps charging until you cancel.",
         )
-        assertEquals(everyShop, said(PlanCharge.GoesOn(Shop.entries)))
+        assertEquals(everyShop, said(charged(PlanCharge.GoesOn(Shop.entries))))
         val chargesNoMore = listOf(
             "Windmill One won’t renew, so Google Play won’t charge again.",
             "Windmill One won’t renew, so Apple won’t charge again.",
             "Windmill One won’t renew, so windmill.works won’t charge again.",
         )
-        assertEquals(chargesNoMore, Shop.entries.flatMap { said(PlanCharge.RunsOut(it)) })
+        assertEquals(chargesNoMore, Shop.entries.flatMap { said(charged(PlanCharge.RunsOut(it))) })
     }
 
     @Test
     fun `nothing moves for whoever has no plan, unless the answer is late`() = runComposeUiTest {
-        var plan by mutableStateOf<PlanCharge>(PlanCharge.Loading)
+        var plan by mutableStateOf<KnownPlan>(KnownPlan.Loading)
         val acts = DeletionActs({}, {}, {}, {}, {})
         mainClock.autoAdvance = false
         setContent {
@@ -116,7 +118,7 @@ class DeleteAccountPageTest {
         }
         fun top() = onNodeWithText("This deletes your account", substring = true).fetchSemanticsNode().positionInRoot.y
         fun loads() = onAllNodes(hasText("Loading…")).fetchSemanticsNodes().isNotEmpty()
-        fun topsAfter(answer: PlanCharge): List<Float> {
+        fun topsAfter(answer: KnownPlan): List<Float> {
             plan = answer
             waitForIdle()
             return List(60) {
@@ -127,11 +129,11 @@ class DeleteAccountPageTest {
         mainClock.advanceTimeBy(400)
         val stands = top()
         assertEquals(false, loads())
-        assertEquals(List(60) { stands }, topsAfter(PlanCharge.Nothing))
+        assertEquals(List(60) { stands }, topsAfter(charged(PlanCharge.Nothing)))
 
-        val aside = topsAfter(PlanCharge.Loading).last()
+        val aside = topsAfter(KnownPlan.Loading).last()
         assertEquals(true to true, loads() to (aside > stands))
-        val back = topsAfter(PlanCharge.Nothing)
+        val back = topsAfter(charged(PlanCharge.Nothing))
         assertEquals(false to stands, loads() to back.last())
         assertTrue("it goes back by steps: $back", back.count { it > stands && it < aside } > 3)
         assertEquals(back.sortedDescending(), back)
@@ -144,7 +146,7 @@ class DeleteAccountPageTest {
         val acts = DeletionActs({ done += "types" }, { done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
         setContent {
             WindmillTheme(Palette.Shell) {
-                DeleteAccountPage("john@example.com", PlanCharge.Loading, goes = null, isUnderWay = false, refusal, { it.isNotEmpty() }, acts, onBack = {})
+                DeleteAccountPage("john@example.com", KnownPlan.Loading, goes = null, isUnderWay = false, refusal, { it.isNotEmpty() }, acts, onBack = {})
             }
         }
         onNode(hasSetTextAction()).performTextReplacement("john@example.com")
@@ -197,4 +199,12 @@ class DeleteAccountPageTest {
         onNodeWithText("Done").performClick()
         assertEquals(listOf("tries again", "is done"), done)
     }
+
+    // What is told of the plan itself is for its own page.
+    private fun charged(charge: PlanCharge?) = KnownPlan.Read(
+        SeenPlan(PlanStanding.Free, others = emptyList(), isPaidTwice = false, isOn = false, isTest = false, runsFree = false),
+        charge,
+        left = null,
+        today = LocalDate.of(2027, 1, 24),
+    )
 }

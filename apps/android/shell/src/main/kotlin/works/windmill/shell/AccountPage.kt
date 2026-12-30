@@ -178,7 +178,7 @@ private fun Ways(ways: SignInWays) {
 
 // What a row leads to, or why it did not. The second comes while the person stands here, so TalkBack says it.
 @Composable
-private fun UnderRows(@StringRes words: Int, isNews: Boolean = false, isFailure: Boolean = false) = Text(
+internal fun UnderRows(@StringRes words: Int, isNews: Boolean = false, isFailure: Boolean = false) = Text(
     stringResource(words),
     Modifier.padding(horizontal = Space.side).semantics { if (isNews) liveRegion = LiveRegionMode.Polite },
     color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
