@@ -932,6 +932,9 @@ it, whose row says so.
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
   stores after a transfer. Everything else is proven below.
+- **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
+  notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
+  so the first real phone is looked at for it.
 - **A round by ear** goes beside them: every room gone through on a real phone with TalkBack, listening and not looking,
   since a picture test reads the names and cannot tell what a person can reach. In the same round the workout's
   notification is opened with Live Updates switched off for the app, where it must be the ordinary one. The round is
