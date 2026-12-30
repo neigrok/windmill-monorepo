@@ -3,6 +3,7 @@ package works.windmill.gym.routines
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -223,7 +224,8 @@ private fun ChoiceRow(
     }
 }
 
-// A name at the start and what sets it at the end, with what is wrong beneath.
+// A name at the start and what sets it at the end, with what is wrong beneath. Where large text leaves no room beside the
+// longest word of the name, what sets it stands under it.
 @Composable
 internal fun FormRow(
     title: String,
@@ -241,13 +243,16 @@ internal fun FormRow(
         padding = PaddingValues(horizontal = Space.side, vertical = Space.hair),
     ) {
         Column {
-            Row(
+            FlowRow(
                 Modifier.heightIn(min = 48.dp),
-                horizontalArrangement = Arrangement.spacedBy(Space.close),
-                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(Space.close, Alignment.End),
+                verticalArrangement = Arrangement.Center,
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(title, Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
-                control()
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
+                    control()
+                }
             }
             fault?.let {
                 Text(

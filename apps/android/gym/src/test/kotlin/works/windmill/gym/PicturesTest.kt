@@ -152,6 +152,7 @@ class PicturesTest {
         form("german", german, squat),
         form("bengali", bengali, squat),
         form("text-200", largeText, squat),
+        form("german-text-200", Phone(320, 640, language = "de", textScale = 2f), startsWith("Dumbbell Press")),
         form("wrong", day, squat) { typeAt(3, "5000") },
         form("open-plan", day, startsWith("Leg Curl"), sameEverywhere = false),
         form("bodyweight", day, startsWith("Chin-up"), sameEverywhere = false),
