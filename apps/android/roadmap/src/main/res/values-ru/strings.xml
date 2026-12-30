@@ -450,6 +450,7 @@
     </plurals>
     <string name="words_not_saved">Не удалось сохранить. Текст остаётся здесь.</string>
     <string name="add_guide">Добавить инструкцию</string>
+    <string name="activity">Активность</string>
     <string name="add_kind">Добавить тип</string>
     <plurals name="characters_left">
         <item quantity="one">Осталось: %1$s</item>
@@ -484,10 +485,12 @@
     <string name="in_use_by">Занят типом «%1$s»</string>
     <string name="kinds">Типы</string>
     <string name="newest_first">Сначала новые</string>
+    <string name="no_activity_yet">Активности пока нет</string>
     <string name="no_guide_yet">Инструкции пока нет</string>
     <string name="oldest_first">Сначала старые</string>
     <string name="order">Порядок</string>
     <string name="roadmap_order">Порядок карты</string>
+    <string name="steps_show_here">Здесь появятся шаги, которые ты добавляешь и завершаешь.</string>
     <string name="stop_editing">Готово</string>
     <string name="up_to_six_kinds">В карте может быть до шести типов.</string>
     <string name="what_belongs_here">Что сюда входит?</string>

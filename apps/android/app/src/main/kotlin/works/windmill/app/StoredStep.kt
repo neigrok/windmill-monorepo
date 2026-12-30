@@ -1,6 +1,5 @@
 package works.windmill.app
 
-import java.time.Instant
 import works.windmill.core.BoardStep
 import works.windmill.core.DraftLine
 import works.windmill.core.Emphasis as StoredEmphasis
@@ -41,7 +40,6 @@ import works.windmill.roadmap.kept.TypedLine
 internal fun shownPage(held: StoredPage, kinds: Map<Hue, Kind>) = StepPage(
     step = placed(held.step, kinds),
     description = held.description,
-    addedAt = held.createdAt?.let { Instant.ofEpochMilli(it.toLong()) },
     links = held.links.map(::shownLink),
     takesLinks = held.takesLinks,
     requires = held.requires.map { placed(it, kinds) },

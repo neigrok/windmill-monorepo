@@ -17,6 +17,7 @@ use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::{EpochMillis, RecordStamp};
 use sync_replica::model::replica_meta::Binding;
 
+use crate::activity::Activity;
 use crate::board::{Board, BoardQuery, BoardRow, Needs, Unlocks};
 use crate::details::RoadmapDetails;
 use crate::export::ExportedRoadmap;
@@ -210,6 +211,14 @@ impl OpenRoadmap {
     // Every step that is there, in authored order.
     pub fn rows(&self) -> &[Arc<BoardRow>] {
         &self.rows
+    }
+
+    // What happened to its steps, or to one of them alone.
+    pub fn activity(&self, step: Option<&StepId>) -> Activity {
+        match step {
+            Some(step) => Activity::new(self.row(step).map(slice::from_ref).unwrap_or_default()),
+            None => Activity::new(&self.rows),
+        }
     }
 
     // None of a step that is not there.

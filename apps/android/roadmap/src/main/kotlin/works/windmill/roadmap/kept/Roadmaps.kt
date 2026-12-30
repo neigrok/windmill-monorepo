@@ -113,6 +113,9 @@ interface OpenRoadmap {
     // The page that a step still to be made would have. A step it was linked to that is gone since is left out.
     suspend fun page(step: NewStep): StepPage?
 
+    // What happened to its steps, or to one of them alone, on the days of the phone's calendar. None where that has no day.
+    suspend fun activity(step: String? = null): List<ActivityDay>?
+
     // What it says of itself beside its steps. None where that was not read.
     suspend fun about(): RoadmapAbout?
 

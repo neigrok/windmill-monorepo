@@ -1,6 +1,5 @@
 package works.windmill.roadmap.kept
 
-import java.time.Instant
 import kotlinx.serialization.Serializable
 
 // A step where it stands, as the lists beside another step show it.
@@ -10,7 +9,6 @@ data class PlacedStep(val row: StepRow, val state: StepState)
 data class StepPage(
     val step: PlacedStep,
     val description: String = "",
-    val addedAt: Instant? = null,
     // The links that the step itself carries, for all who see it.
     val links: List<StepLink> = emptyList(),
     val takesLinks: Boolean = true,

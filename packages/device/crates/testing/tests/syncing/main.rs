@@ -1,4 +1,5 @@
 mod account_changes;
+mod activity;
 mod arriving;
 mod bringing_back;
 mod closing;
