@@ -415,13 +415,18 @@ mod tests {
         let named = |id: &str| ProposalId::new(id).unwrap();
         let open = |id: &str| {
             let (open, turn) = phone.device.open_proposal(&list, named(id));
-            assert_eq!(turn.reports(), []);
-            open.unwrap().unwrap()
+            (open.unwrap().unwrap(), turn)
         };
-        let earlier = open("earlier-proposal");
+        // Whoever opens one first writes down how it stands, for every page that shows it.
+        let (earlier, turn) = open("earlier-proposal");
         assert_eq!(earlier.shown().state(), ProposalState::Replaced);
-        let later = open("later-proposal");
+        assert_eq!(turn, Turn::written(Lane::Roadmap));
+        assert_eq!(open("earlier-proposal").1.changed(), []);
+
+        let (later, turn) = open("later-proposal");
         assert_eq!(later.shown().state(), ProposalState::Stale);
+        assert_eq!(turn, Turn::written(Lane::Roadmap));
+
         let applied = |open| phone.device.apply_proposal(open).into_parts().0;
         assert_eq!(applied(&earlier), End::Done(ProposalState::Replaced));
         assert_eq!(applied(&later), End::Done(ProposalState::Stale));

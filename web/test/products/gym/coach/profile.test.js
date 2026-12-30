@@ -25,7 +25,7 @@ test('the profile offers each seat catalog/3\'s tools, the workout proposal incl
   assert.deepEqual(bound.tools.filter((tool) => tool.strict).map((tool) => tool.name).sort(),
     ['create_exercise', 'create_routine', 'propose_routine_change', 'propose_routine_removal', 'propose_workout_change']);
   assert.deepEqual([bound.model, bound.effort, anon.effort, bound.output, bound.label, bound.limits],
-    ['large', 'medium', 'low', { maxTokens: 2_000, minTokens: 1_024 }, 'coach', { modelCalls: 8, abilityCalls: 12, writes: 6 }]);
+    ['large', 'medium', 'low', { maxTokens: 8_000, minTokens: 1_024 }, 'coach', { modelCalls: 8, abilityCalls: 12, writes: 6 }]);
   assert.deepEqual(bound.groups, [
     { name: 'routine-proposal', tools: ['propose_routine_change', 'propose_routine_removal'], maxSuccesses: 1, code: 'one-proposal' },
     { name: 'workout-proposal', tools: ['propose_workout_change'], maxSuccesses: 1, code: 'one-proposal' },

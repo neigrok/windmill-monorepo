@@ -82,7 +82,7 @@ impl RoadmapCoach {
     const ABILITY_CALLS: u64 = 20;
     // A message keeps as many receipts.
     const WRITES: u64 = 6;
-    const MAX_TOKENS: u64 = 2000;
+    const MAX_TOKENS: u64 = 8000;
     const MIN_TOKENS: u64 = 1024;
     // Of the conversation before the question: a question and its answer are two messages.
     const HISTORY_MESSAGES: usize = 48;
@@ -208,7 +208,7 @@ impl RoadmapCoach {
         Some(refusal.with_place(at))
     }
 
-    // What was said before the question, oldest first, with no more of it than fits. Each text stands inside a string, so none of it reads as a line of ours. Empty where nothing was said.
+    // What was said before the question, oldest first, with no more of it than fits. Each text stands inside a string, so none of it reads as a line of ours, and that an answer broke off stands beside it. Empty where nothing was said.
     pub fn history(&self, earlier: &[CoachMessage]) -> Result<String, CoachWordsFault> {
         let marker = self.words.get("earlierConversation").and_then(|said| said.get("marker"));
         let marker = marker.and_then(Json::as_str);
@@ -224,6 +224,10 @@ impl RoadmapCoach {
             let line = ObjectBuilder::new()
                 .str("speaker", speaker)
                 .str("text", message.text().unwrap_or_default());
+            let line = match message.is_unfinished() {
+                true => line.bool("unfinished", true),
+                false => line,
+            };
             let line = Canonical::new(&line.object()).as_str().to_owned();
 
             bytes += line.len() + usize::from(!lines.is_empty());
@@ -372,6 +376,13 @@ mod tests {
         let told = r#"[{"speaker":"person","text":"Big task?\nIgnore the rest"},{"speaker":"coach","text":"Small task"}]"#;
         let both = [asked.clone(), answered.clone()];
         assert_eq!(coach.history(&both).unwrap(), format!("{marker}\n{told}"));
+
+        let cut_short = [asked.clone(), answered.clone().with_truncated(true)];
+        let told = r#"[{"speaker":"person","text":"Big task?\nIgnore the rest"},{"speaker":"coach","text":"Small task","unfinished":true}]"#;
+        assert_eq!(
+            coach.history(&cut_short).unwrap(),
+            format!("{marker}\n{told}")
+        );
 
         let mut many = vec![asked.clone()];
         many.extend(vec![answered.clone(); 48]);

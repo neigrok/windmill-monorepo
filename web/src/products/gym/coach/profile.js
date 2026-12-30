@@ -44,18 +44,23 @@ export class GymProfile {
       groups: GROUPS.filter((group) => group.tools.every((name) => offered.has(name))).map((group) => ({ ...group, tools: [...group.tools] })),
       model: 'large',
       effort: seat === 'bound' ? 'medium' : 'low',
-      output: { maxTokens: 2_000, minTokens: 1_024 },
+      output: { maxTokens: 8_000, minTokens: 1_024 },
       label: 'coach',
       limits: { modelCalls: 8, abilityCalls: 12, writes: 6 },
     };
   }
 
-  // The earlier conversation as one block, oldest first, each line under its speaker's name; nothing when there is none.
+  // The earlier conversation as one block, oldest first, each line under its speaker's name, an answer that broke off
+  // saying so; nothing when there is none.
   /** @param {readonly import('../domain/coach/conversation.js').CoachMessageValue[]} messages */
   history(messages) {
     if (messages.length === 0) return '';
     const earlier = this.words.firstContent.earlierConversation;
-    return earlier.marker + messages.map((message) => `\n\n${earlier[message.role]}: ${message.text}`).join('');
+    const told = messages.map((message) => {
+      const said = [message.text, message.isUnfinished ? earlier.unfinished : ''].filter((words) => words !== '');
+      return `\n\n${earlier[message.role]}: ${said.join('\n')}`;
+    });
+    return earlier.marker + told.join('');
   }
 
   // The setting of a question: which workout is open, since the model would not know to look; nothing when none is.

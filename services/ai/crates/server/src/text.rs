@@ -347,6 +347,7 @@ async fn respond(
         failure_kind: outcome.failure.as_ref().map(|failure| failure.kind),
         refusal: outcome.failure.as_ref().and_then(|failure| failure.refusal),
         tool_fault: outcome.failure.as_ref().and_then(|failure| failure.tool),
+        stream_fault: outcome.failure.as_ref().and_then(|failure| failure.stream),
         usage,
         went_away: None,
         late_frames: None,

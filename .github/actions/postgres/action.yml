@@ -1,0 +1,44 @@
+name: PostgreSQL
+description: >-
+  Starts the PostgreSQL that production runs in the container `postgres`, on port 5432, for the user `postgres` with the
+  password `ci`. A job uses it in place of a `services:` block, which takes the image from one registry alone.
+
+runs:
+  using: composite
+  steps:
+    # The digest names the same image in each registry. Docker Hub is asked last: it refuses GitHub's machines now and then.
+    - name: Pull the image production pins
+      shell: bash
+      run: |
+        digest=$(sed -n 's/^x-postgres: &postgres postgres:16@//p' deploy/docker-compose.yml)
+        if [[ ! $digest =~ ^sha256:[0-9a-f]{64}$ ]]; then
+          echo "::error title=PostgreSQL::The x-postgres line of deploy/docker-compose.yml pins '$digest', which is no digest of postgres:16."
+          exit 1
+        fi
+
+        for registry in public.ecr.aws/docker/library mirror.gcr.io/library docker.io/library; do
+          if timeout 120 docker pull --quiet "$registry/postgres@$digest"; then
+            docker tag "$registry/postgres@$digest" postgres:16
+            echo "PostgreSQL came from $registry."
+            exit 0
+          fi
+          echo "::warning title=PostgreSQL::$registry did not give postgres@$digest; the log says why."
+        done
+        echo "::error title=PostgreSQL::No registry gave postgres@$digest."
+        exit 1
+
+    # Without flush: what a test measures is then its own work and not the runner's disk, and only a machine that dies
+    # loses a commit. Asked over TCP, since the image's first server listens on its socket alone and then restarts.
+    - name: Start it
+      shell: bash
+      run: |
+        docker run --detach --name postgres --publish 5432:5432 --env POSTGRES_PASSWORD=ci postgres:16 -c fsync=off
+        for _ in $(seq 60); do
+          if docker exec postgres pg_isready --quiet --host 127.0.0.1 --username postgres; then
+            exit 0
+          fi
+          sleep 0.5
+        done
+        docker logs postgres
+        echo "::error title=PostgreSQL::It did not answer in 30 s; its log is above."
+        exit 1
