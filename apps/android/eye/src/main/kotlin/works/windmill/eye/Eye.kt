@@ -7,6 +7,7 @@ import android.hardware.display.DisplayManager
 import android.net.LocalServerSocket
 import android.net.LocalSocket
 import android.os.Bundle
+import android.os.Process
 import android.view.Display
 import android.view.Surface
 import android.view.accessibility.AccessibilityEvent
@@ -17,6 +18,9 @@ import org.json.JSONObject
 
 // The drives look for this name to know that no build of the app holds any of the eye (check-app.sh).
 private const val DOOR = "windmill-eye"
+
+// Every app on a phone may knock at such a door and could read the screen there, so only the cable's two users are answered.
+private val DRIVES = setOf(Process.ROOT_UID, Process.SHELL_UID)
 
 // Tells a drive what stands on the screen, as a screen reader finds it, at the moment it is asked. Android's own `uiautomator
 // dump` tells the same, but begins anew each time, and so waits for a second of quiet before it looks. It knows no rule: when
@@ -39,7 +43,7 @@ class Eye : Instrumentation() {
 
         val door = LocalServerSocket(DOOR)
         while (true) {
-            door.accept().use { asker -> answer(asker, phone) }
+            door.accept().use { asker -> if (asker.peerCredentials.uid in DRIVES) answer(asker, phone) }
         }
     }
 
