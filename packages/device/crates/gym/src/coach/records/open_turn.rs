@@ -7,7 +7,6 @@ use product_gym::reads::conversation::Conversation;
 use product_gym::time::EpochMillis;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::queries::arguments::ScopeType;
-use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::records::act::{CoachAct, Decision};
@@ -144,7 +143,7 @@ impl CoachAct for OpenTurn {
                 let refusal = RecordRefusal::GoneThread(thread.clone());
                 return Ok(Decision::unchanged(Err(refusal)));
             }
-            Some(thread) => reading.messages(thread, ViewKind::Drawn)?,
+            Some(thread) => reading.messages(thread)?,
             None => Vec::new(),
         };
         let typed = reading.chat_row(&self.chat)?;
