@@ -22,6 +22,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -42,6 +43,7 @@ import works.windmill.app.behind.WorkBehind
 import works.windmill.app.outside.Way
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.app.talk.NobodyListens
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.FieldKey
@@ -58,6 +60,7 @@ import works.windmill.gym.GymWay
 import works.windmill.gym.coach.GymPart
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
+import works.windmill.shell.KnownPlan
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
@@ -193,7 +196,7 @@ class WindmillApplicationTest {
         }
 
     @Test
-    fun `whoever leaves takes along what they typed for Coach and the photo they took for it`() = runEmptyComposeUiTest {
+    fun `whoever leaves takes along what they typed for Coach, the photo they took for it and what was read of their plan`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
         waitUntilSo { app.remembered.firstPage != null }
         signIn()
@@ -205,13 +208,17 @@ class WindmillApplicationTest {
             app.gym.readOnce()
             checkNotNull(app.gym.gym?.coach).talk.question(FieldKey())
         }
-        waitUntilSo { typed.isCompleted }
+        val john = checkNotNull(app.account.person)
+        val plan = app.scope.async { app.plans.read(john) }
+        waitUntilSo { typed.isCompleted && plan.isCompleted }
+        assertNotEquals(KnownPlan.Loading, app.plans.known(john))
 
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }
         waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { app.account.whose == Whose.Phones && !app.account.hasLeft }
         waitUntilSo { !photo.exists() }
+        assertEquals(KnownPlan.Loading, app.plans.known(john))
         assertEquals(null, checkNotNull(app.gym.gym?.coach).talk.begunQuestion(FieldKey()))
         phone.close()
     }
@@ -518,7 +525,7 @@ class WindmillApplicationTest {
 }
 
 // Its services sign anybody in, begin an answer that they never end, and take only a newer app for the rest.
-open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NoSeal) {
+open class PlayedApplication(val services: NewerServices = NewerServices()) : WindmillApplication(services, services, NobodyListens, NoSeal) {
     val chat by lazy { ProbeCoach(filesDir.path) }
 
     override fun offersApple() = true

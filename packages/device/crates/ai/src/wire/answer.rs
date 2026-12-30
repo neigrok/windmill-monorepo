@@ -185,7 +185,7 @@ impl CallAnswer {
     }
 
     // A refusal of the service's own, by a code that goes with its status.
-    fn refusal(status: u16, body: &[u8]) -> Option<(CallRefusal, Option<Allowance>)> {
+    pub(crate) fn refusal(status: u16, body: &[u8]) -> Option<(CallRefusal, Option<Allowance>)> {
         let body = Json::parse(body).ok()?;
         let refused = whole_object(&body, &["code", "allowance"])?;
         let refusal = CallRefusal::new(refused.get("code")?.as_str()?)?;
@@ -249,7 +249,7 @@ mod tests {
         ServiceHeard::Event(ServiceEvent::new(id, Said::Text(words)))
     }
 
-    // Each is claimed here or in the request's tests, but for what a phone's text call never meets: the doors for operators, a call's status, which nobody asks, and live transcription, which comes with Talk.
+    // Each is claimed here, in the request's tests or in those of the live door, but for what a phone never meets: the doors for operators, and a call's status, which nobody asks.
     #[test]
     fn every_part_of_the_shared_wire_is_claimed_or_left_out_by_name() {
         let wire = wire();
@@ -259,6 +259,11 @@ mod tests {
         let mut known = vec![
             "allowance",
             "allowances",
+            "liveDispatchFailures",
+            "liveEvents",
+            "liveFirstFailures",
+            "liveFrames",
+            "liveTerminals",
             "pictureUploads",
             "prestreamRefusals",
             "refusals",
@@ -277,16 +282,8 @@ mod tests {
             "shared",
         ];
         let of_a_status = ["calls"];
-        let of_talk = [
-            "liveDispatchFailures",
-            "liveEvents",
-            "liveFirstFailures",
-            "liveFrames",
-            "liveTerminals",
-        ];
         known.extend(of_operators);
         known.extend(of_a_status);
-        known.extend(of_talk);
         known.sort_unstable();
         assert_eq!(parts, known);
     }

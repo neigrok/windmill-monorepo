@@ -1,4 +1,4 @@
-use crate::refusals::CallRefusal;
+use crate::refusals::{CallRefusal, PassRefusal};
 use crate::words::Words;
 
 // Why a live call ended before it was asked to, or never began. Only these words of the service's are kept, so none is a person's.
@@ -13,11 +13,17 @@ pub enum LiveCode {
     // The service took the phone for gone.
     WentAway,
     Restarting,
-    // The phone's own word: no door was reached.
+    // The phone's own words. No door was reached.
     Offline,
+    NoPass(PassRefusal),
+    // The door answered what nobody can read.
+    Unreadable,
+    // The service's, by a word that this build does not know.
+    Unnamed,
 }
 
 impl LiveCode {
+    // The code of a live call as the service writes it, or the phone where it reached no door.
     pub fn new(code: &str) -> Option<LiveCode> {
         let own = [
             LiveCode::ProviderFailed,
@@ -41,6 +47,9 @@ impl LiveCode {
             LiveCode::WentAway => "went_away",
             LiveCode::Restarting => "restarting",
             LiveCode::Offline => "offline",
+            LiveCode::NoPass(refusal) => refusal.code(),
+            LiveCode::Unreadable => "invalid-answer",
+            LiveCode::Unnamed => "other",
         }
     }
 }

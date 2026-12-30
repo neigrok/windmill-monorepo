@@ -1,0 +1,110 @@
+package works.windmill.app.talk
+
+import android.app.job.JobScheduler
+import androidx.compose.ui.test.ComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import kotlinx.coroutines.async
+import org.junit.Assert.assertEquals
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import works.windmill.app.MainActivity
+import works.windmill.app.WindmillApplication
+import works.windmill.app.account.Whose
+import works.windmill.app.behind.WorkBehind
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.core.AccountProgress
+import works.windmill.core.LeaveAnswer
+import works.windmill.pictures.waitUntilSo
+import works.windmill.system.Seal
+import works.windmill.system.ServiceStream
+import works.windmill.system.StreamedRequest
+import works.windmill.system.StreamingNetwork
+
+// What the application itself does for Talk: it ends a take as its person leaves the app or the account, and stays at work until the last words are here.
+@RunWith(RobolectricTestRunner::class)
+@Config(application = TalkingApplication::class)
+@OptIn(ExperimentalTestApi::class)
+class TalkInAppTest {
+    private val app = RuntimeEnvironment.getApplication() as TalkingApplication
+    private val talk = checkNotNull(app.talk)
+    private val service get() = app.service
+
+    private fun isAskedForBehind() = app.getSystemService(JobScheduler::class.java).getPendingJob(WorkBehind.NUMBER) != null
+
+    // All that the app keeps beside the rooms' own stores, what it has to tell of itself included.
+    private fun phoneFile(): String {
+        val files = app.dataDir.walk().filter { it.name.startsWith("phone.db") }
+
+        return files.joinToString("") { it.readText(Charsets.ISO_8859_1) }
+    }
+
+    private fun ComposeUiTest.listen(takes: Int) {
+        talk.press()
+        waitUntilSo { service.doors.size == takes }
+        service.doors.last().starts()
+        waitUntilSo { app.heard.isOpen.value }
+    }
+
+    @Test
+    fun `a take ends as its person leaves the app, its words still come, and one who signs out is heard no more`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+        waitUntilSo { app.aiAnswers.answers?.isTalkOn == true }
+
+        app.journal.look()
+        waitUntilSo { app.journal.open != null }
+
+        listen(takes = 1)
+        val first = service.doors.last()
+        app.scope.async { app.heard.hears(1) }
+        waitUntilSo { first.given.size == 1 }
+        phone.pause().stop()
+        waitUntilSo { !app.heard.isOpen.value && first.given.last() == "end" }
+        assertEquals(listOf("sound 1", "end") to true, first.given to isAskedForBehind())
+
+        first.completes("Big task")
+        waitUntilSo { !isAskedForBehind() }
+        phone.restart().start().resume()
+        waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
+        waitUntilSo { "journal_talk_ended" in phoneFile() }
+        val printed = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" } + phoneFile()
+        assertEquals(false, printed.any { "Big task" in it })
+
+        listen(takes = 2)
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
+        waitUntilSo { !app.heard.isOpen.value && service.doors.last().isClosed.value }
+        phone.close()
+    }
+}
+
+class TalkingApplication private constructor(val service: PlayedTalk) :
+    WindmillApplication(service, NoStreams, service, NoSeal, zoneTables = "/usr/share/zoneinfo") {
+    constructor() : this(PlayedTalk(PlainNetwork(ServicesOnLoopback(emptyList()).origin, lostAnswers = 0)))
+
+    lateinit var heard: PlayedMicrophone
+        private set
+
+    // Asked while the app is still being made.
+    override fun microphone() = PlayedMicrophone().also { heard = it }
+
+    private object NoStreams : StreamingNetwork {
+        override suspend fun <Made> stream(request: StreamedRequest, read: suspend (ServiceStream) -> Made): Made? = null
+    }
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+}

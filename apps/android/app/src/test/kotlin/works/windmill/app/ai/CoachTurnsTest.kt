@@ -60,7 +60,7 @@ class CoachTurnsTest {
     val folder = TemporaryFolder()
 
     @get:Rule
-    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+    val limit: Timeout = Timeout.builder().withTimeout(1, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     private object NoSeal : Seal {
         override fun close(bytes: ByteArray) = bytes

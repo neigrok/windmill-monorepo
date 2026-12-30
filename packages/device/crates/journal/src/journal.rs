@@ -13,7 +13,7 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::acts::PageAct;
 use crate::drawn::JournalScope;
 use crate::room::{ReadRoom, Room};
-use crate::talk::spoken_save::{HeldPage, ReadHeldPage};
+use crate::talk::spoken_save::{HeldPage, ReadCaughtUp, ReadHeldPage};
 
 // The journal of a phone: its pages, over a store of their own.
 pub struct Journal {
@@ -46,10 +46,17 @@ impl Journal {
     }
 
     // Today's page and the mark of a take on it, for a step of Talk.
-    pub fn held_page(&self, today: Day) -> Result<Result<HeldPage, Violation>, StoreError> {
+    pub fn held_page(&self, today: Day) -> Result<Result<Held<HeldPage>, Violation>, StoreError> {
         let (held, _) = self.store.read(ReadHeldPage(today))?.into_parts();
 
         Ok(held)
+    }
+
+    // Whether all that the account holds is here, since the app was opened.
+    pub fn has_caught_up(&self) -> Result<bool, StoreError> {
+        let (has_caught_up, _) = self.store.read(ReadCaughtUp)?.into_parts();
+
+        Ok(has_caught_up)
     }
 
     pub fn act(
@@ -115,7 +122,7 @@ mod tests {
         }
 
         fn held_page(&self, day: Day) -> HeldPage {
-            self.journal.held_page(day).unwrap().unwrap()
+            self.journal.held_page(day).unwrap().unwrap().into_shown()
         }
 
         fn room(&self) -> Room {

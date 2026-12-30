@@ -28,7 +28,7 @@ class WorkBehindTest {
 
     @Test
     fun `Android 11 knows no expedited job and is asked for a common one`() = runTest {
-        onAndroid(Build.VERSION_CODES.R) { behind(this).ask() }
+        onAndroid(Build.VERSION_CODES.R) { behind(this).ask(BehindWork.Coach) }
 
         val asked = checkNotNull(asked())
         assertEquals(listOf(JobInfo.NETWORK_TYPE_ANY, false), listOf(asked.networkType, asked.isExpedited))
@@ -38,21 +38,55 @@ class WorkBehindTest {
     fun `a job that has not begun goes with its work, and one that is under way ends once with it`() = runTest {
         val isDone = CompletableDeferred<Unit>()
         val behind = behind(this) { isDone.await() }
-        behind.ask()
-        behind.letGo()
+        behind.ask(BehindWork.Coach)
+        behind.letGo(BehindWork.Coach)
         assertEquals(null, asked())
 
         var finished = 0
         behind.begin { finished += 1 }
-        behind.ask()
+        behind.ask(BehindWork.Coach)
         assertEquals(null, asked())
 
         isDone.complete(Unit)
+        behind.letGo(BehindWork.Coach)
         runCurrent()
         assertEquals(1, finished)
         assertEquals(false, behind.halt())
-        behind.ask()
+        behind.ask(BehindWork.Coach)
         assertEquals(true, checkNotNull(asked()).isExpedited)
+    }
+
+    @Test
+    fun `a job that has not begun stays for as long as either of two works wants it, however often one lets go`() = runTest {
+        val behind = behind(this)
+        behind.ask(BehindWork.Coach)
+        behind.ask(BehindWork.Talk)
+
+        behind.letGo(BehindWork.Coach)
+        behind.letGo(BehindWork.Coach)
+        assertEquals(WorkBehind.NUMBER, asked()?.id)
+
+        behind.letGo(BehindWork.Talk)
+        assertEquals(null, asked())
+    }
+
+    @Test
+    fun `a job that is under way serves for a second work until that one lets go too`() = runTest {
+        val isDone = CompletableDeferred<Unit>()
+        val behind = behind(this) { isDone.await() }
+        var finished = 0
+        behind.ask(BehindWork.Talk)
+        behind.begin { finished += 1 }
+        behind.ask(BehindWork.Coach)
+
+        isDone.complete(Unit)
+        behind.letGo(BehindWork.Talk)
+        runCurrent()
+        assertEquals(0, finished)
+
+        behind.letGo(BehindWork.Coach)
+        runCurrent()
+        assertEquals(1, finished)
     }
 
     @Test

@@ -19,6 +19,7 @@ use crate::device::Device;
 use crate::door::Unanswered;
 use crate::report::{CallName, Cause, Report};
 use crate::store_on_phone::StoreOnPhone;
+use crate::talk::phone_at_talk::PhoneAtTalk;
 use crate::turn::{Lane, Turn};
 
 // How far a change of account came.
@@ -198,7 +199,7 @@ impl Device {
         (looked.flatten(), turn)
     }
 
-    fn read_stores<T>(
+    pub(crate) fn read_stores<T>(
         &self,
         call: CallName,
         read: impl FnOnce(&PhoneStores<'_>) -> Result<T, StoreError>,
@@ -276,12 +277,18 @@ impl Device {
             );
             say(&mut desk, &stores);
 
-            // Whatever Coach still wrote for whoever leaves is written first, so it goes out with the rest of theirs.
+            // Whatever Coach and Talk still wrote for whoever leaves is written first, so it goes out with the rest of theirs.
             let ended = match desk.changes_hands(&stores, credentials) {
                 Ok(false) => Turn::default(),
                 Ok(true) | Err(_) => {
                     let mut coach = self.coach.lock().unwrap_or_else(PoisonError::into_inner);
-                    coach.change_seat()
+                    let ended = coach.change_seat();
+                    drop(coach);
+
+                    let phone = PhoneAtTalk::new(self);
+                    let mut talk = self.talk.lock().unwrap_or_else(PoisonError::into_inner);
+                    talk.change_seat(&phone);
+                    ended.followed_by(phone.into_turn())
                 }
             };
             let went_on = desk.go_on(&stores, credentials);
