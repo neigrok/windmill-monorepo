@@ -1,0 +1,75 @@
+# The start of every trial or probe on GitHub: copy it to .github/workflows/trial.yml on the throwaway branch, `try/…`.
+#
+# GitHub runs about twenty jobs of ours at once, and pull requests wait behind whatever trials take. So all trials of
+# all sessions stand in one line, `trials`: one run at a time, of four jobs at most. `queue: max` lets a hundred wait,
+# where GitHub would otherwise cancel the one that waits for the one that came after it. Cancel a run of your own that
+# a later push has made useless (`gh run cancel <id>`): nothing does it for you.
+#
+# A trial that needs a Mac (`runs-on: macos-…`) stands in a line of its own: name its group `trials-mac` and set
+# `max-parallel: 1`. Macs are few and slow to come, and a trial that waits for one would hold up all that need none. A
+# trial with jobs of both kinds is two workflows, one in each line.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [quiet, busy, slow, whole]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+      SCRATCH_BUSY: ${{ matrix.part == 'busy' && '8' || '0' }}
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - name: Build
+        run: timeout 1500 ./gradlew -q :app:compileProbeUnitTestKotlin
+
+      # One test in a process of its own each time, and what stood where it waited in vain.
+      - name: Cold
+        if: matrix.part != 'whole'
+        timeout-minutes: 32
+        run: |
+          on=0-3; [ "${{ matrix.part }}" = slow ] && on=0
+          for round in $(seq 1 10); do
+            taskset -c $on timeout 900 ./gradlew -q --init-script ../../.github/fork.init.gradle :app:testProbeUnitTest --tests '*ScratchCold*' --rerun > round.log 2>&1 || true
+            cat app/build/test-results/testProbeUnitTest/*ScratchCold*.xml | grep -E 'SCRATCH .*(STUCK|WRONG)|<failure' -A3 | cut -c1-900 || true
+            echo "round $round: $(cat app/build/test-results/testProbeUnitTest/*ScratchCold*.xml | grep -c 'ends well: true') of 20 end well"
+          done
+
+      # The two classes that the failure was seen in, together as there.
+      - name: Whole
+        if: matrix.part == 'whole'
+        timeout-minutes: 32
+        run: |
+          for round in $(seq 1 40); do
+            timeout 600 ./gradlew -q :app:testProbeUnitTest --tests '*CoachTurnsTest' --tests '*WindmillApplicationTest' --rerun > round.log 2>&1 || true
+            echo "round $round: $(cat app/build/test-results/testProbeUnitTest/*.xml | grep -c '<failure') fail"
+            python3 -I - <<'E'
+          import glob, xml.etree.ElementTree as T
+          for f in glob.glob('app/build/test-results/testProbeUnitTest/*.xml'):
+              for case in T.parse(f).getroot().iter('testcase'):
+                  for failure in case.iter('failure'):
+                      print('  ', case.get('name'), case.get('time'), '\n'.join((failure.text or '').splitlines()[:14]))
+          E
+          done
