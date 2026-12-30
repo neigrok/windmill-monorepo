@@ -26,7 +26,6 @@ import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
-import works.windmill.system.GoogleSheet
 import works.windmill.system.Method
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
@@ -117,7 +116,7 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     }
 
     // The way through Google's door, as the library leads it. With a session it adds the door to its account, and without one it opens a session.
-    suspend fun google(sheet: GoogleSheet, session: Credential?): GoogleEnd {
+    suspend fun google(session: Credential?, sheet: suspend (String) -> GoogleAnswer): GoogleEnd {
         val wish = if (session == null) GoogleWish.SIGN_IN else GoogleWish.ADD
 
         return GoogleDoor(wish).use { door ->
@@ -127,9 +126,10 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
                     is GoogleNext.Calls -> next.call.use { call ->
                         carry(call, session) { status, body -> Unit to door.hearCall(status, body) }
                     }
-                    is GoogleNext.ShowsSheet -> when (val answer = sheet.ask(next.nonce)) {
+                    is GoogleNext.ShowsSheet -> when (val answer = sheet(next.nonce)) {
                         is GoogleAnswer.Statement -> door.hearStatement(answer.token)
                         GoogleAnswer.Closed -> door.hearNoStatement(NoStatement.CLOSED)
+                        GoogleAnswer.NotOnPhone -> door.hearNoStatement(NoStatement.NOT_ON_PHONE)
                         GoogleAnswer.Failed -> door.hearNoStatement(NoStatement.FAILED)
                     }
                     is GoogleNext.Over -> end = next.end

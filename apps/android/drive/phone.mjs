@@ -113,17 +113,22 @@ export function screenAtRest() {
 // The one a drive sets where it needs a locked phone, and takes away again. The lock of a phone that somebody carries is not
 // touched: this may be its own PIN, and any other would count as a wrong try.
 export const PIN = '1234';
+
+// The same goes for our tile in the shade. While it is there Android binds it, and starts the app for it with nobody asking.
+export const TILE = `${APP}/.outside.WorkoutTile`;
 export const isEmulator = () => phone('getprop ro.boot.qemu; getprop ro.kernel.qemu').split('\n').includes('1');
 
 export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
 
-// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed and nothing open.
+// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed, nothing open and
+// nothing that starts the app by itself.
 async function bringToRest() {
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
   if ((await within(3_000, () => !isLocked())) === null) {
     if (!isEmulator()) throw new Error('the phone is locked. Unlock it by hand, and start the drive again');
     phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
   }
+  if (isEmulator()) phone(`cmd statusbar remove-tile ${TILE}`);
   phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
 
   const isAtRest = () =>

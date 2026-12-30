@@ -39,9 +39,9 @@ import works.windmill.design.theme.Space
 // By Google's own rules (developers.google.com/identity/branding-guidelines): white, with its mark and its colours, by day
 // and by night.
 @Composable
-internal fun GoogleButton(isResting: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) = ProviderButton(
+internal fun GoogleButton(size: ButtonSize, isResting: Boolean, onTap: () -> Unit, modifier: Modifier = Modifier) = ProviderButton(
     R.string.continue_with_google,
-    ButtonSize.Small,
+    size,
     isResting,
     onTap,
     ground = Color.White,

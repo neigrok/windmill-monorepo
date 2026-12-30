@@ -6,6 +6,7 @@
     <string name="discards_it">Es wird von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="discards_them">Sie werden von diesem Gerät gelöscht. Das lässt sich nicht rückgängig machen.</string>
     <string name="discards_these">Folgendes wird von diesem Gerät gelöscht: %1$s. Das lässt sich nicht rückgängig machen.</string>
+    <string name="google_needs_account">Für die Anmeldung mit Google brauchst du ein Google-Konto auf diesem Gerät. Nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="join_it_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Du kannst das hinzufügen oder von diesem Gerät verwerfen.</string>
     <string name="join_them_question">Auf diesem Gerät gibt es %1$s aus der Zeit vor deiner Anmeldung. Dein Konto hat bereits %2$s. Füge sie hinzu oder verwirf sie von diesem Gerät.</string>
     <string name="keep_working_here">Auf diesem Gerät weiterarbeiten</string>

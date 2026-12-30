@@ -20,6 +20,7 @@ itself; the manifest forbids it.
 | A torn body in a store, which the service gives again | with the store's next step, once for each table; nobody lost anything | `sync.undecodable.` and the table: `confirmed_row`, `staging`, `spent_id`, `cursor_rec` or `known_scope` |
 | The file with the credentials of this phone | at once | `sessions`, and `vault.lost` where its key is gone and everybody signs in again, `vault.shut` where it cannot be opened now, `vault.not_written` |
 | The way back from Apple's page | at once, and the sheet says that Apple could not finish | `auth.apple`, and `tab.app_not_named` where the site's file does not name this app, `tab.not_checked` where the browser could not read that file in time |
+| Google's sheet | at once, and the sheet says that Google could not finish | `auth.google`, and `google.sheet_refused` where Google would not name the person to this app, as where its console does not know the app's certificate, `google.sheet_broken` where it ended in no way that is known, `google.statement_unreadable` where its answer is not Google's statement. That the phone has no Google account or none of Google's services is no failure of ours: it is counted among `auth_signed_in`, as failed |
 | A message of the live connection that nobody can read | once for a store and a process, however often it comes again; its socket is closed and the store pulls. A socket that breaks is no failure and is not told | `sync.live_unreadable` |
 | A panic outside those calls, as in a constructor | as any exception of Kotlin | `InternalException`, UniFFI's, without the panic's words |
 | The library, by a signal | at the next start | the signal's, as `SIGABRT` |
@@ -95,6 +96,12 @@ leave is dropped, in the same write that forgets them.
 
 **A sign-out that went well is not told,** since the only id left to tell it under is the signed-out one, and that would put
 a person's leaving beside it. The iPhone's `auth_signed_out` with outcome `ok` has no counterpart here for that reason.
+
+**The share of `cancelled` at Google's door is looked at in the first days that it is open.** Google ends some of its own
+refusals as if the person had closed the sheet, and the app knows only one of them, by its English text
+([android.md](foundation/android.md), §7.1). Any other, or that one in new words, is counted here as `cancelled` and
+reported nowhere. A share far above that of Apple's door means a fault of ours at Google, such as a certificate that its
+console does not know, before it means people who changed their minds.
 
 The phone keeps 500 events and sends 50 at a time, every half minute while the app is in front and once as it goes behind.
 While a batch is under way no other goes, and one that was not taken goes again half a minute after its answer, or after it

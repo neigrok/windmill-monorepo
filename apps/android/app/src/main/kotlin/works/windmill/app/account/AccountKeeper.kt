@@ -42,6 +42,7 @@ import works.windmill.core.SignInOutcome
 import works.windmill.core.SignedIn
 import works.windmill.core.TimedAnswer
 import works.windmill.system.Credential
+import works.windmill.system.GoogleSheet
 import works.windmill.system.Holding
 import works.windmill.system.Network
 import works.windmill.system.ServiceRequest
@@ -84,6 +85,8 @@ class AccountKeeper(
     // It is known whose the phone is, and nothing of the account is under way.
     private val rested: () -> Unit,
     private val scope: CoroutineScope,
+    // None where the phone has no way to show it.
+    private val google: GoogleSheet? = null,
 ) : Seat {
     private val lane = phone.Lane()
     private val doors = AccountDoors(network, tell)
@@ -394,6 +397,7 @@ class AccountKeeper(
         if (!vault.end(account)) return AccountProgress.Failed
 
         endSessions()
+        google?.let { scope.launch { it.forget() } }
         return say { device, kept -> device.goOnWithAccount(kept) }
     }
 

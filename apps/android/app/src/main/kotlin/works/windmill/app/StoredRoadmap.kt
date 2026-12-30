@@ -632,11 +632,11 @@ private fun storedHue(hue: Hue): RoadmapHue = when (hue) {
 // A step or a hue that is no more as it was when the room was read has been changed elsewhere. The other bounds are those
 // of texts, which no roadmap holds past them.
 internal fun shownRefusal(refusal: RoadmapRefusal): Refusal = when (refusal) {
-    is RoadmapRefusal.Full -> Refusal.Full
+    is RoadmapRefusal.Full, RoadmapRefusal.FoldersFull -> Refusal.Full
     RoadmapRefusal.KeepsStart -> Refusal.KeepsOneStart
     is RoadmapRefusal.StepGone, is RoadmapRefusal.KindGone, is RoadmapRefusal.KindWorn, is RoadmapRefusal.OpensRoadmap,
     RoadmapRefusal.OwnedByStep, is RoadmapRefusal.HueWorn,
-    is RoadmapRefusal.ClosesLoop, RoadmapRefusal.LinksFull, is RoadmapRefusal.RoadmapGone,
+    is RoadmapRefusal.ClosesLoop, RoadmapRefusal.LinksFull, is RoadmapRefusal.RoadmapGone, is RoadmapRefusal.FolderGone,
     -> Refusal.ChangedElsewhere
     is RoadmapRefusal.LeadsBack -> when (refusal.reason) {
         LeadsBack.THIS -> Refusal.IsThisRoadmap
@@ -646,7 +646,7 @@ internal fun shownRefusal(refusal: RoadmapRefusal): Refusal = when (refusal) {
     is RoadmapRefusal.Overtaken -> Refusal.Overtaken
     RoadmapRefusal.Loop, is RoadmapRefusal.Name, is RoadmapRefusal.Guide, is RoadmapRefusal.KindText, is RoadmapRefusal.StepName,
     is RoadmapRefusal.StepDescription, is RoadmapRefusal.StepIcon, is RoadmapRefusal.StepLinks,
-    is RoadmapRefusal.PageText, RoadmapRefusal.NoAddress,
+    is RoadmapRefusal.PageText, RoadmapRefusal.NoAddress, is RoadmapRefusal.FolderName, is RoadmapRefusal.FolderNameTaken,
     -> Refusal.Unfit
     is RoadmapRefusal.StepTaken, is RoadmapRefusal.RoadmapTaken -> Refusal.Other
 }
