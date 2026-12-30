@@ -58,7 +58,7 @@ class MainActivity : ComponentActivity() {
                     KeptCoachAsk(app.gymCoach, app.aiAnswers)
                 },
                 roadmap = { menu ->
-                    KeptRoadmap(app.roadmap, menu)
+                    KeptRoadmap(app.roadmap, app.account, menu)
                     KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
                 },
                 way,

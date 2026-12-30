@@ -34,13 +34,13 @@ import works.windmill.roadmap.kept.RoadmapWork
 
 @RunWith(RobolectricTestRunner::class)
 class LargestTextTest {
-    private fun assertWhole(roadmap: String, lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
+    private fun assertWhole(roadmap: String, seat: SharingSeat = SharingSeat(), lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         val step = FakeStep("task", "Big task", addedAt = Instant.parse("2030-01-01T08:00:00Z"), doneAt = Instant.parse("2030-01-31T08:00:00Z"))
         val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(step))))
 
         val texts = unwholeTexts(lead) {
             val work = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
-            WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) }
+            WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work, sharing = seat)) }
         }
 
         assertEquals(emptyList<String>(), texts.broken)
@@ -89,6 +89,17 @@ class LargestTextTest {
         act("Donaudampfschifffahrt lernen")
         act(R.string.roadmap_details)
         act(R.string.activity)
+    }
+
+    @Test
+    fun `the ways to share are whole`() = assertWhole("Big roadmap", SharingSeat(isSignedIn = true)) {
+        act(R.string.share)
+        act(R.string.public_link)
+    }
+
+    @Test
+    fun `the way to a sign-in from there is whole`() = assertWhole("Big roadmap") {
+        act(R.string.share)
     }
 
     @Test
