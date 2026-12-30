@@ -66,6 +66,8 @@ class Driver(
     // What concerns every store is said to each.
     override fun hear(heard: Heard) = LaneName.entries.forEach { lane -> scope.launch { say(lane, heard) } }
 
+    override fun endAbandonedTurns() = LaneName.entries.forEach { lane -> scope.launch { tell(lane) { it.endAbandonedTurns(lane) } } }
+
     private fun follow(turn: Turn) {
         for (order in turn.orders) {
             when (order) {

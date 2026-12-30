@@ -1349,6 +1349,12 @@ account in for one call at a time, so a second turn beside it would be refused i
 asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
 this once it's done.* That goes as the answer ends, and Send is never blocked beforehand.
 
+**An answer that its phone left is ended by any other phone of the person's** ([coach-engine.md](coach-engine.md) §5, *A
+turn nobody ends*). While the app is in front it looks each minute, in the gym and in the roadmaps, for answers that are
+still being written and that no write has reached for half an hour, and calls them *interrupted*. The half hour is counted
+by the server's clock, so a phone that no service tells of a change as it is made ends none. The one that this phone writes
+itself is left alone, and a phone that comes back to its own goes on: its end stands over the other's word.
+
 **TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
 says the whole answer, with how it ended, as it ends in sight.
 
@@ -1433,7 +1439,7 @@ reach the model only through a change on all three sides.
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
-| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's, which `Device::end_abandoned_turns` asks each minute | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
 | GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |
