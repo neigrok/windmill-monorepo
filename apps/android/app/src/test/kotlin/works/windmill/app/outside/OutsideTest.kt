@@ -242,7 +242,7 @@ class OutsideTest {
     @Test
     fun `the launcher offers the routine at hand, and the workout while one is under way`() = runBlocking {
         val shortcuts = app.getSystemService(ShortcutManager::class.java)
-        fun offered() = shortcuts.dynamicShortcuts.map { "${it.shortLabel}" to Way.asked(checkNotNull(it.intent)) }
+        fun offered() = shortcuts.dynamicShortcuts.map { "${it.shortLabel}" to Way.asked(checkNotNull(it.intent), null) }
 
         val process = Process(this)
         val workout = process.start(squats)

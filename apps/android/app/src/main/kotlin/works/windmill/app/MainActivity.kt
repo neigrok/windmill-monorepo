@@ -20,16 +20,13 @@ class MainActivity : ComponentActivity() {
     // Asked for from outside the app and not followed yet.
     private var way by mutableStateOf<Way?>(null)
 
-    // A person sees the app, or did a moment ago.
-    private var isInSight = false
-
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as WindmillApplication
         // The splash stands until it is known where the app begins, and how light.
         installSplashScreen().setKeepOnScreenCondition { app.remembered.firstPage == null }
         super.onCreate(savedInstanceState)
         // An activity made anew is given its old intent, which was followed before.
-        way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
+        way = if (savedInstanceState == null) Way.asked(intent, referrer) else Way.kept(savedInstanceState)
 
         app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
         app.google?.standOver(this)
@@ -84,19 +81,11 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        isInSight = true
-    }
-
-    override fun onStop() {
-        super.onStop()
-        isInSight = false
-    }
-
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        Way.asked(intent, isInSight)?.let { way = it }
+        // Who sent it is known for as long as this runs, and is read from the intent before it unless this one takes its place.
+        setIntent(intent)
+        Way.asked(intent, referrer)?.let { way = it }
         hearLink(intent)
     }
 

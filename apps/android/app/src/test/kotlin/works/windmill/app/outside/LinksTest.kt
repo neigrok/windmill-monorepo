@@ -1,5 +1,6 @@
 package works.windmill.app.outside
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -23,6 +24,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.util.ReflectionHelpers
 import works.windmill.app.MainActivity
 import works.windmill.app.Page
 import works.windmill.app.Pages
@@ -65,11 +67,18 @@ class LinksTest {
 
     private fun ComposeUiTest.keepWorking() = tap("Keep working on this phone")
 
+    // The system names the sender for as long as the activity hears of the link, and no longer.
+    private fun ActivityController<MainActivity>.hear(link: Intent, sender: String?) {
+        ReflectionHelpers.setField(Activity::class.java, get(), "mReferrer", sender)
+        newIntent(link)
+        ReflectionHelpers.setField(Activity::class.java, get(), "mReferrer", null)
+    }
+
     private fun ActivityController<MainActivity>.goBack() = get().onBackPressedDispatcher.onBackPressed()
 
     // Taps the link where the app stands, and comes back from it.
     private fun ComposeUiTest.lookAtLink(phone: ActivityController<MainActivity>, meanwhile: () -> Unit = {}) {
-        phone.newIntent(link)
+        phone.hear(link, sender = app.packageName)
         waitUntilSo { shows(closed) }
         meanwhile()
         phone.goBack()
@@ -155,10 +164,11 @@ class LinksTest {
     fun `Back from a link of another app leads to that app, and the page is gone once nobody sees it`() = runEmptyComposeUiTest {
         val phone = begin(Way.WriteTonight.intent(app))
         writeTonight(phone, "Rain all day.")
-        phone.pause().stop()
 
-        phone.newIntent(link)
-        phone.restart().resume()
+        // Android may stop the app long after a person left it.
+        phone.pause()
+        phone.hear(link, sender = "com.android.chrome")
+        phone.resume()
         waitUntilSo { shows(closed) }
         keepWorking()
         phone.goBack()
@@ -168,6 +178,24 @@ class LinksTest {
         phone.pause().stop().restart().resume()
         waitUntilSo { phone.tonight() == "Rain all day." }
         assertEquals(false, shows(closed))
+        phone.close()
+    }
+
+    @Test
+    fun `a link is this app's own where the system says so, and what the link before it said of its sender is forgotten`() = runEmptyComposeUiTest {
+        // Android 14 and later name no sender where it is an app that this one may not see.
+        val senders = listOf(null, "https://example.com/", "android-app://com.android.chrome", "android-app://works.windmill.app")
+        val ways = senders.map { Way.asked(link, it?.let(Uri::parse)) }
+        assertEquals(listOf(true, true, true, false).map { Way.ByLink("${link.data}", isFromOtherApp = it) }, ways)
+
+        val phone = begin(Intent(link).putExtra(Intent.EXTRA_REFERRER, Uri.parse("https://example.com/")))
+        waitUntilSo { shows(closed) }
+        keepWorking()
+        tap("Close")
+        waitUntilSo { !shows(closed) }
+
+        lookAtLink(phone)
+        assertEquals(false, shadowOf(phone.get()).isTaskMovedToBack)
         phone.close()
     }
 

@@ -1487,7 +1487,11 @@ there. Signed out it offers *Sign in*, for it may be their own. An app that is t
 was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this
 app leads back to its page. The page outlives its process.
 
-`drive/roadmap.mjs` goes that way on an emulator, by links that another app hands over.
+**Which of the two it was the system says,** as it hands the link over (`Activity.getReferrer`), and a link without a sender
+counts as another app's. Time does not tell it: a phone may stop an app ten seconds after it was left. An app that gives itself
+out for this one only makes Back lead to a page of this one.
+
+`drive/roadmap.mjs` goes both ways on an emulator, by links that another app hands over and by one in a step's note.
 
 ### Step 23: a report and a block
 

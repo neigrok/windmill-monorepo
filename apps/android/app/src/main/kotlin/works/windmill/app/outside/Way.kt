@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
@@ -70,16 +71,19 @@ sealed interface Way {
         private const val ID = "id"
         private const val KEPT = "way"
 
+        // As the system names this app where it says who sent an intent.
+        private const val OURSELVES = "android-app://works.windmill.app"
+
         // Which the walk to Apple's page hears of by itself.
         private const val APPLES_WAY_BACK = "/signin/apple"
 
-        // The system gives an app that is opened from the list of the last ones the intent it was once started with. A link that
-        // comes while the app is in sight was tapped in it.
-        fun asked(intent: Intent, isInSight: Boolean = false): Way? {
+        // The system gives an app that is opened from the list of the last ones the intent it was once started with. A link whose
+        // sender it does not name came from another app.
+        fun asked(intent: Intent, sender: Uri?): Way? {
             if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
             if (intent.action == Intent.ACTION_VIEW) {
                 val address = intent.data?.takeIf { it.path != APPLES_WAY_BACK } ?: return null
-                return ByLink("$address", isFromOtherApp = !isInSight)
+                return ByLink("$address", isFromOtherApp = sender?.toString() != OURSELVES)
             }
             if (intent.component?.className != DOOR) return null
 
