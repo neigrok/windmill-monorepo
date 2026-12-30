@@ -5,7 +5,7 @@ use uuid::Uuid;
 use crate::clock::EpochMillis;
 use crate::version::Version;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct AccountId(Uuid);
 
 impl AccountId {

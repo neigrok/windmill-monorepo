@@ -6,6 +6,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use sentry::integrations::tracing::{BreadcrumbLayer, ErrorLayer};
+use sentry::protocol::Context as ReportContext;
 use sentry::transports::ReqwestHttpTransportOptions;
 use sentry::types::Dsn;
 use sentry::{ClientInitGuard, ClientOptions, Transport, TransportFactory, TransportOptions};
@@ -83,6 +84,7 @@ impl Telemetry {
         options.environment = config.environment().map(|environment| environment.to_owned().into());
         options.shutdown_timeout = Self::FLUSH;
         options.transport = Some(Arc::new(BoundedSends));
+        options.before_send = Some(Arc::new(|report| Some(Self::titled(report))));
         let sentry = sentry::init(options);
         if !sentry.is_enabled() {
             tracing::warn!("Sentry hears nothing: SENTRY_DSN is not set");
@@ -107,6 +109,28 @@ impl Telemetry {
             Ok(worker) => tracing::error!(location, "the {worker} worker panicked"),
             Err(_) => tracing::error!(location, "a thread panicked"),
         }
+    }
+
+    // Sentry's alerts match tags, and reports with no message are all one issue to it, so a line's operation and outcome are both.
+    pub fn titled(
+        mut report: sentry::protocol::Event<'static>,
+    ) -> sentry::protocol::Event<'static> {
+        let Some(ReportContext::Other(fields)) = report.contexts.get("Rust Tracing Fields") else {
+            return report;
+        };
+
+        let mut title = Vec::new();
+        for field in ["operation", "outcome"] {
+            if let Some(value) = fields.get(field).and_then(|value| value.as_str()) {
+                report.tags.insert(field.to_owned(), value.to_owned());
+                title.push(value);
+            }
+        }
+
+        if report.message.is_none() && report.exception.is_empty() && !title.is_empty() {
+            report.message = Some(title.join(" "));
+        }
+        report
     }
 
     // Work a panic in which is told by the worker's name.
@@ -305,6 +329,38 @@ mod tests {
         assert_eq!(
             reported,
             [(sentry::Level::Error, Some("the store failed".to_owned()))]
+        );
+    }
+
+    #[test]
+    fn a_report_is_tagged_by_its_operation_and_titled_by_it_where_its_line_has_no_message() {
+        let reports = sentry::test::with_captured_events(|| {
+            let _installed =
+                tracing::subscriber::set_default(Telemetry::subscriber(CapturedLines::new()));
+
+            tracing::error!(operation = "garden.sweep", outcome = "stalled", waited = 60);
+            tracing::error!(operation = "garden.page", "the store failed");
+            tracing::error!("the garden did not open");
+        });
+
+        let titled: Vec<(Option<String>, Value)> = reports
+            .into_iter()
+            .map(Telemetry::titled)
+            .map(|report| (report.message, json!(report.tags)))
+            .collect();
+        assert_eq!(
+            titled,
+            [
+                (
+                    Some("garden.sweep stalled".to_owned()),
+                    json!({"operation": "garden.sweep", "outcome": "stalled"}),
+                ),
+                (
+                    Some("the store failed".to_owned()),
+                    json!({"operation": "garden.page"})
+                ),
+                (Some("the garden did not open".to_owned()), json!({})),
+            ]
         );
     }
 

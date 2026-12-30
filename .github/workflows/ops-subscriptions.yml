@@ -917,13 +917,13 @@ jobs:
           }
 
           stall_reported() {
-            follower_lines "$1" | grep -q 'the cursor has stalled'
+            follower_lines "$1" | grep -q '"outcome":"stalled"'
           }
 
-          # The backend's follower lines since $1, each after its Docker timestamp.
+          # What the accounts service found wrong as it followed the ledger since $1, each line after its Docker timestamp.
           follower_lines() {
             docker compose logs --since "$1" --timestamps --no-log-prefix server 2>&1 \
-              | sed -nE 's/^([^ ]+) .*(subscription follow: .*)$/\1 \2/p'
+              | sed -n '/"operation":"accounts.ledger"/{/"level":"INFO"/!p;}'
           }
 
           # Whether a service line since $1 carries every key=value that follows.

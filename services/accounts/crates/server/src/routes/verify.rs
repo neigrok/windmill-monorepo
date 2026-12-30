@@ -6,13 +6,12 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
-use domain::account::Account;
 use domain::secrets::{Digest, Token};
 
 use crate::app::App;
 use crate::caller::Sent;
 use crate::errors::ApiError;
-use crate::schemas::{Fields, SignedInOut, UserOut, VerifyIn};
+use crate::schemas::{Fields, SignedInOut, VerifyIn};
 
 pub async fn verify(
     State(app): State<Arc<App>>,
@@ -31,13 +30,22 @@ pub async fn verify(
         user_agent: Sent::new(&headers).user_agent(),
     };
     match VerifyLink::new(app.workbench.clone()).run(&link).await? {
-        SignInOutcome::SignedIn { account, token } => Ok(signed_in(
-            &app,
-            &account,
-            &token,
-            typed.session_transport.as_deref(),
-            None,
-        )),
+        SignInOutcome::SignedIn {
+            account,
+            token,
+            fork_source,
+        } => {
+            let forked_tree = match fork_source {
+                Some(source) => app.owed_calls.plant(account.id(), &source).await,
+                None => None,
+            };
+            let transport = typed.session_transport.as_deref();
+            let body = SignedInOut {
+                forked_tree,
+                ..SignedInOut::new(&account, &token, transport)
+            };
+            Ok(signed_in(&app, &token, body))
+        }
         SignInOutcome::Refused => {
             Err(
                 ApiError::refused(StatusCode::GONE, "expired", "That link has expired")
@@ -48,20 +56,8 @@ pub async fn verify(
     }
 }
 
-// The session goes in the cookie, and in the body too for an app that keeps it itself.
-pub fn signed_in(
-    app: &App,
-    account: &Account,
-    token: &Token,
-    transport: Option<&str>,
-    apple_attached: Option<bool>,
-) -> Response {
-    let body = SignedInOut {
-        user: UserOut::from(account),
-        session: (transport == Some("bearer")).then(|| token.as_str().to_owned()),
-        apple_attached,
-    };
-
+// The session goes in the cookie, whatever the body says of it.
+pub fn signed_in(app: &App, token: &Token, body: SignedInOut) -> Response {
     let mut response = Json(body).into_response();
     app.cookies.set_session(response.headers_mut(), token);
     response

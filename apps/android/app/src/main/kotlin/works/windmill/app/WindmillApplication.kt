@@ -7,6 +7,7 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -30,6 +31,7 @@ import works.windmill.core.Report
 import works.windmill.core.maxPageBytes
 import works.windmill.gym.coach.field.TakenPhotos
 import works.windmill.shell.SignInOffer
+import works.windmill.system.BrowserWalk
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
@@ -76,16 +78,14 @@ open class WindmillApplication(
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), StoredCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep)
     private val doors = AccountDoors(network, events::tell)
-    val signIn = SignInKeeper(
-        doors,
-        account,
-        UpdateKeeper(phone, gym, events::tell, scope),
-        ArrivalKeeper(StoredArrival(phone), events::tell, scope),
-        events::tell,
-        scope,
-    )
+    private val update = UpdateKeeper(phone, gym, events::tell, scope)
+    private val apple: AppleWalkKeeper? = browser()?.let {
+        AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
+    }
+    val signIn: SignInKeeper =
+        SignInKeeper(doors, account, update, ArrivalKeeper(StoredArrival(phone), events::tell, scope), events::tell, scope, apple)
     // Google's sheet comes with the libraries that show it.
-    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, signIn.update::refuseSignIn, events::tell, scope)
+    val signInMethods = SignInMethodsKeeper(doors, vault, google = null, apple, update::refuseSignIn, events::tell, scope)
     val outsideActs = OutsideActs(gym, outside, notice)
     val roadmap = RoadmapKeeper(StoredRoadmap(phone), scope)
 
@@ -112,6 +112,9 @@ open class WindmillApplication(
             ),
         )
     }
+
+    // What opens Apple's page. It comes with the library that does, and is asked for while the app is still being made.
+    protected open fun browser(): BrowserWalk? = null
 
     // The products whose Coach this phone runs.
     protected open fun coaches(): List<ProductCoach> = emptyList()

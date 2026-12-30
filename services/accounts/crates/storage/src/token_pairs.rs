@@ -22,6 +22,20 @@ impl TokenPairRepository {
         Self { pool }
     }
 
+    pub async fn find_by_access(&self, access: &Digest) -> Result<Option<TokenPair>, StoreFault> {
+        let row: Option<TokenPairRow> = sqlx::query_as(
+            "select token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms, refresh_expires_ms,
+                    rotated_ms, version
+             from oauth_tokens
+             where token_hash = $1 and refresh_hash is not null and refresh_expires_ms is not null",
+        )
+        .bind(access.as_str())
+        .fetch_optional(&self.pool)
+        .await?;
+
+        Ok(row.map(TokenPair::from))
+    }
+
     pub async fn find_by_refresh(&self, refresh: &Digest) -> Result<Option<TokenPair>, StoreFault> {
         let row: Option<TokenPairRow> = sqlx::query_as(
             "select token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms, refresh_expires_ms,
@@ -47,6 +61,27 @@ impl TokenPairRepository {
         .await?;
 
         Ok(rows.into_iter().map(TokenPair::from).collect())
+    }
+
+    // A pair is over with its refresh token, and a spent one after a while. The oldest rows have no refresh token.
+    pub async fn drop_expired(
+        &self,
+        now: EpochMillis,
+        spent_before: EpochMillis,
+        most: i64,
+    ) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from oauth_tokens where token_hash in (
+                 select token_hash from oauth_tokens
+                 where coalesce(refresh_expires_ms, expires_ms) <= $1 or rotated_ms <= $2 limit $3)",
+        )
+        .bind(now.get())
+        .bind(spent_before.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
     }
 
     // The C++ server refuses a token whose account was closed since, by its generation.

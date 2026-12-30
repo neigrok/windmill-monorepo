@@ -1,5 +1,3 @@
-use std::collections::{BTreeMap, BTreeSet};
-
 use sync_core::declarations::registry::Registry;
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::json::ObjectBuilder;
@@ -9,6 +7,7 @@ use sync_core::row::Row;
 use crate::model::confirmed_row::ConfirmedRow;
 use crate::model::references::RecordName;
 use crate::queue::value::Queue;
+use crate::views::received_records::ReceivedRecords;
 use crate::views::view::{View, ViewKind, ViewRecord, ViewSource};
 
 // What a product's function reads of records of a scope, under their names: each as it is drawn, as it is stored and as its row confirmed it, of one reading of the store, with what a row alone tells and whether an entry of the queue still draws the record.
@@ -16,29 +15,19 @@ use crate::views::view::{View, ViewKind, ViewRecord, ViewSource};
 pub struct NamedRecords {
     drawn: View,
     stored: View,
-    // The confirmed rows by the name of their record: a row holds the order the server gave it and the times it received it and last changed it, which no view keeps.
-    rows: BTreeMap<RecordName, ConfirmedRow>,
-    // The records an entry of the queue still draws, which the next pull may confirm otherwise.
-    pending: BTreeSet<RecordName>,
+    received: ReceivedRecords,
 }
 
 impl NamedRecords {
     pub fn new(registry: &Registry, source: ViewSource, queue: &Queue) -> Self {
         let drawn = View::new(registry, ViewKind::Drawn, &source, queue);
         let stored = View::new(registry, ViewKind::Stored, &source, queue);
-
-        let pending = source.part().pending(registry, source.scope(), queue);
-
-        let rows = source.into_rows().into_iter().map(|row| {
-            let name = RecordName::new(row.type_name(), row.id().clone());
-            (name, row)
-        });
+        let received = ReceivedRecords::new(registry, source, queue);
 
         Self {
             drawn,
             stored,
-            rows: rows.collect(),
-            pending,
+            received,
         }
     }
 
@@ -51,14 +40,12 @@ impl NamedRecords {
         self.stored.record(name)
     }
 
-    // The confirmed row of a name, before anything that is queued, with the order the server gave it and the times it received it and last changed it; its record holds the rev of each text. None where no row holds it, or under a type the registry does not declare.
     pub fn row(&self, name: &RecordName) -> Option<&Row> {
-        self.rows.get(name)?.row()
+        self.received.row(name)
     }
 
-    // Whether an entry of the queue still draws the record of a name.
     pub fn is_pending(&self, name: &RecordName) -> bool {
-        self.pending.contains(name)
+        self.received.is_pending(name)
     }
 
     // The form no step of the corpus answers: each record the reading holds, in the order of the names, as a view's record in each of its three forms. One no row confirmed has no `confirmed`, and one the held entries alone draw no `stored`. Beside them stand what its row alone tells: `seq`, `rc`, `ru`, and the `rev` of each text it holds.
@@ -69,7 +56,7 @@ impl NamedRecords {
         // Every record of the reading is drawn: a view starts from the rows, and what is stored leaves entries out.
         for drawn in self.drawn.records() {
             let name = drawn.name();
-            let confirmed = self.rows.get(name);
+            let confirmed = self.received.confirmed(name);
             let stored = self.stored.records().binary_search_by(|record| record.name().cmp(name));
 
             let mut record = records.object();
@@ -77,7 +64,7 @@ impl NamedRecords {
                 record.canonical("confirmed", &ViewRecord::new(confirmed).canonical());
             }
             record.canonical("drawn", &drawn.canonical());
-            record.bool("pending", self.pending.contains(name));
+            record.bool("pending", self.is_pending(name));
             if let Some(row) = confirmed.and_then(ConfirmedRow::row) {
                 let texts = row.record().texts();
                 let revs = texts.fold(ObjectBuilder::new(), |revs, (field, text)| {
