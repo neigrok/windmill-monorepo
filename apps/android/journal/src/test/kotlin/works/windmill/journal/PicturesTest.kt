@@ -34,6 +34,7 @@ import works.windmill.design.R
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.journal.talk.PlayedTalk
 import works.windmill.journal.talk.TalkPicturesTest
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
@@ -360,9 +361,11 @@ class PicturesTest {
         val scope = rememberCoroutineScope()
         val deletion = remember { Deletion(NoPages(), scope) }
         val lookingBack = remember { LookingBack(service, scope) }
+        val talk = remember { PlayedTalk() }
+        val window = checkNotNull(LocalActivity.current).window
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), lookingBack, checkNotNull(LocalActivity.current).window, refusedDays, onKeep) {
+            JournalPage(writing, deletion, Given(earlier), lookingBack, window, refusedDays, onKeep, talk = talk) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }

@@ -12,16 +12,14 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
+import { findIcon } from './home-screen.mjs';
 import { allHolds, APP, installProbe, keepMoment, OPTIONS, phone, picture, pictures, say, screen, within } from './phone.mjs';
-import { Walk } from './walk.mjs';
+import { openApp, Walk } from './walk.mjs';
 
 const GESTURES = 'com.android.internal.systemui.navbar.gestural';
 const BACK = 4;
 const HOME = 3;
-const END = 123;
-const DELETE = 67;
 const ESCAPE = 111;
-const ALL_APPS = 284;
 
 // The first Android, by the number of its SDK, that has each.
 const LIFE_AFTER_BACK = 31;
@@ -40,26 +38,14 @@ async function shows(said, where) {
   return (await within(10_000, () => find(said, where))) !== null;
 }
 
-function touch(part, said) {
+async function tap(said, where) {
+  const part = await within(10_000, () => find(said, where));
   if (part === null) throw new Error(`no ${said} on the screen, only: ${words()}`);
   phone(`input tap ${part.x} ${part.y}`);
 }
 
-const tap = async (said, where) => touch(await within(10_000, () => find(said, where)), said);
-
-// What still moves stands elsewhere by the time the finger comes, so it is touched only once it was twice in one place.
-function onceStill(said, where) {
-  let last;
-  return within(20_000, () => {
-    const before = last;
-    last = find(said, where);
-    return last && last.x === before?.x && last.y === before?.y ? last : null;
-  });
-}
-
 const press = (key) => phone(`input keyevent ${key}`);
 const inFront = () => new RegExp(`ResumedActivity.*${APP}/`).test(phone('dumpsys activity activities'));
-const openApp = () => phone(`am start -n ${APP}/.MainActivity`);
 
 // A finger at half the height, and how far from the left edge it is, as a part of the screen's width.
 const finger = (does, far) => {
@@ -81,52 +67,18 @@ const drawPageAway = () => {
   finger('UP', 0.1);
 };
 
-const icon = () => find('Windmill', ({ isField }) => !isField);
-
-// A home screen does not hear every swipe, so each second time the key for the list of all apps asks it, which Android 11
-// does not have yet.
-async function openAllApps() {
-  press(HOME);
-  await sleep(1_000);
-  const atHome = words();
-
-  for (let tries = 0; tries < 10 && !icon(); tries += 1) {
-    if (tries % 2 === 1 && words() === atHome) press(ALL_APPS);
-    else swipe([0.5, 0.7], [0.5, 0.1]);
-    await sleep(3_000);
-  }
-}
-
-// The whole name, in place of the letter that a tap has written.
-async function searchByName(field) {
-  touch(field);
-  press(END);
-  for (const _ of field.said) press(DELETE);
-  phone('input text Windmill');
-  await within(10_000, icon);
-}
-
-// As a person does, out of the list of all apps. Android keeps an app after its last Back only where the home screen
-// has opened it. The list may raise its keyboard under the finger, soon after a start of the phone above all, and a
-// letter is typed instead, which may leave no icon of ours. Whatever a tap has opened, only our own app in front ends this.
-// A home screen may tell of an icon that it does not show, so what stood there before a fruitless tap is kept as well.
+// As a person does. Android keeps an app after its last Back only where the home screen has opened it, so what looks at that
+// comes this way, and all else opens the app at once. Whatever a tap has opened, only our own app in front ends this.
 let fruitless = 0;
 async function openByIcon() {
-  await openAllApps();
-
   for (let taps = 0; taps < 3; taps += 1) {
-    if (taps > 0) {
-      const field = icon() ? null : screen().find((part) => part.isField);
-      if (field) await searchByName(field);
-      if (!icon()) await openAllApps();
-    }
-    const still = await onceStill('Windmill', ({ isField }) => !isField);
+    const icon = await findIcon();
     const stood = picture();
-    touch(still, 'Windmill');
+    phone(`input tap ${icon.x} ${icon.y}`);
     if (await within(10_000, inFront)) return;
 
     fruitless += 1;
-    console.log(`         the tap on the icon at ${still.x}, ${still.y} opened nothing`);
+    console.log(`         the tap on the icon at ${icon.x}, ${icon.y} opened nothing`);
     writeFileSync(join(pictures, `app-icon-${fruitless}-before.png`), stood);
     keepMoment(`icon-${fruitless}`);
   }
@@ -141,7 +93,7 @@ async function keepPicture(name) {
 
 async function comeIn() {
   console.log('\nThe way in');
-  await openByIcon();
+  await openApp();
   say(await shows('Three ways to grow.'), 'the app opens on its introduction');
   await keepPicture('introduction');
 
@@ -287,7 +239,7 @@ async function comeBackAfterItsEnd() {
   swipeBack();
   say((await within(10_000, () => !inFront())) !== null, 'the last Back leaves the app');
 
-  await openByIcon();
+  await openApp();
   if (version >= LIFE_AFTER_BACK) {
     say(await shows('Routines', inBar), 'which stands in the gym still when it is opened again');
   } else {
@@ -320,8 +272,7 @@ async function lieOnItsSide() {
   phone(`pm clear ${APP}`);
   phone('settings put system accelerometer_rotation 0');
   phone('settings put system user_rotation 1');
-  openApp();
-  await sleep(3_000);
+  await openApp();
   say(await shows('Three ways to grow.'), 'an app with nothing kept begins with its introduction');
   await keepPicture('introduction-on-its-side');
 

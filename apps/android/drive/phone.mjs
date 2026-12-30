@@ -49,8 +49,11 @@ export function colours() {
   return { width, height, at };
 }
 
+// A look holds this process for as long as the phone takes over it. So the services it plays have their turn before each one,
+// also where one look after the other finds what it is for.
 export async function within(waitMs, look) {
   for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
+    await sleep(20);
     const found = look();
     if (found) return found;
   }
@@ -177,6 +180,13 @@ export const isEmulator = () => phone('getprop ro.boot.qemu; getprop ro.kernel.q
 
 export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
 
+// What Android has yet to tell its apps may close what a drive has opened. A home screen folds its list of all apps when it
+// hears that the screen went dark, and soon after a start of the phone it has heard so 41 seconds late.
+function waitForBroadcasts() {
+  const told = phone('timeout 60 am wait-for-broadcast-idle >/dev/null && echo told || true');
+  if (told !== 'told') console.log('         Android has more to tell its apps than it could in a minute');
+}
+
 // However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed, nothing open and
 // nothing that starts the app by itself.
 async function bringToRest() {
@@ -189,6 +199,7 @@ async function bringToRest() {
   }
   if (isEmulator()) phone(`cmd statusbar remove-tile ${TILE}`);
   phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
+  waitForBroadcasts();
 
   const isAtRest = () =>
     phone('dumpsys power').includes('mWakefulness=Awake') &&

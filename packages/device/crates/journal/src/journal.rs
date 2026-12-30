@@ -4,16 +4,18 @@ use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
 use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
+use device_kit::syncing::awaits::Awaits;
 use device_kit::watch::Observed;
 use product_journal::day::Day;
 use product_journal::errors::Violation;
 use sync_replica::instance::presence::Presence;
+use sync_replica_sqlite::errors::CallError;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::PageAct;
 use crate::drawn::JournalScope;
 use crate::room::{ReadRoom, Room};
-use crate::talk::spoken_save::{HeldPage, ReadCaughtUp, ReadHeldPage};
+use crate::talk::spoken_save::{HeldPage, ReadHeldPage};
 
 // The journal of a phone: its pages, over a store of their own.
 pub struct Journal {
@@ -52,11 +54,12 @@ impl Journal {
         Ok(held)
     }
 
-    // Whether all that the account holds is here, since the app was opened.
-    pub fn has_caught_up(&self) -> Result<bool, StoreError> {
-        let (has_caught_up, _) = self.store.read(ReadCaughtUp)?.into_parts();
+    // What the rest of the account's pages waits for: none once they all came since the app was opened.
+    pub fn awaits_pages(&self, app_version: &str) -> Result<Option<Awaits>, StoreError> {
+        let journal = JournalScope::new()
+            .map_err(|fault| StoreError::Call(CallError::Failed(fault.into())))?;
 
-        Ok(has_caught_up)
+        self.store.awaits_scope(journal.scope(), app_version)
     }
 
     pub fn act(

@@ -12,6 +12,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
+import { findIcon } from './home-screen.mjs';
 import { allHolds, APP, colours, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
@@ -376,17 +377,9 @@ async function shortcuts() {
   const offered = phone(`dumpsys shortcut`);
   say(offered.includes('Open workout'), 'the launcher is offered the open workout');
 
-  phone('input keyevent KEYCODE_HOME');
-  await sleep(2_000);
-  const scroll = () => phone(`input swipe ${width / 2} ${height * 0.85} ${width / 2} ${height * 0.2} 250`);
   const isMenuOpen = () => walk.find('Write tonight') && walk.find('Open workout');
-  scroll();
-  for (let tries = 0; tries < 4 && !isMenuOpen(); tries += 1) {
-    const icon = await within(5_000, () => walk.find('Windmill'));
-    if (icon === null) {
-      scroll();
-      continue;
-    }
+  for (let presses = 0; presses < 3 && !isMenuOpen(); presses += 1) {
+    const icon = await findIcon();
     phone(`input motionevent DOWN ${icon.x} ${icon.y}; sleep 2; input motionevent UP ${icon.x} ${icon.y}`);
     await sleep(1_000);
   }
