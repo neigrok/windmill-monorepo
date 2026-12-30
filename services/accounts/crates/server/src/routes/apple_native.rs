@@ -41,32 +41,35 @@ pub async fn apple_native(
         return Err(ApiError::disagreeing_credentials());
     }
 
+    // Both are asked at once, as a person waits. The code only brings a refresh token, so one that fails stops nobody.
     let now = app.workbench.clock.now();
-    let identity = apple.verify(&token, &nonce, now).await;
-    let identity = identity.map_err(|error| ApiError::provider_failed(Provider::Apple, &error))?;
-    let identity = Identity {
-        name: sent.name.as_deref().and_then(DisplayName::parse),
-        ..identity
-    };
-
-    // The code only brings the refresh token Apple gave the same person, so one that fails stops nobody.
     let code = sent.authorization_code.unwrap_or_default();
-    if !apple.keeps_tokens() || !(1..=LONGEST_CODE).contains(&code.len()) {
-        return answer_identity(&app, &caller, &headers, identity).await;
-    }
-    let refresh_token = match apple.redeem(&code, now).await {
-        Ok(granted) if granted.subject == identity.subject => granted.refresh_token,
-        Ok(_) => {
+    let brings_token = apple.keeps_tokens() && (1..=LONGEST_CODE).contains(&code.len());
+    let redeemed = async {
+        match brings_token {
+            true => Ok(Some(apple.redeem(&code, now).await)),
+            false => Ok(None),
+        }
+    };
+    let answered = tokio::try_join!(apple.verify(&token, &nonce, now), redeemed);
+    let (identity, redeemed) =
+        answered.map_err(|error| ApiError::provider_failed(Provider::Apple, &error))?;
+
+    let refresh_token = match redeemed {
+        None => None,
+        Some(Ok(granted)) if granted.subject == identity.subject => granted.refresh_token,
+        Some(Ok(_)) => {
             tracing::warn!("Apple's code is of another person than its token, and none is kept");
             None
         }
-        Err(error) => {
+        Some(Err(error)) => {
             tracing::warn!(%error, "Apple's code brought no refresh token, and none is kept");
             None
         }
     };
 
     let identity = Identity {
+        name: sent.name.as_deref().and_then(DisplayName::parse),
         refresh_token,
         ..identity
     };
