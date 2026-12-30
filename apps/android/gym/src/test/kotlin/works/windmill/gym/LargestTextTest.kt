@@ -61,19 +61,15 @@ class LargestTextTest {
     private val plan = PlanLine(program.press.id, List(3) { SetTarget(10, 20.0) })
     private val draft = MovementDraft(program.press, program.press, line = 0, opened = plan)
 
-    private fun assertWhole(
-        cut: List<String>,
-        lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {},
-        page: @Composable () -> Unit,
-    ) {
+    private fun assertWhole(lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {}, page: @Composable () -> Unit) {
         val texts = unwholeTexts(lead) { WindmillTheme(Palette.Gym, content = page) }
 
         assertEquals(emptyList<String>(), texts.broken)
-        assertEquals(cut, texts.cut)
+        assertEquals(emptyList<String>(), texts.cut)
     }
 
     @Test
-    fun `a movement's form breaks no word`() = assertWhole(cut = listOf("bn: ব্যায়াম|এডিট…")) {
+    fun `a movement's form is whole`() = assertWhole {
         MovementForm(draft, onChange = {}, program, onDone = {}, onClose = {})
     }
 
@@ -105,20 +101,20 @@ class LargestTextTest {
     }
 
     @Test
-    fun `a routine that is made or changed breaks no word`() {
+    fun `a routine that is made or changed is whole`() {
         val acts = EditorActs(onSave = {}, onClose = {}, onAdd = {}, onLine = {}, onDelete = {})
         val routine = Routine("big", "Big routine", listOf(plan))
 
-        assertWhole(cut = emptyList(), lead = { assertFieldInSightOverKeyboard(height = 260) }) {
+        assertWhole({ assertFieldInSightOverKeyboard(height = 260) }) {
             RoutineEditor(RoutineDraft("big", opened = null), onChange = {}, program.program, program, isSaving = false, acts)
         }
-        assertWhole(cut = listOf("bn: রুটিন|এডিট…", "fr: Modifier|la routi…")) {
+        assertWhole {
             RoutineEditor(RoutineDraft("big", routine), onChange = {}, program.program, program, isSaving = false, acts)
         }
     }
 
     @Test
-    fun `a note breaks no word, and its end is in sight while a long one is written`() {
+    fun `a note is whole, and its end is in sight while a long one is written`() {
         val acts = NoteEditorActs(onSave = {}, onDelete = {}, onClose = {})
         val write: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {
             assertFieldInSightOverKeyboard(height = 260)
@@ -132,7 +128,7 @@ class LargestTextTest {
             assertTrue(endOfLastLine in 330f..380f)
         }
 
-        assertWhole(cut = emptyList(), write) {
+        assertWhole(write) {
             var draft by remember { mutableStateOf(NoteDraft.new("note", hint = null)) }
 
             NoteEditor(draft, onChange = { draft = it }, NoteLength(0, 1000, fits = true), isSaving = false, acts, snackbar = {})
@@ -140,14 +136,14 @@ class LargestTextTest {
     }
 
     @Test
-    fun `the sets of a movement break no word`() = assertWhole(cut = listOf("bn: সেট|এডিট…", "fr: Modifier|les séri…")) {
+    fun `the sets of a movement are whole`() = assertWhole {
         val acts = PlanActs(onChange = {}, onSave = {}, onSwap = {}, onRemove = {}, onClose = {})
 
         EditSets(PlanDraft(program.press, plan), program, isBusy = false, acts, snackbar = {})
     }
 
     @Test
-    fun `a workout breaks no word of a routine that a person named`() {
+    fun `a workout has one line for a long name that a person gave its routine, and breaks no word`() {
         val store = WorkoutFake(program)
         val begun = Workout(
             "workout",
@@ -161,9 +157,14 @@ class LargestTextTest {
         val ofMovement = MovementActs(onEditSets = { _, _ -> }, onSwap = {}, onAdd = {}, onEdit = {})
         val acts = WorkoutActs({}, {}, {}, onCoach = {}, {}, {}, ofMovement, {}, { _, _ -> }, { _, _ -> }, { _, _ -> })
 
-        val languages = listOf("en", "bn", "de", "es", "fr", "in", "pt-rBR", "ru")
-        assertWhole(cut = languages.map { "$it: Ganzkörperkrafttrainin…" }) {
-            WorkoutPage(Shown.Open(begun), program.press.id, emptyMap(), isFinishing = false, RackRules(program, store), acts, notice = null) {}
+        val texts = unwholeTexts {
+            WindmillTheme(Palette.Gym) {
+                WorkoutPage(Shown.Open(begun), program.press.id, emptyMap(), isFinishing = false, RackRules(program, store), acts, notice = null) {}
+            }
         }
+
+        val languages = listOf("en", "bn", "de", "es", "fr", "in", "pt-rBR", "ru")
+        assertEquals(emptyList<String>(), texts.broken)
+        assertEquals(languages.map { "$it: Ganzkörperkrafttrainin…" }, texts.cut)
     }
 }

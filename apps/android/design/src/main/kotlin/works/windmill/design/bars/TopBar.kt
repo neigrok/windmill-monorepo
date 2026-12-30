@@ -49,10 +49,10 @@ private enum class BarPart { Lead, Title, Acts }
 private val Arrow = 20.dp
 
 // Material's own bar has one height, and cuts words that outgrow it. This one has the same measures and grows.
-// The name is what gives way when there is no room, never an action. In large text it has a second line, and grows a little
-// less where its longest word has no room. Where even that is too large it stands under the others, as large as it is
-// anywhere, in as many lines as `ownLines`. A name that opens a list wears a small arrow, and a page that has none is known
-// by what leads the bar.
+// The name is what gives way when there is no room, never an action. In large text it stands between the others where it is
+// whole there in at most two lines, though it may grow a little less, and else under them, as large as it is anywhere, in as
+// many lines as `ownLines`. A name that opens a list wears a small arrow, and a page that has none is known by what leads
+// the bar.
 @Composable
 fun TopBar(
     title: String? = null,
@@ -89,8 +89,12 @@ fun TopBar(
 
         val start = if (isUnder) Space.line.roundToPx() else besideLead
         val room = if (isUnder) width - start - Space.close.roundToPx() else beside.coerceAtLeast(0)
-        val lines = if (isUnder) ownLines else if (mayStandUnder) 2 else 1
-        val words = subcompose(BarPart.Title) { if (title != null) Title(title, line, onTitle, room.toDp(), lines) }
+        val form = when {
+            isUnder -> TitleForm(ownLines, isWhole = false)
+            mayStandUnder -> TitleForm(lines = 2, isWhole = true)
+            else -> TitleForm(lines = 1, isWhole = false)
+        }
+        val words = subcompose(BarPart.Title) { if (title != null) Title(title, line, onTitle, room.toDp(), form) }
             .singleOrNull()?.measure(Constraints.fixedWidth(room))
 
         val height = words?.height ?: 0
@@ -111,15 +115,27 @@ private fun Modifier.readAs(part: BarPart) = semantics {
     traversalIndex = part.ordinal.toFloat()
 }
 
-// What the longest word takes where the text has no room to grow.
+// Whether it is known to be whole in its lines, or may be cut at the end of the last.
+private class TitleForm(val lines: Int, val isWhole: Boolean)
+
+// What a text takes in at most two lines, of which the second begins between words.
 @Composable
-private fun leastWidth(text: String, style: TextStyle): Dp {
+private fun widthInTwoLines(text: String, style: TextStyle): Dp {
     val words = text.split(' ')
-    return widest(words, style.fitting(room = 0.dp, taken = widest(words, style)))
+
+    return (1..words.size).minOf { second ->
+        val lines = listOf(words.take(second), words.drop(second))
+        widest(lines.map { it.joinToString(" ") }, style)
+    }
 }
 
+// The same where the text has no room to grow.
 @Composable
-private fun Title(title: String, line: String?, onTitle: (() -> Unit)?, room: Dp, lines: Int) {
+private fun leastWidth(text: String, style: TextStyle): Dp =
+    widthInTwoLines(text, style.fitting(room = 0.dp, taken = widest(listOf(text), style)))
+
+@Composable
+private fun Title(title: String, line: String?, onTitle: (() -> Unit)?, room: Dp, form: TitleForm) {
     Column(
         verticalArrangement = Arrangement.Center,
         modifier = Modifier
@@ -133,7 +149,7 @@ private fun Title(title: String, line: String?, onTitle: (() -> Unit)?, room: Dp
                 MaterialTheme.typography.titleLarge,
                 MaterialTheme.colorScheme.onSurface,
                 room = if (onTitle == null) room else room - Arrow,
-                lines,
+                form,
                 Modifier.weight(1f, fill = false),
             )
             if (onTitle != null) {
@@ -147,18 +163,21 @@ private fun Title(title: String, line: String?, onTitle: (() -> Unit)?, room: Dp
         }
 
         if (line != null) {
-            BarText(line, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant, room, lines)
+            BarText(line, MaterialTheme.typography.bodySmall, MaterialTheme.colorScheme.onSurfaceVariant, room, form)
         }
     }
 }
 
-// A second line begins between words alone. A word that is longer than a line even at the smallest size is cut at the end of
-// it, never broken onto one more.
+// A text that may be cut keeps its longest word whole. One that is longer than a line even at the smallest size is cut at the
+// end of it, never broken onto one more.
 @Composable
-private fun BarText(text: String, style: TextStyle, color: Color, room: Dp, lines: Int, modifier: Modifier = Modifier) {
-    val fitting = style.fitting(room - Space.hair, widest(text.split(' '), style))
+private fun BarText(text: String, style: TextStyle, color: Color, room: Dp, form: TitleForm, modifier: Modifier = Modifier) {
+    val taken = if (form.isWhole) widthInTwoLines(text, style) else widest(text.split(' '), style)
+    val smaller = style.fitting(room - Space.hair, taken)
+    val fitting = smaller.copy(lineHeight = style.lineHeight * (smaller.fontSize.value / style.fontSize.value))
+
     val width = with(LocalDensity.current) { room.coerceAtLeast(0.dp).roundToPx() }
-    val laidOut = rememberTextMeasurer().measure(text, fitting, maxLines = lines, constraints = Constraints(maxWidth = width))
+    val laidOut = rememberTextMeasurer().measure(text, fitting, maxLines = form.lines, constraints = Constraints(maxWidth = width))
     val breaks = BreakIterator.getLineInstance().apply { setText(text) }
 
     Text(
@@ -166,7 +185,7 @@ private fun BarText(text: String, style: TextStyle, color: Color, room: Dp, line
         modifier,
         color,
         overflow = TextOverflow.Ellipsis,
-        maxLines = if (breaks.isBoundary(laidOut.getLineEnd(0))) lines else 1,
+        maxLines = if (breaks.isBoundary(laidOut.getLineEnd(0))) form.lines else 1,
         style = fitting,
     )
 }

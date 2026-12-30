@@ -28,7 +28,7 @@ import works.windmill.roadmap.kept.RoadmapWork
 
 @RunWith(RobolectricTestRunner::class)
 class LargestTextTest {
-    private fun assertWhole(roadmap: String, cut: List<String>, lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
+    private fun assertWhole(roadmap: String, lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit) {
         val store = RoadmapFake(listOf(FakeRoadmap("big", roadmap, listOf(FakeStep("task", "Big task")))))
 
         val texts = unwholeTexts(lead) {
@@ -37,7 +37,7 @@ class LargestTextTest {
         }
 
         assertEquals(emptyList<String>(), texts.broken)
-        assertEquals(cut, texts.cut)
+        assertEquals(emptyList<String>(), texts.cut)
     }
 
     private fun AndroidComposeUiTest<ComponentActivity>.act(words: Int) = act(activity!!.getString(words))
@@ -48,18 +48,17 @@ class LargestTextTest {
     }
 
     @Test
-    fun `the Board breaks no word of a roadmap that a person named`() =
-        assertWhole("Donaudampfschifffahrt lernen", cut = emptyList()) {}
+    fun `the Board of a roadmap with a long name is whole`() = assertWhole("Donaudampfschifffahrt lernen") {}
 
     @Test
-    fun `the kinds break no word`() = assertWhole("Big roadmap", cut = emptyList()) {
+    fun `the kinds are whole`() = assertWhole("Big roadmap") {
         act("Big roadmap")
         act(R.string.roadmap_details)
         act(R.string.kinds)
     }
 
     @Test
-    fun `a new roadmap breaks no word`() = assertWhole("Big roadmap", cut = listOf("es: Nueva|hoja de …")) {
+    fun `a new roadmap is whole`() = assertWhole("Big roadmap") {
         act("Big roadmap")
         act(R.string.all_roadmaps_and_more)
         act(R.string.new_roadmap)
