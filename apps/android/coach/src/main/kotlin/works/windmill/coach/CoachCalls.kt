@@ -1,6 +1,7 @@
 package works.windmill.coach
 
 import java.time.LocalDate
+import works.windmill.design.over.ReportTrouble
 
 // What only the network and an account can give Coach. An act that is none has no button.
 class CoachCalls(
@@ -58,5 +59,3 @@ data class CoachRefusal(val why: Why, val until: LocalDate? = null) {
 
 // An answer that a person reports, and what they add.
 data class AnswerReport(val conversation: String, val answer: String, val words: String)
-
-enum class ReportTrouble { NoConnection, NotTaken }

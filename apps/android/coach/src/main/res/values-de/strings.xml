@@ -64,17 +64,12 @@
     <string name="question_is_kept">Deine Frage bleibt hier gespeichert.</string>
     <string name="question_not_kept">Dein Entwurf konnte nicht gespeichert werden. Versuch es noch einmal.</string>
     <string name="question_not_read">Dein Entwurf ließ sich nicht lesen.</string>
-    <string name="question_too_long">Um %1$s Zeichen zu lang. Die Grenze liegt bei %2$s.</string>
     <string name="reject">Ablehnen</string>
     <string name="remove_photo">Foto entfernen</string>
     <string name="report_answer">Antwort melden</string>
-    <string name="report_needs_a_connection">Zum Melden brauchst du eine Verbindung.</string>
-    <string name="report_not_sent">Deine Meldung ließ sich nicht senden. Versuch es noch einmal.</string>
-    <string name="report_taken">Danke. Windmill hat deine Meldung bekommen.</string>
     <string name="report_this_answer">Diese Antwort melden</string>
     <string name="review">Prüfen</string>
     <string name="select_text">Text auswählen</string>
-    <string name="send">Senden</string>
     <string name="send_to_coach">Coach fragen</string>
     <string name="stop_response">Antwort stoppen</string>
     <string name="stopped">Gestoppt</string>
@@ -88,5 +83,4 @@
     <string name="view_chat">Chat ansehen</string>
     <string name="what_a_report_holds">Windmill bekommt deine Frage, diese Antwort und was du hier schreibst.</string>
     <string name="what_coach_read">Was Coach gelesen hat</string>
-    <string name="what_is_wrong">Was stimmt nicht? (optional)</string>
 </resources>

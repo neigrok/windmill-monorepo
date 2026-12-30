@@ -47,7 +47,6 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.widest
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.R
-import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Chosen
@@ -55,24 +54,30 @@ import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kindName
 
-// What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus.
+// What stands at the foot of a Board that is only read: the wide door, a search where there is much to search, and the plus of
+// whoever can add to it.
 @Composable
-internal fun BoardFoot(coach: CoachDoor?, onFind: (() -> Unit)?, onNew: () -> Unit, onPaste: () -> Unit) {
-    val round = @Composable {
-        if (onFind != null) IconButton(Design.drawable.search, stringResource(R.string.find), onFind, style = IconButtonStyle.Neutral)
-        Plus(onNew, onPaste)
-    }
-
-    RestingFoot(coach) { round() }
+internal fun BoardFoot(door: FootDoor?, onFind: (() -> Unit)?, plus: @Composable () -> Unit) = RestingFoot(door) {
+    if (onFind != null) IconButton(Design.drawable.search, stringResource(R.string.find), onFind, style = IconButtonStyle.Neutral)
+    plus()
 }
 
-// The foot while nothing is under way: the wide door to Coach, where there is one, and what is round beside it.
+// A way that stands in every foot of a roadmap: alone and wide, or round beside what else is there. It may be about a step.
+interface FootDoor {
+    @Composable
+    fun Wide(step: String?)
+
+    @Composable
+    fun Round(step: String?)
+}
+
+// The foot while nothing is under way: the wide door, where there is one, and what is round beside it.
 @Composable
-internal fun RestingFoot(coach: CoachDoor?, round: @Composable RowScope.() -> Unit) = Foot {
-    if (coach == null) {
+internal fun RestingFoot(door: FootDoor?, round: @Composable RowScope.() -> Unit) = Foot {
+    if (door == null) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End), content = round)
     } else {
-        WideAct({ coach.Wide(step = null) }, round = round)
+        WideAct({ door.Wide(step = null) }, round = round)
     }
 }
 

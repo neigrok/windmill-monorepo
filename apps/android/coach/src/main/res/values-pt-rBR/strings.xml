@@ -65,17 +65,12 @@
     <string name="question_is_kept">Sua pergunta fica guardada aqui.</string>
     <string name="question_not_kept">Não foi possível salvar seu rascunho. Tente de novo.</string>
     <string name="question_not_read">Não foi possível ler seu rascunho.</string>
-    <string name="question_too_long">Passou %1$s caracteres do limite. O limite é %2$s.</string>
     <string name="reject">Recusar</string>
     <string name="remove_photo">Remover foto</string>
     <string name="report_answer">Denunciar resposta</string>
-    <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
-    <string name="report_not_sent">Não deu para enviar sua denúncia. Tente de novo.</string>
-    <string name="report_taken">Valeu. O Windmill recebeu sua denúncia.</string>
     <string name="report_this_answer">Denunciar esta resposta</string>
     <string name="review">Revisar</string>
     <string name="select_text">Selecionar texto</string>
-    <string name="send">Enviar</string>
     <string name="send_to_coach">Perguntar ao Coach</string>
     <string name="stop_response">Parar resposta</string>
     <string name="stopped">Parada</string>
@@ -90,5 +85,4 @@
     <string name="view_chat">Ver conversa</string>
     <string name="what_a_report_holds">O Windmill recebe sua pergunta, esta resposta e o que você escrever aqui.</string>
     <string name="what_coach_read">O que o Coach leu</string>
-    <string name="what_is_wrong">O que há de errado? (opcional)</string>
 </resources>

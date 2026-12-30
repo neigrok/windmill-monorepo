@@ -47,6 +47,7 @@ import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
@@ -58,7 +59,7 @@ import works.windmill.roadmap.kept.TypedAddress
 fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack: () -> Unit, snackbar: @Composable () -> Unit) {
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
-    val opensLink = linkOpener(work)
+    val opensLink = linkOpener { work.refuse(Refusal.NothingOpens) }
     var page by remember { mutableStateOf<StepPage?>(null) }
 
     val words = rememberTextFieldState()

@@ -54,7 +54,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- The way back from Apple's page, and no other address of the site (android.md D-19). -->
+            <!-- The way back from Apple's page and a shared roadmap's link, and no other address of the site (android.md D-19). -->
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -63,6 +63,7 @@
                     android:host="windmill.works"
                     android:path="/signin/apple"
                     android:scheme="https" />
+                <data android:pathPrefix="/t/t_" />
             </intent-filter>
             <meta-data
                 android:name="android.app.shortcuts"

@@ -27,12 +27,12 @@ use crate::losses::{RoadmapLosses, StepLosses};
 use crate::open::Asked;
 use crate::openable::OpenableRoadmaps;
 use crate::own_rows::RoadmapRows;
+use crate::owners_progress::OwnersProgress;
 use crate::reading::{
     ReadList, ReadOpenable, ReadRoadmap, ReadRoadmapLosses, ReadShared, ReadStepLosses,
     ReadUnfinished,
 };
 use crate::set_aside::known_names::KnownNames;
-use crate::shared_roadmap::SharedRoadmap;
 
 // The roadmaps of a phone, over a store of their own.
 pub struct Roadmaps {
@@ -157,11 +157,12 @@ impl Roadmaps {
     pub fn shared(
         &self,
         tree: TreeId,
+        progress: Option<Arc<OwnersProgress>>,
         app_version: &str,
-    ) -> Result<Observed<Result<SharedRoadmap, Unreadable>>, StoreError> {
+    ) -> Result<Observed<Result<Asked, Unreadable>>, StoreError> {
         let awaits = self.store.awaits(app_version)?;
 
-        self.store.read(ReadShared::new(tree, awaits))
+        self.store.read(ReadShared::new(tree, progress, awaits))
     }
 
     pub fn act<A: RoadmapAct>(

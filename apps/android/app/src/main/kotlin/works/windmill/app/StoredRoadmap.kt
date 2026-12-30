@@ -37,6 +37,7 @@ import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
 import works.windmill.core.OutdatedRead
+import works.windmill.core.OwnersProgress
 import works.windmill.core.PlanCounts
 import works.windmill.core.RoadmapAnswer
 import works.windmill.core.RoadmapCounts
@@ -45,6 +46,7 @@ import works.windmill.core.RoadmapEnd as StoredEnd
 import works.windmill.core.RoadmapHue
 import works.windmill.core.RoadmapMade
 import works.windmill.core.RoadmapOpeners
+import works.windmill.core.RoadmapRead
 import works.windmill.core.RoadmapRefusal
 import works.windmill.core.StepKind
 import works.windmill.core.StepLosses
@@ -93,6 +95,7 @@ import works.windmill.roadmap.kept.Openable
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Openers
+import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Plan
 import works.windmill.roadmap.kept.PlannedStep
 import works.windmill.roadmap.kept.Refusal
@@ -151,9 +154,19 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         return ReadList(held, listed, folders, first.id, setAside, lane.ask { held.hasTwinsToSettle() })
     }
 
-    override suspend fun open(roadmap: String): Asked {
+    override suspend fun open(roadmap: String): Asked = asked { it.openRoadmap(roadmap) }
+
+    // Somebody else's, as whoever has its link sees it.
+    suspend fun openShared(roadmap: String, progress: OwnersProgress?): Opening = when (val asked = asked { it.sharedRoadmap(roadmap, progress) }) {
+        is Asked.Read -> Opening.Read(asked.moment.roadmap)
+        is Asked.OnItsWay -> Opening.OnItsWay(asked.awaits)
+        Asked.Unread -> Opening.Unread
+        Asked.Gone -> Opening.Gone
+    }
+
+    private suspend fun asked(ask: (Device) -> RoadmapRead): Asked {
         val (asked, turn) = lane.ask { device ->
-            val read = device.openRoadmap(roadmap)
+            val read = ask(device)
             val asked = when (val stands = read.roadmap) {
                 is AskedRoadmap.Open -> Asked.Read(ReadRoadmap(stands.roadmap))
                 AskedRoadmap.Missing -> Asked.Gone
@@ -204,6 +217,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override fun find(words: String) = held.listed(wellFormed(words)).map(::shownListing)
 
         override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)?.folder
+
+        override fun root(roadmap: String) = held.root(roadmap)
 
         override fun guide(folder: String) = held.folderGuide(folder)
 
@@ -411,6 +426,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val id = head.id
         override val title = head.title.ifBlank { null }
         override val counts = shownCounts(head.counts)
+        override val isSubtree = head.isSubtree
         override val takesSteps = head.takesSteps
         override val kinds = held.kinds().map(::shownKind)
         override val kindsInUse = held.filters().map(::shownKind)

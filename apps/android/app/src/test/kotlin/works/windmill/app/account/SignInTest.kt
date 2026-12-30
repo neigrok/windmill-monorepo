@@ -66,6 +66,7 @@ import works.windmill.app.Windmill
 import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
+import works.windmill.app.sharesNothing
 import works.windmill.app.syncing.Driver
 import works.windmill.coach.FieldKey
 import works.windmill.coach.field.TakenPhotoProvider
@@ -208,7 +209,16 @@ class SignInTest {
         val methods = SignInMethodsKeeper(doors, vault, sheet, apple, update::refuseSignIn, told::add, scope)
         val journal = JournalKeeper(StoredJournal(phone), scope, onWords = { }) { 100 }
         val lookingBack = LookingBack(NoEchoes, scope)
-        val gym = GymKeeper(StoredGym(phone), StoredGymCoach(phone), LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, NothingOutside, scope)
+        val gym = GymKeeper(
+            StoredGym(phone),
+            StoredGymCoach(phone),
+            LibraryRules,
+            LibraryWorkoutRules(phone),
+            ::libraryWeights,
+            NothingOutside,
+            { sharesNothing(scope) },
+            scope,
+        )
         val remembered = remembersNothing()
 
         // The services take the credential no more, for as long as it `isRefused`.

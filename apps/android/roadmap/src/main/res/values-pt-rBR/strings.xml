@@ -376,7 +376,6 @@
     <string name="new_subtask">Nova subtarefa</string>
     <string name="none">Nenhum</string>
     <string name="step_note">Nota</string>
-    <string name="nothing_opens_link">Nenhum app aqui abre este link.</string>
     <string name="only_you">Só você</string>
     <string name="opened">Liberou %1$s</string>
     <plurals name="opened_steps">
@@ -727,9 +726,24 @@
     <string name="fork_it_first">Roteiro de outra pessoa? Faça uma cópia primeiro — a cópia é sua.</string>
     <string name="no_roadmap_at_address">Não há nenhum roteiro que você possa ver nesse endereço.</string>
     <string name="sign_in_to_open">Entre para abrir este roteiro.</string>
+    <string name="shared_roadmap_and_progress">Roteiro compartilhado · %1$s</string>
+    <string name="cannot_be_opened">Este roteiro não pode ser aberto</string>
+    <string name="private_or_moved">Ele pode ser privado ou ter mudado de lugar.</string>
+    <string name="update_to_continue">Atualize o Windmill para continuar.</string>
     <string name="fork_roadmap">Copiar roteiro</string>
     <string name="sign_in_to_fork">Entrar para copiar</string>
     <string name="forking">Copiando…</string>
     <string name="forking_needs_connection">Para fazer uma cópia, é preciso conexão.</string>
     <string name="not_forked">Não foi possível copiar este roteiro. Tente de novo.</string>
+    <string name="report_roadmap">Denunciar roteiro</string>
+    <string name="report_this_roadmap">Denunciar este roteiro</string>
+    <string name="what_a_roadmap_report_holds">O Windmill recebe este roteiro e o que você escrever aqui.</string>
+    <string name="block">Bloquear</string>
+    <string name="block_this_person">Bloquear esta pessoa</string>
+    <string name="block_question">Bloquear esta pessoa?</string>
+    <string name="what_blocking_does">Os roteiros que ela compartilhar não vão mais abrir para você. Uma cópia que você fez continua sua.</string>
+    <string name="you_blocked_this_person">Você bloqueou esta pessoa</string>
+    <string name="unblock_to_open">Desbloqueie para abrir este roteiro.</string>
+    <string name="not_blocked">Não deu para bloquear esta pessoa. Tente de novo.</string>
+    <string name="no_room_to_block">Você já bloqueou o máximo de pessoas. Desbloqueie alguém primeiro.</string>
 </resources>

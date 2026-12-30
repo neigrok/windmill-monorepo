@@ -9,7 +9,17 @@
     <string name="dismiss">Dismiss</string>
     <string name="keep_it">Keep it</string>
     <string name="only_here">Only on this phone</string>
+    <string name="nothing_opens_link">No app here opens this link.</string>
+    <string name="not_unblocked">Couldn’t unblock this person. Try again.</string>
+    <string name="report_needs_a_connection">Reporting needs a connection.</string>
+    <string name="report_not_sent">Your report couldn’t be sent. Try again.</string>
+    <string name="report_taken">Thanks. Windmill got your report.</string>
+    <string name="send">Send</string>
     <string name="today">Today</string>
+    <string name="this_needs_a_connection">This needs a connection.</string>
+    <string name="too_long">Too long by %1$s characters. The limit is %2$s.</string>
     <string name="try_again">Try again</string>
+    <string name="unblock">Unblock</string>
+    <string name="what_is_wrong">What’s wrong? (optional)</string>
     <string name="yesterday">Yesterday</string>
 </resources>

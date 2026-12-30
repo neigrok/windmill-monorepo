@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import java.time.Clock
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -77,7 +78,7 @@ import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
 
 // Past this many steps the foot has a search. The title's menu always has it.
-private const val FIND_IS_NEEDED = 30
+internal const val FIND_IS_NEEDED = 30
 
 // What stands around a Board: the ways out of it, and what the room says over its foot.
 class BoardFrame(
@@ -125,9 +126,10 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
     }
 
     val acts = stepActs(opened, pages, room)
+    val plus = @Composable { Plus(onNew = { acts.begin() }, onPaste = { frame.onPaste(id) }) }
     if (open.isGraph && opened.counts.total > 0) {
         val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, open, acts, pages, bar, onPaste = { frame.onPaste(id) }, frame.snackbar)
+        GraphPage(reading.map.drawn, open, acts, pages, bar, plus, frame.snackbar)
         return
     }
 
@@ -162,8 +164,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                 else -> BoardFoot(
                     acts.coach,
                     onFind = { pages.find(Finding()) }.takeIf { opened.counts.total > FIND_IS_NEEDED },
-                    onNew = { acts.begin() },
-                    onPaste = { frame.onPaste(id) },
+                    plus,
                 )
             }
         },
@@ -214,7 +215,7 @@ private fun BoardBar(
     room: Roadmap,
     pages: RoadmapPages,
     frame: BoardFrame,
-    acts: StepActs,
+    acts: OwnStepActs,
     lead: @Composable () -> Unit,
 ) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
@@ -222,25 +223,16 @@ private fun BoardBar(
 
     Box {
         TopBar(roadmapTitle(roadmap.title), line = progress(roadmap.counts), onTitle = { isMenuOpen = true }, lead = lead) {
-            if (isGraph && hasSteps) {
-                IconButton(Design.drawable.format_list_bulleted, stringResource(R.string.show_board), acts::showBoard)
-            } else {
-                IconButton(Design.drawable.graph_3, stringResource(R.string.graph), onClick = { pages.showGraph() }, enabled = hasSteps)
-            }
+            OtherView(isGraph, hasSteps, acts::showBoard, onGraph = { pages.showGraph() })
         }
 
         Box(Modifier.align(Alignment.BottomStart).padding(start = 52.dp)) {
             TitleMenu(isMenuOpen, onDismiss = { isMenuOpen = false }, roadmap.id, room, pages, frame) {
                 MenuDivider()
-                MenuItem(
-                    stringResource(R.string.find_a_step),
-                    onClick = {
-                        isMenuOpen = false
-                        pages.find(Finding())
-                    },
-                    symbol = Design.drawable.search,
-                    enabled = hasSteps,
-                )
+                FindAStep(hasSteps) {
+                    isMenuOpen = false
+                    pages.find(Finding())
+                }
                 MenuItem(
                     stringResource(R.string.select_steps),
                     onClick = {
@@ -277,6 +269,20 @@ private fun BoardBar(
         }
     }
 }
+
+// The same steps as a map, or as a list again.
+@Composable
+internal fun OtherView(isGraph: Boolean, hasSteps: Boolean, onBoard: () -> Unit, onGraph: () -> Unit) {
+    if (isGraph && hasSteps) {
+        IconButton(Design.drawable.format_list_bulleted, stringResource(R.string.show_board), onBoard)
+    } else {
+        IconButton(Design.drawable.graph_3, stringResource(R.string.graph), onGraph, enabled = hasSteps)
+    }
+}
+
+@Composable
+internal fun FindAStep(hasSteps: Boolean, onClick: () -> Unit) =
+    MenuItem(stringResource(R.string.find_a_step), onClick, symbol = Design.drawable.search, enabled = hasSteps)
 
 // The way here, where another roadmap leads to this one. Else the other roadmaps, the last two at once and all of them a tap
 // further, and what a sync has set aside, which takes the place of the second.
@@ -366,7 +372,7 @@ private fun ChoiceBar(chosen: Chosen, onClose: () -> Unit, onAll: () -> Unit) {
 
 // The kinds that steps wear, to look for before anything is typed.
 @Composable
-private fun Kinds(kinds: List<Kind>, inside: PaddingValues, onPick: (Hue) -> Unit) {
+internal fun Kinds(kinds: List<Kind>, inside: PaddingValues, onPick: (Hue) -> Unit) {
     val scroll = rememberLazyListState()
 
     LazyColumn(
@@ -388,7 +394,7 @@ private fun Kinds(kinds: List<Kind>, inside: PaddingValues, onPick: (Hue) -> Uni
 }
 
 @Composable
-private fun NothingFound(finding: Finding, onNew: (String) -> Unit) {
+internal fun NothingFound(finding: Finding, onNew: ((String) -> Unit)?) {
     val words = finding.words.trim()
 
     if (words.isEmpty()) {
@@ -396,7 +402,7 @@ private fun NothingFound(finding: Finding, onNew: (String) -> Unit) {
         return
     }
     StatePage(Design.drawable.search, stringResource(R.string.no_steps_match, words)) {
-        Button(stringResource(R.string.new_step_named, words), onClick = { onNew(words) })
+        onNew?.let { Button(stringResource(R.string.new_step_named, words), onClick = { it(words) }) }
     }
 }
 
@@ -443,7 +449,7 @@ private fun ClosedBoard(
 }
 
 @Composable
-private fun Unread(onTryAgain: () -> Unit) {
+internal fun Unread(onTryAgain: () -> Unit) {
     val tells = if (isPhone()) R.string.copy_on_phone_unread else R.string.copy_on_device_unread
 
     StatePage(StateSymbol.Unread, stringResource(R.string.roadmap_not_loaded), words = stringResource(tells)) {
@@ -475,28 +481,31 @@ fun GroupPage(group: BoardGroup, reading: BoardReading, room: Roadmap, pages: Ro
     val scroll = rememberLazyListState()
     val drawn = reading.board(room.roadmaps, stands = room.work.isSettling || scroll.isScrollInProgress)
     val roadmap = (reading.opening as? Opening.Read)?.roadmap
+
+    RoomPage(bar = { GroupBar(group, roadmap, pages::closeGroup) }, snackbar = snackbar) { inside ->
+        if (roadmap == null || drawn == null) return@RoomPage
+
+        GroupRows(group, drawn, stepActs(roadmap, pages, room), room.clock, scroll, inside)
+    }
+}
+
+@Composable
+internal fun GroupBar(group: BoardGroup, roadmap: OpenRoadmap?, onBack: () -> Unit) {
     val title = when (group) {
         BoardGroup.Locked -> R.string.locked
         BoardGroup.Done -> R.string.steps_done
     }
 
-    RoomPage(
-        bar = {
-            TopBar(
-                stringResource(title),
-                line = roadmap?.let { roadmapTitle(it.title) },
-                lead = { BackButton(pages::closeGroup) },
-            )
-        },
-        snackbar = snackbar,
-    ) { inside ->
-        if (roadmap == null || drawn == null) return@RoomPage
+    TopBar(stringResource(title), line = roadmap?.let { roadmapTitle(it.title) }, lead = { BackButton(onBack) })
+}
 
-        val use = BoardUse(stepActs(roadmap, pages, room), dates(room.clock), choice = null, onChoose = {})
-        when (group) {
-            BoardGroup.Locked -> GroupList(StepState.Locked, drawn.locked, use, scroll, inside)
-            // Until the query that unfolds it is read, the group is only counted.
-            BoardGroup.Done -> if (drawn.query.isDoneUnfolded) GroupList(StepState.Done, drawn.done, use, scroll, inside)
-        }
+@Composable
+internal fun GroupRows(group: BoardGroup, drawn: DrawnBoard, acts: StepActs, clock: Clock, scroll: LazyListState, inside: PaddingValues) {
+    val use = BoardUse(acts, dates(clock), choice = null, onChoose = {})
+
+    when (group) {
+        BoardGroup.Locked -> GroupList(StepState.Locked, drawn.locked, use, scroll, inside)
+        // Until the query that unfolds it is read, the group is only counted.
+        BoardGroup.Done -> if (drawn.query.isDoneUnfolded) GroupList(StepState.Done, drawn.done, use, scroll, inside)
     }
 }

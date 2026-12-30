@@ -5,13 +5,16 @@ private const val NEAREST = 5
 
 // What stands on the Board, from the top down, and where: the head of a group, its rows, and the doors to what is not shown.
 // Folded, it is what a person needs now. Whole, it is everything that the query finds.
-class BoardLayout(private val drawn: DrawnBoard, isWhole: Boolean) {
+class BoardLayout(private val drawn: DrawnBoard, isWhole: Boolean, isOwn: Boolean = true) {
     private val upNext = drawn.upNext.count
     private val locked = drawn.locked.count
     private val done = drawn.done.count
 
     // Nothing is left to do, and there was something.
     val isAllDone = !isWhole && upNext == 0 && locked == 0 && done > 0
+
+    // A reader is told by the bar alone.
+    val praises = isAllDone && isOwn
 
     val showsDone = done > 0 && (isWhole || isAllDone)
     val leadsToDone = done > 0 && !showsDone
@@ -40,6 +43,6 @@ class BoardLayout(private val drawn: DrawnBoard, isWhole: Boolean) {
             return if (shown < lockedShown) upNextRows + 1 + shown else null
         }
         val inDone = board.done.place(step)?.takeIf { showsDone } ?: return null
-        return (if (isAllDone) 1 else 0) + upNextRows + lockedRows + 1 + inDone
+        return (if (praises) 1 else 0) + upNextRows + lockedRows + 1 + inDone
     }
 }

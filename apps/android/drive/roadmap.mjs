@@ -1,9 +1,11 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
-// page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
-// another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
-// account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside. A link to
-// somebody else's roadmap, pasted where that step chooses, shows whose it is, and a copy of it takes an account.
+// page; a note is written there, which the end of the app does not take, and is saved, and the link in it leads to somebody
+// else's roadmap and Back to the step; the step is ticked off; after another end of the app the roadmap opens again with all of
+// it, and its activity tells of the step; to share it leads to an account; and a step of a second roadmap opens it, and Back
+// leads out again after Android has ended the app inside. A link to somebody else's roadmap, pasted where that step chooses,
+// shows whose it is, and a copy of it takes an account. The same link in another app opens that roadmap to look at, or one step
+// of it, and Back leads to the other app again. There anybody reports the roadmap, and an account blocks the person who made it.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -27,19 +29,28 @@ import {
   pictures,
   say,
   screen,
+  windowInFront,
   within,
 } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
-const NOTE = 'Ask the neighbor';
+// Long enough to stand in the middle of its row, where a tap lands.
+const NOTE = 'See how the neighbor did it';
 const OUTER = 'Whole house';
 const OPENER = 'All of it';
 
 // What the roadmaps' service answers to whoever has no account and asks for a roadmap that somebody shows, as it once did.
 const SHARED = JSON.parse(readFileSync(join(import.meta.dirname, 'shared-roadmap.json'), 'utf8'));
 const SHARED_ID = SHARED.pages[0].scope.replace('tree/', '');
+const SHARED_LINK = `https://windmill.works/t/${SHARED_ID}`;
+const WRITTEN_NOTE = `[${NOTE}](${SHARED_LINK})`;
+const SHARED_STEPS = new Map(SHARED.pages[0].rows.filter(({ t }) => t === 'node').map(({ id, f }) => [f.label[0], id]));
+const PROGRESS = {
+  marks: [{ node: SHARED_STEPS.get('Original roadmap'), status: 'complete', at: '1798641799790:0:sharer', markedAt: 1798641799790 }],
+  subtrees: [],
+};
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
@@ -55,6 +66,8 @@ function told(asked, body, headers) {
     const schema = Number(headers['sync-schema']);
     return { as: null, epoch: SHARED.epoch, minSchema: 1, registry: 'roadmap', schema, serverTime: Date.now() };
   }
+
+  if (asked === `GET /v1/trees/${SHARED_ID}/progress`) return PROGRESS;
 
   return asked === 'POST /roadmap/v1/sync/pull' && body.includes(SHARED_ID) ? SHARED : null;
 }
@@ -154,20 +167,25 @@ async function writeNote() {
   await keepPicture('step');
 
   await tap('New subtask');
-  await name(NOTE);
+  await name(WRITTEN_NOTE);
   say(keyboardIsUp() && (await shows('Back')), 'the bar of the page stays while the keyboard is up');
   await tap('Make this a note');
-  say((await shows(NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
+  say((await shows(WRITTEN_NOTE)) && (await shows('Save')), 'what is written becomes the note of the step');
   await sleep(3_000);
   phone(`am force-stop ${APP}`);
   await openApp();
   await tap(STEP);
-  say((await shows(NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
+  say((await shows(WRITTEN_NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
   await keepPicture('note-unsaved');
 
   await tap('Save');
   say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
   await keepPicture('note-saved');
+
+  await tap(NOTE);
+  say((await shows('Original roadmap')) && (await shows('Show Board')), 'a link in it opens somebody else\'s roadmap');
+  phone('input keyevent BACK');
+  say((await shows('Complete')) && (await shows(NOTE)), 'from where Back leads to the step again');
 }
 
 async function completeStep() {
@@ -297,12 +315,70 @@ async function goInside() {
   await keepPicture('outside-again');
 }
 
+// Android asks the site which app its links belong to, and this phone is told it instead.
+function letLinksOpenTheApp() {
+  const hasLinksByAddress = Number(phone('getprop ro.build.version.sdk')) >= 31;
+  phone(hasLinksByAddress ? `pm set-app-links --package ${APP} 1 windmill.works` : `pm set-app-link --user 0 ${APP} always`);
+}
+
+function tapLinkElsewhere(link) {
+  phone('input keyevent HOME');
+  phone(`am start -W -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d '${link}'`);
+}
+
+// Nobody is signed in on this phone.
+async function followLinks() {
+  console.log('\nA link in another app');
+  askedBy.length = 0;
+  tapLinkElsewhere(SHARED_LINK);
+  say((await shows('Original roadmap')) && (await shows('Show Board')), 'a link in another app opens somebody else\'s roadmap');
+  say(await holds('1 of 3 done'), 'and says how far they are');
+  say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
+  await keepPicture('by-link');
+  await object();
+  phone('input keyevent BACK');
+  say((await within(10_000, () => !windowInFront().includes(APP))) !== null, 'Back leads to where the link was');
+  await openApp();
+  say((await shows(OUTER)) && (await shows('Graph')), 'and the app stands where it was left');
+
+  tapLinkElsewhere(`${SHARED_LINK}#?step=${SHARED_STEPS.get('Big task')}`);
+  const isOnStep = () => find('Big task') && find('Fork roadmap') && !find('Show Board');
+  say((await within(10_000, isOnStep)) !== null, 'a link to one step opens that step');
+  await keepPicture('step-by-link');
+
+  await tap('Fork roadmap');
+  say(await shows('Sign in to fork this roadmap.'), 'of which a copy takes an account');
+  phone('input keyevent BACK');
+  say((await within(10_000, isOnStep)) !== null, 'from where Back leads to the step again');
+}
+
+// The line that thanks for the report passes, so the service is asked what it got.
+async function object() {
+  await tap('Original roadmap');
+  await tap('Report roadmap');
+  say(await holds('Windmill gets this roadmap'), 'a report says what it sends');
+  await tap('Send');
+  const isReported = () => services.reports.length === 1 && !find('Report this roadmap');
+  say((await within(10_000, isReported)) !== null, 'and leaves without an account');
+  const [{ context, message }] = services.reports;
+  say(`${context} ${message}` === `roadmap-report Roadmap:\n${SHARED_ID}`, 'with the roadmap and nothing else');
+
+  await tap('Original roadmap');
+  await tap('Block this person');
+  say(await shows('Sign in to block this person.'), 'to block whoever made it takes an account');
+  say(await holds('you agree to the Terms'), 'and the way in names the terms');
+  await keepPicture('sign-in-to-block');
+  phone('input keyevent BACK');
+  say(await shows('Show Board'), 'from where Back leads to the roadmap again');
+}
+
 mkdirSync(pictures, { recursive: true });
 await installProbe(asked);
 await services.listen();
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
 phone('logcat -b crash -c');
+letLinksOpenTheApp();
 
 try {
   await makeRoadmap();
@@ -314,6 +390,7 @@ try {
   await lookBack();
   await askToShare();
   await goInside();
+  await followLinks();
 } catch (error) {
   say(false, error.message);
 } finally {

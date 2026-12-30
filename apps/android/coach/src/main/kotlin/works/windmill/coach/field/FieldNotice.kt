@@ -50,7 +50,7 @@ internal fun fieldNotice(
     }
 
     if (tooLongBy > 0) {
-        return FieldNotice(stringResource(R.string.question_too_long, number(tooLongBy), number(mostBytes)))
+        return FieldNotice(stringResource(Design.string.too_long, number(tooLongBy), number(mostBytes)))
     }
 
     val fault = when (question.fault) {

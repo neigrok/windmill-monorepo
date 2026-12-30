@@ -9,11 +9,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import works.windmill.coach.answer.AnswerLinks
+import works.windmill.design.over.ReportDialog
+import works.windmill.design.over.ReportTrouble
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.design.words.rememberDates
@@ -33,20 +36,20 @@ class TalkPicturesTest {
     private val all = listOf(
         alone("needs-account", day) { NeedsAccount() },
         alone("report", day) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
+            Report(TextFieldState())
         },
         alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, onSend = {}, onNo = {})
+            Report(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection)
         },
         alone("report-sending", night) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, onSend = {}, onNo = {})
+            Report(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true)
         },
         alone("report-not-sent", german) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
+            Report(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken)
         },
         alone("report-german-text-200", germanLargeText) {
             val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
-            ReportDialog(words, trouble = null, isSending = false, onSend = {}, onNo = {})
+            Report(words)
         },
     )
     private val pictures = Pictures(all)
@@ -57,6 +60,18 @@ class TalkPicturesTest {
                 Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
             }
         }
+
+    @Composable
+    private fun Report(words: TextFieldState, trouble: ReportTrouble? = null, isSending: Boolean = false) = ReportDialog(
+        stringResource(R.string.report_this_answer),
+        stringResource(R.string.what_a_report_holds),
+        words,
+        mostLetters = 2_000,
+        trouble,
+        isSending,
+        onSend = {},
+        onNo = {},
+    )
 
     @Composable
     private fun NeedsAccount() {

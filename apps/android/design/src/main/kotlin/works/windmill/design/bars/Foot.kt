@@ -47,8 +47,8 @@ fun WideAct(wide: @Composable () -> Unit, modifier: Modifier = Modifier, round: 
         },
         modifier = modifier,
     ) { (act, beside), constraints ->
-        val gap = Space.close.roundToPx()
         val rounds = beside.measure(Constraints(maxWidth = constraints.maxWidth))
+        val gap = if (rounds.width == 0) 0 else Space.close.roundToPx()
         val left = constraints.maxWidth - gap - rounds.width
         val breaks = act.minIntrinsicWidth(Constraints.Infinity) > left
 

@@ -214,7 +214,6 @@
     <string name="not_backed_up_yet">Ещё не в резервной копии</string>
     <string name="not_signed_in">Вход не выполнен</string>
     <string name="nothing_is_charged">У этого аккаунта есть Windmill One без подписки. Ничего не списывается.</string>
-    <string name="nothing_opens_policy">Здесь нет приложения, которое откроет эту ссылку.</string>
     <string name="ok">ОК</string>
     <string name="on_all_devices">На всех твоих устройствах</string>
     <string name="on_all_devices_words">Войди в аккаунт где угодно, и Windmill One уже включён.</string>
@@ -260,6 +259,7 @@
     <string name="sign_in">Войти</string>
     <string name="sign_in_to_share_roadmap">Войди, чтобы поделиться этой картой.</string>
     <string name="sign_in_to_fork_roadmap">Войди, чтобы скопировать эту карту себе.</string>
+    <string name="sign_in_to_open_roadmap">Войди, чтобы открыть эту карту.</string>
     <string name="sign_in_again">Войти снова</string>
     <string name="sign_in_needs_connection">Для входа нужна связь.</string>
     <string name="sign_in_needs_connection_pages">Для входа нужна связь. Твои страницы сохранены на этом телефоне.</string>
@@ -335,4 +335,10 @@
     <string name="you">Профиль</string>
     <string name="you_pay_twice">Ты платишь дважды</string>
     <string name="your_windmill_email">Твоя почта в Windmill</string>
+    <string name="sign_in_to_block_person">Войди, чтобы заблокировать этого человека.</string>
+    <string name="signing_in_agrees_to_terms">Входя, ты соглашаешься с условиями.</string>
+    <string name="blocked_people">Заблокированные</string>
+    <string name="who_blocked_people_are">Авторы этих карт у тебя заблокированы.</string>
+    <string name="roadmap_not_public_now">Карта, которая сейчас не публичная</string>
+    <string name="nobody_is_blocked">Никто не заблокирован</string>
 </resources>

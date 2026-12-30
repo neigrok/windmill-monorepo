@@ -8,22 +8,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -167,38 +159,3 @@ internal fun Unsaved(words: String, modifier: Modifier = Modifier) = Text(
     color = MaterialTheme.colorScheme.error,
     style = MaterialTheme.typography.bodyMedium,
 )
-
-// Leaves the app for the part of the policy that names the services. Where the phone has nothing to open it with, a line
-// says so.
-@Composable
-internal fun PolicyLink(modifier: Modifier = Modifier) {
-    val browser = LocalUriHandler.current
-    var nothingOpens by remember { mutableStateOf(false) }
-
-    Column(modifier) {
-        TextButton(
-            onClick = {
-                nothingOpens = try {
-                    browser.openUri("https://windmill.works/privacy.html#processors")
-                    false
-                } catch (_: IllegalArgumentException) {
-                    true
-                }
-            },
-            shapes = ButtonDefaults.shapes(),
-            contentPadding = ButtonDefaults.contentPaddingFor(40.dp),
-        ) {
-            Text(stringResource(R.string.privacy_policy), style = MaterialTheme.typography.labelLarge)
-            Icon(painterResource(Design.drawable.arrow_outward), contentDescription = null, Modifier.padding(start = Space.close).size(18.dp))
-        }
-
-        if (nothingOpens) {
-            Text(
-                stringResource(R.string.nothing_opens_policy),
-                Modifier.padding(horizontal = Space.side).semantics { liveRegion = LiveRegionMode.Polite },
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-    }
-}

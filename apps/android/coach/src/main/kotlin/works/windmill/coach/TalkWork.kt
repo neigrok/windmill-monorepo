@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import works.windmill.coach.field.TypedQuestion
+import works.windmill.design.over.ReportTrouble
 
 // What a person asks of the conversations with Coach, from the tap to its answer. It outlives the screen, and lives on the
 // main thread.

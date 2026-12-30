@@ -3,13 +3,14 @@ use std::sync::Arc;
 use device_app::device::Device as PhoneApp;
 use device_app::turn::Turn;
 use device_kit::service_call::ServiceAnswer;
-use device_roadmap::shared_roadmap::{ForkCall, ForkEnd, SharedRoadmap};
+use device_roadmap::fork_call::{ForkCall, ForkEnd};
+use device_roadmap::owners_progress::OwnersProgress;
 use product_roadmap::ids::{StepId, TreeId};
 
 use crate::device::Device;
 use crate::door_call::DoorCall;
 use crate::events::{ApiFailure, ApiOperation};
-use crate::sync::AwaitsOut;
+use crate::roadmap::RoadmapReadOut;
 use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
@@ -29,48 +30,56 @@ impl Device {
         }
     }
 
-    pub fn shared_roadmap(&self, id: String) -> SharedRoadmapReadOut {
+    // As its readers see it, with how far its owner is once the service has said so.
+    pub fn shared_roadmap(
+        &self,
+        id: String,
+        progress: Option<Arc<OwnersProgressOut>>,
+    ) -> RoadmapReadOut {
         let Ok(tree) = TreeId::new(&id) else {
-            return SharedRoadmapReadOut {
-                roadmap: Some(SharedRoadmapOut::Missing),
-                turn: TurnOut::from(&Turn::default()),
-            };
+            return RoadmapReadOut::missing();
         };
 
-        let (roadmap, turn) = self.0.shared_roadmap(tree);
-        SharedRoadmapReadOut {
-            roadmap: roadmap.map(SharedRoadmapOut::from),
-            turn: TurnOut::from(&turn),
-        }
+        let progress = progress.map(|progress| Arc::clone(&progress.0));
+        RoadmapReadOut::from(self.0.shared_roadmap(tree, progress))
     }
 }
 
+// How far the owner of a shared roadmap is, for the roadmap to be read with.
+#[derive(uniffi::Object)]
+#[uniffi(name = "OwnersProgress")]
+pub struct OwnersProgressOut(Arc<OwnersProgress>);
+
+// The call that asks how far the owner is. None of what is no roadmap's id.
+#[uniffi::export]
+pub fn owners_progress_call(roadmap: String) -> Option<Arc<DoorCall>> {
+    let tree = TreeId::new(&roadmap).ok()?;
+
+    Some(Arc::new(DoorCall::new(
+        OwnersProgress::request(tree),
+        ApiOperation::RoadmapProgress,
+    )))
+}
+
 #[derive(uniffi::Record)]
-#[uniffi(name = "SharedRoadmapRead")]
-pub struct SharedRoadmapReadOut {
-    // None where the store could not be read.
-    pub roadmap: Option<SharedRoadmapOut>,
-    pub turn: TurnOut,
+#[uniffi(name = "HeardProgress")]
+pub struct HeardProgressOut {
+    // None where nobody said how far the owner is. The steps then say what they were planted with.
+    pub progress: Option<Arc<OwnersProgressOut>>,
+    pub failure: Option<ApiFailure>,
 }
 
-// What the phone knows of a roadmap that somebody else shows.
-#[derive(Debug, PartialEq, uniffi::Enum)]
-#[uniffi(name = "SharedRoadmap")]
-pub enum SharedRoadmapOut {
-    Readable { title: Option<String> },
-    OnItsWay { awaits: AwaitsOut },
-    Missing,
-}
+#[uniffi::export]
+pub fn hear_owners_progress(status: Option<u16>, body: Vec<u8>) -> HeardProgressOut {
+    let answer = ServiceAnswer::new(status.map(|status| (status, body.as_slice())));
+    let progress = OwnersProgress::heard(answer);
 
-impl From<SharedRoadmap> for SharedRoadmapOut {
-    fn from(roadmap: SharedRoadmap) -> Self {
-        match roadmap {
-            SharedRoadmap::Readable { title } => SharedRoadmapOut::Readable { title },
-            SharedRoadmap::OnItsWay(awaits) => SharedRoadmapOut::OnItsWay {
-                awaits: awaits.into(),
-            },
-            SharedRoadmap::Missing => SharedRoadmapOut::Missing,
-        }
+    HeardProgressOut {
+        failure: match &progress {
+            Some(progress) => (!progress.is_whole()).then_some(ApiFailure::Decode),
+            None => Some(answer.fault().into()),
+        },
+        progress: progress.map(|progress| Arc::new(OwnersProgressOut(Arc::new(progress)))),
     }
 }
 

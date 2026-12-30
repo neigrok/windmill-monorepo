@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — dis-moi tes objectifs, et je planifierai en fonction.</string>
     <string name="coach_remembers">%1$s — j’enregistre les faits importants, comme une ancienne blessure.</string>
     <string name="coach_suggests">%1$s — demande-moi, et je suggère des modifications à tes routines.</string>
+    <string name="copy_workout_link">Copier le lien</string>
     <plurals name="count_of_characters">
         <item quantity="one">Utilise %1$s caractère au maximum.</item>
         <item quantity="many">Utilise %1$s de caractères au maximum.</item>
@@ -149,6 +150,7 @@
     <string name="free_workout">Séance libre</string>
     <string name="from_a_connected_tool">D’un outil connecté</string>
     <string name="from_whom">De %1$s</string>
+    <string name="get_link">Obtenir un lien</string>
     <string name="gym_not_read">L’espace Entraînement n’a pas pu être lu depuis ce téléphone</string>
     <string name="gym_not_read_on_device">L’espace Entraînement n’a pas pu être lu depuis cet appareil</string>
     <string name="gym_not_saved">L’espace Entraînement n’a pas pu enregistrer cette modification. Réessaie.</string>
@@ -180,6 +182,10 @@
     <string name="later_weigh_in">Pesée suivante</string>
     <string name="later_workout">Séance suivante</string>
     <string name="line_not_closed">L’espace Entraînement n’a pas pu fermer ce message. Réessaie.</string>
+    <string name="link_live_offline">Le partage nécessite une connexion. Le lien est toujours actif.</string>
+    <string name="link_live_still">le carnet n’a pas répondu — le lien est toujours actif</string>
+    <string name="link_not_made">le carnet n’a pas répondu — le lien n’a pas été créé</string>
+    <string name="link_not_made_offline">Le partage nécessite une connexion. Le lien n’a pas été créé.</string>
     <string name="linked_to">Liée à %1$s</string>
     <string name="load">Charge</string>
     <string name="load_not_under_zero">Charge, 0 ou plus.</string>
@@ -362,6 +368,7 @@
     <string name="rest_of">repos %1$s</string>
     <string name="rest_target">Objectif de repos %1$s</string>
     <string name="retry">Réessayer</string>
+    <string name="revoke_workout_link">Révoquer le lien</string>
     <string name="room_for">Il y a de la place pour %1$s. Retires-en un avant d’en ajouter un autre.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_after">%1$s a changé après cette suggestion. Rien n’a été appliqué.</string>
@@ -422,6 +429,8 @@
         <item quantity="other">%1$s sur %2$s séries</item>
     </plurals>
     <string name="sets_out_of_range">Séries, de 1 à %1$s.</string>
+    <string name="share_workout">Partager cette séance</string>
+    <string name="share_workout_link">Partager</string>
     <plurals name="short_workout">
         <item quantity="one">%1$s min</item>
         <item quantity="many">%1$s min</item>
@@ -430,6 +439,7 @@
     <string name="show">Afficher</string>
     <string name="show_less">Afficher moins</string>
     <string name="show_on_lock_screen_question">Afficher sur l’écran verrouillé ?</string>
+    <string name="sign_in_to_share_workout">Connecte-toi pour partager</string>
     <string name="since_last_set">Depuis la dernière série</string>
     <string name="spoken_change">%1$s, de %2$s à %3$s</string>
     <string name="start">Commencer</string>
@@ -481,6 +491,11 @@
     <string name="workout_changed_since">Cette séance a changé après cette suggestion. Rien n’a été appliqué.</string>
     <string name="workout_finished">Fin</string>
     <string name="workout_has_finished">Cette séance est terminée. Rien n’a été appliqué.</string>
+    <string name="workout_link_dead">Le lien est désactivé</string>
+    <string name="workout_link_live">Le lien est actif</string>
+    <string name="workout_link_opens">Toute personne qui a le lien peut lire cette séance.\nNotes de série incluses.\nLes liens sont valables 30 jours. Arrête le partage à tout moment.</string>
+    <string name="workout_link_opens_nothing">Qui l’a encore n’obtient plus rien. Tu peux en créer un nouveau quand tu veux.</string>
+    <string name="workout_link_until">Toute personne qui a ce lien peut lire cette séance-là. Il cesse de fonctionner le %1$s, et le révoquer le désactive immédiatement.</string>
     <string name="workout_more">Plus</string>
     <string name="workout_no_longer_here">Cette séance n’est plus là</string>
     <string name="workout_no_longer_open">Cette séance n’est plus ouverte</string>

@@ -48,14 +48,12 @@ import works.windmill.design.over.MenuItem
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.roadmap.R
+import works.windmill.roadmap.board.FootDoor
 import works.windmill.roadmap.board.MenuWidth
-import works.windmill.roadmap.board.Plus
 import works.windmill.roadmap.board.RestingFoot
 import works.windmill.roadmap.board.RowMenuItems
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.board.StepActs
-import works.windmill.roadmap.board.rowMenu
-import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Graph
@@ -97,12 +95,11 @@ internal fun offer(graph: Graph, stage: Stage, view: MapView): Offer? {
 internal fun MapFoot(
     graph: Graph,
     offer: Offer?,
-    coach: CoachDoor?,
+    door: FootDoor?,
     onStep: (StepRow) -> Unit,
     onFit: () -> Unit,
-    onNew: () -> Unit,
-    onPaste: () -> Unit,
-) = RestingFoot(coach) {
+    plus: @Composable () -> Unit,
+) = RestingFoot(door) {
     // What has gone is still seen while it leaves.
     val last = remember { arrayOf(Offer.Fit) }
     if (offer != null) last[0] = offer
@@ -113,7 +110,7 @@ internal fun MapFoot(
             Offer.Fit -> IconButton(Design.drawable.fit_screen, stringResource(R.string.fit), onFit, style = IconButtonStyle.Neutral)
         }
     }
-    Plus(onNew, onPaste)
+    plus()
 }
 
 // Leads to the first step that can be done, in the roadmap's order, and to any of them when a finger is held on it.
@@ -148,22 +145,22 @@ private fun NextButton(graph: Graph, onStep: (StepRow) -> Unit) {
     }
 }
 
-// The foot while a step is selected: the step, which opens at a tap, and Coach beside it.
+// The foot while a step is selected: the step, which opens at a tap, and the round door beside it.
 @Composable
 internal fun ChosenFoot(row: StepRow, state: StepState, acts: StepActs) {
-    val coach = acts.coach
+    val door = acts.door
 
     Foot {
-        if (coach == null) StepButton(row, state, acts, Modifier.fillMaxWidth()) else WideAct({ StepButton(row, state, acts) }) { coach.Round(row.id) }
+        if (door == null) StepButton(row, state, acts, Modifier.fillMaxWidth()) else WideAct({ StepButton(row, state, acts) }) { door.Round(row.id) }
     }
 }
 
 @Composable
 private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier: Modifier = Modifier) {
     var isMenuOpen by rememberSaveable(row.id) { mutableStateOf(false) }
-    val menu = rowMenu(row, state, acts.work.mark(row.id), acts)
+    val menu = acts.menu(row, state)
     val said = saidOf(row, state)
-    val openMenu = { isMenuOpen = menu.all.isNotEmpty() }
+    val openMenu = { isMenuOpen = true }.takeIf { menu.all.isNotEmpty() }
 
     Box(modifier) {
         Row(
@@ -173,7 +170,7 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
                 .background(MaterialTheme.colorScheme.secondaryContainer)
                 .combinedClickable(
                     role = Role.Button,
-                    onLongClickLabel = stringResource(R.string.open_menu),
+                    onLongClickLabel = stringResource(R.string.open_menu).takeIf { openMenu != null },
                     onLongClick = openMenu,
                     onClick = { acts.open(row.id) },
                 )

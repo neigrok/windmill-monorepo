@@ -27,6 +27,7 @@ impl fmt::Debug for Secret {
 pub enum CallMethod {
     Get,
     Post,
+    Put,
     Delete,
 }
 
@@ -39,10 +40,10 @@ pub struct ServiceCall {
 }
 
 impl ServiceCall {
-    // What is posted without words has an empty body.
+    // What is posted or put without words has an empty body.
     pub fn new(method: CallMethod, path: &str) -> ServiceCall {
         let body = match method {
-            CallMethod::Post => Some(Secret::new("")),
+            CallMethod::Post | CallMethod::Put => Some(Secret::new("")),
             CallMethod::Get | CallMethod::Delete => None,
         };
 

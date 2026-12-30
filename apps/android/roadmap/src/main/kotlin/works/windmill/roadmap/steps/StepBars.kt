@@ -23,7 +23,7 @@ import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
-import works.windmill.roadmap.board.StepActs
+import works.windmill.roadmap.board.OwnStepActs
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.StepEdit
@@ -32,7 +32,7 @@ import works.windmill.roadmap.kept.StepState
 
 // All that is done to the step from its page, but for what its foot does.
 @Composable
-internal fun StepMenu(page: StepPage, acts: StepActs, onHistory: () -> Unit, onCopy: (String) -> Unit) {
+internal fun StepMenu(page: StepPage, acts: OwnStepActs, onHistory: () -> Unit, onCopy: (String) -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
     val row = page.step.row
     val pick = { act: () -> Unit ->

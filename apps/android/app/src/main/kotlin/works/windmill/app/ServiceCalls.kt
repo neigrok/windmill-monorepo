@@ -25,6 +25,7 @@ class ServiceCalls(
         val method = when (call.method()) {
             CallMethod.GET -> Method.GET
             CallMethod.POST -> Method.POST
+            CallMethod.PUT -> Method.PUT
             CallMethod.DELETE -> Method.DELETE
         }
         val request = ServiceRequest(call.path(), headers = emptyMap(), session, call.body(), longestAnswer, method)

@@ -37,7 +37,7 @@ class Windows<T>(private val rows: Rows<T>) {
 }
 
 // A Board as it is drawn: what was asked, of which moment, and the rows that have come.
-class DrawnBoard(val roadmap: OpenRoadmap, val query: BoardQuery, val board: Board, internal val moment: Roadmaps) {
+class DrawnBoard(val roadmap: OpenRoadmap, val query: BoardQuery, val board: Board, internal val moment: Any) {
     val upNext = Windows<StepRow>(board.upNext)
     val locked = Windows<StepRow>(board.locked)
     val done = Windows<StepRow>(board.done)
@@ -63,13 +63,12 @@ class BoardReading {
     private var newest by mutableStateOf<DrawnBoard?>(null)
     private var seen: DrawnBoard? = null
 
-    suspend fun read(roadmaps: Roadmaps, id: String, query: BoardQuery) {
-        val opened = roadmaps.open(id)
+    suspend fun read(opened: Opening, query: BoardQuery, moment: Any = opened) {
         opening = opened
         if (opened is Opening.Read) last = opened.roadmap
 
         newest = when (opened) {
-            is Opening.Read -> DrawnBoard(opened.roadmap, query, opened.roadmap.board(query), roadmaps)
+            is Opening.Read -> DrawnBoard(opened.roadmap, query, opened.roadmap.board(query), moment)
             is Opening.OnItsWay, Opening.Unread, Opening.Gone -> null
         }
     }
@@ -81,12 +80,12 @@ class BoardReading {
 
     // What is seen now. Another query shows as soon as it is read. A change to the same Board waits while it `stands`,
     // and one that is about to be overtaken by a later moment is never seen.
-    fun board(roadmaps: Roadmaps, stands: Boolean): DrawnBoard? {
+    fun board(moment: Any?, stands: Boolean): DrawnBoard? {
         val next = newest
         val last = seen
         val isSame = last != null && next != null && last.query == next.query
 
-        if (!isSame || (!stands && next.moment === roadmaps)) seen = next
+        if (!isSame || (!stands && next.moment === moment)) seen = next
         return seen
     }
 }
@@ -94,8 +93,12 @@ class BoardReading {
 // Follows a roadmap and its Board for as long as they are shown, and its Graph once that is.
 @Composable
 fun BoardReading.Following(roadmaps: Roadmaps, id: String, query: BoardQuery, isGraph: Boolean) {
-    LaunchedEffect(this, roadmaps, query, tries) { read(roadmaps, id, query) }
+    LaunchedEffect(this, roadmaps, query, tries) { read(roadmaps.open(id), query, roadmaps) }
+    FollowingMap(isGraph)
+}
 
+@Composable
+internal fun BoardReading.FollowingMap(isGraph: Boolean) {
     val roadmap = (opening as? Opening.Read)?.roadmap
     LaunchedEffect(this, roadmap, isGraph) { if (isGraph && roadmap != null) map.read(roadmap) }
 }

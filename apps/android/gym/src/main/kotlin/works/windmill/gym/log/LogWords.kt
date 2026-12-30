@@ -42,6 +42,9 @@ internal class LogDates(private val dates: Dates) {
     // Oct 23, where it is known by its instant alone.
     fun day(at: Instant): String = short(dates.day(at))
 
+    // Fri, Oct 23, in the middle of a sentence.
+    fun inSentence(at: Instant): String = dates.written(dates.day(at), "EEEMMMd")
+
     // 6:42 PM today, and Oct 23 before that.
     fun moment(at: Instant): String = if (dates.day(at) == dates.today) time(at) else day(at)
 

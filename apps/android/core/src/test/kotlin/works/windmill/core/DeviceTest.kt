@@ -217,7 +217,7 @@ class DeviceTest {
             assertEquals(listOf(id, "Original roadmap", counts), listOf(listed.id, listed.title, listed.counts))
 
             val roadmap = device.board(id)
-            assertEquals(RoadmapHead(id, "Original roadmap", counts, takesSteps = true), roadmap.head())
+            assertEquals(RoadmapHead(id, "Original roadmap", counts, takesSteps = true, isSubtree = false), roadmap.head())
             assertEquals(listOf("Original roadmap"), roadmap.steps(BoardColumnName.DONE).map { it.name })
             assertEquals(setOf("Big task", "Last task", "Small task"), roadmap.steps(BoardColumnName.UP_NEXT).map { it.name }.toSet())
 

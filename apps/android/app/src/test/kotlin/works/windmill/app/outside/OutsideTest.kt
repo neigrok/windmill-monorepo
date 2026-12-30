@@ -27,6 +27,7 @@ import works.windmill.app.StoredGymCoach
 import works.windmill.app.UnsteadyGym
 import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
+import works.windmill.app.sharesNothing
 import works.windmill.gym.GymWay
 import works.windmill.gym.outside.WorkoutCard
 import works.windmill.gym.routines.Kept
@@ -62,7 +63,7 @@ class OutsideTest {
         private val rules = object : WorkoutRules by LibraryWorkoutRules(device) {
             override fun now(): Instant = device.now().plus(later)
         }
-        val gym = GymKeeper(store, StoredGymCoach(device), LibraryRules, rules, ::libraryWeights, outside, scope)
+        val gym = GymKeeper(store, StoredGymCoach(device), LibraryRules, rules, ::libraryWeights, outside, { sharesNothing(scope) }, scope)
         val acts = OutsideActs(gym, outside, notice)
 
         val work: WorkoutStore get() = checkNotNull(gym.gym?.workouts).work.store
@@ -241,7 +242,7 @@ class OutsideTest {
     @Test
     fun `the launcher offers the routine at hand, and the workout while one is under way`() = runBlocking {
         val shortcuts = app.getSystemService(ShortcutManager::class.java)
-        fun offered() = shortcuts.dynamicShortcuts.map { "${it.shortLabel}" to Way.asked(checkNotNull(it.intent)) }
+        fun offered() = shortcuts.dynamicShortcuts.map { "${it.shortLabel}" to Way.asked(checkNotNull(it.intent), null) }
 
         val process = Process(this)
         val workout = process.start(squats)

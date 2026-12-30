@@ -240,6 +240,7 @@ mod tests {
             let method = match request.method() {
                 CallMethodOut::Get => "GET",
                 CallMethodOut::Post => "POST",
+                CallMethodOut::Put => "PUT",
                 CallMethodOut::Delete => "DELETE",
             };
             let is_mark = matches!(request.operation(), ApiOperation::MarkEchoes);

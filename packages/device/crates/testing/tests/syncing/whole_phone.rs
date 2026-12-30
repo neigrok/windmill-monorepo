@@ -36,6 +36,7 @@ use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
 use product_roadmap::ids::FolderId;
+use product_roadmap::reads::graph::StepState;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::clock::ClockReading;
@@ -762,11 +763,12 @@ impl<'s> WholePhone<'s> {
 
     pub fn marks_the_first_step(&mut self) {
         let open = self.first_roadmap();
-        let row = open.shown().rows().iter().find(|row| row.takes_mark()).unwrap();
+        let mut rows = open.shown().rows().iter();
+        let up_next = rows.find(|row| row.takes_mark() && row.state() == StepState::Available);
         let complete = StepMark::Complete {
             out_of_order: false,
         };
-        let answer = self.device.mark_step(&open, row.step().clone(), complete);
+        let answer = self.device.mark_step(&open, up_next.unwrap().step().clone(), complete);
         assert!(matches!(answer.end(), End::Done(_)));
         self.follow(answer.turn().clone());
     }

@@ -194,7 +194,6 @@
     <string name="not_backed_up_yet">Noch nicht gesichert</string>
     <string name="not_signed_in">Nicht angemeldet</string>
     <string name="nothing_is_charged">Dieses Konto hat Windmill One ohne Abo. Es wird nichts abgebucht.</string>
-    <string name="nothing_opens_policy">Hier öffnet keine App diesen Link.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">Auf all deinen Geräten</string>
     <string name="on_all_devices_words">Melde dich an, wo du willst, und Windmill One ist aktiv.</string>
@@ -238,6 +237,7 @@
     <string name="sign_in">Anmelden</string>
     <string name="sign_in_to_share_roadmap">Melde dich an, um diese Roadmap zu teilen.</string>
     <string name="sign_in_to_fork_roadmap">Melde dich an, um diese Roadmap zu kopieren.</string>
+    <string name="sign_in_to_open_roadmap">Melde dich an, um diese Roadmap zu öffnen.</string>
     <string name="sign_in_again">Erneut anmelden</string>
     <string name="sign_in_needs_connection">Zur Anmeldung braucht es eine Verbindung.</string>
     <string name="sign_in_needs_connection_pages">Zur Anmeldung braucht es eine Verbindung. Deine Seiten sind auf diesem Smartphone gespeichert.</string>
@@ -307,4 +307,10 @@
     <string name="you">Profil</string>
     <string name="you_pay_twice">Du zahlst doppelt</string>
     <string name="your_windmill_email">Deine E-Mail bei Windmill</string>
+    <string name="sign_in_to_block_person">Melde dich an, um diese Person zu blockieren.</string>
+    <string name="signing_in_agrees_to_terms">Mit der Anmeldung stimmst du den AGB zu.</string>
+    <string name="blocked_people">Blockierte Personen</string>
+    <string name="who_blocked_people_are">Die Leute hinter diesen Roadmaps hast du blockiert.</string>
+    <string name="roadmap_not_public_now">Eine Roadmap, die gerade nicht öffentlich ist</string>
+    <string name="nobody_is_blocked">Niemand ist blockiert</string>
 </resources>

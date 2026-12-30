@@ -45,7 +45,6 @@ import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
-import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.tap
 import works.windmill.roadmap.tapSymbol
 import works.windmill.roadmap.type
@@ -62,6 +61,7 @@ class PastedLinkTest {
             FakeRoadmap("leading", "Leading roadmap", listOf(FakeStep("back", opens = OpenedRoadmap("big"))), under = "small"),
         ),
     )
+    private val original = FakeRoadmap("original", "Original roadmap", listOf(FakeStep("task")))
     private var seat by mutableStateOf(SharingSeat(isSignedIn = true))
     private val signIns = mutableListOf<SharingWish>()
 
@@ -78,7 +78,7 @@ class PastedLinkTest {
         shadowOf(app.packageManager).addActivityIfNotPresent(ComponentName(app, ComponentActivity::class.java))
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
 
-        store.shared.known["original"] = SharedRoadmap.Readable("Original roadmap")
+        store.shared.known["original"] = original
     }
 
     // The list of the roadmaps that the only step may open.
@@ -170,27 +170,32 @@ class PastedLinkTest {
         paste("John Doe")
         stands("No roadmap you can read is at that address.")
 
-        store.shared.known["original"] = SharedRoadmap.OnItsWay(Awaits.Network)
+        store.shared.known["original"] = original.copy(awaits = Awaits.Network)
         paste("https://windmill.works/t/original")
         isGone("No roadmap you can read is at that address.")
         stands("Needs a connection")
 
-        store.shared.known["original"] = SharedRoadmap.OnItsWay(Awaits.Answers)
+        store.shared.known["original"] = original.copy(awaits = Awaits.Answers)
         waitForIdle()
         isGone("Needs a connection")
         stands("Still syncing")
-        store.shared.known["original"] = SharedRoadmap.OnItsWay(Awaits.SignIn)
+        store.shared.known["original"] = original.copy(awaits = Awaits.SignIn)
         waitForIdle()
         stands("Sign in to open this roadmap.")
         isGone("Fork roadmap")
 
-        store.shared.known["original"] = SharedRoadmap.Readable(null)
+        store.shared.known["original"] = original.copy(title = null)
         waitForIdle()
         stands("Untitled roadmap")
         stands("Fork roadmap")
 
+        store.shared.known["original"] = original.copy(isRead = false)
+        waitForIdle()
+        stands("Couldn’t load this roadmap")
+        isGone("Fork roadmap")
+
         // Its owner takes it back.
-        store.shared.known["original"] = SharedRoadmap.Missing
+        store.shared.known -= "original"
         waitForIdle()
         isGone("Fork roadmap")
         stands("No roadmap you can read is at that address.")

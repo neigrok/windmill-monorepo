@@ -42,7 +42,7 @@ impl From<&AccountCall> for DoorCall {
             AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,
             AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
             AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
-            AccountCall::ReportAnswer(_) => ApiOperation::ReportAnswer,
+            AccountCall::ReportAnswer(_) => ApiOperation::Report,
         };
 
         DoorCall::new(call.request(), operation)
@@ -144,9 +144,9 @@ pub fn hear_method_removal(status: Option<u16>) -> HeardRemovalOut {
     }
 }
 
-// Why a report of an answer was not taken, by its answer's status or by no status where none came. None where it was.
+// Why a report was not taken, by its answer's status or by no status where none came. None where it was.
 #[uniffi::export]
-pub fn hear_answer_report(status: Option<u16>) -> Option<ApiFailure> {
+pub fn report_failure(status: Option<u16>) -> Option<ApiFailure> {
     let answer = ServiceAnswer::new(status.map(|status| (status, [].as_slice())));
 
     hear_report(answer).err().map(ApiFailure::from)
