@@ -114,7 +114,14 @@ pub struct Close {
 impl Close {
     pub const GRACE: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 
-    pub fn new(closed_at: EpochMillis, final_at: EpochMillis) -> Self {
+    pub fn new(closed_at: EpochMillis) -> Self {
+        Self {
+            closed_at,
+            final_at: closed_at.after(Self::GRACE),
+        }
+    }
+
+    pub fn stored(closed_at: EpochMillis, final_at: EpochMillis) -> Self {
         Self {
             closed_at,
             final_at,
@@ -191,10 +198,9 @@ impl Account {
     }
 
     // A second close keeps the first one's end.
-    pub fn closed(self, now: EpochMillis) -> Self {
-        let close = self.close.unwrap_or(Close::new(now, now.after(Close::GRACE)));
+    pub fn closed(self, close: Close) -> Self {
         Self {
-            close: Some(close),
+            close: self.close.or(Some(close)),
             ..self
         }
     }
@@ -282,8 +288,8 @@ mod tests {
             None,
         );
 
-        let closed = account.clone().closed(closed_at);
-        let closed_again = closed.clone().closed(EpochMillis::new(2_000));
+        let closed = account.clone().closed(Close::new(closed_at));
+        let closed_again = closed.clone().closed(Close::new(EpochMillis::new(2_000)));
         let final_at = closed_at.after(Close::GRACE);
 
         assert_eq!(closed_again, closed);

@@ -163,7 +163,8 @@ Request `{ "account": "<the account id shown in the confirmation>" }`, with the 
 The server compares that id with the authenticated account before closing anything. A different
 account answers `409 { "error": …, "code": "account-mismatch" }`; a missing, empty or non-string
 id answers `400` with code `malformed`. Both refusals retain every account, session and cookie.
-Signed out answers `401`.
+Signed out answers `401`, unless the account is closing already: it is then answered as the first time,
+whoever asks, so a request whose answer was lost can be sent again.
 
 A match closes that account with a 30-day grace, revokes all its sessions, grants and API keys in the
 same database transaction, clears the session cookie, and answers
