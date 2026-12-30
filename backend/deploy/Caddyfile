@@ -76,8 +76,8 @@
 }
 
 # The site's pause for a planned maintenance (README.md, "Pause the site"): while the host holds
-# ~/windmill/maintenance/on, mounted here read-only, every request on both hosts but an ACME challenge and the iPhone
-# app's association file is answered 503, read again on each request, so pausing and lifting need no reload. Import it
+# ~/windmill/maintenance/on, mounted here read-only, every request on both hosts but an ACME challenge and the two apps'
+# files for links is answered 503, read again on each request, so pausing and lifting need no reload. Import it
 # right after the gate, so a request outside Cloudflare is still refused first.
 (maintenance) {
 	@paused {
@@ -88,6 +88,8 @@
 		not path /.well-known/acme-challenge/*
 		# Apple fetches the association file on its own schedule, and a refusal fails quietly: a roadmap's link opens the browser.
 		not path /.well-known/apple-app-site-association
+		# Google and a phone's browser fetch the Android app's file on their own schedule too, and a refusal sends a link to the browser.
+		not path /.well-known/assetlinks.json
 	}
 	handle @paused {
 		header Retry-After 600

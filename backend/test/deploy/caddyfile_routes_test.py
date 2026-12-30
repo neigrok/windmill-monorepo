@@ -416,12 +416,15 @@ class CaddyfileRoutesTest(unittest.TestCase):
         (self.maintenance / "on").unlink()
         self.assertEqual(self.routes(port), routes)
 
-    def test_the_association_file_answers_as_json_from_the_web_root_paused_or_not_and_its_neighbours_answer_as_before(self):
+    def test_the_apps_files_for_links_answer_as_json_from_the_web_root_paused_or_not_and_their_neighbours_answer_as_before(self):
         association = '{"applinks": {"details": [{"appIDs": ["ABCDE12345.works.windmill.app"]}]}}\n'
         (self.web / ".well-known").mkdir()
         (self.web / ".well-known/apple-app-site-association").write_text(association)
+        asset_links = '[{"target": {"package_name": "works.windmill.app"}}]\n'
+        (self.web / ".well-known/assetlinks.json").write_text(asset_links)
         (self.web / "404.html").write_text("not found\n")
         served = (200, "application/json", association)
+        links_served = (200, "application/json", asset_links)
         missing = (404, "text/html; charset=utf-8", "not found\n")
         paused = (503, "text/plain; charset=utf-8", "Windmill is down for a planned update and will be back shortly.")
         proxied = (200, "text/plain; charset=utf-8", "server:8080")
@@ -431,7 +434,8 @@ class CaddyfileRoutesTest(unittest.TestCase):
             for host, path in (("app.localhost", "/.well-known/apple-app-site-association"), ("app.localhost", "/.well-known/"),
                                ("app.localhost", "/.well-known/assetlinks.json"),
                                ("app.localhost", "/.well-known/oauth-authorization-server"),
-                               ("api.localhost", "/.well-known/apple-app-site-association")):
+                               ("api.localhost", "/.well-known/apple-app-site-association"),
+                               ("api.localhost", "/.well-known/assetlinks.json")):
                 result = subprocess.run(["curl", "-sk", "--max-time", "5", "--resolve", f"{host}:{port}:127.0.0.1",
                                          "-H", "CF-Connecting-IP: 17.58.0.1", "-w", "\n%{http_code}\n%{content_type}",
                                          f"https://{host}:{port}{path}"], capture_output=True, text=True, timeout=30)
@@ -443,27 +447,31 @@ class CaddyfileRoutesTest(unittest.TestCase):
         self.assertEqual(answers(port), {
             ("app.localhost", "/.well-known/apple-app-site-association"): served,
             ("app.localhost", "/.well-known/"): missing,
-            ("app.localhost", "/.well-known/assetlinks.json"): missing,
+            ("app.localhost", "/.well-known/assetlinks.json"): links_served,
             ("app.localhost", "/.well-known/oauth-authorization-server"): proxied,
-            ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
+            ("api.localhost", "/.well-known/apple-app-site-association"): proxied,
+            ("api.localhost", "/.well-known/assetlinks.json"): proxied})
 
         (self.maintenance / "on").write_text("planned\n")
         self.assertEqual(answers(port), {
             ("app.localhost", "/.well-known/apple-app-site-association"): served,
             ("app.localhost", "/.well-known/"): paused,
-            ("app.localhost", "/.well-known/assetlinks.json"): paused,
+            ("app.localhost", "/.well-known/assetlinks.json"): links_served,
             ("app.localhost", "/.well-known/oauth-authorization-server"): paused,
-            ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
+            ("api.localhost", "/.well-known/apple-app-site-association"): proxied,
+            ("api.localhost", "/.well-known/assetlinks.json"): proxied})
         self.assertEqual(set(answers(self.edge("192.0.2.0/24")).values()), {(403, "", "")})
 
         (self.maintenance / "on").unlink()
         (self.web / ".well-known/apple-app-site-association").unlink()
+        (self.web / ".well-known/assetlinks.json").unlink()
         self.assertEqual(answers(port), {
             ("app.localhost", "/.well-known/apple-app-site-association"): missing,
             ("app.localhost", "/.well-known/"): missing,
             ("app.localhost", "/.well-known/assetlinks.json"): missing,
             ("app.localhost", "/.well-known/oauth-authorization-server"): proxied,
-            ("api.localhost", "/.well-known/apple-app-site-association"): proxied})
+            ("api.localhost", "/.well-known/apple-app-site-association"): proxied,
+            ("api.localhost", "/.well-known/assetlinks.json"): proxied})
 
     def test_every_shelf_page_s_short_address_redirects_onto_its_file(self):
         port = self.edge("0.0.0.0/0 ::/0")
