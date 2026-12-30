@@ -29,6 +29,8 @@
     <string name="appearance">Apariencia</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Se añadió Apple</string>
+    <string name="apple_charges">Apple sigue cobrando hasta que canceles. Puedes cancelar en tu iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One no se renovará, así que Apple no volverá a cobrar.</string>
     <string name="apple_in_use">El Apple ID ya está en uso</string>
     <string name="apple_in_use_words">Abre otra cuenta de Windmill con sus propios datos. Windmill no fusiona cuentas. Primero quita Apple de esa cuenta.</string>
     <string name="apple_needs_browser">Para continuar con Apple hace falta un navegador. Usa el correo.</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Para continuar con Google hace falta una cuenta de Google en este teléfono. Usa el correo.</string>
     <string name="google_not_finished">No se pudo continuar con Google. Vuelve a intentarlo o usa el correo.</string>
     <string name="google_opens_this_account">Google abrirá esta misma cuenta.</string>
+    <string name="google_play_charges">Google Play sigue cobrando hasta que canceles.</string>
+    <string name="google_play_charges_no_more">Windmill One no se renovará, así que Google Play no volverá a cobrar.</string>
     <string name="gym">Gimnasio</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s cambio</item>
@@ -168,6 +172,7 @@
     <string name="light">Claro</string>
     <string name="list_of_last">%1$s y %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Cargando…</string>
     <string name="log_the_set">Registra la serie.</string>
     <string name="log_the_set_words">Dos toques por serie, y la próxima vez tus números ya están ahí.</string>
     <string name="map_what_you_learn">Traza lo que estás aprendiendo.</string>
@@ -232,6 +237,7 @@
     <string name="turn_on_echoes">¿Activar los ecos?</string>
     <string name="turn_on_talk">¿Activar Talk?</string>
     <string name="type_email_to_confirm">Escribe tu correo para confirmar</string>
+    <string name="unknown_plan_charges">No se pudo cargar tu plan. Cualquier suscripción sigue cobrándose hasta que la canceles.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">Tu cuenta no ha confirmado %1$s cambio de este teléfono. También se elimina.</item>
         <item quantity="many">Tu cuenta no ha confirmado %1$s de cambios de este teléfono. También se eliminan.</item>
@@ -251,6 +257,8 @@
     <string name="use_my_account">Usar mi cuenta</string>
     <string name="we_send_a_code">Te enviaremos un código de seis dígitos.</string>
     <string name="we_send_a_code_to_confirm">Te enviaremos un código para confirmar que es tuyo.</string>
+    <string name="web_charges">windmill.works sigue cobrando hasta que canceles.</string>
+    <string name="web_charges_no_more">Windmill One no se renovará, así que windmill.works no volverá a cobrar.</string>
     <string name="where_to_start">¿Por dónde empezar?</string>
     <string name="where_to_start_words">Tu hoja de ruta, tu diario y tus entrenamientos, sin necesidad de cuenta.</string>
     <plurals name="workouts_back">

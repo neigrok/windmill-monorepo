@@ -29,6 +29,8 @@
     <string name="appearance">Tampilan</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple ditambahkan</string>
+    <string name="apple_charges">Apple terus menagih sampai kamu membatalkan. Batalkan di iPhone-mu.</string>
+    <string name="apple_charges_no_more">Windmill One tidak akan diperpanjang, jadi Apple tidak akan menagih lagi.</string>
     <string name="apple_in_use">ID Apple sudah dipakai</string>
     <string name="apple_in_use_words">Apple sudah dipakai untuk masuk ke akun Windmill lain yang punya datanya sendiri. Windmill tidak menggabungkan akun. Hapus Apple dari akun itu dulu.</string>
     <string name="apple_needs_browser">Melanjutkan dengan Apple memerlukan browser. Pakai email saja.</string>
@@ -97,6 +99,8 @@
     <string name="google_needs_account">Melanjutkan dengan Google memerlukan akun Google di ponsel ini. Pakai email saja.</string>
     <string name="google_not_finished">Tidak bisa melanjutkan dengan Google. Coba lagi, atau pakai email saja.</string>
     <string name="google_opens_this_account">Masuk dengan Google akan membawamu ke akun yang sama ini.</string>
+    <string name="google_play_charges">Google Play terus menagih sampai kamu membatalkan.</string>
+    <string name="google_play_charges_no_more">Windmill One tidak akan diperpanjang, jadi Google Play tidak akan menagih lagi.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
         <item quantity="other">%1$s perubahan</item>
@@ -148,6 +152,7 @@
     <string name="light">Terang</string>
     <string name="list_of_last">%1$s dan %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Memuat…</string>
     <string name="log_the_set">Catat set‑nya.</string>
     <string name="log_the_set_words">Dua ketukan per set, dan di latihan berikutnya angkamu sudah terisi.</string>
     <string name="map_what_you_learn">Petakan apa yang kamu pelajari.</string>
@@ -210,6 +215,7 @@
     <string name="turn_on_echoes">Nyalakan gema?</string>
     <string name="turn_on_talk">Nyalakan Talk?</string>
     <string name="type_email_to_confirm">Ketik emailmu untuk konfirmasi</string>
+    <string name="unknown_plan_charges">Paketmu tidak bisa dimuat. Langganan apa pun terus ditagih sampai kamu membatalkannya.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="other">%1$s perubahan di ponsel ini belum dikonfirmasi oleh akunmu. Perubahan itu ikut dihapus.</item>
     </plurals>
@@ -225,6 +231,8 @@
     <string name="use_my_account">Pakai akunku</string>
     <string name="we_send_a_code">Kami akan mengirim kode enam digit.</string>
     <string name="we_send_a_code_to_confirm">Kami akan mengirim kode untuk memastikan email itu milikmu.</string>
+    <string name="web_charges">windmill.works terus menagih sampai kamu membatalkan.</string>
+    <string name="web_charges_no_more">Windmill One tidak akan diperpanjang, jadi windmill.works tidak akan menagih lagi.</string>
     <string name="where_to_start">Mulai dari mana?</string>
     <string name="where_to_start_words">Roadmap, jurnal, dan latihanmu, tanpa perlu akun.</string>
     <plurals name="workouts_back">

@@ -647,6 +647,18 @@ The person types the account's address, and one question follows the red button.
 page stays until it is known what came of it. Where nothing came of it, *Try again* asks nothing more, until another
 address is typed or the page is opened anew.
 
+**It also says who goes on charging,** since a shop charges until its own customer cancels there
+([subscriptions.md](subscriptions.md) §6.4). The plan is read as the page opens, and again whenever its person comes back
+to it, as from where they cancelled. Nothing can be deleted while the first reading is under way. Each shop that charges
+has a sentence of its own, and a plan that was cancelled says that its shop charges no more. Whoever has no plan reads
+nothing of one, and nothing moves on their page unless the answer takes longer than half a second.
+
+**A plan that could not be read holds nobody up.** The person reads that any subscription goes on until they cancel, and
+deletes their account all the same: a service that is down never keeps anybody from leaving.
+
+*Manage subscription* comes with the sale (step 31, SH-88): before it no subscription is from Google Play, and nothing on
+the phone changes one from elsewhere.
+
 **The page after says until when signing in brings the account back,** and stands until its person has read it. It stands
 from the moment that the phone knows the account is closed, so also where a step after the second fails: it then says that
 the account's data is still here, and *Try again* clears the phone alone. Nobody stands in an account that is closed: Back
@@ -1207,7 +1219,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the plain request (§7.3). **Built:** the walk below the screens, and the page with its words. **Left:** what the page says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The public release at Google Play waits for what is left. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 31. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -1226,7 +1238,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. | 19a | SH-35, SH-82 to SH-86, SH-91 |
+| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. *Manage subscription* also on the page that deletes the account, where Google Play charges and where the plan could not be read (SH-50). | 19a | SH-35, SH-82 to SH-86, SH-91 |
 | 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice; rights taken away and given back, as at a move. | — | — |
 | 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |

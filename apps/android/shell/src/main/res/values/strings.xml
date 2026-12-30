@@ -29,6 +29,8 @@
     <string name="appearance">Appearance</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple added</string>
+    <string name="apple_charges">Apple keeps charging until you cancel. Cancel it on your iPhone.</string>
+    <string name="apple_charges_no_more">Windmill One won’t renew, so Apple won’t charge again.</string>
     <string name="apple_in_use">Apple ID already in use</string>
     <string name="apple_in_use_words">It opens another Windmill account with its own data. Windmill doesn’t merge accounts. Remove Apple there first.</string>
     <string name="apple_needs_browser">Continuing with Apple needs a browser. Use email instead.</string>
@@ -98,6 +100,8 @@
     <string name="google_needs_account">Continuing with Google needs a Google account on this phone. Use email instead.</string>
     <string name="google_not_finished">Couldn’t continue with Google. Try again, or use email instead.</string>
     <string name="google_opens_this_account">Google will open this same account.</string>
+    <string name="google_play_charges">Google Play keeps charging until you cancel.</string>
+    <string name="google_play_charges_no_more">Windmill One won’t renew, so Google Play won’t charge again.</string>
     <string name="gym">Gym</string>
     <plurals name="held_changes">
         <item quantity="one">%1$s change</item>
@@ -159,6 +163,7 @@
     <string name="light">Light</string>
     <string name="list_of_last">%1$s and %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
+    <string name="loading_plan">Loading…</string>
     <string name="log_the_set">Log the set.</string>
     <string name="log_the_set_words">Two taps a set, and next time your numbers are already there.</string>
     <string name="map_what_you_learn">Map what you’re learning.</string>
@@ -222,6 +227,7 @@
     <string name="turn_on_echoes">Turn on echoes?</string>
     <string name="turn_on_talk">Turn on Talk?</string>
     <string name="type_email_to_confirm">Type your email to confirm</string>
+    <string name="unknown_plan_charges">Couldn’t load your plan. Any subscription keeps charging until you cancel.</string>
     <plurals name="unsent_at_deletion">
         <item quantity="one">%1$s change on this phone hasn’t been confirmed by your account. It is deleted too.</item>
         <item quantity="other">%1$s changes on this phone haven’t been confirmed by your account. They are deleted too.</item>
@@ -239,6 +245,8 @@
     <string name="use_my_account">Use my account</string>
     <string name="we_send_a_code">We’ll send a six-digit code.</string>
     <string name="we_send_a_code_to_confirm">We’ll send a code to confirm it’s yours.</string>
+    <string name="web_charges">windmill.works keeps charging until you cancel.</string>
+    <string name="web_charges_no_more">Windmill One won’t renew, so windmill.works won’t charge again.</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <plurals name="workouts_back">

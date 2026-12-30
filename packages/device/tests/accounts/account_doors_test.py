@@ -1,3 +1,4 @@
+import json
 import os
 import subprocess
 import sys
@@ -6,7 +7,9 @@ import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlsplit
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[4] / "services/accounts/tests/wire"))
+REPOSITORY = Path(__file__).resolve().parents[4]
+CONTRACT = REPOSITORY / "packages/api-contract/subscriptions"
+sys.path.insert(0, str(REPOSITORY / "services/accounts/tests/wire"))
 import provider_exchange_test
 
 
@@ -219,6 +222,19 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
         self.assertEqual(self.phone("close", john.account, bearer=jane.session),
                          ([(*self.CLOSE, 409)], "Unknown(NotNow)"))
         self.assertEqual([self.ask("GET", "/v1/me", bearer=person.session).status for person in (john, jane)], [200, 200])
+
+    def test_the_subscription_names_every_shop_that_goes_on_charging_and_nobody_without_a_session(self):
+        john = self.person()
+        read = lambda status: [("GET", "/v1/subscription", status)]
+        self.assertEqual(self.phone("subscription", bearer=john.session), (read(200), "Ok(Nothing)"))
+
+        examples = json.loads((CONTRACT / "entitlement.json").read_text())["examples"]
+        [held] = [example["body"] for example in examples if example["name"] == "charged_by_two_stores"]
+        self.sql("insert into account_entitlements (account_id, entitlement, seq)"
+                 f" values ('{john.account}', $${json.dumps(held)}$$, 1)")
+        self.assertEqual(self.phone("subscription", bearer=john.session), (read(200), "Ok(GoesOn([GooglePlay, AppStore]))"))
+
+        self.assertEqual(self.phone("subscription"), (read(401), "Err(Refused)"))
 
     def test_the_longest_report_of_an_answer_is_taken_from_whoever_sends_it(self):
         self.addCleanup(self.sql, "delete from feedback where message like 'What is wrong:%'")

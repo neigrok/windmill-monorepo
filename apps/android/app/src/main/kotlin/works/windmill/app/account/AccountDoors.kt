@@ -16,6 +16,7 @@ import works.windmill.core.GoogleEnd
 import works.windmill.core.GoogleNext
 import works.windmill.core.GoogleWish
 import works.windmill.core.NoStatement
+import works.windmill.core.PlanCharge
 import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
@@ -24,6 +25,7 @@ import works.windmill.core.SignInOutcome
 import works.windmill.core.hearAnswerReport
 import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
+import works.windmill.core.hearSubscription
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
 import works.windmill.system.Method
@@ -108,6 +110,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     // Why the provider still opens the account, and none where it does no more.
     suspend fun remove(provider: Provider, session: Credential): ProviderRefusal? = AccountDoorCall.removes(provider).use { call ->
         carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
+    }
+
+    // What goes on being charged once the account of the session is deleted, and none where the server does not say.
+    suspend fun plan(session: Credential): PlanCharge? = AccountDoorCall.readsSubscription().use { call ->
+        carry(call, session) { status, body -> hearSubscription(status, body).let { it.charge to it.failure } }
     }
 
     // Why a report did not come through, and none where it did. It may go without a session.

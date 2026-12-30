@@ -18,6 +18,7 @@ import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.core.AccountProgress
 import works.windmill.core.confirmsDeletion
+import works.windmill.design.state.LoadingPage
 import works.windmill.shell.AccountDeletedPage
 import works.windmill.shell.DeleteAccountPage
 import works.windmill.shell.DeletionActs
@@ -46,9 +47,16 @@ fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
     // Nothing takes back what was asked of the server, so whoever asked it waits for what comes of it.
     BackHandler(enabled = deletion.isUnderWay) {}
 
-    val person = deletion.person ?: return
+    // Whose the phone is comes last where the phone looks into a deletion that another process asked for.
+    val person = deletion.person ?: return LoadingPage()
+    LifecycleStartEffect(deletion, person) {
+        val reading = lifecycleScope.launch { deletion.readPlan(person) }
+        onStopOrDispose { reading.cancel() }
+    }
+
     DeleteAccountPage(
         person.email,
+        deletion.plan,
         deletion.question?.let { GoesToo(it.unsent.inAll(), it.hasSetAside) },
         deletion.isUnderWay,
         deletion.refusal,

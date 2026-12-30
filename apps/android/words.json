@@ -2337,5 +2337,76 @@
       "pt-BR": "O roteiro foi excluído em outro lugar. Copie seu texto para não perder.",
       "ru": "Карту удалили в другом месте. Скопируй текст, чтобы он не пропал."
     }
+  },
+  {
+    "android": "Apple keeps charging until you cancel. Cancel it on your iPhone.",
+    "iphone": "Apple keeps charging until you cancel.",
+    "why": "An iPhone opens Apple's own page to cancel, and nothing on an Android phone does.",
+    "meansIphone": true,
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত Apple চার্জ করবে। আপনার iPhone থেকে এটি বাতিল করুন।",
+      "de": "Apple bucht weiter ab, bis du kündigst. Kündigen kannst du auf deinem iPhone.",
+      "es": "Apple sigue cobrando hasta que canceles. Puedes cancelar en tu iPhone.",
+      "fr": "Apple prélève jusqu’à ce que tu résilies. Tu peux résilier sur ton iPhone.",
+      "id": "Apple terus menagih sampai kamu membatalkan. Batalkan di iPhone-mu.",
+      "pt-BR": "A Apple cobra até você cancelar. Cancele no seu iPhone.",
+      "ru": "Apple списывает деньги до отмены. Отмени подписку на своём iPhone."
+    }
+  },
+  {
+    "android": "Google Play keeps charging until you cancel.",
+    "iphone": "%@ keeps charging until you cancel.",
+    "why": "The iPhone fills in the name of the shop.",
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত Google Play চার্জ করবে।",
+      "de": "Google Play bucht weiter ab, bis du kündigst.",
+      "es": "Google Play sigue cobrando hasta que canceles.",
+      "fr": "Google Play prélève jusqu’à ce que tu résilies.",
+      "id": "Google Play terus menagih sampai kamu membatalkan.",
+      "pt-BR": "O Google Play cobra até você cancelar.",
+      "ru": "Google Play списывает деньги до отмены."
+    }
+  },
+  {
+    "android": "Windmill One won’t renew, so Google Play won’t charge again.",
+    "iphone": "Windmill One won’t renew, so Apple won’t charge again.",
+    "why": "The iPhone says it of Apple alone.",
+    "words": {
+      "bn": "Windmill One নবায়ন হবে না, তাই Google Play আর চার্জ করবে না।",
+      "de": "Windmill One verlängert sich nicht, daher bucht Google Play nichts mehr ab.",
+      "es": "Windmill One no se renovará, así que Google Play no volverá a cobrar.",
+      "fr": "Windmill One ne sera pas renouvelé, Google Play ne prélèvera donc plus rien.",
+      "id": "Windmill One tidak akan diperpanjang, jadi Google Play tidak akan menagih lagi.",
+      "pt-BR": "O Windmill One não vai renovar, então o Google Play não vai cobrar de novo.",
+      "ru": "Windmill One не продлится, поэтому Google Play больше не будет списывать деньги."
+    }
+  },
+  {
+    "android": "windmill.works keeps charging until you cancel.",
+    "iphone": "%@ keeps charging until you cancel.",
+    "why": "The iPhone fills in the name of the shop.",
+    "words": {
+      "bn": "বাতিল না করা পর্যন্ত windmill.works চার্জ করবে।",
+      "de": "windmill.works bucht weiter ab, bis du kündigst.",
+      "es": "windmill.works sigue cobrando hasta que canceles.",
+      "fr": "windmill.works prélève jusqu’à ce que tu résilies.",
+      "id": "windmill.works terus menagih sampai kamu membatalkan.",
+      "pt-BR": "windmill.works cobra até você cancelar.",
+      "ru": "windmill.works списывает деньги до отмены."
+    }
+  },
+  {
+    "android": "Windmill One won’t renew, so windmill.works won’t charge again.",
+    "iphone": "Windmill One won’t renew, so Apple won’t charge again.",
+    "why": "The iPhone says it of Apple alone.",
+    "words": {
+      "bn": "Windmill One নবায়ন হবে না, তাই windmill.works আর চার্জ করবে না।",
+      "de": "Windmill One verlängert sich nicht, daher bucht windmill.works nichts mehr ab.",
+      "es": "Windmill One no se renovará, así que windmill.works no volverá a cobrar.",
+      "fr": "Windmill One ne sera pas renouvelé, windmill.works ne prélèvera donc plus rien.",
+      "id": "Windmill One tidak akan diperpanjang, jadi windmill.works tidak akan menagih lagi.",
+      "pt-BR": "O Windmill One não vai renovar, então windmill.works não vai cobrar de novo.",
+      "ru": "Windmill One не продлится, поэтому windmill.works больше не будет списывать деньги."
+    }
   }
 ]

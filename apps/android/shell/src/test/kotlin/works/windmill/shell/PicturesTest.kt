@@ -124,7 +124,11 @@ class PicturesTest {
             deleting("night", Phone(412, 839, night = true)) +
             deleting("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
             deleting("wide", wide) +
-            deletion("delete-account-bn", "set-aside", Phone(360, 724, language = "bn"), GoesToo(unsent = 3, hasSetAside = true)),
+            deletion("delete-account-bn", "set-aside", Phone(360, 724, language = "bn"), GoesToo(unsent = 3, hasSetAside = true)) +
+            chargedTwice("day", Phone(412, 839)) +
+            chargedTwice("night", Phone(412, 839, night = true)) +
+            chargedTwice("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            chargedTwice("bn", Phone(360, 724, language = "bn")),
     )
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
@@ -227,7 +231,15 @@ class PicturesTest {
             shown("sent") { Deletion(nothing) },
             page("set-aside", GoesToo(unsent = 1, hasSetAside = true)),
             page("deleting", nothing, isUnderWay = true),
+            shown("plan-loads") { Deletion(nothing, plan = PlanCharge.Loading) },
+            shown("plan-unknown") { Deletion(nothing, plan = PlanCharge.Unknown) },
+            shown("plan-runs-out") { Deletion(nothing, plan = PlanCharge.RunsOut(Shop.GooglePlay)) },
+            shown("charged-on-the-web") { Deletion(nothing, plan = PlanCharge.GoesOn(listOf(Shop.Web))) },
         ) + (DeletionRefusal.entries - DeletionRefusal.Unconfirmed).map { page(it.name.lowercase(), nothing, it) }
+    }
+
+    private fun chargedTwice(folder: String, phone: Phone) = Picture("delete-account-$folder", "charged-twice", phone) {
+        Shell { Deletion(GoesToo(unsent = 0, hasSetAside = false), plan = PlanCharge.GoesOn(listOf(Shop.GooglePlay, Shop.Apple))) }
     }
 
     // Its person has typed their address.
@@ -243,8 +255,14 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Deletion(goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false) = DeleteAccountPage(
+    private fun Deletion(
+        goes: GoesToo?,
+        refusal: DeletionRefusal? = null,
+        isUnderWay: Boolean = false,
+        plan: PlanCharge = PlanCharge.Nothing,
+    ) = DeleteAccountPage(
         "john@example.com",
+        plan,
         goes,
         isUnderWay,
         refusal,
@@ -514,6 +532,6 @@ class PicturesTest {
     fun `deleting the account looks as in its pictures in a wide window`() = pictures.assertUnchanged("delete-account-wide")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 5200 KB`() =
-        pictures.assertComplete(heaviest = 5_200_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 5500 KB`() =
+        pictures.assertComplete(heaviest = 5_500_000)
 }
