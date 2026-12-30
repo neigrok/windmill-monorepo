@@ -1779,7 +1779,7 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
                 .receive(Notification {
                     store: Store::AppStore,
                     id: Uuid::new_v4().to_string(),
-                    environment: Environment::Sandbox,
+                    environment: Some(Environment::Sandbox),
                     signed_payload: signed(
                         of_lineage(without_hint(story("started.json")), "5000000000000001"),
                         start,

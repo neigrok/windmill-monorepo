@@ -373,7 +373,13 @@ impl HourlySweep {
             }
             let page = match self
                 .ledger
-                .due_subscriptions(horizon, pass_started_at, cursor.as_ref(), PAGE)
+                .due_subscriptions(
+                    Store::AppStore,
+                    horizon,
+                    pass_started_at,
+                    cursor.as_ref(),
+                    PAGE,
+                )
                 .await
             {
                 Ok(page) => page,
@@ -450,7 +456,7 @@ impl HourlySweep {
             }
             let page = match self
                 .ledger
-                .stale_subscriptions(stale_before, cursor.as_ref(), PAGE)
+                .stale_subscriptions(Store::AppStore, stale_before, cursor.as_ref(), PAGE)
                 .await
             {
                 Ok(page) => page,

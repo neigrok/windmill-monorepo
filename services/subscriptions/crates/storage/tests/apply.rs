@@ -567,7 +567,7 @@ fn notification(id: &str) -> Notification {
     Notification {
         store: Store::AppStore,
         id: id.to_owned(),
-        environment: Environment::Production,
+        environment: Some(Environment::Production),
         signed_payload: format!("the signed payload of {id}"),
     }
 }

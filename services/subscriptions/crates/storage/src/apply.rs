@@ -7,6 +7,7 @@ use uuid::Uuid;
 
 use crate::inbox::{self, KeptNotification};
 use crate::ledger::{Ledger, StorageError, commit};
+use crate::play_store::{self, PlayStorePurchase};
 use crate::{accounts, events, store_hints, subscriptions};
 
 // What a door hands the ledger to apply: an observation, the accounts it names, and when the service pulled it.
@@ -45,8 +46,25 @@ pub enum Applied {
 impl Ledger {
     // §3.4: applies the observation of a claim or a pull with its periods, events and binding, in one transaction.
     pub async fn apply(&self, observed: Observed) -> Result<Applied, StorageError> {
+        self.apply_stated(observed, None).await
+    }
+
+    // The same for a reading of a Google Play purchase, which the ledger keeps with its lineage (§8a).
+    pub async fn apply_purchase(
+        &self,
+        observed: Observed,
+        purchase: &PlayStorePurchase,
+    ) -> Result<Applied, StorageError> {
+        self.apply_stated(observed, Some(purchase)).await
+    }
+
+    async fn apply_stated(
+        &self,
+        observed: Observed,
+        purchase: Option<&PlayStorePurchase>,
+    ) -> Result<Applied, StorageError> {
         let mut transaction = self.begin_write().await?;
-        let applied = apply_in(&mut transaction, observed).await?;
+        let applied = apply_in(&mut transaction, observed, purchase).await?;
         commit(transaction).await?;
         Ok(applied)
     }
@@ -60,8 +78,27 @@ impl Ledger {
         kept: &KeptNotification,
         observed: Observed,
     ) -> Result<Applied, StorageError> {
+        self.apply_and_settle(kept, observed, None).await
+    }
+
+    // The same for the reading a message of Google Play's asked for.
+    pub async fn apply_purchase_notification(
+        &self,
+        kept: &KeptNotification,
+        observed: Observed,
+        purchase: &PlayStorePurchase,
+    ) -> Result<Applied, StorageError> {
+        self.apply_and_settle(kept, observed, Some(purchase)).await
+    }
+
+    async fn apply_and_settle(
+        &self,
+        kept: &KeptNotification,
+        observed: Observed,
+        purchase: Option<&PlayStorePurchase>,
+    ) -> Result<Applied, StorageError> {
         let mut transaction = self.begin_write().await?;
-        match apply_and_settle(&mut transaction, kept, observed).await {
+        match apply_unsettled(&mut transaction, kept, observed, purchase).await {
             Ok(applied) => {
                 commit(transaction).await?;
                 Ok(applied)
@@ -78,15 +115,16 @@ impl Ledger {
     }
 }
 
-async fn apply_and_settle(
+async fn apply_unsettled(
     connection: &mut PgConnection,
     kept: &KeptNotification,
     observed: Observed,
+    purchase: Option<&PlayStorePurchase>,
 ) -> Result<Applied, StorageError> {
     if !inbox::hold_unsettled(connection, kept).await? {
         return Ok(Applied::AlreadySettled);
     }
-    let applied = apply_in(connection, observed).await?;
+    let applied = apply_in(connection, observed, purchase).await?;
     let outcome = match &applied {
         Applied::Refused(refusal) => refusal.name(),
         _ => "applied",
@@ -101,6 +139,7 @@ async fn apply_and_settle(
 async fn apply_in(
     connection: &mut PgConnection,
     observed: Observed,
+    purchase: Option<&PlayStorePurchase>,
 ) -> Result<Applied, StorageError> {
     let Observed {
         observation,
@@ -135,6 +174,9 @@ async fn apply_in(
     };
 
     subscriptions::save(connection, held.as_ref(), &change).await?;
+    if let Some(purchase) = purchase {
+        play_store::record(connection, &change.subscription.lineage, purchase).await?;
+    }
     if let Some(pulled_at) = pulled_at {
         subscriptions::stamp_verified(connection, &change.subscription.id, pulled_at).await?;
     }

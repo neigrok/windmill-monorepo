@@ -72,6 +72,7 @@ async fn an_empty_database_is_migrated_and_given_one_epoch_that_opening_again_ke
                 (7, "store hint attempts".to_owned(), true),
                 (8, "left with no one".to_owned(), true),
                 (9, "sweep".to_owned(), true),
+                (10, "play store".to_owned(), true),
             ]
         );
         let second_row = connection

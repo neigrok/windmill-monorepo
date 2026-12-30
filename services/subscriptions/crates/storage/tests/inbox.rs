@@ -111,7 +111,7 @@ async fn newest_inbox_received_at_is_scoped_by_store_and_environment() {
         );
 
         let mut sandbox = notification(Store::AppStore, "sb-1", "payload");
-        sandbox.environment = Environment::Sandbox;
+        sandbox.environment = Some(Environment::Sandbox);
         ledger.receive(sandbox).await.unwrap();
         ledger
             .receive(notification(Store::AppStore, "prod-1", "payload"))
@@ -557,7 +557,7 @@ fn notification(store: Store, id: &str, payload: &str) -> Notification {
     Notification {
         store,
         id: id.to_owned(),
-        environment: Environment::Production,
+        environment: Some(Environment::Production),
         signed_payload: payload.to_owned(),
     }
 }

@@ -1391,7 +1391,7 @@ fn sweep_history_watermark_survives_partial_page_failure_and_live_startup_notifi
             .receive(Notification {
                 store: Store::AppStore,
                 id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa".to_owned(),
-                environment: Environment::Sandbox,
+                environment: Some(Environment::Sandbox),
                 signed_payload: live_payload,
             })
             .await

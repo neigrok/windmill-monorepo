@@ -374,7 +374,7 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
         let mut cursor: Option<SweepCursor> = None;
         loop {
             let page = ledger
-                .due_subscriptions(horizon, now, cursor.as_ref(), 2)
+                .due_subscriptions(Store::AppStore, horizon, now, cursor.as_ref(), 2)
                 .await
                 .unwrap();
             if page.is_empty() {
@@ -403,7 +403,7 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
         let mut cursor: Option<SweepCursor> = None;
         loop {
             let page = ledger
-                .stale_subscriptions(stale_before, cursor.as_ref(), 2)
+                .stale_subscriptions(Store::AppStore, stale_before, cursor.as_ref(), 2)
                 .await
                 .unwrap();
             if page.is_empty() {
@@ -470,7 +470,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         // Paginate 2 rows at a time: page 1 has 2 NULL rows (cursor.verified_at == None),
         // page 2 crosses NULL -> NULL and NULL -> Some cleanly with no duplicates or skips.
         let page1 = ledger
-            .due_subscriptions(horizon, now, None, 2)
+            .due_subscriptions(Store::AppStore, horizon, now, None, 2)
             .await
             .unwrap();
         assert_eq!(page1.len(), 2);
@@ -478,7 +478,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         assert!(page1[0].id < page1[1].id);
 
         let page2 = ledger
-            .due_subscriptions(horizon, now, Some(&page1[1].cursor()), 2)
+            .due_subscriptions(Store::AppStore, horizon, now, Some(&page1[1].cursor()), 2)
             .await
             .unwrap();
         assert_eq!(page2.len(), 2);
@@ -490,7 +490,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         );
 
         let page3 = ledger
-            .due_subscriptions(horizon, now, Some(&page2[1].cursor()), 2)
+            .due_subscriptions(Store::AppStore, horizon, now, Some(&page2[1].cursor()), 2)
             .await
             .unwrap();
         assert!(page3.is_empty());

@@ -290,7 +290,7 @@ impl AppStoreDoor {
             .receive(storage::Notification {
                 store: Store::AppStore,
                 id: notification.notification_uuid.clone(),
-                environment,
+                environment: Some(environment),
                 signed_payload: signed_payload.clone(),
             })
             .await;
@@ -375,7 +375,7 @@ impl AppStoreDoor {
             .receive(storage::Notification {
                 store: Store::AppStore,
                 id: notification.notification_uuid.clone(),
-                environment,
+                environment: Some(environment),
                 signed_payload: signed_payload.clone(),
             })
             .await;

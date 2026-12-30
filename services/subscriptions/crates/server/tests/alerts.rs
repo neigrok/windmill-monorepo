@@ -734,7 +734,7 @@ fn inbox_backlog_fires_warning_for_stale_and_deep_queues() {
             .receive(Notification {
                 store: Store::AppStore,
                 id: secret_notif_id.to_owned(),
-                environment: Environment::Production,
+                environment: Some(Environment::Production),
                 signed_payload: secret_payload.to_owned(),
             })
             .await
@@ -777,7 +777,7 @@ fn inbox_backlog_fires_warning_for_stale_and_deep_queues() {
                 .receive(Notification {
                     store: Store::AppStore,
                     id: format!("deep-{i}"),
-                    environment: Environment::Production,
+                    environment: Some(Environment::Production),
                     signed_payload: secret_payload.to_owned(),
                 })
                 .await
