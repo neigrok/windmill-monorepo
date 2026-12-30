@@ -79,6 +79,7 @@
     <string name="golden_hour">Eine Reisende geht bei Sonnenuntergang auf einem gewundenen Weg zu einer Windmühle.</string>
     <string name="google_in_use">Google-Konto wird bereits verwendet</string>
     <string name="google_in_use_words">Damit öffnet sich ein anderes Windmill-Konto mit eigenen Daten. Windmill führt keine Konten zusammen. Entferne Google zuerst dort.</string>
+    <string name="google_needs_account">Für die Anmeldung mit Google brauchst du ein Google-Konto auf diesem Smartphone. Nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="google_not_finished">Weiter mit Google hat nicht geklappt. Versuch es noch einmal oder nutze stattdessen deine E-Mail-Adresse.</string>
     <string name="google_opens_this_account">Google öffnet dasselbe Konto.</string>
     <string name="gym">Training</string>

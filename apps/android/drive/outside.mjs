@@ -6,17 +6,16 @@
 //
 //   node drive/outside.mjs [--abi arm64-v8a] [--built]
 //
-// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept. An emulator it locks with a PIN
-// that it takes away again, and on a phone that somebody carries it leaves that part out.
+// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept. An emulator it locks with a PIN and
+// gives our tile, and takes both away again. On a phone that somebody carries it leaves that part out.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, colours, installProbe, isEmulator, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, windowInFront, within } from './phone.mjs';
+import { allHolds, APP, colours, installProbe, isEmulator, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
-const TILE = `${APP}/.outside.WorkoutTile`;
 const WAIT = 20_000;
 
 const { values: asked } = parseArgs({ options: OPTIONS });
@@ -396,17 +395,20 @@ async function end() {
 
 phone(`pm clear ${APP}`);
 
-await walk.run(async () => {
-  console.log('\nA routine');
-  await walk.makeRoutine(ROUTINE);
-  await firstStart();
-  await logWithoutTheApp();
-  await openFromTheCard();
-  await swipeAway();
-  await shortcuts();
-  await showAgain();
-  await onLockedPhone();
-  await end();
-});
-if (isEmulator()) phone(`locksettings clear --old ${PIN} || true`);
+try {
+  await walk.run(async () => {
+    console.log('\nA routine');
+    await walk.makeRoutine(ROUTINE);
+    await firstStart();
+    await logWithoutTheApp();
+    await openFromTheCard();
+    await swipeAway();
+    await shortcuts();
+    await showAgain();
+    await onLockedPhone();
+    await end();
+  });
+} finally {
+  if (isEmulator()) phone(`cmd statusbar remove-tile ${TILE}; locksettings clear --old ${PIN} || true`);
+}
 process.exit(allHolds() ? 0 : 1);

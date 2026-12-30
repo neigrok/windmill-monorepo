@@ -1,5 +1,6 @@
 use device_kit::draft::{Draft, RecordWrite};
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::folders::Folders;
+use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
 use product_roadmap::records::Tree;
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::TreeTitle;
@@ -23,6 +24,7 @@ pub struct CreateRoadmap {
     planting: Planting,
     // The id its surface was given before, so that asked for twice it is made once.
     given: Option<TreeId>,
+    folder: Option<FolderId>,
 }
 
 impl CreateRoadmap {
@@ -30,6 +32,7 @@ impl CreateRoadmap {
         CreateRoadmap {
             planting,
             given: None,
+            folder: None,
         }
     }
 
@@ -38,6 +41,18 @@ impl CreateRoadmap {
             given: Some(id),
             ..self
         }
+    }
+
+    pub fn in_folder(self, folder: Option<FolderId>) -> CreateRoadmap {
+        CreateRoadmap { folder, ..self }
+    }
+
+    pub fn refuse_gone_folder(&self, folders: &Folders) -> Result<(), Refusal> {
+        if let Some(folder) = self.folder {
+            folders.held(folder)?;
+        }
+
+        Ok(())
     }
 
     // One that was deleted keeps its id.
@@ -75,6 +90,10 @@ impl CreateRoadmap {
         let left = planted.into_parts(tree, kinds.written(begun), 1 + legend.len());
 
         let entry = RecordWrite::create(DrawnRecord::TREE, RecordId::named(&tree.text()));
+        let entry = match self.folder {
+            Some(folder) => entry.with_value("folder", Json::String(folder.text().into())),
+            None => entry,
+        };
         let written = (RoadmapScope::Account, Draft::new().with(entry));
         let note = MadeNote::new(tree).made_here().with_left(left);
         Ok(Decision::new(tree, Some(written)).with_note(note))
@@ -85,6 +104,8 @@ impl RoadmapAct for CreateRoadmap {
     type Made = TreeId;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<TreeId>, ActError> {
+        self.refuse_gone_folder(&RoadmapReading::new(desk.store())?.folders()?)?;
+
         let tree = match self.given {
             Some(given) => {
                 self.refuse_taken(&RoadmapReading::new(desk.store())?.every_tree()?)?;

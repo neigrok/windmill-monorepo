@@ -2,13 +2,12 @@ use std::collections::BTreeSet;
 
 use crate::account::Account;
 use crate::errors::{PlanError, RootWrite, RowList};
-use crate::folders::{Folder, Folders, SentFolderName};
+use crate::folders::SentFolderName;
 use crate::ids::{FolderId, IdSeed, TreeId};
-use crate::intent::{AccountWrites, FolderRegister, TreeRegister, Write, Writes};
+use crate::intent::{AccountWrites, TreeRegister, Write, Writes};
 use crate::plans::delete_tree::RoadmapRemoval;
 use crate::plans::planned::{Caller, Filing, Grant, Planned};
 use crate::roadmap::Roadmap;
-use crate::time::RecordStamp;
 use crate::values::GuideText;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -28,31 +27,15 @@ impl NewFolder {
         seed: &IdSeed,
         row: usize,
     ) -> Result<Planned<FolderAnswer>, PlanError> {
-        let folders = account.folders();
-        self.name.refuse_taken(folders, None)?;
-
         let folder = seed.folder(row);
+        let folders = account.folders();
+        let created = folders.creation(folder, &self.name, self.guide.as_ref())?;
         if folders.folder(folder).is_some() {
             return Err(PlanError::FolderIdTaken { folder });
         }
 
-        let created = Folder::new(folder, RecordStamp::Unstamped, self.name.name().clone());
         let mut account_writes = AccountWrites::default();
-        match &self.guide {
-            Some(guide) => account_writes.add_folder(Write::new(
-                created.with_guide(guide.as_str().to_owned()),
-                &[
-                    FolderRegister::Life,
-                    FolderRegister::Name,
-                    FolderRegister::Guide,
-                ],
-            )),
-            None => account_writes.add_folder(Write::new(
-                created,
-                &[FolderRegister::Life, FolderRegister::Name],
-            )),
-        }
-
+        account_writes.add_folder(created);
         let writes = Writes::default().with_account(account_writes);
         Ok(Planned::new(writes, FolderAnswer::Created(folder)))
     }
@@ -87,51 +70,15 @@ impl FolderEdit {
     }
 
     pub fn planned(&self, account: &Account) -> Result<Planned<FolderAnswer>, PlanError> {
-        let folders = account.folders();
-        let Some(eldest) = folders.read_as(self.folder) else {
-            return Err(PlanError::NoSuchFolder {
-                folder: self.folder,
-            });
-        };
-
-        let mut account_writes = AccountWrites::default();
-        for member in folders.group(self.folder) {
-            let renamed = self
-                .name
-                .as_ref()
-                .map(SentFolderName::name)
-                .filter(|name| member.name().text() != name.text());
-            let reguided = self
-                .guide
-                .as_ref()
-                .filter(|guide| member.id() == eldest.id() && member.guide() != guide.as_str());
-
-            let mut written = member.clone();
-            let mut registers = Vec::new();
-            if let Some(name) = renamed {
-                written = written.with_name(name.clone());
-                registers.push(FolderRegister::Name);
-            }
-            if let Some(guide) = reguided {
-                written = written.with_guide(guide.as_str().to_owned());
-                registers.push(FolderRegister::Guide);
-            }
-
-            if !registers.is_empty() {
-                account_writes.add_folder(Write::new(written, &registers));
-            }
-        }
-
+        let written =
+            account.folders().change(self.folder, self.name.as_ref(), self.guide.as_ref())?;
+        let account_writes = AccountWrites::default().with_folders(written);
         if account_writes.is_empty() {
             let unchanged = FolderAnswer::Changed {
                 folder: self.folder,
                 unchanged: true,
             };
             return Ok(Planned::new(Writes::default(), unchanged));
-        }
-
-        if let Some(sent) = &self.name {
-            sent.refuse_taken(folders, Some(eldest.id()))?;
         }
 
         let changed = FolderAnswer::Changed {
@@ -206,20 +153,15 @@ impl FolderDeletion {
             ));
         }
 
+        let ended = account.folders().ending(eldest.id());
         let group = account.folders().group(eldest.id());
-        for member in &group {
-            account_writes.add_folder(Write::new(
-                (*member).clone().with_present(false),
-                &[FolderRegister::Life],
-            ));
-        }
-
         let removal = RoadmapRemoval::new(account, self.roadmaps.iter().copied().collect());
         let counted = account.roadmaps().into_iter().map(Roadmap::tree).collect();
         let deleted = FolderAnswer::Deleted {
             folders: group.iter().map(|member| member.id()).collect(),
             removal,
         };
+        let account_writes = account_writes.with_folders(ended);
         let planned = Planned::new(Writes::default().with_account(account_writes), deleted);
         Ok(planned.with_counted(counted))
     }
@@ -277,14 +219,8 @@ impl FolderRow {
             FolderRow::Delete(deletion) => deletion.planned(account),
             FolderRow::Ungroup(folder) => {
                 let group = account.folders().group(*folder);
-
-                let mut account_writes = AccountWrites::default();
-                for member in &group {
-                    account_writes.add_folder(Write::new(
-                        (*member).clone().with_present(false),
-                        &[FolderRegister::Life],
-                    ));
-                }
+                let ended = account.folders().ending(*folder);
+                let account_writes = AccountWrites::default().with_folders(ended);
 
                 let ungrouped = FolderAnswer::Ungrouped {
                     folders: group.iter().map(|member| member.id()).collect(),
@@ -388,13 +324,7 @@ pub fn plan(
         counted.extend(planned.counted());
     }
 
-    let after_count = after.folders().alive_count();
-    if after_count > Folders::MAX_FOLDERS && after_count > held_count {
-        return Err(PlanError::FolderCapacity {
-            after: after_count,
-            max: Folders::MAX_FOLDERS,
-        });
-    }
+    after.folders().refuse_over_capacity(held_count)?;
 
     Ok(Planned::new(writes, answers).with_counted(counted))
 }
@@ -402,11 +332,12 @@ pub fn plan(
 #[cfg(test)]
 mod tests {
     use crate::errors::{PlanRefusal, Refusal};
-    use crate::folders::FolderName;
+    use crate::folders::{Folder, FolderName, Folders};
     use crate::ids::{AccountId, Entropy, FracKey, RequestId, StepId};
+    use crate::intent::FolderRegister;
     use crate::records::{Branch, Life, Meta, Parent, Step, Tree};
     use crate::roadmap::Roadmap;
-    use crate::time::Stamp;
+    use crate::time::{RecordStamp, Stamp};
 
     use super::*;
 

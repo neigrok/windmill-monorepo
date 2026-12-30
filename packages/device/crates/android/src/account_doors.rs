@@ -255,6 +255,7 @@ impl GoogleDoor {
     pub fn hear_no_statement(&self, why: NoStatementIn) {
         self.hear_sheet(match why {
             NoStatementIn::Closed => SheetAnswer::Closed,
+            NoStatementIn::NotOnPhone => SheetAnswer::NotOnPhone,
             NoStatementIn::Failed => SheetAnswer::Failed,
         });
     }
@@ -289,7 +290,8 @@ impl From<GoogleWishIn> for GoogleWish {
 pub enum NoStatementIn {
     // The person closed it.
     Closed,
-    // The phone has no Google account or no Google services, or the sheet failed.
+    // The phone has no Google account or no Google services.
+    NotOnPhone,
     Failed,
 }
 

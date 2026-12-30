@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
-use crate::errors::{FolderError, PlanError, TextError};
+use crate::branches::Branches;
+use crate::errors::{FolderError, FolderRefusal, TextError};
 use crate::ids::FolderId;
-use crate::intent::RecordWrites;
-use crate::records::Life;
+use crate::intent::{AccountWrites, FolderRegister, RecordWrites, TreeRegister, Write};
+use crate::records::{Life, Tree};
 use crate::time::RecordStamp;
-use crate::values::BoundedText;
+use crate::values::{BoundedText, GuideText};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderName {
@@ -75,12 +76,12 @@ impl SentFolderName {
         &self,
         folders: &Folders,
         renamed: Option<FolderId>,
-    ) -> Result<(), PlanError> {
+    ) -> Result<(), FolderRefusal> {
         let Some(holder) = folders.colliding(&self.name, renamed) else {
             return Ok(());
         };
 
-        Err(PlanError::FolderNameTaken {
+        Err(FolderRefusal::NameTaken {
             name: self.name.text().to_owned(),
             holder: holder.id(),
             holder_name: holder.name().text().to_owned(),
@@ -250,6 +251,163 @@ impl Folders {
         group.sort_by_key(|member| member.id());
 
         group
+    }
+
+    // The folder that is read where this one is named, a younger twin's eldest among them.
+    pub fn held(&self, folder: FolderId) -> Result<&Folder, FolderRefusal> {
+        self.read_as(folder).ok_or(FolderRefusal::NoSuchFolder(folder))
+    }
+
+    // There may be as many as there were, past the most there may be too.
+    pub fn refuse_over_capacity(&self, held_count: usize) -> Result<(), FolderRefusal> {
+        let after = self.alive_count();
+        if after > Folders::MAX_FOLDERS && after > held_count {
+            return Err(FolderRefusal::Capacity {
+                after,
+                max: Folders::MAX_FOLDERS,
+            });
+        }
+
+        Ok(())
+    }
+
+    pub fn creation(
+        &self,
+        id: FolderId,
+        name: &SentFolderName,
+        guide: Option<&GuideText>,
+    ) -> Result<Write<Folder>, FolderRefusal> {
+        name.refuse_taken(self, None)?;
+
+        let created = Folder::new(id, RecordStamp::Unstamped, name.name().clone());
+        Ok(match guide {
+            Some(guide) => Write::new(
+                created.with_guide(guide.as_str().to_owned()),
+                &[
+                    FolderRegister::Life,
+                    FolderRegister::Name,
+                    FolderRegister::Guide,
+                ],
+            ),
+            None => Write::new(created, &[FolderRegister::Life, FolderRegister::Name]),
+        })
+    }
+
+    // Every twin takes the name, so they stay one folder, and the eldest alone the guide, for its own is the one that is read.
+    pub fn change(
+        &self,
+        folder: FolderId,
+        name: Option<&SentFolderName>,
+        guide: Option<&GuideText>,
+    ) -> Result<RecordWrites<Folder>, FolderRefusal> {
+        let eldest = self.held(folder)?;
+
+        let mut writes = RecordWrites::default();
+        for member in self.group(folder) {
+            let renamed =
+                name.map(SentFolderName::name).filter(|name| member.name().text() != name.text());
+            let reguided = guide
+                .filter(|guide| member.id() == eldest.id() && member.guide() != guide.as_str());
+
+            let mut written = member.clone();
+            let mut registers = Vec::new();
+            if let Some(name) = renamed {
+                written = written.with_name(name.clone());
+                registers.push(FolderRegister::Name);
+            }
+            if let Some(guide) = reguided {
+                written = written.with_guide(guide.as_str().to_owned());
+                registers.push(FolderRegister::Guide);
+            }
+
+            if !registers.is_empty() {
+                writes.add(Write::new(written, &registers));
+            }
+        }
+
+        if let Some(name) = name
+            && !writes.is_empty()
+        {
+            name.refuse_taken(self, Some(eldest.id()))?;
+        }
+        Ok(writes)
+    }
+
+    // The end of a folder with all its twins, and nothing where it is gone.
+    pub fn ending(&self, folder: FolderId) -> RecordWrites<Folder> {
+        let mut writes = RecordWrites::default();
+        for member in self.group(folder) {
+            writes.add(Write::new(
+                member.clone().with_present(false),
+                &[FolderRegister::Life],
+            ));
+        }
+
+        writes
+    }
+
+    // A root goes into a folder or out of every one, and nothing is written where it is there already.
+    pub fn filing(
+        &self,
+        branches: &Branches,
+        tree: &Tree,
+        folder: Option<FolderId>,
+    ) -> Result<Option<Write<Tree>>, FolderRefusal> {
+        if let Some(place) = tree.parent() {
+            return Err(FolderRefusal::NotARoot {
+                tree: tree.id(),
+                place: place.clone(),
+                root: branches.root(place.tree()),
+            });
+        }
+
+        if let Some(folder) = folder {
+            self.held(folder)?;
+        }
+        if tree.folder() == folder {
+            return Ok(None);
+        }
+
+        let filed = tree.clone().with_folder(folder);
+        Ok(Some(Write::new(filed, &[TreeRegister::Folder])))
+    }
+
+    // What makes twins one before the younger ones end: each root of theirs goes into the eldest, which takes the guide of the next born that has one where its own is empty.
+    pub fn settling(&self, trees: &[Tree]) -> AccountWrites {
+        let mut writes = AccountWrites::default();
+        for tree in trees.iter().filter(|tree| tree.present() && tree.parent().is_none()) {
+            let read_as = tree.folder().and_then(|folder| self.read_as(folder)).map(Folder::id);
+            if read_as.is_some() && read_as != tree.folder() {
+                let filed = tree.clone().with_folder(read_as);
+                writes.add_tree(Write::new(filed, &[TreeRegister::Folder]));
+            }
+        }
+
+        for eldest in self.listed().into_iter().filter(|eldest| eldest.guide().is_empty()) {
+            let guided = self.younger_twins(eldest.id()).into_iter();
+            let guided = guided.filter(|twin| !twin.guide().is_empty());
+            let next_born = guided.min_by_key(|twin| (twin.born(), twin.id()));
+            if let Some(twin) = next_born {
+                let guided = eldest.clone().with_guide(twin.guide().to_owned());
+                writes.add_folder(Write::new(guided, &[FolderRegister::Guide]));
+            }
+        }
+
+        writes
+    }
+
+    // The end of every younger twin.
+    pub fn twins_ending(&self) -> RecordWrites<Folder> {
+        let mut writes = RecordWrites::default();
+        let younger = self.eldest_twins.iter().filter(|(folder, eldest)| folder != eldest);
+        for twin in younger.filter_map(|(folder, _)| self.folders.get(folder)) {
+            writes.add(Write::new(
+                twin.clone().with_present(false),
+                &[FolderRegister::Life],
+            ));
+        }
+
+        writes
     }
 }
 
