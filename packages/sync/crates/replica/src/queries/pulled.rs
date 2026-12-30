@@ -47,7 +47,7 @@ impl TypedQuery for PulledQuery {
         Self::NAME
     }
 
-    // A cursor and what the instance holds open are nothing a change names.
+    // A decision names a scope whose first pull ended, but neither a checkpoint nor what the instance holds open.
     fn basis(&self) -> Basis {
         Basis::default().with(BasisPart::Store)
     }

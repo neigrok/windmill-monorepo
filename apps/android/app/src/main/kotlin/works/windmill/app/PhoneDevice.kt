@@ -67,15 +67,15 @@ class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) 
 
     companion object {
         // The part of Android that is updated on its own, and not the copy in the system's folder.
-        private const val ZONE_TABLES = "/apex/com.android.tzdata/etc/tz/tzdata"
+        const val ZONE_TABLES = "/apex/com.android.tzdata/etc/tz/tzdata"
 
-        fun start(context: Context, backedUp: File, leftOut: File) = DeviceStart(
+        fun start(context: Context, backedUp: File, leftOut: File, zoneTables: String = ZONE_TABLES) = DeviceStart(
             backedUp = backedUp.path,
             leftOut = leftOut.path,
             isPresent = true,
             boot = Settings.Global.getInt(context.contentResolver, Settings.Global.BOOT_COUNT, 0).toString(),
             appVersion = context.packageManager.getPackageInfo(context.packageName, 0).versionName.orEmpty(),
-            zoneTables = ZONE_TABLES,
+            zoneTables = zoneTables,
         )
     }
 }

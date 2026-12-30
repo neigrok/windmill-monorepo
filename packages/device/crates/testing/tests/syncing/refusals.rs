@@ -95,6 +95,10 @@ fn what_the_service_refused_is_told_until_it_is_carried_on_or_let_go_of() {
     writes(&mut first, &long("first "), "", &[]);
     first.run(1_000);
     writes(&mut second, &long("later "), "", &[]);
+    let before = second.changes();
+    second.receive_next();
+    second.step();
+    assert_eq!(second.changes(), before + 1);
     second.run(1_000);
     let refused = refusals(&second);
     assert_eq!(told(&refused), ["too-large self/journal: 96000 over 0"]);

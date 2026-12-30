@@ -195,6 +195,26 @@ fn fill(service: &Rc<dyn Service>, test: &str, records: Vec<RecordWrite>) {
 }
 
 #[test]
+fn an_empty_gym_tells_once_that_all_of_it_is_here() {
+    let service: Rc<dyn Service> = Rc::from(service::gym());
+    let folder = Folder::new("gym_empty");
+    let room = CoachRoom::new(folder.path());
+    room.sign_in();
+    let mut phone = room.phone(&service);
+    assert_eq!(room.conversations(), (0, false));
+
+    phone.step();
+    phone.run(10_000);
+    assert_eq!((phone.pulls().len(), phone.changes()), (1, 1));
+    assert_eq!(room.conversations(), (0, true));
+
+    phone.hear(Heard::Behind);
+    phone.hear(Heard::InFront);
+    phone.run(10_000);
+    assert_eq!((phone.pulls().len(), phone.changes()), (2, 1));
+}
+
+#[test]
 fn a_question_waits_until_the_last_of_a_long_gym_has_come() {
     let service: Rc<dyn Service> = Rc::from(service::gym());
     let talks = (0..100).map(|number| {

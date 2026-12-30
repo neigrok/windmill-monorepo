@@ -41,8 +41,13 @@ import works.windmill.system.SessionVault
 import works.windmill.system.StreamingNetwork
 import works.windmill.system.VaultFault
 
-// Android makes it without a word. A test gives it a network and a seal of its own.
-open class WindmillApplication(private val network: Network, streams: StreamingNetwork, seal: Seal) : Application() {
+// Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
+open class WindmillApplication(
+    private val network: Network,
+    streams: StreamingNetwork,
+    seal: Seal,
+    zoneTables: String = PhoneDevice.ZONE_TABLES,
+) : Application() {
     protected constructor(services: OkHttpNetwork) : this(services, services, KeystoreSeal("sessions"))
 
     constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
@@ -50,7 +55,7 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val failures = FailureReports()
 
     val scope = MainScope()
-    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir) }, failures::send)
+    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
     val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }

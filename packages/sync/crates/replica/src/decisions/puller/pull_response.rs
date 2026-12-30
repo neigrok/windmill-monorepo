@@ -141,6 +141,7 @@ impl PullResponse {
     ) -> Decided {
         work.offload(batch);
         let decided = Decided::new().with_change(work.change());
+        let decided = decided.with_arrived(work.followed().arrived());
         let decided = decided.with_telemetry(work.telemetry().to_vec());
         let answer = DecidedAnswer::Pulled(PullTaken::Pages(outcomes));
         decided.with_answer(answer).with_instance(instance)
@@ -480,9 +481,13 @@ impl PullResponse {
             return Ok(());
         };
         let staged = cursor.staging().is_some();
+        let was_here = cursor.booted();
         let moved = cursor.moved(page.cursor().clone(), page.more());
         if staged && moved.staging().is_none() {
             work.followed_mut().replace(scope);
+        }
+        if !was_here && moved.booted() {
+            work.followed_mut().arrive(scope);
         }
         work.followed_mut().put_cursor(moved);
         Ok(())
