@@ -1336,6 +1336,7 @@ the first new step there. An end that nobody knows is not guessed: how the propo
 **The review's Graph is the room's own, with marks.** `MapGround` is what both share, the camera and the gestures. What comes
 is dashed in the accent, what goes lies behind a veil until the proposal is applied, and the legend names only the marks
 that are there. TalkBack hears the Graph as one thing, for the list beside it says more of each change.
+Where the roadmap is not on the phone, deleted elsewhere or still on its way, there is no Graph and *Changes* stands alone.
 
 **A record keeps the words that are gone.** An applied proposal opens on *Changes*, with each description, note, subtask and
 link that it took the place of, to be read and copied. There is no Undo here, as on the iPhone; what was taken back on the
@@ -1344,6 +1345,10 @@ web reads *Undone*.
 **Its words are the shared cases'** (`packages/api-contract/roadmap/coach/changes.json`), which its test reads, but for three
 that it names: a delete is final at once on Android, so nothing waits for one, and a record's title says by itself that its
 changes are applied.
+
+`drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
+that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, and its
+record in German and in the largest text.
 
 ### Step 27: what its screens still need from Rust
 

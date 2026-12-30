@@ -132,7 +132,7 @@ async function otherReaders() {
   console.log('\nIn German and in the largest text');
   await walk.tap('Ask Coach');
   await walk.tap('History');
-  await walk.tap('Another way');
+  await walk.tap('Big question');
   await walk.tap('Applied');
   await walk.holds('2 changes applied');
 
