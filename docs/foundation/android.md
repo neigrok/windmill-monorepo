@@ -904,7 +904,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   declaration, which every app must file and in which Gym is *Activity and Fitness* [S26]; a plain word of what the
   microphone and the camera are for, before the system asks, since a health app owes it [S37], which *Turn on Talk?*
   (SH-54) and the privacy policy give; the web address for deleting an account; pictures and texts for the listing in
-  eight languages.
+  eight languages. The answers are drafted, form by form and each with the file it rests on, in
+  [declarations.md](../marketing/play-store/declarations.md), which also says what is missing before they can be filed.
 - **Thresholds that cost visibility:** 1.09 % of people meeting a crash in a day, 0.47 % meeting a freeze [S11]. Both
   are read with every upload.
 
@@ -1036,7 +1037,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.06 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.01 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1149,6 +1150,10 @@ sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is adde
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
+- a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
+  since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
+  asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
+  `replica_sqlite`), and the library holds 79 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
@@ -1162,6 +1167,11 @@ Where the library passes its budget again, there is a reserve, at a price. On 20
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
+
+One way was looked into on 2026-12-30 and left for a quieter time: **the end of `Acting::run`** in Roadmap and in Gym's
+Coach, which turns what an act decided into what the store writes. It is written out for each act, 50 KB in 71 copies.
+All that differs there is what the act made and hands back; parted from it, the end could stand once in each product,
+and win perhaps 20 KB.
 
 Two more ways were looked into on 2026-12-29 and left:
 
@@ -1243,6 +1253,9 @@ looks into a press and gives the orders 22, the calls and types for Kotlin 12.5,
 and constants. That is a lot of small rules, each there once. Its room, which is nearly all Kotlin, took 3 more, and its
 microphone is Kotlin alone.
 
+The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
+to it, and the limit falls by the other 54.
+
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
 
@@ -1252,7 +1265,7 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
 That is 108 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.2 MB.
+all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
 
@@ -1596,8 +1609,10 @@ them. By `SentReport` a report holds:
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
 - **no language, no start time and no memory.** The page names all three for Android and iOS together.
 
-**Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
-connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+**The connection's address.** The page says that an iPhone's report asks Sentry not to take one from the connection.
+Android's asks nothing of the kind, and need not by Sentry's documentation (read on 2026-12-30): the address is read off
+the connection only where the library is told to send what it knows of the user, and ours is not. The switch *Prevent
+Storing of IP Addresses* in Sentry's project makes it certain, and whether it is on is the owner's to look up.
 
 **A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
 person's question right before the answer, the answer and the words they add; the account's id where they are signed in;
