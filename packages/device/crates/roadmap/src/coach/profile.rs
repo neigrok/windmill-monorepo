@@ -82,7 +82,7 @@ impl RoadmapCoach {
     const ABILITY_CALLS: u64 = 20;
     // A message keeps as many receipts.
     const WRITES: u64 = 6;
-    const MAX_TOKENS: u64 = 2000;
+    const MAX_TOKENS: u64 = 8000;
     const MIN_TOKENS: u64 = 1024;
     // Of the conversation before the question: a question and its answer are two messages.
     const HISTORY_MESSAGES: usize = 48;

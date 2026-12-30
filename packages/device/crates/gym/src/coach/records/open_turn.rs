@@ -46,7 +46,7 @@ impl CarriedPicture {
 pub struct OpenedRecords {
     ids: TurnIds,
     // The turns before it that the question carries, oldest first.
-    earlier: Vec<Message>,
+    earlier: Vec<CoachMessage>,
     open_workout: Option<WorkoutId>,
     asked: ChatDraft,
     // This question's own and that of the question before it, newest first, so two at most: a question has one.
@@ -58,7 +58,7 @@ impl OpenedRecords {
         &self.ids
     }
 
-    pub fn earlier(&self) -> &[Message] {
+    pub fn earlier(&self) -> &[CoachMessage] {
         &self.earlier
     }
 
@@ -172,6 +172,12 @@ impl CoachAct for OpenTurn {
 
         let said = messages.iter().map(CoachMessage::message).cloned().collect();
         let conversation = Conversation::new(said);
+        let recent = conversation.recent();
+        let earlier = recent.iter().filter_map(|recent| {
+            messages.iter().find(|message| message.message().id() == recent.id())
+        });
+        let earlier = earlier.cloned().collect();
+
         let last = conversation.last_question().map(Message::id);
         let last = messages.iter().find(|message| Some(message.message().id()) == last);
         for picture in last.map(CoachMessage::pictures).unwrap_or_default() {
@@ -206,7 +212,7 @@ impl CoachAct for OpenTurn {
             .with_device_row(&self.chat.row_key(), waiting);
         let opened = OpenedRecords {
             ids,
-            earlier: conversation.recent(),
+            earlier,
             open_workout,
             asked,
             pictures,
