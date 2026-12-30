@@ -42,20 +42,22 @@ interface Conversation<out P : AnswerPart> {
 sealed interface Message<out P : AnswerPart> {
     val id: String
     val text: String
-    val at: Instant
+
+    // None of an old one that does not say.
+    val at: Instant?
 
     // Its pictures by their ids, whose bytes this phone may hold.
     data class Question(
         override val id: String,
         override val text: String,
-        override val at: Instant,
+        override val at: Instant?,
         val pictures: List<String>,
     ) : Message<Nothing>
 
     data class Answer<out P : AnswerPart>(
         override val id: String,
         override val text: String,
-        override val at: Instant,
+        override val at: Instant?,
         val standing: Standing,
         // What it rests on, in one line. None while it is being written, and where it neither read nor made anything.
         val read: Worded?,

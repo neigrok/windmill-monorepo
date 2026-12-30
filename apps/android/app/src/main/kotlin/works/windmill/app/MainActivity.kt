@@ -48,7 +48,10 @@ class MainActivity : ComponentActivity() {
                     KeptGym(app.gym, app.notice, app.outside, menu, (way as? Way.InGym)?.way, onArrived = { way = null })
                     KeptCoachAsk(app.gymCoach, app.aiAnswers)
                 },
-                roadmap = { menu -> KeptRoadmap(app.roadmap, menu) },
+                roadmap = { menu ->
+                    KeptRoadmap(app.roadmap, menu)
+                    KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
+                },
                 way,
                 app.signIn,
                 app.aiAnswers,

@@ -194,11 +194,11 @@ internal fun openWords(opened: OpenedRoadmap) = if (opened.isOwned) R.string.ope
 
 @Composable
 private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
-    val doors = acts.doors
+    val ask = acts.coach?.let { coach -> RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { coach.ask(row.id) } }
 
     return listOfNotNull(
         RowAct(stringResource(R.string.add_next_step), Design.drawable.add) { acts.begin(after = row.id) },
-        RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { acts.askCoach(row.id) }.takeIf { doors.onCoach != null },
+        ask,
         RowAct(stringResource(R.string.edit_step), Design.drawable.edit) { acts.edit(row.id) },
         RowAct(stringResource(R.string.open_in_graph), Design.drawable.graph_3) { acts.openInGraph(row.id) }
             .takeIf { acts.leadsToGraph },

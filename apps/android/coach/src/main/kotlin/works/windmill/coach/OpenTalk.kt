@@ -18,6 +18,9 @@ data class OpenTalk(
     val selecting: String? = null,
     val photo: String? = null,
 
+    // The person came to write. The keyboard comes by itself then, and only once.
+    val wantsKeyboard: Boolean = false,
+
     // The conversation that is asked about before it is deleted.
     val deleting: String? = null,
 

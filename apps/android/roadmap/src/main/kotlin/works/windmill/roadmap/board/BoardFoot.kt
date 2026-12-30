@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
-import works.windmill.design.acts.DoorButton
 import works.windmill.design.acts.Hold
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
@@ -50,6 +49,7 @@ import works.windmill.design.words.number
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.R
 import works.windmill.roadmap.colour
+import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue
@@ -58,22 +58,22 @@ import works.windmill.roadmap.kindName
 
 // What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus.
 @Composable
-fun BoardFoot(onCoach: (() -> Unit)?, onFind: (() -> Unit)?, onNew: () -> Unit, onPaste: () -> Unit) {
+internal fun BoardFoot(coach: CoachDoor?, onFind: (() -> Unit)?, onNew: () -> Unit, onPaste: () -> Unit) {
     val round = @Composable {
         if (onFind != null) IconButton(Design.drawable.search, stringResource(R.string.find), onFind, style = IconButtonStyle.Neutral)
         Plus(onNew, onPaste)
     }
 
-    RestingFoot(onCoach) { round() }
+    RestingFoot(coach) { round() }
 }
 
 // The foot while nothing is under way: the wide door to Coach, where there is one, and what is round beside it.
 @Composable
-internal fun RestingFoot(onCoach: (() -> Unit)?, round: @Composable RowScope.() -> Unit) = Foot {
-    if (onCoach == null) {
+internal fun RestingFoot(coach: CoachDoor?, round: @Composable RowScope.() -> Unit) = Foot {
+    if (coach == null) {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End), content = round)
     } else {
-        WideAct({ DoorButton(stringResource(R.string.ask_coach), Design.drawable.forum, onCoach) }, round = round)
+        WideAct({ coach.Wide(step = null) }, round = round)
     }
 }
 

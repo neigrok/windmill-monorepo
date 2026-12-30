@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import works.windmill.roadmap.graph.GraphReading
+import works.windmill.roadmap.coach.ChatReading
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -50,6 +51,7 @@ class BoardReading {
         private set
 
     val map = GraphReading()
+    val chat = ChatReading()
 
     var tries by mutableIntStateOf(0)
         private set

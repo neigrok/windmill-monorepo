@@ -86,7 +86,7 @@ class CoachTurns(
     private val coaches: () -> List<ProductCoach>,
     private val staying: Staying,
     private val onChanged: (LaneName) -> Unit,
-    private val onOver: (CoachTurn, RunningTurn, TurnOver) -> Unit,
+    private val onOver: suspend (CoachTurn, RunningTurn, TurnOver) -> Unit,
     private val scope: CoroutineScope,
 ) {
     private class Carried(val turn: CoachTurn, val job: Job)

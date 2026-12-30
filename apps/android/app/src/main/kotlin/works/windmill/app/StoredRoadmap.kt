@@ -422,6 +422,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun exported(shownName: String) =
             lane.ask { held.exported(wellFormed(shownName))?.let { RoadmapFile(it.name, it.text) } }
 
+        override suspend fun names() = lane.ask { held.names().reversed().associate { it.name to it.id } }
+
         override suspend fun choices(step: LinkedStep, side: LinkedSide, words: String, leading: List<String>): StepChoices? {
             val stored = when (side) {
                 LinkedSide.Requires -> StoredSide.REQUIRES

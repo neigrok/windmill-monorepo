@@ -1,5 +1,6 @@
 package works.windmill.roadmap.steps
 
+import androidx.annotation.StringRes
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
@@ -47,6 +48,7 @@ import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
+import works.windmill.design.bars.WideAct
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Answer
@@ -132,7 +134,7 @@ private enum class Question { LetGo, LetGoAndLeave, DeleteNote, SaveWithoutNote 
 fun StepScreen(step: String, roadmap: OpenRoadmap, room: Roadmap, pages: RoadmapPages, snackbar: @Composable () -> Unit) {
     val edit = openStep(roadmap, step, room.work, onGone = { pages.forgetStep(step) })
     val focus = LocalFocusManager.current.let { remember(it) { StepFocus(it) } }
-    val acts = stepActs(roadmap, pages, room.work, room.doors)
+    val acts = stepActs(roadmap, pages, room)
     val scroll = rememberLazyListState()
     val isNameAway by remember { derivedStateOf { scroll.firstVisibleItemIndex > 0 } }
     var question by rememberSaveable { mutableStateOf<Question?>(null) }
@@ -432,32 +434,38 @@ private fun Description(writing: StepWriting) {
     )
 }
 
-// What can be done to the step now, in the thumb's reach: tick it off, and for a moment after take that back. One that stands
-// for a roadmap leads there instead, however far it has come.
+// What can be done to the step now, in the thumb's reach, with the way to Coach beside it, or alone where there is nothing to
+// do.
 @Composable
 private fun StepFoot(step: PlacedStep, acts: StepActs) {
-    val row = step.row
-    val opened = row.opens
-    val style = if (step.state == StepState.UpNext) ButtonStyle.Filled else ButtonStyle.Neutral
+    val act = footAct(step, acts)
+    val coach = acts.coach
 
     when {
-        acts.work.mark(row.id) == true -> Foot {
-            Button(stringResource(R.string.reset), onClick = { acts.takeBack(row.id) }, Modifier.fillMaxWidth())
-        }
-        opened != null && !opened.leads -> Foot {
-            Button(stringResource(R.string.choose_roadmap), { acts.chooseRoadmap(row.id) }, Modifier.fillMaxWidth(), style = style)
-        }
-        opened != null && acts.leadsInto(opened) -> Foot {
-            Button(stringResource(openWords(opened)), { acts.goInto(opened.id) }, Modifier.fillMaxWidth(), style = style)
-        }
-        step.state == StepState.UpNext && opened == null -> Foot {
-            Button(
-                stringResource(R.string.complete),
-                onClick = { acts.complete(row.id) },
-                Modifier.fillMaxWidth(),
-                style = ButtonStyle.Filled,
-            )
-        }
-        else -> Unit
+        act != null && coach != null -> Foot { WideAct({ FootButton(act) }) { coach.Round(step.row.id) } }
+        act != null -> Foot { FootButton(act) }
+        coach != null -> Foot { coach.Wide(step.row.id) }
+    }
+}
+
+private class FootAct(@param:StringRes val words: Int, val leads: Boolean, val act: () -> Unit)
+
+@Composable
+private fun FootButton(act: FootAct) =
+    Button(stringResource(act.words), act.act, Modifier.fillMaxWidth(), style = if (act.leads) ButtonStyle.Filled else ButtonStyle.Neutral)
+
+// Tick it off, and for a moment after take that back. A step that stands for a roadmap leads there instead, however far it has
+// come.
+private fun footAct(step: PlacedStep, acts: StepActs): FootAct? {
+    val row = step.row
+    val opened = row.opens
+    val isNext = step.state == StepState.UpNext
+
+    return when {
+        acts.work.mark(row.id) == true -> FootAct(R.string.reset, leads = false) { acts.takeBack(row.id) }
+        opened != null && !opened.leads -> FootAct(R.string.choose_roadmap, isNext) { acts.chooseRoadmap(row.id) }
+        opened != null && acts.leadsInto(opened) -> FootAct(openWords(opened), isNext) { acts.goInto(opened.id) }
+        isNext && opened == null -> FootAct(R.string.complete, leads = true) { acts.complete(row.id) }
+        else -> null
     }
 }

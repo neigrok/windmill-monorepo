@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import works.windmill.roadmap.Roadmap
+import works.windmill.roadmap.coach.Coach
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.BoardQuery
@@ -168,7 +169,7 @@ sealed interface RoadmapEnd<out T> {
 
 // The roadmaps while the app lives. After a change only what it has made old is read anew: a roadmap as its Board asks for it,
 // and the list once it is looked at, since that reads every roadmap there is.
-class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: CoroutineScope) : RoadmapStore {
+class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: CoroutineScope, private val coach: Coach? = null) : RoadmapStore {
     private var moment by mutableStateOf<Moment?>(null)
 
     // Two steps may be ticked off at once, and the second stands on what the first has left.
@@ -181,7 +182,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     private val work = RoadmapWork(this, scope)
 
     // None until the roadmaps are read for the first time.
-    val roadmap: Roadmap? by derivedStateOf { moment?.let { Roadmap(it, work) } }
+    val roadmap: Roadmap? by derivedStateOf { moment?.let { Roadmap(it, work, coach) } }
 
     // They could not be read, and nothing of them is there to show.
     var isShut by mutableStateOf(false)

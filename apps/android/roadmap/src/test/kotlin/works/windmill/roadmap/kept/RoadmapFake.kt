@@ -503,6 +503,8 @@ class RoadmapFake(
             )
         }
 
+        override suspend fun names() = roadmap.steps.reversed().mapNotNull { step -> step.title?.let { it to step.id } }.toMap()
+
         override suspend fun page(step: String) = if (step in byId) shown(step) else null
 
         override suspend fun page(step: NewStep) = with(step).shown(step.id)

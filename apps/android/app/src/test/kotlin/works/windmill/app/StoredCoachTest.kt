@@ -9,6 +9,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.coach.AskedPicture
+import works.windmill.coach.FieldKey
 import works.windmill.coach.ComesTo
 import works.windmill.coach.ConversationRow
 import works.windmill.coach.Message
@@ -72,7 +73,7 @@ class StoredCoachTest {
 
     private fun opened(): CoachStore = StoredCoach(phoneDevice(phone.root))
 
-    private suspend fun CoachStore.field() = checkNotNull(question(conversation = null))
+    private suspend fun CoachStore.field() = checkNotNull(question(FieldKey()))
 
     @Test
     fun `a question is there when the app is opened again, with its picture, until it is emptied`() = runBlocking {

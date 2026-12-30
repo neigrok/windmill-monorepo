@@ -54,6 +54,7 @@ import works.windmill.roadmap.board.RestingFoot
 import works.windmill.roadmap.board.RowMenuItems
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.board.StepActs
+import works.windmill.roadmap.coach.CoachDoor
 import works.windmill.roadmap.board.rowMenu
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
@@ -96,12 +97,12 @@ internal fun offer(graph: Graph, stage: Stage, view: MapView): Offer? {
 internal fun MapFoot(
     graph: Graph,
     offer: Offer?,
-    onCoach: (() -> Unit)?,
+    coach: CoachDoor?,
     onStep: (StepRow) -> Unit,
     onFit: () -> Unit,
     onNew: () -> Unit,
     onPaste: () -> Unit,
-) = RestingFoot(onCoach) {
+) = RestingFoot(coach) {
     // What has gone is still seen while it leaves.
     val last = remember { arrayOf(Offer.Fit) }
     if (offer != null) last[0] = offer
@@ -150,20 +151,10 @@ private fun NextButton(graph: Graph, onStep: (StepRow) -> Unit) {
 // The foot while a step is selected: the step, which opens at a tap, and Coach beside it.
 @Composable
 internal fun ChosenFoot(row: StepRow, state: StepState, acts: StepActs) {
-    if (acts.doors.onCoach == null) {
-        Foot { StepButton(row, state, acts, Modifier.fillMaxWidth()) }
-        return
-    }
+    val coach = acts.coach
 
     Foot {
-        WideAct({ StepButton(row, state, acts) }) {
-            IconButton(
-                Design.drawable.forum,
-                stringResource(R.string.ask_coach),
-                onClick = { acts.askCoach(row.id) },
-                style = IconButtonStyle.Neutral,
-            )
-        }
+        if (coach == null) StepButton(row, state, acts, Modifier.fillMaxWidth()) else WideAct({ StepButton(row, state, acts) }) { coach.Round(row.id) }
     }
 }
 

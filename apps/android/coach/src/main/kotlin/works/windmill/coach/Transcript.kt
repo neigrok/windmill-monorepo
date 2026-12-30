@@ -83,15 +83,17 @@ internal class Transcript {
 
         return messages.flatMapIndexed { at, message ->
             when (message) {
-                is Message.Question -> asked(message, askedBefore).also { askedBefore = message.at }
+                is Message.Question -> asked(message, askedBefore).also { askedBefore = message.at ?: askedBefore }
                 is Message.Answer -> answered(message, message.id == selecting, canSignIn && at == messages.lastIndex)
             }
         }
     }
 
     private fun asked(question: Message.Question, before: Instant?): List<TalkItem<Nothing>> {
-        val isAfterSilence = before == null || Duration.between(before, question.at) >= Silence
-        val stamp = TalkItem.Stamp(question.id, question.at).takeIf { isAfterSilence }
+        val stamp = question.at?.let { at ->
+            val isAfterSilence = before == null || Duration.between(before, at) >= Silence
+            TalkItem.Stamp(question.id, at).takeIf { isAfterSilence }
+        }
         val words = TalkItem.Asked(question).takeIf { question.text.isNotBlank() }
 
         return listOfNotNull(stamp) + question.pictures.map { TalkItem.Photo(question.id, it) } + listOfNotNull(words)

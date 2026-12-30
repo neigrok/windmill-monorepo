@@ -9,6 +9,7 @@ import androidx.savedstate.SavedState
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
+import works.windmill.coach.FieldKey
 import works.windmill.coach.OpenTalk
 import works.windmill.coach.TalkPages
 

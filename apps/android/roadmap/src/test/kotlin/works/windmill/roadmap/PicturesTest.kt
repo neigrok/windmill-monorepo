@@ -47,6 +47,7 @@ import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
 import works.windmill.pictures.waitFor
+import works.windmill.roadmap.coach.CoachFake
 import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
@@ -869,18 +870,15 @@ class PicturesTest {
             RoadmapWork(store, scope)
         }
 
+        val coach = remember { CoachFake(scope) }
+
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
                 menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
-                Roadmap(store.moment, roadmap, everyDoor, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
+                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
             )
         }
     }
-
-    // As the room will be once every page has come.
-    private val everyDoor = RoadmapDoors(
-        onCoach = { _, _ -> },
-    )
 
     @Test
     fun `the Board`() = pictures.assertUnchanged("board")

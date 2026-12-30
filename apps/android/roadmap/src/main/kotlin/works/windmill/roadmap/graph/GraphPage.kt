@@ -46,7 +46,6 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.words.number
 import works.windmill.roadmap.OpenPages
 import works.windmill.roadmap.R
-import works.windmill.roadmap.RoadmapDoors
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.StepActs
@@ -76,7 +75,6 @@ internal fun GraphPage(
     drawn: DrawnGraph?,
     open: OpenPages,
     acts: StepActs,
-    doors: RoadmapDoors,
     pages: RoadmapPages,
     bar: @Composable () -> Unit,
     onPaste: () -> Unit,
@@ -118,7 +116,7 @@ internal fun GraphPage(
                     MapFoot(
                         graph,
                         offer,
-                        onCoach = { acts.askCoach(null) }.takeIf { doors.onCoach != null },
+                        acts.coach,
                         onStep = pick,
                         onFit = view::showWhole,
                         onNew = { acts.begin() },

@@ -12,11 +12,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.res.stringResource
@@ -38,19 +35,17 @@ class OverField(
     val onAsk: (String) -> Unit,
 )
 
-// The field of the conversation in sight, with what stands in its way over it. A Windmill without Coach has none. The keyboard
-// comes by itself once for each time that the person `asks` to write.
+// The field of the conversation in sight, with what stands in its way over it. A Windmill without Coach has none.
 @Composable
 fun <P : AnswerPart> CoachFoot(
     place: TalkPlace<P>,
     talk: Read<Conversation<P>>?,
-    asks: Int = 0,
     over: (@Composable (OverField) -> Unit)? = null,
 ) {
     if (place.calls.stands == CoachStands.Absent) return
 
     val field = place.field ?: return
-    key(field) { FootOf(field, talk?.told?.newestAnswer?.standing, place, asks, over) }
+    key(field) { FootOf(field, talk?.told?.newestAnswer?.standing, place, over) }
 }
 
 @Composable
@@ -58,7 +53,6 @@ private fun FootOf(
     field: FieldKey,
     newest: Standing?,
     place: TalkPlace<*>,
-    asks: Int,
     over: (@Composable (OverField) -> Unit)?,
 ) {
     val conversation = place.open.conversation
@@ -81,9 +75,16 @@ private fun FootOf(
     val isFree = !isAnswering && calls.awaited == null && calls.stands == CoachStands.Open
     val isReady = question.stands == TypedQuestion.Stands.Here && !question.isEmpty && question.photo !is TypedPhoto.Preparing
     val isOpen = question.stands == TypedQuestion.Stands.Here && newest !is Standing.Working
-    val focus = rememberFocus(isOpen, asks)
+    val focus = remember { FocusRequester() }
     val send = calls.onSend?.let { sent -> { work.send(field, conversation, sent) } }
     val maySend = isReady && tooLongBy == 0 && isFree
+
+    LaunchedEffect(isOpen && place.open.wantsKeyboard) {
+        if (!isOpen || !place.open.wantsKeyboard) return@LaunchedEffect
+
+        place.pages.turn { copy(wantsKeyboard = false) }
+        focus.requestFocus()
+    }
 
     // As a question leaves its field nothing stands over it, and its own conversation shows its answer.
     val isLeaving = question.stands == TypedQuestion.Stands.Leaving || work.outcome is TalkWork.Outcome.Begun
@@ -119,21 +120,6 @@ private fun FootOf(
             focus,
         )
     }
-}
-
-// Where the keyboard goes, which comes as soon as something can be typed.
-@Composable
-private fun rememberFocus(mayType: Boolean, asks: Int): FocusRequester {
-    val focus = remember { FocusRequester() }
-    var answered by rememberSaveable { mutableIntStateOf(0) }
-
-    LaunchedEffect(mayType, asks) {
-        if (!mayType || asks == answered) return@LaunchedEffect
-
-        answered = asks
-        focus.requestFocus()
-    }
-    return focus
 }
 
 // None where it cannot be read, or where a question waits for one.
