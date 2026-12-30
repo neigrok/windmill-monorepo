@@ -172,7 +172,7 @@ private fun cells(row: String): List<String> {
         }
         isEscaped = sign == '\\' && !isEscaped
     }
-    if (cells.size > 1 && cells.last().isBlank()) cells.removeLast()
+    if (cells.size > 1 && cells.last().isBlank()) cells.removeAt(cells.lastIndex)
 
     return cells.map { it.trim().toString() }
 }
