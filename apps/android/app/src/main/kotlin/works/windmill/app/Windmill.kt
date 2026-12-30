@@ -159,7 +159,7 @@ fun Windmill(
 }
 
 // Back leads to the app that lies behind this one, as whatever else is done with the page. What was looked at is closed
-// once nobody sees it.
+// once nobody sees it, or as the person is back: Android may stop an app long after they left it, or not at all.
 @Composable
 private fun wayToOtherApp(onGone: () -> Unit): () -> Unit {
     val activity = requireNotNull(LocalActivity.current)
@@ -169,8 +169,15 @@ private fun wayToOtherApp(onGone: () -> Unit): () -> Unit {
         isLeaving = activity.moveTaskToBack(true)
         if (!isLeaving) onGone()
     }
+    val endLeaving = {
+        if (isLeaving) {
+            isLeaving = false
+            onGone()
+        }
+    }
     BackHandler(onBack = leave)
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { if (isLeaving) onGone() }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { endLeaving() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { endLeaving() }
 
     return leave
 }

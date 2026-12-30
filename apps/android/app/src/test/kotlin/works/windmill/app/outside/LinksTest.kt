@@ -85,6 +85,17 @@ class LinksTest {
         waitUntilSo { !shows(closed) }
     }
 
+    // Taps the link in another app and goes back there, and Android has not stopped this one yet.
+    private fun ComposeUiTest.lookAndLeave(phone: ActivityController<MainActivity>) {
+        phone.pause()
+        phone.hear(link, sender = "com.android.chrome")
+        phone.resume()
+        waitUntilSo { shows(closed) }
+        keepWorking()
+        phone.goBack()
+        phone.pause()
+    }
+
     // Answers the workout, which waits for its first set.
     private suspend fun startBigDay(): String {
         app.gym.readOnce()
@@ -178,6 +189,32 @@ class LinksTest {
         phone.pause().stop().restart().resume()
         waitUntilSo { phone.tonight() == "Rain all day." }
         assertEquals(false, shows(closed))
+        phone.close()
+    }
+
+    @Test
+    fun `whoever is back before Android has stopped the app finds it as they left it`() = runEmptyComposeUiTest {
+        val phone = begin(Way.WriteTonight.intent(app))
+        writeTonight(phone, "Rain all day.")
+
+        lookAndLeave(phone)
+        phone.resume()
+        waitUntilSo { phone.tonight() == "Rain all day." }
+        assertEquals(false, shows(closed))
+        phone.close()
+    }
+
+    @Test
+    fun `whoever came back by the same link finds it open after Home`() = runEmptyComposeUiTest {
+        val phone = begin(Intent(Intent.ACTION_MAIN))
+        lookAndLeave(phone)
+        phone.hear(link, sender = "com.android.chrome")
+        phone.resume()
+        waitUntilSo { shows(closed) }
+
+        phone.pause().stop().restart().resume()
+        waitForIdle()
+        assertEquals(true, shows(closed))
         phone.close()
     }
 
