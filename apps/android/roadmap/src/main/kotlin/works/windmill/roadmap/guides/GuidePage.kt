@@ -1,6 +1,5 @@
 package works.windmill.roadmap.guides
 
-import android.content.ClipData
 import androidx.activity.compose.BackHandler
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -24,13 +22,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.IconButton
@@ -61,9 +56,9 @@ private const val TAKEN_TIMES = 4
 // What a person works toward, for whoever reads the roadmap: its own guide, and after it that of its folder and those of the
 // roadmaps above. A folder's stands alone.
 @Composable
-internal fun GuidePage(guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
+internal fun GuidePage(guide: ShownGuide, longest: Int, onCopy: (words: String) -> Unit, snackbar: @Composable () -> Unit) {
     val draft = guide.draft
-    if (draft != null) return GuideEditor(draft, guide, longest, snackbar)
+    if (draft != null) return GuideEditor(draft, guide, longest, onCopy, snackbar)
 
     val write = { guide.write(Typed(guide.text, guide.text)) }
     val title = if (guide.above.isEmpty()) R.string.guide else R.string.guides
@@ -120,7 +115,13 @@ private fun Readers(@StringRes says: Int) {
 
 // The guide is saved whole by the tick. Until then it lies with the pages, which Android keeps for an app that it ends.
 @Composable
-private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
+private fun GuideEditor(
+    draft: Typed,
+    guide: ShownGuide,
+    longest: Int,
+    onCopy: (words: String) -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
     val words = remember { EditedText().apply { write(draft) } }
     val focus = remember { FocusRequester() }
     var isSaving by remember { mutableStateOf(false) }
@@ -149,7 +150,7 @@ private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar:
         foot = {
             Foot {
                 val gone = guide.goneSays
-                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords(typed.text) })
+                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords { onCopy(typed.text) } })
 
                 gone?.let { Gone(it) }
                 EndOfWriting(leave, save, isReady = typed.isChange && length <= longest && !isSaving, instead = copy) {
@@ -193,16 +194,8 @@ private fun Gone(@StringRes says: Int) {
 }
 
 @Composable
-private fun CopyWords(words: String) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
-
-    IconButton(
-        Design.drawable.content_copy,
-        stringResource(R.string.copy_words),
-        onClick = { scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", words))) } },
-        style = IconButtonStyle.Main,
-    )
+private fun CopyWords(onTap: () -> Unit) {
+    IconButton(Design.drawable.content_copy, stringResource(R.string.copy_words), onTap, style = IconButtonStyle.Main)
 }
 
 // What is left, or how much is over, which TalkBack says as soon as it is.

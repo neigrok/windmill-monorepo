@@ -1,6 +1,5 @@
 package works.windmill.roadmap.aside
 
-import android.content.ClipData
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -19,14 +18,10 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ClipEntry
-import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.res.stringResource
-import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.CloseButton
@@ -63,7 +58,13 @@ private class Asked(val roadmaps: Roadmaps, val changes: Set<String>)
 // What a person wrote that no roadmap holds, by its roadmap and why, to be copied out or discarded. It closes once nothing
 // is left in it.
 @Composable
-internal fun SetAsidePage(roadmaps: Roadmaps, work: RoadmapWork, onClose: () -> Unit, snackbar: @Composable () -> Unit) {
+internal fun SetAsidePage(
+    roadmaps: Roadmaps,
+    work: RoadmapWork,
+    onCopy: (words: String) -> Unit,
+    onClose: () -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
     val scroll = rememberLazyListState()
     var asked by remember { mutableStateOf<Asked?>(null) }
     val groups = roadmaps.setAside
@@ -80,7 +81,7 @@ internal fun SetAsidePage(roadmaps: Roadmaps, work: RoadmapWork, onClose: () -> 
             contentPadding = PaddingValues(Space.side, Space.close, Space.side, Space.group),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
-            for (group in groups) group(group, onDiscard = { asked = Asked(roadmaps, setOf(it)) })
+            for (group in groups) group(group, onCopy, onDiscard = { asked = Asked(roadmaps, setOf(it)) })
             if (groups.isNotEmpty()) {
                 item("discard all") {
                     DiscardAll { asked = Asked(roadmaps, groups.flatMap(AsideGroup::changes).map(AsideChange::id).toSet()) }
@@ -111,7 +112,11 @@ internal fun SetAsidePage(roadmaps: Roadmaps, work: RoadmapWork, onClose: () -> 
     }
 }
 
-private fun LazyListScope.group(group: AsideGroup, onDiscard: (change: String) -> Unit) {
+private fun LazyListScope.group(
+    group: AsideGroup,
+    onCopy: (words: String) -> Unit,
+    onDiscard: (change: String) -> Unit,
+) {
     val first = group.changes.first().id
 
     item("$first head") {
@@ -119,26 +124,32 @@ private fun LazyListScope.group(group: AsideGroup, onDiscard: (change: String) -
         if (name == null) Spacer(Modifier.height(Space.side)) else SectionHead(roadmapTitle(name.ifBlank { null }), voice = HeadVoice.Quiet)
     }
     itemsIndexed(group.changes, key = { _, change -> change.id }) { at, change ->
-        ChangeRow(change, RowPlace.at(at, group.changes.size), onDiscard = { onDiscard(change.id) }, Modifier.animateItem())
+        val place = RowPlace.at(at, group.changes.size)
+
+        ChangeRow(change, place, onCopy, onDiscard = { onDiscard(change.id) }, Modifier.animateItem())
     }
     item("$first reason") { Why(group.reason) }
 }
 
 @Composable
-private fun ChangeRow(change: AsideChange, place: RowPlace, onDiscard: () -> Unit, modifier: Modifier) {
+private fun ChangeRow(
+    change: AsideChange,
+    place: RowPlace,
+    onCopy: (words: String) -> Unit,
+    onDiscard: () -> Unit,
+    modifier: Modifier,
+) {
     ListRow(
         RowWords(change.title, second = words(change.deed)),
         modifier,
         voice = RowVoice.Body,
         place = place,
-        trail = { ChangeMenu(change, onDiscard) },
+        trail = { ChangeMenu(change, onCopy, onDiscard) },
     )
 }
 
 @Composable
-private fun ChangeMenu(change: AsideChange, onDiscard: () -> Unit) {
-    val clipboard = LocalClipboard.current
-    val scope = rememberCoroutineScope()
+private fun ChangeMenu(change: AsideChange, onCopy: (words: String) -> Unit, onDiscard: () -> Unit) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
 
     Box {
@@ -149,7 +160,7 @@ private fun ChangeMenu(change: AsideChange, onDiscard: () -> Unit) {
                 stringResource(R.string.copy_words),
                 onClick = {
                     isOpen = false
-                    scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", change.words))) }
+                    onCopy(change.words)
                 },
                 symbol = Design.drawable.content_copy,
             )

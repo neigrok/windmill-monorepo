@@ -1,5 +1,6 @@
 package works.windmill.journal
 
+import android.os.Build
 import androidx.activity.compose.LocalActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.onAndroid
 
 // The boards' own nights. A phone is as high here as the system's bars leave it.
 @RunWith(RobolectricTestRunner::class)
@@ -77,6 +79,9 @@ class PicturesTest {
             menu("day", Phone(412, 839)),
             menu("german", Phone(360, 724, language = "de")),
             menu("text-200", Phone(412, 839, textScale = 2f)),
+
+            copied("night", Phone(412, 839, night = true)),
+            copied("day", Phone(412, 839)),
 
             question("night", Phone(412, 839, night = true)),
             question("day", Phone(412, 839)),
@@ -136,6 +141,9 @@ class PicturesTest {
     private fun menu(name: String, phone: Phone) =
         Picture("menu", name, phone, sameEverywhere = false, lead = { openMenu() }) { AtRest(tonight, nights) }
 
+    private fun copied(name: String, phone: Phone) =
+        Picture("copied", name, phone, sameEverywhere = false, lead = { copyOnAndroid12() }) { AtRest(tonight, nights) }
+
     private fun question(name: String, phone: Phone) =
         Picture("question", name, phone, sameEverywhere = false, lead = { askToDelete() }) { AtRest(tonight, nights) }
 
@@ -182,6 +190,15 @@ class PicturesTest {
     private fun ComposeUiTest.openMenu() = onAllNodes(hasRole(Role.Button) and isHeading())
         .onFirst()
         .performSemanticsAction(SemanticsActions.OnClick)
+
+    // From 13 on Android says by itself that something is copied.
+    private fun ComposeUiTest.copyOnAndroid12() {
+        openMenu()
+        onAndroid(Build.VERSION_CODES.S_V2) {
+            onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
+            waitForIdle()
+        }
+    }
 
     private fun ComposeUiTest.askToDelete() {
         openMenu()
@@ -249,6 +266,9 @@ class PicturesTest {
 
     @Test
     fun `an earlier page's menu`() = pictures.assertUnchanged("menu")
+
+    @Test
+    fun `an earlier page's words are copied`() = pictures.assertUnchanged("copied")
 
     @Test
     fun `the question before a page is deleted`() = pictures.assertUnchanged("question")

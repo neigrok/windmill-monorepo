@@ -24,6 +24,7 @@ import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.StatePage
@@ -137,6 +138,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
+    val copy = rememberCopy(snacks)
 
     val noText = stringResource(R.string.no_text_to_paste)
     // A second one takes the place of the first, and does not wait for it to pass.
@@ -258,7 +260,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 val lost = open.lostGuide?.let { LostGuide(it, pages) }
                 val standing = if (shown != null && about != null) RoadmapGuide(shown, about, work, pages) else null
 
-                whileOpen(lost ?: standing)?.let { GuidePage(it, work.store.limits.guide, snackbar) }
+                whileOpen(lost ?: standing)?.let { GuidePage(it, work.store.limits.guide, copy, snackbar) }
             }
 
             RoomPlace.Kinds -> AboutOpen(shown, about) { opened, now -> KindsPage(opened, now, work, pages, snackbar) }
@@ -281,12 +283,12 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
             RoomPlace.GuideOfFolder -> whileOpen(open.list?.guide)?.let { seen ->
                 ListInSight(roadmap)
                 val stands = whileOpen(remember(roadmap.roadmaps, seen.folder) { roadmap.roadmaps.guide(seen.folder) })
-                GuidePage(FolderGuide(seen, stands, work, pages), work.store.limits.guide, snackbar)
+                GuidePage(FolderGuide(seen, stands, work, pages), work.store.limits.guide, copy, snackbar)
             }
 
             RoomPlace.SetAside -> {
                 ListInSight(roadmap)
-                SetAsidePage(roadmap.roadmaps, work, pages::closeSetAside, snackbar)
+                SetAsidePage(roadmap.roadmaps, work, copy, pages::closeSetAside, snackbar)
             }
 
             RoomPlace.NewRoadmap -> whileOpen(open.roadmap)?.let { draft ->

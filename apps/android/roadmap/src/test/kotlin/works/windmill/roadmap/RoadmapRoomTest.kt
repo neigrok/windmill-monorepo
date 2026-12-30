@@ -527,8 +527,10 @@ class RoadmapRoomTest {
 
     @Test
     fun `roadmaps that led to the open one are deleted on another device, which closes nothing, and Back leads past them`() {
-        val home = FakeRoadmap("home", "Home roadmap", listOf(FakeStep("way", "Big tasks", opens = OpenedRoadmap("big", counts = Counts(0, 4)))))
-        val old = FakeRoadmap("old", "Old roadmap", listOf(FakeStep("way", "Home tasks", opens = OpenedRoadmap("home", counts = Counts(0, 1)))))
+        val toBig = FakeStep("way", "Big tasks", opens = OpenedRoadmap("big", counts = Counts(0, 4)))
+        val home = FakeRoadmap("home", "Home roadmap", listOf(toBig))
+        val toHome = FakeStep("way", "Home tasks", opens = OpenedRoadmap("home", counts = Counts(0, 1)))
+        val old = FakeRoadmap("old", "Old roadmap", listOf(toHome))
         store = RoadmapFake(listOf(old, home, big, small))
 
         inRoom {
