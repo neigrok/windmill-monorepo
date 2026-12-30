@@ -24,6 +24,7 @@ use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
+use device_roadmap::acts::set_visibility::SetVisibility;
 use device_roadmap::acts::settle_folders::SettleFolders;
 use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
 use device_roadmap::coach::proposals::readings::OpenProposal;
@@ -43,7 +44,7 @@ use device_roadmap::words::StepWords;
 use product_roadmap::errors::TextError;
 use product_roadmap::folders::SentFolderName;
 use product_roadmap::ids::{FolderId, StepId, TreeId};
-use product_roadmap::records::Hue;
+use product_roadmap::records::{Hue, Visibility};
 use product_roadmap::values::{GuideText, TreeTitle};
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
@@ -475,6 +476,19 @@ impl Device {
         )
     }
 
+    // Whether everybody who has its link can see it, or its owner alone.
+    pub fn set_visibility(
+        &self,
+        open: &Held<OpenRoadmap>,
+        visibility: Visibility,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.set_visibility"),
+            self.roadmap_plan(open),
+            || Ok(SetVisibility::new(open.shown().tree(), visibility)),
+        )
+    }
+
     pub fn create_step(
         &self,
         open: &Held<OpenRoadmap>,
@@ -586,6 +600,7 @@ mod tests {
 
     use device_roadmap::board::BoardQuery;
     use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
+    use product_roadmap::addresses::AppOrigin;
     use product_roadmap::reads::graph::StepState;
 
     use super::*;
@@ -730,6 +745,22 @@ mod tests {
         available.sort();
         assert_eq!(available, ["Big task", "New task", "Small task"]);
         assert_eq!(after.shown().row(&id).map(|row| row.hue()), Some(Hue::Plum));
+
+        let link = |step: Option<&StepId>| {
+            let open = phone.open(tree);
+            open.shown().link(step, &AppOrigin::new(Device::APP_ORIGIN))
+        };
+        assert_eq!(link(None), None);
+        assert_eq!(
+            phone.device.set_visibility(&after, Visibility::Public),
+            written()
+        );
+        let address = format!("https://windmill.works/t/{}", tree.text());
+        assert_eq!(link(None), Some(address.clone()));
+        assert_eq!(
+            link(Some(&id)),
+            Some(format!("{address}#?step={}", id.as_str()))
+        );
 
         let again =
             phone.device.create_roadmap(&phone.list(), tree, &ReadPlan::new(""), "Another", None);

@@ -77,6 +77,9 @@ pub struct Device {
 }
 
 impl Device {
+    // Where the links lead that others are given and that Coach is told of.
+    pub const APP_ORIGIN: &'static str = "https://windmill.works";
+
     // Opens no store, so nothing of a person's can keep it from being made.
     pub fn new(place: &DataPlace, start: &DeviceStart) -> Device {
         let entry = Entry::new();
