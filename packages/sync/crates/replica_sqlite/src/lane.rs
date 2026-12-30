@@ -107,6 +107,10 @@ impl Lane {
         self.write(Writer::empty_log)
     }
 
+    pub fn is_stopped(&self) -> bool {
+        self.standing().stopped.is_some()
+    }
+
     // Whether a call may begin, or what stopped them. A turn that panicked left the writer's lock poisoned, and the first call to come after it counts it.
     fn go_on(&self) -> Result<(), Stop> {
         let mut standing = self.standing();

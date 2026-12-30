@@ -82,7 +82,7 @@ impl Reidentify {
         work.offload(batch);
         batch.put(&device.letting_go(&[*active.replica()]));
         let instance = self.instance.clone().with_actor(actor);
-        let decided = Decided::new().with_change(work.change()).with_instance(instance);
+        let decided = work.decided().with_instance(instance);
         Ok(decided.with_events(Renewal::told(*active.replica(), replica)))
     }
 }

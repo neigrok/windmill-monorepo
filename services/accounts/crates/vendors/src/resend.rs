@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use domain::account::Email;
 use domain::mail::{Letter, Postman, Undelivered};
+use domain::secrets::Token;
 use reqwest::Client;
 use reqwest::redirect::Policy;
 use serde_json::{Value, json};
@@ -30,11 +31,22 @@ impl Resend {
         Ok(Self { client, config })
     }
 
+    fn link_address(&self, link: &Token) -> String {
+        format!("{}/#/auth?token={}", self.config.app_origin, link.as_str())
+    }
+
     pub fn template(&self, letter: &Letter) -> Value {
         match letter {
             Letter::Link(link) => {
-                let address = format!("{}/#/auth?token={}", self.config.app_origin, link.as_str());
-                json!({"id": "magic-link", "variables": {"magic_link": address}})
+                json!({"id": "magic-link", "variables": {"magic_link": self.link_address(link)}})
+            }
+            // The template puts the title into its page as it is, and a stranger wrote it.
+            Letter::ForkLink(link, fork) => {
+                let is_plain =
+                    |letter: &char| !matches!(letter, '<' | '>') && !letter.is_ascii_control();
+                let title: String = fork.title.chars().filter(is_plain).collect();
+                json!({"id": "magic-link-fork", "variables": {
+                    "magic_link": self.link_address(link), "tree_title": title, "tree_meta": fork.meta}})
             }
             Letter::Code(code) => {
                 json!({"id": "magic-code", "variables": {"sign_in_code": code.as_str()}})
@@ -78,7 +90,8 @@ mod tests {
     use axum::Router;
     use axum::http::{HeaderMap, StatusCode};
     use axum::routing::post;
-    use domain::secrets::{SignInCode, Token};
+    use domain::mail::ForkDescription;
+    use domain::secrets::SignInCode;
     use tokio::net::TcpListener;
 
     use super::*;
@@ -94,7 +107,7 @@ mod tests {
                 let mut kept = kept.lock().unwrap();
                 kept.push(json!([key, mail]));
                 match kept.len() {
-                    1 | 2 => StatusCode::OK,
+                    1..=3 => StatusCode::OK,
                     _ => StatusCode::UNPROCESSABLE_ENTITY,
                 }
             }),
@@ -113,10 +126,18 @@ mod tests {
         let keyless = Resend::new(config(None)).unwrap();
         let john = Email::parse("john.doe@example.com").unwrap();
         let link = Letter::Link(Token::new("john-link".to_owned()));
+        let fork = Letter::ForkLink(
+            Token::new("john-fork".to_owned()),
+            ForkDescription {
+                title: "Learn <b>to\r\n sail".to_owned(),
+                meta: "2 steps".to_owned(),
+            },
+        );
         let code = Letter::Code(SignInCode::parse("111111").unwrap());
 
         let delivered = [
             resend.deliver(&john, &link).await,
+            resend.deliver(&john, &fork).await,
             resend.deliver(&john, &code).await,
             resend.deliver(&john, &code).await,
             keyless.deliver(&john, &code).await,
@@ -125,6 +146,7 @@ mod tests {
         assert_eq!(
             delivered,
             [
+                Ok(()),
                 Ok(()),
                 Ok(()),
                 Err(Undelivered::Refused { status: 422 }),
@@ -140,7 +162,10 @@ mod tests {
         };
         let link = mail(json!({"id": "magic-link", "variables": {
             "magic_link": "https://windmill.example/#/auth?token=john-link"}}));
+        let fork = mail(json!({"id": "magic-link-fork", "variables": {
+            "magic_link": "https://windmill.example/#/auth?token=john-fork",
+            "tree_title": "Learn bto sail", "tree_meta": "2 steps"}}));
         let code = mail(json!({"id": "magic-code", "variables": {"sign_in_code": "111111"}}));
-        assert_eq!(*received.lock().unwrap(), [link, code.clone(), code]);
+        assert_eq!(*received.lock().unwrap(), [link, fork, code.clone(), code]);
     }
 }

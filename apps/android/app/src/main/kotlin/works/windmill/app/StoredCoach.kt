@@ -35,7 +35,6 @@ import works.windmill.core.HeldGymSetup
 import works.windmill.core.HeldNote
 import works.windmill.core.HeldNotes
 import works.windmill.core.LaneName
-import works.windmill.core.Library
 import works.windmill.core.QuestionPicture
 import works.windmill.core.SentPicture as StoredPicture
 import works.windmill.core.TypedNote
@@ -140,16 +139,12 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 
     override fun length(note: String): NoteLength {
-        Library.load()
         val length = noteLength(wellFormed(note))
 
         return NoteLength(length.bytes.toInt(), length.most.toInt(), length.fits)
     }
 
-    override val questionBytes by lazy {
-        Library.load()
-        maxQuestionBytes().toInt()
-    }
+    override val questionBytes by lazy { maxQuestionBytes().toInt() }
 
     // What an earlier process left running, asked for once for each person.
     fun takeUp(device: Device, account: String?): CoachTurn? = begun(device.takeUpGymCoach(account))

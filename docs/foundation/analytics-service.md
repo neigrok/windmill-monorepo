@@ -173,7 +173,7 @@ of them; a view would make a migration that drops its column fail. A migration t
 column a function reads breaks that function: CI fails first (§10.3), and in production every backend
 reading fails and the source goes stale (§5.2) while the backend runs on. A column dropped and added again
 is a new column without the definer's grant, so its function fails until `analytics-db` runs again, as it
-does after `migrate` on every deploy. Provisioning passes by the catalog row a dropped column leaves
+does on every deploy once the server answers. Provisioning passes by the catalog row a dropped column leaves
 behind, and replaces each function in place, keeping its identity, so it can run beside a reading.
 
 Two reads come from `events`:
@@ -620,7 +620,7 @@ changes committed; the sender, retention, the report clock and the Telegram poll
 
 - **Its database.** `windmill_analytics`, owned by the role of the same name, on the existing
   PostgreSQL cluster, provisioned like `windmill_ai` by the script the other ledgers use, from a
-  one-shot `analytics-db` that runs after `ai-db` and `migrate`. The service migrates its own database
+  one-shot `analytics-db` that runs after `ai-db`, once the server has migrated its tables and answers. The service migrates its own database
   at start.
 - **Its reader.** The same one-shot creates `windmill_analytics_definer`, `windmill_analytics_reader`,
   the schema and its functions, applies the grants and revokes everything else, each time it runs

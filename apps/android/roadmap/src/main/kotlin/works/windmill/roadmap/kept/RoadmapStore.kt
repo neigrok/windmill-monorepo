@@ -16,7 +16,7 @@ interface RoadmapStore {
     suspend fun remember(roadmap: String)
 
     // For a screen that shows the list. Whoever lists the roadmaps reads each of them, which takes far longer than the Board
-    // of one, so a change to the steps of one waits for this until it is in `Roadmaps.listed`.
+    // of one, so whatever has changed since waits for this until it is in `Roadmaps.listed`.
     suspend fun refreshList()
 
     // Ticks a step off or takes that back, and answers with the steps this has unlocked.

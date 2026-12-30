@@ -80,7 +80,8 @@ import works.windmill.design.theme.largeText
 
 private val BetweenDays = 40.dp
 
-// Clear of Write, for the note and its page to stand as one, where a window is high enough to spare it.
+// Clear of Write, for the note and its page to stand as one, where a window is high enough to spare it. Only a page that
+// opens with its note stands so high: one that the note comes to later stays where it is, or it would slip from a finger.
 private val UnderTheFirstPage = 136.dp
 
 // Every page of the journal down to tonight's, which is written where it stands. The bar and the foot make way for the
@@ -114,7 +115,8 @@ fun JournalPage(
     val barAway = { slidingBar.away.coerceAtLeast(ime.getBottom(density).toFloat()) }
     val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0
     val hasRoomToSpare = LocalWindowInfo.current.containerDpSize.height >= 600.dp && !largeText
-    val keepsNoteRoom = writing.firstOpen != Writing.FirstOpen.Over && earlier.count == 0 && hasRoomToSpare
+    val keepsNoteRoom =
+        writing.openedWithNote && writing.firstOpen != Writing.FirstOpen.Over && earlier.count == 0 && hasRoomToSpare
     val underTonight by animateDpAsState(if (keepsNoteRoom) UnderTheFirstPage else Space.part)
 
     // The place that the list kept is of another height, and tonight may lie below it.

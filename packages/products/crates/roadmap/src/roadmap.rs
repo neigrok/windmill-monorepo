@@ -5,13 +5,13 @@ use crate::errors::{Capacity, PlanError, RoadmapError};
 use crate::ids::{FracKey, KindId, StepId, TreeId};
 use crate::intent::{Record, Writes};
 use crate::records::{Branch, Edge, Kind, Life, Mark, Meta, Pointer, Step};
+use crate::steps::Steps;
 
 #[derive(Clone)]
 pub struct Roadmap {
     tree: TreeId,
     meta: Option<Meta>,
-    steps: Vec<Step>,
-    step_positions: BTreeMap<StepId, usize>,
+    steps: Steps,
     edges: Vec<Edge>,
     kinds: Vec<Kind>,
     marks: BTreeMap<StepId, Mark>,
@@ -26,19 +26,13 @@ impl Roadmap {
     pub fn new(
         tree: TreeId,
         meta: Option<Meta>,
-        mut steps: Vec<Step>,
+        steps: Vec<Step>,
         mut edges: Vec<Edge>,
         mut kinds: Vec<Kind>,
         marks: Vec<Mark>,
         pointers: Vec<Pointer>,
     ) -> Result<Roadmap, RoadmapError> {
-        steps.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
-        let mut step_positions = BTreeMap::new();
-        for (position, step) in steps.iter().enumerate() {
-            if step_positions.insert(step.id().clone(), position).is_some() {
-                return Err(RoadmapError::DuplicateStep(step.id().clone()));
-            }
-        }
+        let steps = Steps::new(steps)?;
 
         edges
             .sort_by(|first, second| (first.from(), first.to()).cmp(&(second.from(), second.to())));
@@ -80,7 +74,6 @@ impl Roadmap {
             tree,
             meta,
             steps,
-            step_positions,
             edges,
             kinds,
             marks: marks_by_step,
@@ -92,8 +85,7 @@ impl Roadmap {
         Roadmap {
             tree,
             meta: None,
-            steps: Vec::new(),
-            step_positions: BTreeMap::new(),
+            steps: Steps::default(),
             edges: Vec::new(),
             kinds: Vec::new(),
             marks: BTreeMap::new(),
@@ -148,14 +140,7 @@ impl Roadmap {
             }
         }
 
-        let steps = self
-            .steps
-            .into_iter()
-            .map(|step| match step_lives.get(step.id()) {
-                Some(&present) => step.with_present(present),
-                None => step,
-            })
-            .collect();
+        let steps = self.steps.with_lives(&step_lives);
         let kinds = self
             .kinds
             .into_iter()
@@ -200,27 +185,24 @@ impl Roadmap {
                 meta = Some(write.onto(meta.as_ref()));
             }
 
-            for write in written.steps().writes() {
-                match self.step_positions.get(write.record().id()).copied() {
-                    Some(position) => steps[position] = write.onto(Some(&steps[position])),
-                    None => steps.push(write.onto(None)),
-                }
-            }
-            steps.sort_by(|first, second| first.authored_order().cmp(&second.authored_order()));
+            steps = steps.with_writes(written.steps());
 
-            let held_edges = edges.len();
+            // The links written come in the order of those held, so what stands between two of them goes over in one piece.
+            let mut held = edges.into_iter();
+            edges = Vec::with_capacity(held.len());
             for write in written.edges().writes() {
-                let held = edges[..held_edges].binary_search_by(|edge| {
-                    (edge.from(), edge.to()).cmp(&(write.record().from(), write.record().to()))
-                });
-                match held {
-                    Ok(position) => edges[position] = write.onto(Some(&edges[position])),
-                    Err(_) => edges.push(write.onto(None)),
+                let ends = (write.record().from(), write.record().to());
+                let ahead = held.as_slice().partition_point(|edge| (edge.from(), edge.to()) < ends);
+                edges.extend(held.by_ref().take(ahead));
+
+                let older = held.as_slice().first();
+                let older = older.filter(|edge| (edge.from(), edge.to()) == ends);
+                edges.push(write.onto(older));
+                if older.is_some() {
+                    held.next();
                 }
             }
-            edges.sort_by(|first, second| {
-                (first.from(), first.to()).cmp(&(second.from(), second.to()))
-            });
+            edges.extend(held);
 
             for write in written.kinds().writes() {
                 match kinds.iter().position(|kind| kind.id() == write.record().id()) {
@@ -242,16 +224,9 @@ impl Roadmap {
             }
         }
 
-        let step_positions = steps
-            .iter()
-            .enumerate()
-            .map(|(position, step)| (step.id().clone(), position))
-            .collect();
-
         Roadmap {
             meta,
             steps,
-            step_positions,
             edges,
             kinds,
             marks,
@@ -269,7 +244,7 @@ impl Roadmap {
     }
 
     pub fn steps(&self) -> &[Step] {
-        &self.steps
+        self.steps.steps()
     }
 
     pub fn edges(&self) -> &[Edge] {
@@ -281,9 +256,7 @@ impl Roadmap {
     }
 
     pub fn step(&self, id: &StepId) -> Option<&Step> {
-        let position = self.step_positions.get(id)?;
-
-        self.steps.get(*position)
+        self.steps.step(id)
     }
 
     pub fn kind(&self, id: &KindId) -> Option<&Kind> {
@@ -310,7 +283,7 @@ impl Roadmap {
     }
 
     pub fn present_steps(&self) -> usize {
-        self.steps.iter().filter(|step| step.present()).count()
+        self.steps().iter().filter(|step| step.present()).count()
     }
 
     pub fn present_edges(&self) -> usize {
@@ -357,7 +330,7 @@ impl Roadmap {
     }
 
     pub fn last_step_ord(&self) -> Option<&FracKey> {
-        self.steps.iter().rev().filter_map(Step::ord).find(|ord| ord.integer().is_some())
+        self.steps().iter().rev().filter_map(Step::ord).find(|ord| ord.integer().is_some())
     }
 
     // The key of a new step: after the steps its first prerequisite leads to, or with none after the first steps, those no link leads to.
@@ -367,7 +340,7 @@ impl Roadmap {
         let led_to: BTreeSet<&StepId> = leading.map(Edge::to).collect();
 
         let siblings = self
-            .steps
+            .steps()
             .iter()
             .filter(|step| step.present() && led_to.contains(step.id()) == prerequisite.is_some());
         let keys = siblings.filter_map(Step::ord).filter(|ord| ord.integer().is_some());
@@ -402,7 +375,7 @@ impl Roadmap {
 
     // The trees its present steps open, by a branch or a present pointer, whether or not they stand.
     pub fn opened_trees(&self) -> BTreeSet<TreeId> {
-        let present_steps = self.steps.iter().filter(|step| step.present());
+        let present_steps = self.steps().iter().filter(|step| step.present());
 
         let mut opened = BTreeSet::new();
         for step in present_steps {
@@ -416,7 +389,7 @@ impl Roadmap {
     }
 
     pub fn completed_by_own_marks(&self) -> Vec<&Step> {
-        self.steps
+        self.steps()
             .iter()
             .filter(|step| step.present() && step.branch().is_none())
             .filter(|step| !self.pointer(step.id()).is_some_and(Pointer::present))
@@ -692,6 +665,42 @@ mod tests {
         });
 
         assert_eq!(outcome, Ok(()));
+    }
+
+    #[test]
+    fn links_written_stand_where_they_would_had_they_been_read_so() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let step = |index: usize| StepId::new(&format!("Task {index}")).unwrap();
+        let links = |held: &BTreeMap<(usize, usize), bool>| -> Vec<Edge> {
+            let links = held.iter();
+            links
+                .map(|(&(from, to), &present)| {
+                    Edge::new(step(from), step(to)).with_present(present)
+                })
+                .collect()
+        };
+        let roadmap =
+            |links| Roadmap::new(tree, None, vec![], links, vec![], vec![], vec![]).unwrap();
+        let some = || prop::collection::btree_map((0..5usize, 0..5usize), any::<bool>(), 0..12);
+        let mut runner = TestRunner::deterministic();
+
+        let outcome = runner.run(&(some(), some()), |(held, written)| {
+            let mut writes = RoadmapWrites::default();
+            for link in links(&written) {
+                writes.add_edge(Write::new(link, &[EdgeRegister::Life]));
+            }
+            let writes = Writes::new(tree, writes, OverlayWrites::default());
+
+            let after = roadmap(links(&held)).with_writes(&writes);
+
+            let mut read_so = held;
+            read_so.extend(written);
+            let read_so = roadmap(links(&read_so));
+            prop_assert_eq!(after.edges(), read_so.edges());
+            Ok(())
+        });
+
+        outcome.unwrap();
     }
 
     #[test]

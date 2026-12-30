@@ -13,6 +13,10 @@ impl Version {
         self.0
     }
 
+    pub fn next(self) -> Self {
+        Self(self.0 + 1)
+    }
+
     pub fn is_new(self) -> bool {
         self == Self::NEW
     }

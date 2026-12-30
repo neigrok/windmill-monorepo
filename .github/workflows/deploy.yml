@@ -146,6 +146,8 @@ jobs:
           AI_INSTALLATION_GENERATIONS_PER_HOUR: ${{ vars.AI_INSTALLATION_GENERATIONS_PER_HOUR || '30' }}
           APPLE_NATIVE_ENABLED: ${{ vars.APPLE_NATIVE_ENABLED || '0' }}
           APPLE_CLIENT_ID: ${{ vars.APPLE_CLIENT_ID || '' }}
+          # The Services ID that Apple's page in a browser goes by (services/accounts). Empty ⇒ that door answers 404.
+          APPLE_BROWSER_CLIENT_ID: ${{ vars.APPLE_BROWSER_CLIENT_ID || '' }}
           # The Sign in with Apple key and the seal over the refresh tokens it lets the server keep (backend/AUTH.md,
           # "Apple's tokens"). All four set: Apple's tokens are kept sealed and revoked when their door goes. Any unset:
           # none are kept. Malformed, or the key's three set in part: the render refuses, as the server would.
@@ -342,7 +344,8 @@ jobs:
                        WINDMILL_EVENTS_RETENTION_DAYS WINDMILL_FEEDBACK_RETENTION_DAYS \
                        WINDMILL_SERVER_ERROR_RETENTION_DAYS \
                        GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET \
-                       APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
+                       APPLE_NATIVE_ENABLED APPLE_CLIENT_ID APPLE_BROWSER_CLIENT_ID \
+                       APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
                        WINDMILL_OWNER_EMAILS WINDMILL_REVIEWER_EMAIL WINDMILL_REVIEWER_CODE SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \

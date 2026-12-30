@@ -44,7 +44,7 @@ impl Action for AttachDoor {
             Provider::Google => AppleTickets::new(vec![]),
         };
         let mut batch = Batch::new();
-        batch.save_door(door.or_refresh_token(waiting.newest_refresh_token(now)));
+        batch.save_door(door.or_refresh_tokens(waiting.newest_refresh_tokens(now)));
         for spent in waiting.spent(now) {
             batch.save_ticket(spent);
         }

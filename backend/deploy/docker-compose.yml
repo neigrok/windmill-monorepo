@@ -1,8 +1,9 @@
-# Windmill backend, one VPS. Postgres holds the data, a one-shot applies the schema, another
-# provisions each service ledger, and the server, embedder, subscriptions, AI, analytics, roadmap, gym and
-# journal services and the agents' gateway run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. A
-# deploy keeps an image whose inputs it does not change (README.md, "What a deploy replaces") and runs the
-# analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and routes public doors.
+# Windmill backend, one VPS. Postgres holds the data, a one-shot provisions each service's ledger, and the server, which
+# is the accounts service, the embedder, subscriptions, AI, analytics, roadmap, gym and journal services and the agents'
+# gateway run from images Backend CI publishes for each commit; the backend's commit is BACKEND_TAG. Each service
+# migrates its own database as it starts. A deploy keeps an image whose inputs it does not change (README.md, "What a
+# deploy replaces") and runs the analytics service only while ANALYTICS_DB_PASSWORD is set. Caddy terminates TLS and
+# routes public doors.
 # Only Caddy is exposed to the internet; other services use the private compose network, except the
 # internal listeners of the subscription service, each product's service and the server, which stand on
 # internal-doors alone.
@@ -34,17 +35,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  migrate:
-    image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
-    restart: "no"
-    depends_on:
-      db:
-        condition: service_healthy
-    environment:
-      PGCONNECT_TIMEOUT: "10"
-    command: ["psql", "postgresql://windmill:${POSTGRES_PASSWORD}@db:5432/windmill",
-              "-Xq", "-v", "ON_ERROR_STOP=1", "-f", "/app/db/schema.sql"]
 
   # The subscription service's database, windmill_subscriptions, and its role of the same name
   # (services/subscriptions/ARCHITECTURE.md): created, given SUBSCRIPTIONS_DB_PASSWORD and closed to the
@@ -118,8 +108,9 @@ services:
     depends_on:
       ai-db:
         condition: service_completed_successfully
-      migrate:
-        condition: service_completed_successfully
+      # The reader's functions name the server's tables, which stand once it answers.
+      server:
+        condition: service_healthy
     environment:
       PGHOST: db
       PGUSER: windmill
@@ -210,18 +201,15 @@ services:
   server:
     image: ${SERVER_IMAGE:-ghcr.io/neigrok/windmill-monorepo:${BACKEND_TAG:-latest}}
     restart: unless-stopped
-    # How long the server has between SIGTERM and SIGKILL when a deploy replaces it. It covers the server's own
-    # deadline for everything still running at the signal (5 s) and the 3 s it may take to write out its log and
-    # reports after it, with room to spare: README.md, "What a deploy does to the running server".
-    stop_grace_period: 10s
+    # As the products': 5 s for its connections, and about as long after that for its database and its reports.
+    stop_grace_period: 15s
     depends_on:
       db:
         condition: service_healthy
-      migrate:
-        condition: service_completed_successfully
     environment:
       APPLE_NATIVE_ENABLED: ${APPLE_NATIVE_ENABLED:-0}
       APPLE_CLIENT_ID: ${APPLE_CLIENT_ID:-}
+      APPLE_BROWSER_CLIENT_ID: ${APPLE_BROWSER_CLIENT_ID:-}
       APPLE_TEAM_ID: ${APPLE_TEAM_ID:-}
       APPLE_KEY_ID: ${APPLE_KEY_ID:-}
       APPLE_PRIVATE_KEY: ${APPLE_PRIVATE_KEY:-}
@@ -310,7 +298,8 @@ services:
       default: {}
       internal-doors:
         aliases: [server-internal]
-    command: ["windmill_server"]
+    # Each image names its own program, so a rollback to one from before the accounts service runs under this file too,
+    # and so does this check. The port answers once the database is migrated.
     healthcheck:
       test: ["CMD-SHELL", "curl -s -o /dev/null http://localhost:8080/ || exit 1"]
       interval: 10s

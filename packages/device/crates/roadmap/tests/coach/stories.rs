@@ -8,6 +8,7 @@ use device_coach::product::{
 };
 use device_coach::told::SeatKind;
 use device_roadmap::acts::change_step::ChangeStep;
+use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::coach::ability::ReadAbility;
 use device_roadmap::coach::profile::CoachScope;
 use device_roadmap::coach::readings::AnswerRead;
@@ -304,6 +305,64 @@ fn the_model_reads_what_a_refusal_is_about_and_which_change_it_met() {
             format!(r#"{{"at":1,"code":"invalid-input","id":"next","message":"{malformed}"}}"#),
         ]
     );
+}
+
+#[test]
+fn a_new_step_finds_no_room_in_a_full_roadmap_until_a_delete_can_be_undone_no_more() {
+    let folder = Folder::new("full_until_released");
+    let phone = Phone::new(folder.path());
+    phone.make();
+    phone.fill();
+    phone.ask("Small task?");
+
+    let deleted = StepId::new("step2").unwrap();
+    phone.act(9000, DeleteSteps::new(Phone::tree(), vec![deleted]));
+
+    let subject = TurnSubject::Draft {
+        chat: Phone::chat(),
+        thread: None,
+    };
+    let mut turn = phone.turn(&WoundClock::new(10_000), subject);
+    let scope = CoachScope::Roadmap { is_own: true };
+    let profile = phone.coach.profile(SeatKind::Bound, scope).unwrap();
+    let tree = Phone::TREE;
+    let input = format!(r#"{{"treeId":"{tree}","label":"Small task","prerequisites":["first"]}}"#);
+    let calls = format!(r#"{{"toolCall":{{"id":"one","name":"create_node","input":{input}}}}}"#);
+    let read = read_by_model(&mut turn, profile, &calls);
+
+    let full = "this would pass one of the roadmap's limits; make it shorter or smaller.";
+    assert_eq!(
+        read,
+        [format!(
+            r#"{{"code":"over-limit","id":"{tree}","message":"{full}"}}"#
+        )]
+    );
+    assert_eq!(phone.held().labelled("Small task"), 0);
+
+    phone.roadmaps.store().release_all().unwrap();
+    let made = told(turn.run(&call("create_node", &input), &call_id("A")));
+
+    assert!(made.starts_with(r#"{"nodeId":"#), "{made}");
+    assert_eq!(phone.held().labelled("Small task"), 1);
+}
+
+#[test]
+fn a_step_whose_delete_can_be_undone_is_left_alone_until_the_person_changes_it_again() {
+    let mut asked = Asked::new("changed_after_its_delete");
+    let next = StepId::new("next").unwrap();
+    let rename = r#"{"treeId":"TREE","nodeId":"next","label":"Bigger task"}"#;
+    asked.phone.act(9000, DeleteSteps::new(Phone::tree(), vec![next.clone()]));
+
+    assert_eq!(
+        asked.run("update_node", rename),
+        "refused: roadmap-not-ready"
+    );
+
+    let own = StepWords::default().with_label("My own task").unwrap();
+    asked.phone.act(9000, ChangeStep::new(Phone::tree(), next, own));
+
+    assert_eq!(asked.run("update_node", rename), "{}");
+    assert_eq!(asked.phone.held().labelled("Bigger task"), 1);
 }
 
 #[test]

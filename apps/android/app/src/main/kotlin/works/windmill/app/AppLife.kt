@@ -37,6 +37,7 @@ class AppLife(
             stores.start()
             isKnown.complete(Unit)
             signIn.update.look()
+            signIn.apple?.resume()
         }
     }
 
@@ -46,6 +47,7 @@ class AppLife(
     fun comeToFront() {
         hear(Heard.InFront)
         signIn.arrivals.hearFront(isInFront = true)
+        account.lookAgain()
         account.endSessions()
         events.begin()
     }

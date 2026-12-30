@@ -29,6 +29,18 @@ impl GoogleNonceRepository {
         Ok(expires_at.map(|expires_at| GoogleNonce::stored(digest.clone(), expires_at)))
     }
 
+    pub async fn drop_expired(&self, now: EpochMillis, most: i64) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from google_nonces where nonce_hash in (select nonce_hash from google_nonces where expires_ms <= $1 limit $2)",
+        )
+        .bind(now.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     pub async fn insert(
         connection: &mut PgConnection,
         nonce: &GoogleNonce,

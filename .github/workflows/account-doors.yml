@@ -1,7 +1,7 @@
 name: Account doors CI
 
 # The phone's own calls to the account's doors (packages/device, device_account), against the real accounts service with
-# Google's part played on this machine. It runs where either side of them changes.
+# Google's and Apple's part played on this machine. It runs where either side of them changes.
 
 on:
   push:

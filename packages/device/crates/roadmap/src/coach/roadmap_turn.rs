@@ -12,7 +12,7 @@ use device_coach::product::{
 use device_kit::clock::Clock;
 use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{CoachMessage, MessageState};
-use product_roadmap::ids::{MessageId, StepId, ThreadId, TreeId};
+use product_roadmap::ids::{MessageId, ThreadId, TreeId};
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::model::replica_meta::Binding;
@@ -347,17 +347,11 @@ impl RoadmapTurn {
             return Err(ProductFailure::Fault);
         };
 
-        let input = asked.input();
-        let named = |member: &str| input.get(member).and_then(Json::as_str);
-        let prerequisites = input.get("prerequisites").and_then(Json::as_array).unwrap_or_default();
-        let steps = [named("nodeId"), named("prerequisiteId")].into_iter().flatten();
-        let steps = steps.chain(prerequisites.iter().filter_map(Json::as_str));
-        let steps = steps.filter_map(|step| StepId::new(step).ok()).collect();
         let act = RunWrite::new(
             opened.records.ids().coach().clone(),
             asked,
             opened.records.about().tree(),
-            StandingReading::new(Extent::Around(tree)).with_written(steps),
+            StandingReading::new(Extent::Around(tree)),
             opened.reads.clone(),
         );
 

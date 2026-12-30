@@ -8,7 +8,9 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -102,6 +104,7 @@ class RoadmapKeeperTest {
         assertEquals(Ended.Made(emptySet<String>()), again.mark(first, start, isDone = false))
         assertEquals(listOf("Big task"), again.board(first).locked.titles)
         assertEquals(done, again.change(first, RoadmapChange.Rename(" Renamed ")))
+        again.refreshList()
         assertEquals(setOf("Renamed", "Second roadmap"), again.roadmaps.listed.map { it.title }.toSet())
     }
 
@@ -117,6 +120,7 @@ class RoadmapKeeperTest {
         assertEquals(done, elsewhere.create(NewStep(step, first, "Big task")))
         elsewhere.plant("Second roadmap", "")
         keeper.readAgain()
+        keeper.refreshList()
 
         assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
         assertEquals(setOf("Original roadmap", "Big task"), keeper.board(first).upNext.titles.toSet())
@@ -137,6 +141,7 @@ class RoadmapKeeperTest {
         assertEquals(done, elsewhere.delete(gone))
         assertEquals(done, keeper.keep(roadmap, step, StepWords(note = Typed("Two at a time.", ""))))
         keeper.readAgain()
+        keeper.refreshList()
 
         val shown = keeper.roadmaps
         val change = shown.setAside.single().changes.single()
@@ -171,8 +176,10 @@ class RoadmapKeeperTest {
         }
         val keeper = keeper(slow)
 
+        keeper(shelf).plant("Second roadmap", "")
+        keeper.readAgain()
         waits = true
-        val again = launch { keeper.readAgain() }
+        val again = launch { keeper.refreshList() }
         isRead.await()
         val planted = async { keeper.plant("Original roadmap", "") }
         // One that does not wait for the reading has ended by then.
@@ -181,24 +188,80 @@ class RoadmapKeeperTest {
 
         planted.await()
         again.join()
-        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+        keeper.refreshList()
+        assertEquals(setOf("Original roadmap", "Second roadmap"), keeper.roadmaps.listed.map { it.title }.toSet())
+    }
+
+    // A mark that is sent, taken and brought back is told of each time, and mostly nothing that was read has changed.
+    @Test
+    fun `a change reads anew only what it has made old`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val first = keeper.plant("Original roadmap", "")
+        val second = keeper.plant("Second roadmap", "")
+        listOf(first, second).forEach { keeper.open(it) }
+        val lists = shelf.lists
+        val reads = shelf.reads
+
+        val elsewhere = keeper(shelf.shelf)
+        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(second)), second, "Big task")))
+        keeper.readAgain()
+        assertEquals(listOf(1, 2), listOf(first, second).map { keeper.open(it).counts.total })
+        assertEquals(listOf(lists, reads + 1), listOf(shelf.lists, shelf.reads))
+
+        val shown = keeper.roadmaps
+        repeat(3) { keeper.readAgain() }
+        assertSame(shown, keeper.roadmaps)
+
+        keeper.refreshList()
+        assertEquals(setOf(Counts(0, 1), Counts(0, 2)), keeper.roadmaps.listed.map { it.counts }.toSet())
+        listOf(first, second).forEach { keeper.open(it) }
+        assertEquals(listOf(lists + 1, reads + 1), listOf(shelf.lists, shelf.reads))
+    }
+
+    // The room turns to the first of the others then, so it is not to find the one that is gone.
+    @Test
+    fun `whoever hears that a roadmap is gone finds it in no list`() = runBlocking {
+        val shelf = phone.shelf()
+        val keeper = keeper(shelf)
+        val gone = keeper.plant("Original roadmap", "")
+        keeper.open(gone)
+
+        val elsewhere = keeper(shelf)
+        val deletion = (elsewhere.deletionOfRoadmap(gone) as Ended.Made).value
+        assertEquals(done, elsewhere.delete(deletion))
+        keeper.readAgain()
+
+        assertEquals(Opening.Gone, keeper.roadmaps.open(gone))
+        assertEquals(emptyList<Listing>() to null, keeper.roadmaps.run { listed to first })
     }
 
     @Test
-    fun `a Board is read anew though the list could not be`() = runBlocking {
+    fun `what could not be read is asked for again after every change`() = runBlocking {
         val shelf = phone.shelf()
         val keeper = keeper(shelf)
         val roadmap = keeper.plant("Original roadmap", "")
-        assertEquals(listOf("Original roadmap"), keeper.board(roadmap).upNext.titles)
-
-        val elsewhere = keeper(shelf)
-        val step = checkNotNull(elsewhere.newStepId(roadmap))
-        assertEquals(done, elsewhere.create(NewStep(step, roadmap, "Big task")))
+        val shown = keeper.roadmaps
         shelf.opens = false
-        keeper.readAgain()
-        shelf.opens = true
 
-        assertEquals(setOf("Original roadmap", "Big task"), keeper.board(roadmap).upNext.titles.toSet())
+        assertEquals(Opening.Unread, shown.open(roadmap))
+        keeper.readAgain()
+        val second = keeper.roadmaps
+        assertNotSame(shown, second)
+
+        val elsewhere = keeper(shelf.shelf)
+        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(roadmap)), roadmap, "Big task")))
+        keeper.readAgain()
+        val third = keeper.roadmaps
+        keeper.refreshList()
+        assertSame(third, keeper.roadmaps)
+        keeper.readAgain()
+        assertNotSame(third, keeper.roadmaps)
+
+        shelf.opens = true
+        keeper.refreshList()
+        assertEquals(Counts(0, 2), keeper.roadmaps.listed.single().counts)
+        assertEquals(Counts(0, 2), keeper.open(roadmap).counts)
     }
 
     @Test

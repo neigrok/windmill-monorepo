@@ -49,9 +49,11 @@ impl Device {
     // What the service answered to a batch, or none where no answer came.
     pub fn hear_events(&self, batch: &EventBatch, answer: Option<(u16, &[u8])>) -> Turn {
         let call = CallName::new("events.hear");
+        let now = self.clock.now();
         let mut post = self.events.lock().unwrap_or_else(PoisonError::into_inner);
-        let (fault, turn) =
-            self.phone.ask(call, |phone| post.heard(&phone.events(), batch, answer));
+        let (fault, turn) = self.phone.ask(call, |phone| {
+            post.heard(&phone.events(), batch, answer, &now)
+        });
 
         let word = match fault.flatten() {
             None => return turn,

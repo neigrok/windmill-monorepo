@@ -5,7 +5,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 
 | Module | What it holds |
 |---|---|
-| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build. By hand only `Library`, through which whoever may call first brings it in: two threads that begin with JNA at once can wait for each other without end |
+| `core` | the Rust library for a phone and the Kotlin it is called through, both made by the build. By hand only `Library`, which brings it in: the build writes that into each call, since two threads that begin with JNA at once can wait for each other without end |
 | `design` | the look: colours, type, corners, spaces, every symbol (Google's Material Symbols, rounded), the parts a screen is made of, and the stack that pages lie in |
 | `gallery` | every part of `design` on one page, with sample words, and a picture of each |
 | `shell` | the way in, the menu of the rooms, and the pages that belong to no room |
@@ -17,7 +17,8 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 module of screens takes `windmill.screens`, and one whose tests take pictures `windmill.pictures`.
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
-GitHub's machines. Their pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
+GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
 
 ## What a build needs
 
@@ -25,7 +26,8 @@ GitHub's machines. Their pictures lie in `build/drive`, and at every FAIL one of
 - **The Android SDK**, named by `ANDROID_HOME` or by `sdk.dir` in `local.properties`: `platforms;android-37.2`,
   `build-tools;37.0.0`, `platform-tools` and `ndk;30.0.16248370`. Gradle fetches none of them: it stops at a missing one.
   A platform unpacked by hand is a missing one until it holds the `package.xml` that Google's `sdkmanager` writes.
-- **Rust**, by rustup, with the target of the phone: `rustup target add aarch64-linux-android`, inside `packages/device`.
+- **Rust**, by rustup, with the target of the phone: `rustup toolchain install`, which brings the sources of Rust's own
+  library too, and `rustup target add aarch64-linux-android`, both inside `packages/device`.
 
 The Android that pictures are drawn on is a library like the others, and Gradle fetches it. The versions of everything
 else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
@@ -55,6 +57,9 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 
 `-Pwindmill.abis=x86_64` builds for an emulator instead of a phone. Cargo builds in `packages/device/target`, or where
 `CARGO_TARGET_DIR` says.
+
+`-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email. No build that goes to anybody shows
+it before the accounts service knows it ([android.md](../../docs/foundation/android.md), §7.1).
 
 ## The look
 

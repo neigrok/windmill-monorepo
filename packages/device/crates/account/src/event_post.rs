@@ -14,18 +14,25 @@ pub enum PostFault {
     Rejected,
 }
 
-// The last batch that was handed out: whose it was, when, and whether another of theirs may follow at once.
-#[derive(Clone, Debug)]
-struct LastBatch {
-    is_of_person: bool,
-    handed_at: ClockReading,
-    was_taken: bool,
+// Where the batch stands that was handed out last.
+#[derive(Debug, Default)]
+enum LastBatch {
+    #[default]
+    Never,
+    // Nobody knows yet what comes of it, however long that takes, and no other goes meanwhile.
+    UnderWay,
+    // It was answered or given up. Where it was taken, another of the same kind may follow at once.
+    Ended {
+        is_of_person: bool,
+        at: ClockReading,
+        was_taken: bool,
+    },
 }
 
 // Says when the phone sends which events. Those of a person and those made signed out keep a distance in time, since two that came side by side would say that they are of one phone.
 #[derive(Debug, Default)]
 pub struct EventPost {
-    last: Option<LastBatch>,
+    last: LastBatch,
     is_failure_told: bool,
 }
 
@@ -44,21 +51,22 @@ impl EventPost {
         entropy: &dyn Entropy,
     ) -> Result<Option<EventBatch>, StoreError> {
         let kinds = match &self.last {
-            None => vec![false, true],
-            Some(last) if EventPost::is_long_after(&last.handed_at, now) => {
-                vec![!last.is_of_person, last.is_of_person]
-            }
-            Some(last) if last.was_taken => vec![last.is_of_person],
-            Some(_) => vec![],
+            LastBatch::Never => vec![false, true],
+            LastBatch::UnderWay => vec![],
+            LastBatch::Ended {
+                is_of_person, at, ..
+            } if EventPost::is_long_after(at, now) => vec![!is_of_person, *is_of_person],
+            LastBatch::Ended {
+                is_of_person,
+                was_taken: true,
+                ..
+            } => vec![*is_of_person],
+            LastBatch::Ended { .. } => vec![],
         };
 
         for is_of_person in kinds {
             if let Some(batch) = queue.batch(is_of_person, entropy)? {
-                self.last = Some(LastBatch {
-                    is_of_person,
-                    handed_at: now.clone(),
-                    was_taken: false,
-                });
+                self.last = LastBatch::UnderWay;
                 return Ok(Some(batch));
             }
         }
@@ -71,7 +79,15 @@ impl EventPost {
         queue: &EventQueue<'_>,
         batch: &EventBatch,
         answer: Option<(u16, &[u8])>,
+        now: &ClockReading,
     ) -> Result<Option<PostFault>, StoreError> {
+        let is_of_person = *batch.seat() != EventSeat::SignedOut;
+        self.last = LastBatch::Ended {
+            is_of_person,
+            at: now.clone(),
+            was_taken: false,
+        };
+
         let Some((status, body)) = answer else {
             return Ok(None);
         };
@@ -83,10 +99,11 @@ impl EventPost {
 
         queue.let_go(batch)?;
         self.is_failure_told = false;
-        let is_of_person = *batch.seat() != EventSeat::SignedOut;
-        if let Some(last) = self.last.as_mut().filter(|last| last.is_of_person == is_of_person) {
-            last.was_taken = true;
-        }
+        self.last = LastBatch::Ended {
+            is_of_person,
+            at: now.clone(),
+            was_taken: true,
+        };
 
         let taken = Json::parse(body).ok();
         let taken = taken.and_then(|taken| taken.get("accepted")?.as_number()?.safe_count());
@@ -94,9 +111,10 @@ impl EventPost {
         Ok((!is_whole).then_some(PostFault::Rejected))
     }
 
-    // By the clock that nobody sets, which goes on for as long as this is remembered.
+    // By the clock that nobody sets, which goes on while the phone sleeps. One that went back after all holds nothing up.
     fn is_long_after(before: &ClockReading, now: &ClockReading) -> bool {
-        now.mono().saturating_sub(before.mono()) >= EventPost::DISTANCE_MS
+        let passed = now.mono().checked_sub(before.mono());
+        passed.is_none_or(|passed| passed >= EventPost::DISTANCE_MS)
     }
 }
 
@@ -171,7 +189,13 @@ mod tests {
 
         fn hears(&mut self, batch: &EventBatch, status: u16) -> Option<PostFault> {
             let body = format!(r#"{{"accepted":{}}}"#, batch.len());
-            self.post.heard(&self.phone.events(), batch, Some((status, body.as_bytes()))).unwrap()
+            let answer = Some((status, body.as_bytes()));
+            self.post.heard(&self.phone.events(), batch, answer, &self.clock()).unwrap()
+        }
+
+        fn gives_up(&mut self, batch: &EventBatch) {
+            let now = self.clock();
+            self.post.heard(&self.phone.events(), batch, None, &now).unwrap();
         }
 
         // Every batch that goes in ten minutes, each taken: whose it is, the first letters of its id, and what happened.
@@ -272,6 +296,7 @@ mod tests {
         app.does("unsent_as_john");
         app.signs_in("Jane Doe");
         app.does("as_jane");
+        app.gives_up(&johns);
         app.now += 30_000;
         let janes = app.next().unwrap();
 
@@ -326,9 +351,41 @@ mod tests {
         app.now += 30_000;
         let batch = app.next().unwrap();
         let answer = Some((202, br#"{"accepted":1}"#.as_slice()));
-        let fault = app.post.heard(&app.phone.events(), &batch, answer).unwrap();
+        let now = app.clock();
+        let fault = app.post.heard(&app.phone.events(), &batch, answer, &now).unwrap();
         assert_eq!(fault, Some(PostFault::Rejected));
         assert_eq!(app.next(), None);
+    }
+
+    #[test]
+    fn nothing_goes_while_a_batch_is_under_way_and_one_given_up_waits_from_then_on() {
+        let mut app = App::new("under_way");
+        app.does("first_event");
+        let batch = app.next().unwrap();
+
+        app.does("second_event");
+        app.now += 600_000;
+        assert_eq!(app.next(), None);
+
+        app.gives_up(&batch);
+        app.now += 29_999;
+        assert_eq!(app.next(), None);
+        app.now += 1;
+        assert_eq!(
+            app.next().map(|batch| told(&batch)).unwrap(),
+            "nobody by 02: first_event, second_event"
+        );
+    }
+
+    #[test]
+    fn a_clock_that_goes_back_holds_nothing_up() {
+        let mut app = App::new("clock");
+        app.does("first_event");
+        let batch = app.next().unwrap();
+        app.gives_up(&batch);
+
+        app.now -= 500;
+        assert_eq!(app.next().map(|again| told(&again)), Some(told(&batch)));
     }
 
     #[test]

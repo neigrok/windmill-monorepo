@@ -136,19 +136,25 @@ fn what_was_written_between_the_last_pull_and_the_opening_is_pulled_as_the_socke
     first.run(60_000);
     first.line().take_said();
     while opened(&first.line().take_said()) == 0 {
-        first.run(100);
+        first.run(1);
     }
-    first.run(300);
 
+    // The attempt under way is still refused, and pulls as it is. Any after it opens, however soon it comes.
     first.line().lay_down_for_sockets(SocketFate::Opens);
+    let pulls = first.pulls().len();
+    while first.pulls().len() == pulls {
+        first.run(1);
+    }
     second.writes_page("2026-01-01");
     second.run(1_000);
+
     while first.line().open_sockets().is_empty() {
         assert_eq!(first.days(), [""; 0]);
         first.run(100);
     }
     first.run(500);
     assert_eq!(first.days(), ["2026-01-01"]);
+    assert_eq!(first.pulls().len(), pulls + 2);
 }
 
 #[test]

@@ -58,7 +58,9 @@ import works.windmill.roadmap.kept.OpenableRow
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.Refusal
+import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
+import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.lists.NoneFound
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.refusalWords
@@ -71,12 +73,12 @@ private const val DEEPEST_INDENT = 4
 private class Offered(val roadmaps: Openable, val current: OpenedRoadmap?)
 
 // The person's roadmaps, for this step to open one of them or none again. A tap chooses at once and goes back. Those that
-// lead back here say how, and cannot be chosen. While others `areComing`, none is said to be missing.
+// lead back here say how, and cannot be chosen. While others are coming, none is said to be missing.
 @Composable
 fun AttachRoadmap(
     step: ListedStep,
     roadmap: OpenRoadmap,
-    areComing: Boolean,
+    roadmaps: Roadmaps,
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
@@ -92,17 +94,17 @@ fun AttachRoadmap(
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var isChoosing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(roadmap) {
+    LaunchedEffect(roadmap, roadmaps) {
         val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
-        val roadmaps = roadmap.openable()
-        if (roadmaps == null) {
+        val openable = roadmap.openable()
+        if (openable == null) {
             refusal = Refusal.Other
             return@LaunchedEffect
         }
 
         val current = page.step.row.opens
-        unfolded = unfolded ?: current?.let { roadmaps.above(it.id) }.orEmpty()
-        offered = Offered(roadmaps, current)
+        unfolded = unfolded ?: current?.let { openable.above(it.id) }.orEmpty()
+        offered = Offered(openable, current)
     }
     LaunchedEffect(offered, words, unfolded) {
         rows = offered?.roadmaps?.rows(words, unfolded.orEmpty().toSet())
@@ -130,7 +132,7 @@ fun AttachRoadmap(
         val shown = rows
         val current = offered?.current
         if (shown != null && shown.isEmpty() && words.isNotEmpty()) {
-            Middle(inside) { NoneFound(words, areComing) }
+            Middle(inside) { NoneFound(words, roadmaps.areComing) }
             return@RoomPage
         }
 
@@ -159,7 +161,7 @@ fun AttachRoadmap(
                     Modifier.animateItem(),
                 )
             }
-            if (words.isEmpty() && !areComing && shown.all { it.leadsBack == LeadsBack.This }) {
+            if (words.isEmpty() && !roadmaps.areComing && shown.all { it.leadsBack == LeadsBack.This }) {
                 item("no others") { QuietLine(stringResource(R.string.no_other_roadmaps)) }
             }
         }

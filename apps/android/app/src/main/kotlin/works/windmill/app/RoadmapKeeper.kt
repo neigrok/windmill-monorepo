@@ -60,6 +60,9 @@ interface ListMoment {
 
     fun find(words: String): List<Listing>
 
+    // Whether the store may tell of them otherwise by now. Any doubt says that it may.
+    suspend fun isOutdated(): Boolean
+
     suspend fun newRoadmapId(): String?
 
     suspend fun create(roadmap: NewRoadmap): RoadmapEnd<Unit>
@@ -84,6 +87,8 @@ sealed interface Asked {
 // One roadmap as it stood when it was read. After a write another one is read.
 interface RoadmapMoment {
     val roadmap: OpenRoadmap
+
+    suspend fun isOutdated(): Boolean
 
     suspend fun newStepId(): String?
 
@@ -136,14 +141,17 @@ sealed interface RoadmapEnd<out T> {
     data object NotKnown : RoadmapEnd<Nothing>
 }
 
-// The roadmaps while the app lives. The one that is open is read anew after each write to it, and the list only once it is
-// looked at, since that reads every roadmap there is.
+// The roadmaps while the app lives. After a change only what it has made old is read anew: a roadmap as its Board asks for it,
+// and the list once it is looked at, since that reads every roadmap there is.
 class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: CoroutineScope) : RoadmapStore {
     private var moment by mutableStateOf<Moment?>(null)
-    private var isListBehind = false
 
     // Two steps may be ticked off at once, and the second stands on what the first has left.
     private val writing = Mutex()
+
+    // One moment follows from another, and none is lost between two that come at once.
+    private val moving = Mutex()
+    private val listing = Mutex()
     private val work = RoadmapWork(this, scope)
 
     // None until the roadmaps are read for the first time.
@@ -160,13 +168,8 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         scope.launch { isShut = !readList() }
     }
 
-    // The store has changed by itself. The list and the roadmap that is open are read anew together, where anybody has
-    // come to them yet.
-    suspend fun readAgain() {
-        if (moment == null) return
-
-        writing.withLock { if (!readList(keepsRead = false)) moveOn() }
-    }
+    // The store has changed, of itself or by what was done here.
+    suspend fun readAgain() = moveOn()
 
     override val limits get() = shelf.limits
 
@@ -181,8 +184,8 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         refreshList()
     }
 
-    override suspend fun refreshList() {
-        if (isListBehind) readList()
+    override suspend fun refreshList() = listing.withLock {
+        if (moment?.isListBehind == true) readList()
     }
 
     override suspend fun mark(roadmap: String, step: String, isDone: Boolean) = write(
@@ -271,13 +274,8 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     override suspend fun discard(from: Roadmaps, changes: Set<String>) =
         changeList({ (from as Moment).list.discard(changes) }) { now -> now.setAside.flatMap { it.changes }.none { it.id in changes } }
 
-    // The list shows the name, and nothing else of what a roadmap says of itself.
-    override suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit> {
-        val ended = change(roadmap, { it.change(change) }) { now -> now.shows(change) }
-        if (change is RoadmapChange.Rename) refreshList()
-
-        return ended
-    }
+    override suspend fun change(roadmap: String, change: RoadmapChange) =
+        change(roadmap, { it.change(change) }) { now -> now.shows(change) }
 
     override suspend fun readPlan(text: String, into: String?) =
         if (into == null) shelf.readPlan(text) else opened(into)?.readPlan(text)
@@ -330,40 +328,42 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
         when (val end = write(list)) {
             is RoadmapEnd.Done -> {
-                if (!readList(keepsRead = false)) moveOn()
+                if (!readList()) moveOn()
                 Ended.Made(Unit)
             }
             is RoadmapEnd.Refused -> Ended.Refused(end.why)
             RoadmapEnd.NotWritten -> Ended.NotWritten
             RoadmapEnd.NotKnown -> {
-                val stands = readList(keepsRead = false) && stands(checkNotNull(moment).list)
+                val stands = readList() && stands(checkNotNull(moment).list)
                 if (stands) Ended.Made(Unit) else Ended.NotWritten
             }
         }
     }
 
-    // What was read of the roadmaps before a write is not shown after it.
-    private fun moveOn() {
-        moment = moment?.let { Moment(it.list) }
-        isListBehind = true
-    }
+    // What a change has made old is not shown after it, and what it has not stands.
+    private suspend fun moveOn() = moving.withLock { moment = moment?.moved() }
 
-    private suspend fun readList(keepsRead: Boolean = true): Boolean {
-        // What is written while it is read may not be in it.
-        isListBehind = false
+    private suspend fun readList(): Boolean {
         val list = shelf.list()
-        if (list == null) {
-            isListBehind = true
-            return false
+        moving.withLock {
+            if (list == null) moment?.lacks = true else moment = Moment(list, moment?.standing().orEmpty())
         }
 
-        moment = Moment(list, if (keepsRead) moment?.read.orEmpty() else emptyMap())
-        return true
+        // What was written while it was read may not be in it.
+        if (list?.isOutdated() == true) moveOn()
+        return list != null
     }
 
-    private inner class Moment(val list: ListMoment, read: Map<String, RoadmapMoment> = emptyMap()) : Roadmaps {
-        val read = read.toMutableMap()
+    private inner class Moment(
+        val list: ListMoment,
+        read: Map<String, RoadmapMoment>,
+        val isListBehind: Boolean = false,
+    ) : Roadmaps {
+        private val read = read.toMutableMap()
         private val reading = Mutex()
+
+        // Something was asked for that was not there. Any change may bring it, so after each of them it is asked for again.
+        var lacks = false
 
         override val listed get() = list.listed
         override val first get() = list.first
@@ -376,14 +376,30 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
             is Asked.Read -> Opening.Read(asked.moment.roadmap)
             is Asked.OnItsWay -> Opening.OnItsWay(asked.awaits)
             Asked.Unread -> Opening.Unread
-            Asked.Gone -> Opening.Gone
+            Asked.Gone -> {
+                // Whoever hears of it turns to the first of the others.
+                refreshList()
+                Opening.Gone
+            }
+        }
+
+        suspend fun standing(): Map<String, RoadmapMoment> = reading.withLock { read.filterValues { !it.isOutdated() } }
+
+        // This one where all of it stands. What the rest of a list waits for changes with the network too, of which no store
+        // tells.
+        suspend fun moved(): Moment {
+            val standing = standing()
+            val isListBehind = isListBehind || list.awaits != null || list.isOutdated()
+            val stands = standing.size == read.size && isListBehind == this.isListBehind && !lacks
+
+            return if (stands) this else Moment(list, standing, isListBehind)
         }
 
         // Each roadmap is read once, however often its Board is asked something else.
         suspend fun asked(roadmap: String): Asked = reading.withLock {
             read[roadmap]?.let { return Asked.Read(it) }
 
-            shelf.open(roadmap).also { if (it is Asked.Read) read[roadmap] = it.moment }
+            shelf.open(roadmap).also { if (it is Asked.Read) read[roadmap] = it.moment else lacks = true }
         }
     }
 }

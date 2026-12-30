@@ -58,9 +58,13 @@ class Listed<T>(private val items: List<T>, private val onAsked: () -> Unit = {}
     }
 }
 
-// Roadmaps in memory. Whatever changes them gives the room a new moment, as the store on a phone does.
+// All that stands at one time.
+class FakeKept(val roadmaps: List<FakeRoadmap>, val setAside: List<AsideGroup>, val awaits: Awaits?)
+
+// Roadmaps in memory. Whatever changes them gives the room a new moment, whose list tells of that only once it is asked for, as
+// on a phone.
 class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = emptyList(), awaits: Awaits? = null) : RoadmapStore {
-    var moment by mutableStateOf(Moment(roadmaps, setAside, awaits))
+    var moment by mutableStateOf(FakeKept(roadmaps, setAside, awaits).let { Moment(it, listedFrom = it) })
         private set
 
     // How many windows of rows the room has asked for.
@@ -74,7 +78,9 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     var held: CompletableDeferred<Unit>? = null
 
     val remembered = mutableListOf<String>()
-    var refreshes = 0
+
+    // How often the list was read since the room was opened.
+    var listings = 0
     val plans = mutableMapOf<String, FakePlan>()
     val deletions = mutableMapOf<String, Deletion>()
 
@@ -94,28 +100,36 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
         remembered += roadmap
     }
 
-    // Its list is never behind.
-    override suspend fun refreshList() {
-        refreshes++
+    override suspend fun refreshList() = readList()
+
+    private fun readList() {
+        if (moment.listedFrom === moment.kept) return
+
+        listings++
+        moment = Moment(moment.kept, listedFrom = moment.kept)
+    }
+
+    private fun move(kept: FakeKept) {
+        moment = Moment(kept, moment.listedFrom)
     }
 
     // What another device has done, which a sync brings.
     fun change(roadmap: String, change: (List<FakeStep>) -> List<FakeStep>) {
-        moment = Moment(moment.roadmaps.map { if (it.id == roadmap) it.copy(steps = change(it.steps)) else it }, moment.setAside, moment.awaits)
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(steps = change(it.steps)) else it } }
     }
 
     fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
-        moment = Moment(change(moment.roadmaps), moment.setAside, moment.awaits)
+        move(FakeKept(change(moment.roadmaps), moment.kept.setAside, moment.kept.awaits))
     }
 
     // What the rest of the list waits for now.
     fun wait(awaits: Awaits?) {
-        moment = Moment(moment.roadmaps, moment.setAside, awaits)
+        move(FakeKept(moment.roadmaps, moment.kept.setAside, awaits))
     }
 
     // What a sync has set aside since.
     fun setAside(groups: List<AsideGroup>) {
-        moment = Moment(moment.roadmaps, groups, moment.awaits)
+        move(FakeKept(moment.roadmaps, groups, moment.kept.awaits))
     }
 
     // What was discarded, by the changes that the list it was discarded from showed.
@@ -123,8 +137,9 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
 
     override suspend fun discard(from: Roadmaps, changes: Set<String>) = act {
         discarded += from.setAside.flatMap { it.changes }.filter { it.id in changes }
-        val left = moment.setAside.map { group -> group.copy(changes = group.changes.filter { it !in discarded }) }
+        val left = moment.kept.setAside.map { group -> group.copy(changes = group.changes.filter { it !in discarded }) }
         setAside(left.filter { it.changes.isNotEmpty() })
+        readList()
     }
 
     fun steps(roadmap: String) = moment.roadmaps.single { it.id == roadmap }.steps
@@ -231,7 +246,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
     }
 
     private fun opened(roadmap: String): OpenedRoadmap {
-        val listing = moment.listed.single { it.id == roadmap }
+        val listing = listing(moment.roadmaps.single { it.id == roadmap })
         return OpenedRoadmap(roadmap, listing.title, listing.counts)
     }
 
@@ -260,7 +275,10 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
                 val gone = (deletion.chosen as FakeChosen).steps.map { it.id }.toSet()
                 change(deletion.roadmap) { steps -> steps.filter { it.id !in gone } }
             }
-            is Deletion.OfRoadmap -> change { roadmaps -> roadmaps.filter { it.id != deletion.roadmap } }
+            is Deletion.OfRoadmap -> {
+                change { roadmaps -> roadmaps.filter { it.id != deletion.roadmap } }
+                readList()
+            }
         }
     }
 
@@ -271,6 +289,7 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
         change { roadmaps ->
             listOf(FakeRoadmap(roadmap.id, roadmap.title, steps ?: listOf(FakeStep("${roadmap.id}, 0", roadmap.title)))) + roadmaps
         }
+        readList()
     }
 
     override suspend fun change(roadmap: String, change: RoadmapChange) = act {
@@ -301,29 +320,45 @@ class RoadmapFake(roadmaps: List<FakeRoadmap>, setAside: List<AsideGroup> = empt
         added.map { it.id }
     }
 
-    private fun open(roadmap: String) = Opened(moment.roadmaps.single { it.id == roadmap })
+    private fun open(roadmap: String) = read(moment.roadmaps.single { it.id == roadmap })
 
-    inner class Moment(val roadmaps: List<FakeRoadmap>, override val setAside: List<AsideGroup>, override val awaits: Awaits?) : Roadmaps {
-        override val listed = roadmaps.map { roadmap ->
-            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
-            val isOnItsWay = roadmap.awaits != null
-            Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay)
-        }
-        override val first = roadmaps.firstOrNull()?.id
+    // A roadmap that no change has touched is the one that was read before it, as the phone's keeper has it.
+    private val boards = mutableMapOf<String, Opened>()
+
+    private fun read(roadmap: FakeRoadmap) =
+        boards[roadmap.id]?.takeIf { it.roadmap === roadmap } ?: Opened(roadmap).also { boards[roadmap.id] = it }
+
+    private fun listing(roadmap: FakeRoadmap): Listing {
+        val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+        val isOnItsWay = roadmap.awaits != null
+        return Listing(roadmap.id, roadmap.title, counts.takeIf { roadmap.isRead && !isOnItsWay }, isOnItsWay)
+    }
+
+    inner class Moment(val kept: FakeKept, val listedFrom: FakeKept) : Roadmaps {
+        val roadmaps get() = kept.roadmaps
+
+        override val listed = listedFrom.roadmaps.map(::listing)
+        override val first = listedFrom.roadmaps.firstOrNull()?.id
+        override val awaits get() = listedFrom.awaits
+        override val setAside get() = listedFrom.setAside
 
         override fun find(words: String) = listed.filter { it.title.orEmpty().contains(words, ignoreCase = true) }
 
         override suspend fun open(roadmap: String): Opening {
-            val kept = roadmaps.find { it.id == roadmap } ?: return Opening.Gone
+            val asked = roadmaps.find { it.id == roadmap }
             return when {
-                kept.awaits != null -> Opening.OnItsWay(kept.awaits)
-                kept.isRead -> Opening.Read(Opened(kept))
+                asked == null -> {
+                    refreshList()
+                    Opening.Gone
+                }
+                asked.awaits != null -> Opening.OnItsWay(asked.awaits)
+                asked.isRead -> Opening.Read(read(asked))
                 else -> Opening.Unread
             }
         }
     }
 
-    inner class Opened(private val roadmap: FakeRoadmap) : OpenRoadmap {
+    inner class Opened(val roadmap: FakeRoadmap) : OpenRoadmap {
         private val names = mapOf(Hue.Olive to "Learn", Hue.Terracotta to "Build", Hue.Gold to "Milestone")
         private val byId = roadmap.steps.associateBy { it.id }
         private val followers = roadmap.steps.flatMap { step -> step.after.map { it to step } }.groupBy({ it.first }, { it.second })
