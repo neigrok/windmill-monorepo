@@ -160,14 +160,21 @@ I/O, the one crate `check-dependencies.sh` allows it.
     reach.
   - `Listing::rank` is the gallery's order, the `Ranking`'s (forks, then `updated_at` newest first) and then the
     id; the store's index follows it.
-  - `Source` names a fork's source only while that source is an alive public root with a title.
+  - `Heading` (`reads/heading.rs`) is what a roadmap is called outside its own page: a fork's source is named only
+    while it is an alive public root with a title whose owner the reader has not blocked, and a blocked roadmap in an
+    account's list while anybody may read it.
   - `GalleryAsk` is a page asked, its limit 1 to 60 and its cursor, a `RankCursor`: the rank of the last listing a
     page served, `<forks>.<updatedAt>.<id>`, carried whole so the next page needs no lookup of its listing, and
     refused (`AskError::Cursor`) unless it is such a rank. `Gallery` is one page of the
     listings read past the cursor, one more than the page where more remain (`next_cursor`), with the store's count
-    and the sources its forks name (`forked_from`, then `with_sources`). It adds what depends on the `Asker`.
+    and the headings of the sources its forks name (`forked_from`, then `with_sources`). It adds what depends on the `Asker`.
   - `PageLimit` (`values.rs`) is a page's size: its read's default unasked, else 1 up to its read's most, refused
     outside it (`AskError`), as the gallery and the activity feed ask it.
+- **Blocks** (`blocks.rs`): `Block`, one owner an account wants to see nothing of, by the roadmap it pressed, and
+  `Blocks`, all an account holds, newest first, `Blocks::MOST` (1 000) of them at most: whose roadmaps they hide, on
+  which roadmap one was pressed, and a page of them as a `BlocksAsk` asks it. A `Reader` that is an account carries
+  its `Blocks`, so `Reader::may_read` is the one place that decides whether a roadmap is there to it, for every read
+  and for a press alike (`Reader::press_block`): a blocked owner's is refused as an absent one is.
 - **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, gesture
   and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
   left) and the trees of the overlays it wrote. It derives the activity rows, the `ForkChange`s and, given the gesture's
@@ -219,10 +226,14 @@ alone.
 - **Commands** (`commands/`): one file per command, `create_roadmap.rs`, `create_subtree.rs`, `recolour_kind.rs`,
   `undo_create_roadmap.rs`, `undo_create_subtree.rs` and `redo_create_subtree.rs`, and `dispatch.rs`, which
   binds each registry name to its command exhaustively.
-- **Sources** (`stored_sources.rs`): `StoredSources::find`, the roadmaps a gallery page's forks were copied from,
-  each a tree record and meta read from one snapshot by its tree's head, the dead ones left out.
+- **Headings** (`stored_headings.rs`): `StoredHeadings::find`, the domain's `Heading` of each roadmap named, the ones a
+  gallery page's forks were copied from or an account's blocks were pressed on: a tree record and meta read from one
+  snapshot by its tree's head, with the step a nested one hangs from, the dead ones left out.
+- **Hidden owners** (`hidden_owners.rs`): `BlockedOwners`, which tells the engine whose roadmaps an account does not see
+  (engine.md INV-7), out of the domain's `BlockRepository` in the transaction the engine decides in. So the sync's
+  pull, its live scopes and every call the server makes for the account hide what the apps' reads hide.
 - **Binding** (`binding.rs`): `RoadmapBinding::new()` loads the registry; `into_binding` composes the library's
-  `Binding` over the projection it is given, keeping the latest revision of each record, and answers
+  `Binding` over what it asks elsewhere (`BlockedOwners` in the service) and the projection it is given, keeping the latest revision of each record, and answers
   `BindError::Binding` for a projection whose codec resolved another registry, naming the part and both
   fingerprints. Each part answers the registry its codec resolved (`ResolvedPart`), the declarations it reads by;
   `RoadmapCommands` and `RoadmapInverses` build their command tables from their codec's registry, so the two cannot
@@ -287,12 +298,14 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 
 ### `storage`
 
-The read models' tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql` and `0002_listings_public.sql`,
+The tables of the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql` and `0003_blocks.sql`,
 migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
 `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of
-public listings read from the partial index `listings_public` alone) and `PgRefreshes`, whose every write draws a version
+public listings read from the partial index `listings_public` alone, less those of the owners it is told to hide, whom
+the page leaves out too), `PgBlocks` (an account's blocks, one per blocked owner by its primary key, so a second press
+keeps the first; an erasure takes the rows of either side) and `PgRefreshes`, whose every write draws a version
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
 saved, deleted, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a
@@ -306,6 +319,12 @@ its two refresh rows by a third session's row lock while a writer of the same ro
 the second waits for them, with no deadlock.
 
 ### `actions`
+
+An account's blocks have four actions: `FindBlocks` (`find_blocks.rs`), all it holds, which a door loads before it reads
+for a signed-in caller; `ListBlocks`, one page with its roadmaps' headings; `BlockOwner` (`block_owner.rs`), which reads
+the pressed roadmap's head and the blocks held, lets the domain's `Reader` decide, and puts the row while it holds both
+accounts, in id order, so no erasure of either leaves one behind; and `UnblockOwner`. Both writes end the account's
+live sockets through the library's `LiveHub::change_access`, whatever the commit answered, and its devices pull again.
 
 MCP's two read actions, each from one snapshot behind the `Reads` port (`reads.rs`): `ReadTree` reads a tree's
 head and meta, refuses a tree closed to its caller at the cost of one that is not, then loads the roadmaps around
@@ -452,11 +471,13 @@ under it are `service_process`'s. This crate is what roadmap adds.
   one file per route: `fork_tree.rs` (`POST /v1/trees/{id}/fork`, `ForkTreeIn`: its request id from the body's
   `requestId` or the `Idempotency-Key`, refused when the two differ or neither is sent, its body bounded by
   `ForkTreeIn::BODY_BYTES` and read in the doors' room, answering `201` `{"data": {"id"}}`, sent as JSON),
-  `tree_progress.rs` (`GET /v1/trees/{id}/progress`), `tree_activity.rs` (`GET /v1/trees/{id}/activity?since&limit`) and
-  `gallery.rs` (`GET /v1/gallery?limit&cursor`). The shell's `AppAdmission` tells whose request it is. A route maps each failure to `ApiError` once (`errors.rs`), a shared
+  `tree_progress.rs` (`GET /v1/trees/{id}/progress`), `tree_activity.rs` (`GET /v1/trees/{id}/activity?since&limit`),
+  `gallery.rs` (`GET /v1/gallery?limit&cursor`), and of an account's blocks `tree_block.rs`, `block_owner.rs` and
+  `unblock_owner.rs` (`GET`, `PUT` and `DELETE /v1/trees/{id}/block`) and `blocks.rs` (`GET /v1/blocks?offset&limit`).
+  `AppRoutes::reader` is whom a read answers: anyone, or the account with its blocks. The shell's `AppAdmission` tells whose request it is. A route maps each failure to `ApiError` once (`errors.rs`), a shared
   `Failure` with where the roadmap asked for hangs if it had to be a root, and `AppRoute` answers and logs it once, as
   `roadmap.rest.<route>`, every refusal `{error, code}` as C++ did. The answers' shapes, `ProgressOut`, `ActivityOut`,
-  `GalleryOut` and `ForkOut`, live in the `rest` crate.
+  `GalleryOut`, `ForkOut`, `BlocksOut` and `TreeBlockOut`, live in the `rest` crate.
 - **The pages** (`public/pages/`): roadmap-service.md §8.4's pages, whole in one feature module. `routes/` holds one
   file per page: `share.rs` (`GET /t/{id}`), `gallery.rs` (`GET /gallery`) and `og_card.rs` (`GET /og/{id}.png`,
   a `302` to the site's card, reading nothing; a name that is no tree id and `.png` is `404 no-such-card`).
@@ -515,7 +536,9 @@ back through the doors. The functional tests in
 `tests/api/public` drives each REST route's happy path whole against what the apps parse, on a clock the test sets
 (`Service::start` takes the `Clock` every part reads): a fork from the web, its resend from the iPhone and one asking
 another copy under the same request, progress as owner and as reader, the feed paged with `since`, the gallery
-paged anonymous and signed in; `tests/api/internal/mcp.rs` through `/mcp` a roadmap made, its legend changed, filed in a new
+paged anonymous and signed in, the contract's session of blocks (`packages/api-contract/roadmap/blocks`) word for word,
+and a blocked owner's roadmap gone from a follower's socket, pull and gallery until the follower takes the block back;
+`tests/api/internal/mcp.rs` through `/mcp` a roadmap made, its legend changed, filed in a new
 folder, branched, read back and deleted; `tests/api/public/pages` serves each page from a fixture web root
 (`tests/api/web/`) and pins it byte for byte: a public roadmap's share page and its published fork's, naming its
 source, escaped; a private, an absent and a malformed id answered the shell as it is; the gallery's wall, empty and

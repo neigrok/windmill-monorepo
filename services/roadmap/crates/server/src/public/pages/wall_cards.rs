@@ -90,8 +90,10 @@ mod tests {
     use std::collections::BTreeSet;
 
     use domain::account::Counts;
-    use domain::gallery::{Asker, Cover, GalleryAsk, Listing, Ranking, Source};
+    use domain::gallery::{Asker, Cover, GalleryAsk, Listing, Ranking};
     use domain::ids::{AccountId, TreeId};
+    use domain::reads::heading::Heading;
+    use domain::reads::reader::Reader;
     use domain::records::{Meta, Tree, Visibility};
     use domain::time::EpochMillis;
 
@@ -112,11 +114,12 @@ mod tests {
         let source_meta = Meta::new("Jane's \"best\" <plan> & more".to_owned())
             .with_visibility(Visibility::Public)
             .with_reach(Visibility::Public);
-        let source = Source::new(
+        let source = Heading::new(
+            AccountId::new("Jane Doe"),
             Tree::new(TreeId::new("t_0000000000000009").unwrap(), None),
             source_meta,
         );
-        let asker = Asker::new(None, BTreeSet::new());
+        let asker = Asker::new(Reader::Anonymous, BTreeSet::new());
         let count = listed.len();
 
         Gallery::new(listed, GalleryAsk::first_page().limit(), count, asker)

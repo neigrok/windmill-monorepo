@@ -1315,6 +1315,29 @@ pub enum CopyId {
     Derived,
 }
 
+// Why a press on a roadmap blocks nobody: to its reader there is none, or they hold as many blocks as one may.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BlockError {
+    NoSuchTree { tree: TreeId },
+    Limit { most: usize },
+}
+
+impl fmt::Display for BlockError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BlockError::NoSuchTree { tree } => {
+                write!(formatter, "no tree {} the caller may read", tree.text())
+            }
+            BlockError::Limit { most } => write!(
+                formatter,
+                "an account holds {most} blocks at most: take one back to press another"
+            ),
+        }
+    }
+}
+
+impl Error for BlockError {}
+
 // Why a fork stands nowhere: refused before its first write, or a cut fork's moved source or deleted copy.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ForkError {
@@ -1408,10 +1431,11 @@ impl fmt::Display for ForkError {
 
 impl Error for ForkError {}
 
-// Why a read's query asks for nothing it can answer: a limit out of its range, a seq not a number, an unknown cursor.
+// Why a read's query asks for nothing it can answer: a limit out of its range, a count or seq not one, an unknown cursor.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AskError {
     Limit { got: String, most: usize },
+    Offset { got: String },
     Since { got: String },
     Cursor { got: String },
 }
@@ -1425,6 +1449,10 @@ impl fmt::Display for AskError {
                     "limit must be a number between 1 and {most}; got {got}"
                 )
             }
+            AskError::Offset { got } => write!(
+                formatter,
+                "offset must be how many blocks to skip, 0 or more; got {got}"
+            ),
             AskError::Since { got } => write!(
                 formatter,
                 "since must be the seq of an event already read, 0 or more; got {got}"

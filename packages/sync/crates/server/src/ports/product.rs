@@ -23,6 +23,7 @@ use sync_core::seq::{IntentNumber, Serial};
 use sync_core::stamp::{ServerStamp, Stamp};
 use sync_core::versions::Slot;
 
+use crate::access::Reader;
 use crate::errors::{BindingError, RuleError, StoreFault};
 use crate::ports::store::{Epoch, RowAddress, ScopeHead, Stored, TextField};
 use crate::revisions::{BudgetPrune, RevisionBudget, RevisionPrune};
@@ -426,16 +427,66 @@ impl<T> Commands<T> for NoCommands {
     }
 }
 
-// Global ids a product holds outside every scope, read under the locks of those ids.
+// What a product holds outside every scope: global ids, read under their locks, and the owners an account hides.
 pub trait Elsewhere<T>: Send + Sync {
     fn held<L: Locked<T>>(
         &self,
         keys: &[RecordKey],
         locked: &mut L,
     ) -> impl Future<Output = Result<Vec<RecordKey>, StoreFault>> + Send;
+
+    // Which of these owners' open trees the account is not shown.
+    fn find_hidden_owners(
+        &self,
+        account: &AccountId,
+        owners: &BTreeSet<AccountId>,
+        storage: &mut T,
+    ) -> impl Future<Output = Result<HiddenOwners, StoreFault>> + Send;
 }
 
-// For a product that holds no global id outside its scopes.
+// Whose open trees an account is not shown, as its product says: each answers it as a private one.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HiddenOwners {
+    owners: BTreeSet<AccountId>,
+}
+
+impl HiddenOwners {
+    pub fn new(owners: BTreeSet<AccountId>) -> Self {
+        Self { owners }
+    }
+
+    // The product is asked of open trees of other accounts alone: any other answers as it does without it, and as soon.
+    pub async fn find<T: Send, E: Elsewhere<T>>(
+        elsewhere: &E,
+        reader: Reader<'_>,
+        heads: &[ScopeHead],
+        storage: &mut T,
+    ) -> Result<Self, StoreFault> {
+        let Some(account) = reader.principal() else {
+            return Ok(Self::default());
+        };
+
+        let strangers = heads.iter().filter(|head| head.readership().open() && !reader.owns(head));
+        let strangers: BTreeSet<AccountId> = strangers.map(|head| head.owner().clone()).collect();
+        if strangers.is_empty() {
+            return Ok(Self::default());
+        }
+
+        elsewhere.find_hidden_owners(account, &strangers, storage).await
+    }
+
+    pub fn with(self, other: Self) -> Self {
+        Self {
+            owners: self.owners.into_iter().chain(other.owners).collect(),
+        }
+    }
+
+    pub fn contains(&self, owner: &AccountId) -> bool {
+        self.owners.contains(owner)
+    }
+}
+
+// For a product that holds nothing outside its scopes.
 pub struct NothingElsewhere;
 
 impl ResolvedPart for NothingElsewhere {
@@ -444,13 +495,22 @@ impl ResolvedPart for NothingElsewhere {
     }
 }
 
-impl<T> Elsewhere<T> for NothingElsewhere {
+impl<T: Send> Elsewhere<T> for NothingElsewhere {
     async fn held<L: Locked<T>>(
         &self,
         _keys: &[RecordKey],
         _locked: &mut L,
     ) -> Result<Vec<RecordKey>, StoreFault> {
         Ok(Vec::new())
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        _account: &AccountId,
+        _owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        Ok(HiddenOwners::default())
     }
 }
 

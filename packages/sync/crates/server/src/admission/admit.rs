@@ -35,7 +35,9 @@ use crate::errors::{
 };
 use crate::ports::call::{Built, FixedIntent, IntentBuilder};
 use crate::ports::inverse::{Evidence, Inverses};
-use crate::ports::product::{Commands, Declared, Elsewhere, Origin, Projection, Rules};
+use crate::ports::product::{
+    Commands, Declared, Elsewhere, HiddenOwners, Origin, Projection, Rules,
+};
 use crate::ports::publisher::Frame;
 use crate::ports::runtime::{Compute, Runtime};
 use crate::ports::store::{
@@ -686,6 +688,7 @@ where
         Ok(working)
     }
 
+    // Every head of another's tree an admission judges is read here first, beside whether its owner is hidden.
     async fn see(
         &self,
         transaction: &mut S::Write,
@@ -697,7 +700,12 @@ where
         }
 
         let seen = transaction.scopes().find(scopes).await?;
-        Ok(working.with_seen(scopes, seen))
+        let elsewhere = self.binding().elsewhere();
+        let reader = working.scopes().reader();
+        let hidden = HiddenOwners::find(elsewhere, reader, &seen, transaction.product_storage());
+        let hidden = hidden.await?;
+
+        Ok(working.with_hidden(hidden).with_seen(scopes, seen))
     }
 
     async fn hold(

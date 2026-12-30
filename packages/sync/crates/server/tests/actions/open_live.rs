@@ -1,11 +1,11 @@
+use std::net::Ipv4Addr;
 use std::sync::Arc;
 
-use std::net::Ipv4Addr;
-
 use sync_core::clock::EpochMs;
-use sync_core::id::AccountId;
+use sync_core::id::{AccountId, ScopeKey, TreeId};
 use sync_core::json::Json;
 use sync_core::limits::ByteCount;
+use sync_core::seq::Seq;
 use sync_memory::clock::MemoryClock;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::open_live::{OpenLive, Upgrade};
@@ -13,9 +13,11 @@ use sync_server::client::ClientAddress;
 use sync_server::envelope::Received;
 use sync_server::live::hub::{LiveHub, LiveLimits};
 use sync_server::live::outbox::{CloseReason, Outbox};
-use sync_server::ports::store::{Batch, Store, WriteTransaction};
+use sync_server::ports::product::NothingElsewhere;
+use sync_server::ports::publisher::{Frame, Publisher};
+use sync_server::ports::store::{Batch, Epoch, ScopeHead, Store, WriteTransaction};
 
-use crate::recorded::Log;
+use crate::recorded::{HidingOne, Log};
 use crate::{body, johns_phone, recorded_store};
 
 fn sent(outbox: &mut Outbox) -> Vec<String> {
@@ -77,7 +79,7 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
         let reads = async { (sent(&mut outbox), hub.metrics().subscriptions()) };
         tokio::select! {
             biased;
-            () = subscriber.run(&store) => panic!("the socket is open"),
+            () = subscriber.run(&store, &NothingElsewhere) => panic!("the socket is open"),
             read = reads => read,
         }
     });
@@ -104,6 +106,81 @@ fn a_live_socket_answers_what_a_pull_would_refuse_from_one_snapshot_and_ignores_
             "open",
             "find_scopes",
             "close",
+        ]
+    );
+}
+
+#[test]
+fn a_socket_ends_once_its_accounts_access_changes_and_the_next_one_hears_nothing_of_a_hidden_owners_tree()
+ {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let state = r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+        "accounts": {"Jane Doe": {"name": "Jane Doe"}, "John Doe": {"name": "John Doe"}},
+        "scopes": {"tree:b_00000001": {"kind": "tree", "owner": "Jane Doe", "state": "alive", "seq": 1, "counters": {},
+            "digest": "00000000000000000000000000000000000000000000000000000000000000aa",
+            "governedBy": "acct:Jane Doe/probe#board#b_00000001"}},
+        "rows": {"tree:b_00000001": [{"t": "meta", "id": "meta", "f": {"visibility": ["public", "1000:0:srv"]},
+            "seq": 1, "rc": 1000, "ru": 1000}]}}"#;
+    let store = recorded_store(state, &registry, &log).unwrap();
+    let credentials = johns_phone().unwrap();
+    let now = EpochMs::new(1_000_000).unwrap();
+    let hub = Arc::new(LiveHub::new(Arc::new(MemoryClock::new(now))));
+
+    let john = AccountId::new("John Doe").unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
+    let janes = ScopeKey::parse("acct:Jane Doe/probe").unwrap();
+    let tree = TreeId::new("b_00000001").unwrap();
+    let tree = ScopeHead::tree(tree, jane.clone(), janes, registry.governor().unwrap());
+    let tree = tree.unwrap().with_open(true);
+    let change = |seq: u64| Frame::Change {
+        head: tree.clone().with_seq(Seq::new(seq).unwrap()),
+        epoch: Epoch::new("Epoch one").unwrap(),
+        rows: None,
+    };
+
+    let nobody = AccountId::new("Jim Doe").unwrap();
+    let mut heard = Vec::new();
+    for (seq, hidden) in [(2, nobody), (3, jane)] {
+        let headers = [("Authorization", b"Bearer john-phone".as_slice())];
+        let received = Received::new(Some("6"), &headers, &[]);
+        let nearby = ClientAddress::new(Ipv4Addr::new(192, 0, 2, 10).into());
+        let open_live = OpenLive::new(&store, &credentials, &hub);
+        let opened = log.record_run(open_live.run(&received, nearby, now));
+        let Ok(Upgrade::Open(mut inbox, subscriber, mut outbox)) = opened else {
+            panic!("John's phone is signed in");
+        };
+
+        let hiding = HidingOne::new(john.clone(), hidden, Arc::clone(&log));
+        inbox.receive(br#"{"op":"sub","scopes":["tree/b_00000001","self/overlay/b_00000001"]}"#);
+        let subscriber = log.record_run(subscriber.carry_out_next(&store, &hiding));
+        hub.publish(&[change(seq)]);
+        heard.push((sent(&mut outbox), hub.metrics().subscriptions()));
+
+        hub.change_access(&john);
+        assert_eq!(outbox.take(), Err(CloseReason::AccessChanged));
+        drop(subscriber);
+    }
+
+    let digest = "0".repeat(64);
+    let not_found =
+        |scope: &str| format!(r#"{{"as":"John Doe","op":"not-found","scope":"{scope}"}}"#);
+    assert_eq!(
+        heard,
+        [
+            (
+                vec![format!(
+                    r#"{{"as":"John Doe","digest":"{digest}","epoch":"Epoch one","op":"change","scope":"tree/b_00000001","seq":2}}"#
+                )],
+                2
+            ),
+            (
+                vec![
+                    not_found("tree/b_00000001"),
+                    not_found("self/overlay/b_00000001")
+                ],
+                0
+            ),
         ]
     );
 }
@@ -222,7 +299,7 @@ fn past_what_all_sockets_may_follow_the_client_that_follows_the_most_loses_its_s
         };
 
         inbox.receive(format!(r#"{{"op":"sub","scopes":{scopes:?}}}"#).as_bytes());
-        let subscriber = log.record_run(subscriber.carry_out_next(&store));
+        let subscriber = log.record_run(subscriber.carry_out_next(&store, &NothingElsewhere));
         ends.push(hub.metrics().subscriptions());
         open.push((inbox, subscriber, outbox));
     }
@@ -270,7 +347,7 @@ fn a_socket_whose_sub_the_store_does_not_answer_closes_for_its_client_to_ask_aga
         panic!("anyone is served anonymous");
     };
     inbox.receive(br#"{"op":"sub","scopes":["self/probe","tree/b_00000001"]}"#);
-    log.record_run(subscriber.run(&store));
+    log.record_run(subscriber.run(&store, &NothingElsewhere));
 
     assert_eq!(outbox.take(), Err(CloseReason::Unavailable));
     assert_eq!(

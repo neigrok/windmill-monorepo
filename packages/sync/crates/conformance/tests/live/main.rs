@@ -243,7 +243,7 @@ impl Connection {
         self.inbox.receive(sub.as_bytes());
 
         if let Some(subscriber) = self.subscriber.take() {
-            self.subscriber = subscriber.carry_out_next(store).await;
+            self.subscriber = subscriber.carry_out_next(store, &NothingElsewhere).await;
         }
     }
 

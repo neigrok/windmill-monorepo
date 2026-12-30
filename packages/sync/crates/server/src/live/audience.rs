@@ -93,13 +93,14 @@ impl Audience {
         scope: &ScopeKey,
         reference: &Arc<str>,
         tree: Option<&ScopeHead>,
+        reader: Reader<'_>,
         socket: &Socket,
     ) {
         if let Some(tree) = tree {
             self.learn(tree);
         }
 
-        if let Some(ended) = LiveFrame::ended(self.reads.access(socket.reader()), reference) {
+        if let Some(ended) = LiveFrame::ended(self.reads.access(reader), reference) {
             self.leave(scope, socket.id());
             socket.unfollow(scope);
             socket.push(ended);
@@ -246,7 +247,13 @@ mod tests {
         let mut audience = Audience::new(tree.key().clone());
         audience.ask(tree.key(), &socket);
         let reference: Arc<str> = "tree/b_00000001".into();
-        audience.decide(tree.key(), &reference, Some(&head(3, true)), &socket);
+        audience.decide(
+            tree.key(),
+            &reference,
+            Some(&head(3, true)),
+            socket.reader(),
+            &socket,
+        );
 
         let epoch = Epoch::new("Epoch one").unwrap();
         let change = |head: &ScopeHead| LiveFrame::change(head, &epoch, None);

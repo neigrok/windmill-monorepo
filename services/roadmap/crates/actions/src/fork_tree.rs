@@ -5,9 +5,9 @@ use binding::calls::built::CallAnswer;
 use binding::calls::fork::ForkCall;
 use binding::codec::RecordCodec;
 use binding::stored_account::{AccountRead, StoredAccount};
-use domain::ids::{AccountId, IdSeed, RequestId, TreeId, TreeSeq};
+use domain::ids::{IdSeed, RequestId, TreeId, TreeSeq};
 use domain::plans::fork::{self, ForkRead, ForkRequest, Forked, SourceHeads};
-use domain::plans::planned::{Caller, Grant};
+use domain::plans::planned::Caller;
 use sync_server::errors::{CallError, StoreFault, TransientCause};
 use sync_server::ports::store::{ReadTransaction, Store};
 use sync_server::threads::CallCeiling;
@@ -43,13 +43,11 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
     // A read that refuses still calls, so a request whose opening stood ends `source-moved`; a fresh one opens nothing.
     pub async fn run(
         &self,
-        caller: &AccountId,
-        grants: &[Grant],
+        caller: &Caller,
         request: &RequestId,
         asked: &ForkRequest,
     ) -> Result<Forked, ForkFailure> {
-        let forker = Caller::new(caller.clone(), grants);
-        fork::require_write(&forker)?;
+        fork::require_write(caller)?;
 
         let Some(place) = self.ceiling.take() else {
             return Err(ForkFailure::Crowded {
@@ -58,7 +56,7 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
         };
 
         let seed = IdSeed::Request {
-            caller: caller.clone(),
+            caller: caller.account().clone(),
             request: request.clone(),
         };
         let source_scope = self.codec.tree_scope(asked.source());
@@ -108,11 +106,16 @@ impl<S: Store, C: ServerCalls> ForkTree<S, C> {
             };
             let heads = SourceHeads::new(seqs(&tree_scopes), seqs(&overlay_scopes));
 
-            let fork_read = ForkRead::new(source.as_ref(), heads, &forker, &seed, asked);
+            let fork_read = ForkRead::new(source.as_ref(), heads, caller, &seed, asked);
             let refused = fork_read.planned().err().cloned();
             let call = ForkCall::new(&self.codec, asked.clone(), fork_read);
 
-            let called = self.calls.call(caller, Some(request), Arc::new(call), Arc::clone(&place));
+            let called = self.calls.call(
+                caller.account(),
+                Some(request),
+                Arc::new(call),
+                Arc::clone(&place),
+            );
             let failure = match called.await {
                 Ok(CallAnswer::Done(forked)) => return Ok(forked),
                 Ok(CallAnswer::Refused(refusal)) => return Err(ForkFailure::Refused(refusal)),

@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::iter;
 
 use crate::account::Account;
+use crate::blocks::Blocks;
 use crate::errors::{PlanError, RootWrite, RowList, Unnamed};
 use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId, TreeId};
 use crate::intent::{KindRegister, OverlayWrites, RoadmapWrites, TreeRegister, Write, Writes};
@@ -86,6 +87,7 @@ impl Grant {
 pub struct Caller {
     account: AccountId,
     grants: BTreeSet<Grant>,
+    blocks: Blocks,
 }
 
 impl Caller {
@@ -93,7 +95,12 @@ impl Caller {
         Caller {
             account,
             grants: grants.iter().copied().collect(),
+            blocks: Blocks::default(),
         }
+    }
+
+    pub fn with_blocks(self, blocks: Blocks) -> Caller {
+        Caller { blocks, ..self }
     }
 
     pub fn account(&self) -> &AccountId {
@@ -108,9 +115,9 @@ impl Caller {
         Err(PlanError::NotGranted { grant })
     }
 
-    // The caller as a reader: the account he reads as, whatever grants he holds.
+    // The caller as a reader: the account they read as and whom it blocked, whatever grants they hold.
     pub fn reader(&self) -> Reader {
-        Reader::Account(self.account.clone())
+        Reader::new(self.account.clone(), self.blocks.clone())
     }
 
     pub fn readable_roadmap<'a>(

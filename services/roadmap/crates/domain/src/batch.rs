@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::blocks::Block;
 use crate::deeds::ActivityRow;
 use crate::gallery::{Fork, Listing};
 use crate::ids::{AccountId, TreeId, TreeSeq};
@@ -11,6 +12,8 @@ pub struct Batch {
     activity: BTreeMap<(TreeId, TreeSeq), Option<ActivityRow>>,
     forks: BTreeMap<TreeId, Option<Fork>>,
     listings: BTreeMap<TreeId, Option<Listing>>,
+    blocks: Vec<Block>,
+    unblocked: Vec<Block>,
     stale: BTreeMap<TreeId, Staleness>,
     purged: BTreeSet<TreeId>,
     erased: BTreeSet<AccountId>,
@@ -45,6 +48,14 @@ impl Batch {
         self.listings.insert(tree, None);
     }
 
+    pub fn put_block(&mut self, block: Block) {
+        self.blocks.push(block);
+    }
+
+    pub fn remove_block(&mut self, block: Block) {
+        self.unblocked.push(block);
+    }
+
     pub fn mark_stale(&mut self, tree: TreeId, staleness: Staleness) {
         let marked = self.stale.entry(tree).or_insert(staleness);
         *marked = staleness.max(*marked);
@@ -55,7 +66,7 @@ impl Batch {
         self.purged.extend(trees.iter().copied());
     }
 
-    // What an erasure takes: the account's listings, and its forks, whose sources then count one fewer.
+    // What an erasure takes: the account's listings, the blocks it holds and those on it, and its forks, each source counting one fewer.
     pub fn erase(&mut self, owner: AccountId, forks: &[Fork]) {
         for fork in forks {
             self.remove_fork(fork.fork());
@@ -74,6 +85,14 @@ impl Batch {
 
     pub fn listings(&self) -> &BTreeMap<TreeId, Option<Listing>> {
         &self.listings
+    }
+
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+
+    pub fn unblocked(&self) -> &[Block] {
+        &self.unblocked
     }
 
     pub fn stale(&self) -> &BTreeMap<TreeId, Staleness> {

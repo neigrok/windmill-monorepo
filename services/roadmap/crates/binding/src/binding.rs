@@ -13,7 +13,7 @@ use sync_core::id::{AccountId, ScopeKey, ScopePlace};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
 use sync_server::ports::product::{
-    Binding, Change, Committed, NothingElsewhere, Projection, ResolvedPart, RevisionsKept,
+    Binding, Change, Committed, Projection, ResolvedPart, RevisionsKept,
 };
 
 use crate::codec::{RecordCodec, RoadmapType};
@@ -77,20 +77,18 @@ impl RoadmapBinding {
         &self.codec
     }
 
-    // A projection resolved under another registry than the rails' is refused, naming it and both registries.
-    pub fn into_binding<P: ResolvedPart>(
+    // A part resolved under another registry than the rails' is refused, naming it and both registries.
+    pub fn into_binding<E: ResolvedPart, P: ResolvedPart>(
         self,
+        elsewhere: E,
         projection: P,
-    ) -> Result<
-        Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, NothingElsewhere, P>,
-        BindError,
-    > {
+    ) -> Result<Binding<RoadmapRules, RoadmapCommands, RoadmapInverses, E, P>, BindError> {
         let binding = Binding::new(
             self.registry,
             self.rules,
             self.commands,
             self.inverses,
-            NothingElsewhere,
+            elsewhere,
             projection,
             Self::REVISIONS_KEPT,
         )?;

@@ -1,15 +1,20 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use actions::block_owner::BlockOwner;
 use actions::describe_fork::DescribeFork;
+use actions::find_blocks::FindBlocks;
 use actions::fork_tree::ForkTree;
+use actions::list_blocks::ListBlocks;
 use actions::read_activity::ReadActivity;
 use actions::read_gallery::ReadGallery;
 use actions::read_progress::ReadProgress;
 use actions::read_shared_roadmap::ReadSharedRoadmap;
+use actions::unblock_owner::UnblockOwner;
 use axum::Router;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
+use binding::hidden_owners::BlockedOwners;
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
 use service_shell::errors::ServiceError;
@@ -17,11 +22,11 @@ use service_shell::host::Host;
 use service_shell::running::Running;
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
+use storage::blocks::PgBlocks;
 use storage::forks::PgForks;
 use storage::listings::PgListings;
 use storage::schema::MIGRATOR;
 use sync_server::ports::clock::Clock;
-use sync_server::ports::product::NothingElsewhere;
 use tokio_util::sync::CancellationToken;
 
 use crate::config::Config;
@@ -35,8 +40,8 @@ use crate::public::pages;
 use crate::public::pages::routes::PageRoutes;
 use crate::public::pages::shell::WebRoot;
 use crate::public::routes;
-use crate::public::routes::AppRoutes;
 use crate::public::routes::fork_tree::ForkTreeIn;
+use crate::public::routes::{AppRoutes, BlockActions};
 
 // The shared host over the roadmap's binding.
 pub type RoadmapHost<'s> = Host<
@@ -44,7 +49,7 @@ pub type RoadmapHost<'s> = Host<
     RoadmapRules,
     RoadmapCommands,
     RoadmapInverses,
-    NothingElsewhere,
+    BlockedOwners<PgBlocks>,
     RoadmapProjection<PgActivity, PgForks, PgBatchWriter>,
 >;
 
@@ -79,7 +84,9 @@ impl Service {
             PgForks::new(),
             PgBatchWriter::tables(),
         );
-        let binding = binding.into_binding(projection).map_err(StartError::Binding)?;
+        let hidden_owners = BlockedOwners::new(PgBlocks::new());
+        let binding =
+            binding.into_binding(hidden_owners, projection).map_err(StartError::Binding)?;
 
         let host = RoadmapHost::start(config.settings(), clock, binding, &MIGRATOR).await?;
         let store = host.store();
@@ -113,6 +120,26 @@ impl Service {
                 PgForks::new(),
             )
         };
+        // A block or its end closes the reader's sockets, so what they follow is asked for again as they may read it now.
+        let blocks = BlockActions::new(
+            FindBlocks::new(Arc::clone(&store), PgBlocks::new()),
+            ListBlocks::new(Arc::clone(&store), Arc::clone(&codec), PgBlocks::new()),
+            BlockOwner::new(
+                Arc::clone(&store),
+                Arc::clone(&codec),
+                PgBlocks::new(),
+                PgBatchWriter::tables(),
+                Arc::clone(host.clock()),
+                Arc::clone(host.hub()),
+            ),
+            UnblockOwner::new(
+                Arc::clone(&store),
+                Arc::clone(&codec),
+                PgBlocks::new(),
+                PgBatchWriter::tables(),
+                Arc::clone(host.hub()),
+            ),
+        );
         let app = AppRoutes::new(
             host.app_admission(),
             host.app_bodies(ForkTreeIn::BODY_BYTES),
@@ -120,6 +147,7 @@ impl Service {
             ReadProgress::new(Arc::clone(&store), Arc::clone(&codec)),
             ReadActivity::new(Arc::clone(&store), Arc::clone(&codec), PgActivity::new()),
             gallery(),
+            blocks,
         );
 
         let shared_roadmap =

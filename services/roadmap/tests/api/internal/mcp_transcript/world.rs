@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -12,11 +13,12 @@ use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
 use domain::batch::{Batch, VersionedBatch};
+use domain::blocks::Block;
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
-use domain::repositories::{ActivityRepository, BatchWriter, ForkRepository};
+use domain::repositories::{ActivityRepository, BatchWriter, BlockRepository, ForkRepository};
 use mcp::roadmap_tools::RoadmapTools;
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
@@ -77,7 +79,9 @@ impl AnswerRoom for NoAnswer {
 
 // The fixture's world served as the service serves it, over the memory store: its engine, calls, edits and endpoint.
 pub struct World {
-    endpoint: Endpoint<RoadmapTools<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>>,
+    endpoint: Endpoint<
+        RoadmapTools<StoreReads<SharedStore, UnreadTables>, StoreEdits<SharedStore, Calls>>,
+    >,
     clock: Arc<SteppedClock>,
 }
 
@@ -89,7 +93,7 @@ impl World {
         let registry = Arc::clone(binding.registry());
         let projection =
             RoadmapProjection::new(Arc::clone(&codec), UnreadTables, UnreadTables, UnreadTables);
-        let binding = binding.into_binding(projection).unwrap();
+        let binding = binding.into_binding(NothingElsewhere, projection).unwrap();
 
         let epoch = Epoch::new("ep-1").unwrap();
         let mut accounts = AccountTable::default();
@@ -155,7 +159,7 @@ impl World {
                 ceiling,
             ),
         );
-        let reads = StoreReads::new(door_store, codec);
+        let reads = StoreReads::new(door_store, codec, UnreadTables);
         let tools = RoadmapTools::new(reads, edits, AppOrigin::new(fixture.app_origin()));
         let world = World {
             endpoint: Endpoint::new("roadmap.mcp".to_owned(), tools).unwrap(),
@@ -380,6 +384,27 @@ impl<H: Send> ForkRepository<H> for UnreadTables {
 
     async fn count_by_source(&self, _handle: &mut H, _source: TreeId) -> Result<usize, StoreFault> {
         Ok(0)
+    }
+}
+
+impl<H: Send> BlockRepository<H> for UnreadTables {
+    type Fault = StoreFault;
+
+    async fn find_by_reader(
+        &self,
+        _handle: &mut H,
+        _reader: &AccountId,
+    ) -> Result<Vec<Block>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_blocked(
+        &self,
+        _handle: &mut H,
+        _reader: &AccountId,
+        _owners: &BTreeSet<AccountId>,
+    ) -> Result<BTreeSet<AccountId>, StoreFault> {
+        Ok(BTreeSet::new())
     }
 }
 

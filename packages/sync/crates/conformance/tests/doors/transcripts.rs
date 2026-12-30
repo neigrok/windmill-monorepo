@@ -29,6 +29,7 @@ use sync_server::envelope::{Answer, Envelope, Received};
 use sync_server::errors::{ActionFault, CredentialsFault};
 use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::NothingElsewhere;
 use tokio::net::TcpStream;
 use tokio_tungstenite::WebSocketStream;
 use tokio_tungstenite::tungstenite::Message;
@@ -94,7 +95,13 @@ impl Actions for LineActions {
 
     async fn pull(&self, received: &Received<'_>) -> Result<Answer, ActionFault> {
         let engine = self.server.engine();
-        let pull = Pull::new(engine.store(), &self.credentials, engine, PullLimits::new());
+        let pull = Pull::new(
+            engine.store(),
+            &self.credentials,
+            engine,
+            &NothingElsewhere,
+            PullLimits::new(),
+        );
 
         self.server.wall().set(self.server_now);
         pull.run(received, self.server_now).await
@@ -114,7 +121,7 @@ impl Actions for LineActions {
     }
 
     async fn carry_out(&self, subscriber: Subscriber) {
-        subscriber.run(self.server.engine().store()).await;
+        subscriber.run(self.server.engine().store(), &NothingElsewhere).await;
     }
 }
 

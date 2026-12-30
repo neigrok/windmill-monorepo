@@ -281,7 +281,8 @@ service links it (`services/roadmap`, `services/gym`).
     product's own tables through `OwnScope::storage()` is outside that, and commits beside a `skipped`
     outcome. The inverses are a part of the `Binding`, so a product that forgets them does not compile, and
     `NoInverses`, the part of a product that has none, is made only for a registry that declares none, as
-    `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes.
+    `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes and
+    hides no owner from an account (`HiddenOwners`, which a `Reader` judges an open tree by).
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
     gives a call's first builder and each later one from the results so far. `FixedIntent` is the

@@ -12,6 +12,7 @@ use crate::live::outbox::CloseReason;
 use crate::live::socket::{Followed, Socket};
 use crate::pages::Target;
 use crate::ports::principal::Principal;
+use crate::ports::product::{Elsewhere, HiddenOwners};
 use crate::ports::store::{ReadTransaction, ScopeHead, Store};
 
 // Let go of, even mid-`sub`, it ends the socket and all it follows, as its client could not tell what that is.
@@ -30,29 +31,38 @@ impl Subscriber {
     }
 
     // Carries out requests in turn until the socket closes; a long `sub` waits here, so it runs beside reads.
-    pub async fn run<S: Store>(self, store: &S) {
+    pub async fn run<S: Store, E: Elsewhere<S::Read>>(self, store: &S, elsewhere: &E) {
         let mut running = Some(self);
         while let Some(subscriber) = running {
-            running = subscriber.carry_out_next(store).await;
+            running = subscriber.carry_out_next(store, elsewhere).await;
         }
     }
 
     // Carries out the next request in order and gives itself back, or ends with the socket.
-    pub async fn carry_out_next<S: Store>(self, store: &S) -> Option<Self> {
+    pub async fn carry_out_next<S: Store, E: Elsewhere<S::Read>>(
+        self,
+        store: &S,
+        elsewhere: &E,
+    ) -> Option<Self> {
         match self.socket.next_request().await? {
-            LiveRequest::Sub(scopes) => self.subscribe(store, &scopes).await,
+            LiveRequest::Sub(scopes) => self.subscribe(store, elsewhere, &scopes).await,
             LiveRequest::Unsub(scopes) => self.unsubscribe(store.registry(), &scopes),
         }
         Some(self)
     }
 
     // As many scopes at a time as a pull may name, each time in a snapshot of their own.
-    async fn subscribe<S: Store>(&self, store: &S, scopes: &[Arc<str>]) {
+    async fn subscribe<S: Store, E: Elsewhere<S::Read>>(
+        &self,
+        store: &S,
+        elsewhere: &E,
+        scopes: &[Arc<str>],
+    ) {
         for scopes in scopes.chunks(PULL_MAX_SCOPES) {
             self.socket.room(scopes.len()).await;
 
             let asked = Asked::new(self, store.registry(), scopes);
-            if let Err(fault) = asked.decide(store).await {
+            if let Err(fault) = asked.decide(store, elsewhere).await {
                 tracing::warn!(%fault, "a live socket closes: the trees its sub names were not read");
                 return;
             }
@@ -110,14 +120,19 @@ impl<'s> Asked<'s> {
     }
 
     // Each scope as a pull would answer it, by one snapshot: let in, or answered and left, in order.
-    async fn decide<S: Store>(self, store: &S) -> Result<(), StoreFault> {
+    async fn decide<S: Store, E: Elsewhere<S::Read>>(
+        self,
+        store: &S,
+        elsewhere: &E,
+    ) -> Result<(), StoreFault> {
         let Subscriber { hub, socket } = self.subscriber;
-        let trees =
-            self.find_trees(store).await.inspect_err(|_| socket.close(CloseReason::Unavailable))?;
+        let found = self.find_trees(store, elsewhere).await;
+        let (trees, hidden) = found.inspect_err(|_| socket.close(CloseReason::Unavailable))?;
+        let reader = socket.reader().with_hidden(&hidden);
 
         for (reference, key) in &self.scopes {
             match key {
-                Some(key) => hub.decide(key, reference, &trees, socket),
+                Some(key) => hub.decide(key, reference, &trees, reader, socket),
                 None => {
                     socket.push(LiveFrame::NotFound(Arc::clone(reference)));
                 }
@@ -126,17 +141,26 @@ impl<'s> Asked<'s> {
         Ok(())
     }
 
-    // The heads of the trees that say who reads these scopes, in its turn; none is read for a product's alone.
-    async fn find_trees<S: Store>(&self, store: &S) -> Result<Vec<ScopeHead>, StoreFault> {
+    // The heads of the trees that say who reads these scopes, and whose of them its reader is not shown, in its turn.
+    async fn find_trees<S: Store, E: Elsewhere<S::Read>>(
+        &self,
+        store: &S,
+        elsewhere: &E,
+    ) -> Result<(Vec<ScopeHead>, HiddenOwners), StoreFault> {
         let keys = self.scopes.iter().filter_map(|(_, key)| key.as_ref());
         if keys.clone().all(|key| key.place().tree().is_none()) {
-            return Ok(Vec::new());
+            return Ok((Vec::new(), HiddenOwners::default()));
         }
 
         let _turn = self.subscriber.hub.read_turn().await;
         let trees: BTreeSet<ScopeKey> =
             keys.filter_map(|key| key.place().tree().map(ScopeKey::tree)).collect();
         let trees: Vec<ScopeKey> = trees.into_iter().collect();
-        store.read().await?.find_scopes(&trees).await
+
+        let mut snapshot = store.read().await?;
+        let heads = snapshot.find_scopes(&trees).await?;
+        let reader = self.subscriber.socket.reader();
+        let hidden = HiddenOwners::find(elsewhere, reader, &heads, &mut snapshot).await?;
+        Ok((heads, hidden))
     }
 }

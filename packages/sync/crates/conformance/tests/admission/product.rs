@@ -27,8 +27,9 @@ use sync_server::errors::{
 use sync_server::ports::inverse::{InverseCall, Inverses, Undo};
 use sync_server::ports::product::{
     Binding, BindingPart, Change, CommandCall, CommandDelta, CommandOutcome, Commands, Committed,
-    Declared, Discovery, Effects, Elsewhere, IntentView, Locked, NothingElsewhere, Origin,
-    OwnScope, Projection, ResolvedPart, RevisionsKept, Rules, ServerDelta, WriteEntry, WriteStamp,
+    Declared, Discovery, Effects, Elsewhere, HiddenOwners, IntentView, Locked, NothingElsewhere,
+    Origin, OwnScope, Projection, ResolvedPart, RevisionsKept, Rules, ServerDelta, WriteEntry,
+    WriteStamp,
 };
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Epoch;
@@ -56,13 +57,22 @@ impl ResolvedPart for HeldElsewhere {
     }
 }
 
-impl<T> Elsewhere<T> for HeldElsewhere {
+impl<T: Send> Elsewhere<T> for HeldElsewhere {
     async fn held<L: Locked<T>>(
         &self,
         keys: &[RecordKey],
         _locked: &mut L,
     ) -> Result<Vec<RecordKey>, StoreFault> {
         Ok(keys.iter().filter(|key| self.held.contains(key)).cloned().collect())
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        _account: &AccountId,
+        _owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        Ok(HiddenOwners::default())
     }
 }
 

@@ -16,10 +16,13 @@ use sync_server::errors::StoreFault;
 pub struct PgListings;
 
 impl PgListings {
-    // Answered from `listings_public` alone, an index-only scan wherever the visibility map covers the table.
-    pub const PUBLIC_COUNT: &str = "select count(*) from roadmap.listings where reach = 'public'";
+    // Every public listing, from `listings_public` alone wherever the visibility map covers it, less the hidden owners'.
+    pub const PUBLIC_COUNT: &str = "select
+           (select count(*) from roadmap.listings where reach = 'public')
+         - (select count(*) from roadmap.listings where owner = any($1::text[]) and reach = 'public')";
 
-    pub const FIRST_PUBLIC_PAGE: &str = "select * from roadmap.listings where reach = 'public'
+    pub const FIRST_PUBLIC_PAGE: &str = "select * from roadmap.listings
+         where reach = 'public' and owner <> all($2::text[])
          order by forks desc, updated_at desc, tree limit $1";
 
     // The row comparison bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds and no more.
@@ -27,6 +30,7 @@ impl PgListings {
          where reach = 'public'
            and (forks, updated_at) <= ($1, $2)
            and not (forks = $1 and updated_at = $2 and tree <= $3)
+           and owner <> all($5::text[])
          order by forks desc, updated_at desc, tree limit $4";
 
     pub fn new() -> PgListings {
@@ -217,8 +221,15 @@ impl PgListings {
 impl<H: PgHandle> ListingRepository<H> for PgListings {
     type Fault = StoreFault;
 
-    async fn count_public(&self, handle: &mut H) -> Result<usize, StoreFault> {
+    async fn count_public(
+        &self,
+        handle: &mut H,
+        hidden: &[&AccountId],
+    ) -> Result<usize, StoreFault> {
+        let hidden: Vec<&str> = hidden.iter().map(|owner| owner.as_str()).collect();
+
         let counted: i64 = sqlx::query_scalar(PgListings::PUBLIC_COUNT)
+            .bind(hidden)
             .fetch_one(handle.connection())
             .await
             .map_err(store_fault)?;
@@ -231,10 +242,12 @@ impl<H: PgHandle> ListingRepository<H> for PgListings {
         handle: &mut H,
         after: Option<RankCursor>,
         limit: usize,
+        hidden: &[&AccountId],
     ) -> Result<Vec<Listing>, StoreFault> {
         let limit = i64::try_from(limit).unwrap_or(i64::MAX);
+        let hidden: Vec<&str> = hidden.iter().map(|owner| owner.as_str()).collect();
         let query = match after {
-            None => sqlx::query(PgListings::FIRST_PUBLIC_PAGE).bind(limit),
+            None => sqlx::query(PgListings::FIRST_PUBLIC_PAGE).bind(limit).bind(hidden),
             // A cursor's numbers fit these columns: `RankCursor::new` refuses any past them.
             Some(cursor) => {
                 let ranking = cursor.ranking();
@@ -243,6 +256,7 @@ impl<H: PgHandle> ListingRepository<H> for PgListings {
                     .bind(ranking.updated_at().millis().cast_signed())
                     .bind(cursor.tree().text())
                     .bind(limit)
+                    .bind(hidden)
             }
         };
 

@@ -86,8 +86,8 @@ impl<'a> ShareMeta<'a> {
 #[cfg(test)]
 mod tests {
     use domain::account::Account;
-    use domain::gallery::Source;
     use domain::ids::{AccountId, FracKey, StepId, TreeId};
+    use domain::reads::heading::Heading;
     use domain::records::{Meta, Step, Tree, Visibility};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
@@ -102,7 +102,8 @@ mod tests {
 
     fn shared(meta: Meta, steps: usize, forks: usize) -> SharedRoadmap {
         let tree = TreeId::new("t_0000000000000001").unwrap();
-        let source = Source::new(
+        let source = Heading::new(
+            AccountId::new("Jane Doe"),
             Tree::new(TreeId::new("t_0000000000000009").unwrap(), None),
             public("Jane's \"best\" <plan> & more"),
         );

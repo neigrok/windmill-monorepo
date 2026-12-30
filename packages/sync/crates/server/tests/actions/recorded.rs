@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::{self, Write};
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -7,7 +7,7 @@ use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
-use sync_core::id::{AccountId, CommandId, RecordId, ScopeKey, ScopeRef};
+use sync_core::id::{AccountId, CommandId, RecordId, RecordKey, ScopeKey, ScopeRef};
 use sync_core::limits::ByteCount;
 use sync_core::row::Row;
 use sync_core::seq::Seq;
@@ -28,7 +28,7 @@ use sync_server::errors::{
 };
 use sync_server::ports::before_pull::BeforePull;
 use sync_server::ports::clock::{Clock, ClockFloor};
-use sync_server::ports::product::NothingElsewhere;
+use sync_server::ports::product::{Elsewhere, HiddenOwners, Locked, NothingElsewhere};
 use sync_server::ports::publisher::Publisher;
 use sync_server::ports::store::{
     Account, AccountState, BootPosition, Epoch, FeedMark, FeedPage, OwnedRows, ReadTransaction,
@@ -233,6 +233,51 @@ impl RecordedProbe {
 
     pub fn log(&self) -> &Arc<Log> {
         &self.log
+    }
+}
+
+// A product that hides one owner from one account, and logs whom it is asked about.
+pub struct HidingOne {
+    account: AccountId,
+    owner: AccountId,
+    log: Arc<Log>,
+}
+
+impl HidingOne {
+    pub fn new(account: AccountId, owner: AccountId, log: Arc<Log>) -> Self {
+        Self {
+            account,
+            owner,
+            log,
+        }
+    }
+}
+
+impl<T: Send> Elsewhere<T> for HidingOne {
+    async fn held<L: Locked<T>>(
+        &self,
+        _keys: &[RecordKey],
+        _locked: &mut L,
+    ) -> Result<Vec<RecordKey>, StoreFault> {
+        Ok(Vec::new())
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        account: &AccountId,
+        owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        let asked: Vec<&str> = owners.iter().map(AccountId::as_str).collect();
+        self.log.record(&format!(
+            "{} asks of {}",
+            account.as_str(),
+            asked.join(", ")
+        ));
+
+        let hidden =
+            owners.iter().filter(|owner| *account == self.account && **owner == self.owner);
+        Ok(HiddenOwners::new(hidden.cloned().collect()))
     }
 }
 

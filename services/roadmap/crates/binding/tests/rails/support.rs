@@ -51,7 +51,7 @@ impl
         let projection =
             RoadmapProjection::new(Arc::clone(binding.codec()), NoTables, NoTables, NoTables);
 
-        binding.into_binding(projection).map_err(|error| {
+        binding.into_binding(NothingElsewhere, projection).map_err(|error| {
             StateError::new("registry", StateFault::Product(error.to_string().into()))
         })
     }

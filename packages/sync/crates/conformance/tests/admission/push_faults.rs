@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use sync_core::clock::EpochMs;
@@ -9,7 +10,7 @@ use sync_probe::commands::dispatch::{ProbeCommands, ProbeInverses};
 use sync_probe::projection::ProbeProjection;
 use sync_probe::rules::ProbeRules;
 use sync_server::errors::StoreFault;
-use sync_server::ports::product::{Binding, Elsewhere, Locked, Origin, ResolvedPart};
+use sync_server::ports::product::{Binding, Elsewhere, HiddenOwners, Locked, Origin, ResolvedPart};
 use sync_server::runtimes::InlineRuntime;
 
 use crate::pushes::{PhonePush, added_card, bookkeeping, push, scored_day};
@@ -106,13 +107,22 @@ impl ResolvedPart for Panicking {
     }
 }
 
-impl<T> Elsewhere<T> for Panicking {
+impl<T: Send> Elsewhere<T> for Panicking {
     async fn held<L: Locked<T>>(
         &self,
         _keys: &[RecordKey],
         _locked: &mut L,
     ) -> Result<Vec<RecordKey>, StoreFault> {
         panic!("an id is past the end of the index");
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        _account: &AccountId,
+        _owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        Ok(HiddenOwners::default())
     }
 }
 

@@ -12,6 +12,7 @@ use sync_core::limits::{
 };
 use tokio::sync::{Semaphore, SemaphorePermit};
 
+use crate::access::Reader;
 use crate::client::Client;
 use crate::envelope::SentCredentials;
 use crate::errors::{CredentialsFault, LiveRefusal};
@@ -234,6 +235,17 @@ impl LiveHub {
         }
     }
 
+    // Ends the account's sockets as `revoke` does, once its product hides an owner from it or shows them again.
+    pub fn change_access(&self, account: &AccountId) {
+        let sockets = self.roster.find_by_account(account);
+        for socket in &sockets {
+            socket.close(CloseReason::AccessChanged);
+        }
+        for socket in &sockets {
+            socket.finish_poll();
+        }
+    }
+
     pub fn metrics(&self) -> LiveMetrics {
         self.roster.metrics()
     }
@@ -259,19 +271,20 @@ impl LiveHub {
         audience.ask(scope, socket);
     }
 
-    // `trees` are the heads the socket's `sub` read after it asked.
+    // `trees` are the heads the socket's `sub` read after it asked, and `reader` its principal as that read found them.
     pub(crate) fn decide(
         &self,
         scope: &ScopeKey,
         reference: &Arc<str>,
         trees: &[ScopeHead],
+        reader: Reader<'_>,
         socket: &Socket,
     ) {
         let access_scope = scope.access_scope();
         let tree = trees.iter().find(|tree| *tree.key() == access_scope);
 
         if let Entry::Occupied(mut held) = self.shard(&access_scope).entry(access_scope) {
-            held.get_mut().decide(scope, reference, tree, socket);
+            held.get_mut().decide(scope, reference, tree, reader, socket);
             if held.get().is_empty() {
                 held.remove();
             }
@@ -444,7 +457,13 @@ mod tests {
         for socket in &sockets {
             assert_eq!(socket.follow(head.key()), Followed::Begun);
             hub.ask(head.key(), socket);
-            hub.decide(head.key(), &"self/probe".into(), &[], socket);
+            hub.decide(
+                head.key(),
+                &"self/probe".into(),
+                &[],
+                socket.reader(),
+                socket,
+            );
         }
 
         hub.publish(&[Frame::Change {
@@ -513,7 +532,13 @@ mod tests {
         for socket in [&johns_phone, &janes_phone] {
             socket.follow(tree.key());
             hub.ask(tree.key(), socket);
-            hub.decide(tree.key(), &reference, slice::from_ref(&tree), socket);
+            hub.decide(
+                tree.key(),
+                &reference,
+                slice::from_ref(&tree),
+                socket.reader(),
+                socket,
+            );
         }
 
         hub.publish(&[Frame::Erased {
@@ -576,7 +601,7 @@ mod tests {
                 let read = (*head).clone().with_open(*head != &refused);
                 socket.follow(head.key());
                 hub.ask(head.key(), &socket);
-                hub.decide(head.key(), &reference, &[read], &socket);
+                hub.decide(head.key(), &reference, &[read], socket.reader(), &socket);
             }
             socket
         };

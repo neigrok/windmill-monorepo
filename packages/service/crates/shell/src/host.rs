@@ -17,7 +17,7 @@ use sync_http::live::handshake::Origins;
 use sync_http::routes::router;
 use sync_postgres::claims::ServiceClaim;
 use sync_postgres::migrate::{Migrator, migrate};
-use sync_postgres::store::{PgProductStorage, PgStore};
+use sync_postgres::store::{PgProductStorage, PgRead, PgStore};
 use sync_server::admission::gates::{Gates, RandomKeyHash};
 use sync_server::engine::{Engine, EngineClock, ServedStore};
 use sync_server::live::hub::LiveHub;
@@ -106,7 +106,7 @@ where
     R: Rules<PgProductStorage> + 'static,
     C: Commands<PgProductStorage> + 'static,
     I: Inverses<PgProductStorage> + 'static,
-    E: Elsewhere<PgProductStorage> + 'static,
+    E: Elsewhere<PgProductStorage> + Elsewhere<PgRead> + 'static,
     P: Projection<PgProductStorage> + 'static,
 {
     // `clock` is the wall time every part reads; `schema` is the product's own, migrated after the engine's.
@@ -231,6 +231,11 @@ where
 
     pub fn engine(&self) -> &Arc<HostEngine<R, C, I, E, P>> {
         &self.engine
+    }
+
+    // Every live socket of the service, whose followers hear what the engine publishes.
+    pub fn hub(&self) -> &Arc<LiveHub> {
+        &self.hub
     }
 
     // The service's own reads and writes beside the engine's, over the doors' connections.

@@ -21,6 +21,7 @@ use sync_server::live::inbox::Inbox;
 use sync_server::live::outbox::{CloseReason, Outbox};
 use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::principal::{Session, SessionId};
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::Store;
 
 use crate::corpus::{CorpusFile, Vector};
@@ -82,7 +83,7 @@ impl LiveDevice {
         self.inbox.receive(sub.as_str().as_bytes());
 
         if let Some(subscriber) = self.subscriber.take() {
-            self.subscriber = subscriber.carry_out_next(store).await;
+            self.subscriber = subscriber.carry_out_next(store, &NothingElsewhere).await;
         }
     }
 

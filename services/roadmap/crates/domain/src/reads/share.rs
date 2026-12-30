@@ -1,6 +1,6 @@
 use crate::account::{Account, Counts};
-use crate::gallery::Source;
 use crate::ids::TreeId;
+use crate::reads::heading::Heading;
 use crate::reads::reader::Reader;
 use crate::records::Meta;
 
@@ -27,7 +27,7 @@ impl SharedRoadmap {
         account: &Account,
         tree: TreeId,
         forks: usize,
-        sources: &[Source],
+        sources: &[Heading],
     ) -> Option<SharedRoadmap> {
         let roadmap = Reader::Anonymous.readable_roadmap(account, tree).ok()?;
         let title = account.title(tree)?.to_owned();
@@ -36,8 +36,10 @@ impl SharedRoadmap {
         let lineage = match roadmap.meta().and_then(Meta::forked_from) {
             None => Lineage::Original,
             Some(source) => {
-                let named = sources.iter().find(|stored| stored.id() == source);
-                let source_title = named.and_then(Source::named_title).map(str::to_owned);
+                let named = sources.iter().find(|stored| stored.tree() == source);
+                let source_title = named
+                    .and_then(|named| named.source_title(&Reader::Anonymous))
+                    .map(str::to_owned);
                 Lineage::Forked { source_title }
             }
         };
@@ -134,9 +136,14 @@ mod tests {
         ];
         let account = Account::new(AccountId::new("John Doe"), trees, roadmaps).unwrap();
 
+        let jane = || AccountId::new("Jane Doe");
         let sources = vec![
-            Source::new(Tree::new(id(7), None), public("Source plan")),
-            Source::new(Tree::new(id(8), None), Meta::new("Secret plan".to_owned())),
+            Heading::new(jane(), Tree::new(id(7), None), public("Source plan")),
+            Heading::new(
+                jane(),
+                Tree::new(id(8), None),
+                Meta::new("Secret plan".to_owned()),
+            ),
         ];
 
         let shared: Vec<Option<(String, usize, usize, Lineage)>> =

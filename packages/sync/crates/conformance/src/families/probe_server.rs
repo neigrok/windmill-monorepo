@@ -18,6 +18,7 @@ use sync_server::actions::push::{Push, PushLimits};
 use sync_server::admission::bounds::Bounds;
 use sync_server::envelope::Received;
 use sync_server::live::frame::LiveFrame;
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::publisher::Frame;
 use sync_server::ports::store::Store;
 
@@ -92,7 +93,13 @@ where
     ) -> Result<Json, &'static str> {
         let engine = self.started.engine();
         let credentials = sent.credentials()?;
-        let pull = Pull::new(engine.store(), &credentials, engine, limits);
+        let pull = Pull::new(
+            engine.store(),
+            &credentials,
+            engine,
+            &NothingElsewhere,
+            limits,
+        );
 
         self.started.wall().set(sent.server_now());
         let headers = sent.headers();

@@ -40,6 +40,7 @@ use sync_server::live::subscriber::Subscriber;
 use sync_server::ports::principal::{
     Credentials, Principal, Session, SessionId, SessionToken, Sessions,
 };
+use sync_server::ports::product::NothingElsewhere;
 use sync_server::ports::store::Epoch;
 use sync_server::threads::EngineThreads;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -180,7 +181,7 @@ impl Actions for ToldActions {
             self.began.send("Held Doe's socket".to_string()).unwrap();
             self.let_go.acquire().await.unwrap().forget();
         }
-        subscriber.run(&self.store).await;
+        subscriber.run(&self.store, &NothingElsewhere).await;
     }
 }
 

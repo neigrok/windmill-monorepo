@@ -63,6 +63,7 @@ impl TreeHead {
 
 #[cfg(test)]
 mod tests {
+    use crate::blocks::Blocks;
     use crate::plans::planned::Grant;
     use crate::records::Visibility;
 
@@ -78,8 +79,8 @@ mod tests {
 
     #[test]
     fn a_roadmap_is_its_owners_to_read_and_anyones_once_public_signed_in_or_not() {
-        let ann = Reader::Account(AccountId::new("A"));
-        let bob = Reader::Account(AccountId::new("B"));
+        let ann = Reader::new(AccountId::new("A"), Blocks::default());
+        let bob = Reader::new(AccountId::new("B"), Blocks::default());
         let nobody = Reader::Anonymous;
 
         let private = head(Some(Visibility::Private));

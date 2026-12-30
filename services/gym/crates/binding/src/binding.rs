@@ -1,15 +1,18 @@
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use domain::ids::MovementId;
 use domain::movement::Seeds;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RegistryFingerprint;
-use sync_core::id::RecordKey;
+use sync_core::id::{AccountId, RecordKey};
 use sync_core::json::Json;
 use sync_server::errors::StoreFault;
 use sync_server::ports::clock::Entropy;
 use sync_server::ports::inverse::NoInverses;
-use sync_server::ports::product::{Binding, Elsewhere, Locked, ResolvedPart, RevisionsKept};
+use sync_server::ports::product::{
+    Binding, Elsewhere, HiddenOwners, Locked, ResolvedPart, RevisionsKept,
+};
 
 use crate::commands::dispatch::GymCommands;
 use crate::declarations::{Declarations, GymType};
@@ -195,5 +198,14 @@ impl<T: Send> Elsewhere<T> for GymElsewhere {
         _locked: &mut L,
     ) -> Result<Vec<RecordKey>, StoreFault> {
         Ok(keys.iter().filter(|key| self.is_seed(key)).cloned().collect())
+    }
+
+    async fn find_hidden_owners(
+        &self,
+        _account: &AccountId,
+        _owners: &BTreeSet<AccountId>,
+        _storage: &mut T,
+    ) -> Result<HiddenOwners, StoreFault> {
+        Ok(HiddenOwners::default())
     }
 }
