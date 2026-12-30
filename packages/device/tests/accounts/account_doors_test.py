@@ -226,13 +226,16 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
     def test_the_subscription_names_every_shop_that_goes_on_charging_and_nobody_without_a_session(self):
         john = self.person()
         read = lambda status: [("GET", "/v1/subscription", status)]
-        self.assertEqual(self.phone("subscription", bearer=john.session), (read(200), "Ok(Nothing)"))
+        self.assertEqual(self.phone("subscription", bearer=john.session), (read(200), "Ok((Free, Some(Nothing)))"))
 
         examples = json.loads((CONTRACT / "entitlement.json").read_text())["examples"]
         [held] = [example["body"] for example in examples if example["name"] == "charged_by_two_stores"]
         self.sql("insert into account_entitlements (account_id, entitlement, seq)"
                  f" values ('{john.account}', $${json.dumps(held)}$$, 1)")
-        self.assertEqual(self.phone("subscription", bearer=john.session), (read(200), "Ok(GoesOn([GooglePlay, AppStore]))"))
+        self.assertEqual(self.phone("subscription", bearer=john.session), (
+            read(200),
+            'Ok((Renews { at: EpochMillis(1799568000000), price: Some(Price { amount: "12.00", currency: "USD" }),'
+            " shop: GooglePlay }, Some(GoesOn([GooglePlay, AppStore]))))")))
 
         self.assertEqual(self.phone("subscription"), (read(401), "Err(Refused)"))
 

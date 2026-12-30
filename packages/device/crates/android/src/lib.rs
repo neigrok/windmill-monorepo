@@ -17,6 +17,7 @@ pub mod history;
 pub mod journal;
 pub mod not_taken;
 pub mod notes;
+pub mod plan;
 #[cfg(feature = "probe")]
 pub mod probe;
 #[cfg(feature = "probe")]

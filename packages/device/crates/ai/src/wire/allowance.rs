@@ -10,6 +10,9 @@ pub struct Allowance {
     is_used_up: bool,
     returns_at: Option<u64>,
     writes_down_speech: bool,
+    is_windmill_ones: bool,
+    limit: Amount,
+    remaining: Amount,
 }
 
 impl Allowance {
@@ -34,6 +37,27 @@ impl Allowance {
     // Whether it pays for writing down what a person says.
     pub fn writes_down_speech(&self) -> bool {
         self.writes_down_speech
+    }
+
+    // Whether Windmill One pays for it.
+    pub fn is_windmill_ones(&self) -> bool {
+        self.is_windmill_ones
+    }
+
+    // The most that its period gives.
+    pub fn limit(&self) -> Amount {
+        self.limit
+    }
+
+    pub fn remaining(&self) -> Amount {
+        self.remaining
+    }
+
+    // What the service answered to whoever asked for nothing else. None for a refusal, and for what no allowance reads like.
+    pub fn heard(status: u16, body: &[u8]) -> Option<Allowance> {
+        let told = Json::parse(body).ok().filter(|_| status == 200)?;
+
+        Allowance::parse(&told)
     }
 
     // What an answer or a refusal tells of it, which is null where the service could not know it.
@@ -61,14 +85,15 @@ impl Allowance {
         ];
         let allowance = whole_object(value, &names)?;
         let text = |name: &str| allowance.get(name)?.as_str();
-        let is_known = matches!(text("tier")?, "anonymous" | "free" | "one")
+        let tier = text("tier")?;
+        let is_known = matches!(tier, "anonymous" | "free" | "one")
             && matches!(
                 text("period")?,
                 "lifetime" | "calendar_month_utc" | "billing_period"
             );
 
         let amount = |name: &str| Amount::parse(allowance.get(name)?);
-        amount("limit")?;
+        let limit = amount("limit")?;
         amount("used")?;
         let remaining = amount("remaining")?;
         let reserved = amount("reserved")?;
@@ -96,6 +121,9 @@ impl Allowance {
             is_used_up: remaining.is_nothing() && reserved.is_nothing(),
             returns_at,
             writes_down_speech,
+            is_windmill_ones: tier == "one",
+            limit,
+            remaining,
         })
     }
 }
@@ -140,6 +168,40 @@ mod tests {
                 "subject_exhausted: subject_exhausted, true, Some(1801440000000), false",
             ]
         );
+    }
+
+    #[test]
+    fn what_is_left_is_told_to_the_billionth_and_with_whether_windmill_one_pays_for_it() {
+        let wire = wire();
+        let allowances = wire.get("allowances").unwrap().as_object().unwrap().members().iter();
+        let left: Vec<String> = allowances
+            .map(|(name, allowance)| {
+                let allowance = Allowance::parse(allowance).unwrap();
+                let remaining = allowance.remaining().decimal();
+                let limit = allowance.limit().decimal();
+                let is_ones = allowance.is_windmill_ones();
+                format!("{name}: {remaining} of {limit}, {is_ones}")
+            })
+            .collect();
+
+        assert_eq!(
+            left,
+            [
+                "anonymous: 0.250000000 of 0.250000000, false",
+                "concurrency_exhausted: 0.498000000 of 0.500000000, false",
+                "free: 0.470000000 of 0.500000000, false",
+                "free_day_exhausted: 0.500000000 of 0.500000000, false",
+                "free_month_exhausted: 0.500000000 of 0.500000000, false",
+                "one_owner: 7.000000000 of 7.000000000, true",
+                "one_subscription: 6.700000000 of 7.000000000, true",
+                "one_without_grant: 0.500000000 of 0.500000000, false",
+                "subject_exhausted: 0.000000000 of 0.500000000, false",
+            ]
+        );
+
+        let amount = |text: &str| Amount::parse(&Json::String(text.into())).map(Amount::decimal);
+        assert_eq!(amount("12.000000001").as_deref(), Some("12.000000001"));
+        assert_eq!(amount("99999999999"), None);
     }
 
     #[test]
