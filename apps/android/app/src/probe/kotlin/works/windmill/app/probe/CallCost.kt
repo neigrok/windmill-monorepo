@@ -16,7 +16,7 @@ data class CallCost(val first: Duration, val median: Duration, val oneInTwenty: 
     }
 }
 
-fun timed(work: () -> Unit): Duration {
+private fun timed(work: () -> Unit): Duration {
     val started = System.nanoTime()
     work()
     return (System.nanoTime() - started).nanoseconds
