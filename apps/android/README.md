@@ -14,7 +14,7 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
 
 `check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
-module of screens takes `windmill.screens`, and one whose tests take pictures `windmill.pictures`.
+module of screens takes `windmill.screens`, and one whose tests draw its screens `windmill.pictures`.
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
@@ -35,7 +35,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | Command, from `apps/android` | What it does |
 |---|---|
 | `./gradlew :core:testProbeUnitTest` | the binding on the Mac: every shared case through it. It builds nothing for a phone |
-| `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, and what may stand on each colour |
+| `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, what may stand on each colour, and what puts a sheet away |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
 | `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read, answered and followed to their pages |
 | `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |

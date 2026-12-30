@@ -2,6 +2,7 @@ use std::cmp::Reverse;
 use std::collections::BTreeMap;
 
 use device_coach::asked::{ChatDraft, ChatRow};
+use device_coach::end::AnswerStanding;
 use device_kit::acts::Held;
 use product_gym::coach::{Created, CreatedKind, Thread};
 use product_gym::ids::ThreadId;
@@ -15,7 +16,7 @@ use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_message::CoachMessage;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::turn_mark::TurnMark;
-use crate::coach::room::conversation::AnswerStanding;
+use crate::coach::room::answer_reading::AnswerReading;
 use crate::coach::room::room_records::{Made, RoomRecords, Said};
 use crate::errors::{ReadError, Unreadable};
 use crate::proposals::board::ProposalCard;
@@ -133,7 +134,7 @@ impl ConversationList {
     }
 
     fn comes_to(&self, thread: &Thread, answers: &[CoachMessage]) -> Result<ComesTo, Unreadable> {
-        match answers.last().map(|answer| AnswerStanding::new(answer, &self.mark)) {
+        match answers.last().map(|answer| AnswerReading::standing(answer, &self.mark)) {
             Some(AnswerStanding::Working(_) | AnswerStanding::WorkingElsewhere) => {
                 return Ok(ComesTo::Answering);
             }

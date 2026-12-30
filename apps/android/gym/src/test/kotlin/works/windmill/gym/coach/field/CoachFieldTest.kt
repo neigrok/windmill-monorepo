@@ -219,6 +219,45 @@ class CoachFieldTest {
     }
 
     @Test
+    fun `a question that the service did not take comes back to its field, in the conversation that is open`() {
+        val rig = CoachRig(emptyList())
+        rig.calls = CoachCalls(onSend = { conversation -> conversation.also { rig.talks.typed.getValue(it).text = "" } })
+        inCoach(rig) {
+            openTalk()
+            type("Big goal")
+            tapSymbol("Ask Coach")
+            assertEquals("", typed())
+
+            rig.talks.typed.getValue("big").text = "Big goal"
+            rig.talks.tell("big", question("q2", "Is a deload due?", "2030-06-15T10:20:00"))
+            waitForIdle()
+            assertEquals("Big goal", typed())
+        }
+    }
+
+    @Test
+    fun `nothing stands over a question as it leaves a new chat, and whoever went to another conversation by then stays there`() {
+        val rig = CoachRig(emptyList())
+        val standsIn = CompletableDeferred<String>()
+        val onSend: suspend (String?) -> String? = { standsIn.await() }
+        rig.calls = CoachCalls(onSend = onSend)
+        inCoach(rig) {
+            type("Big goal")
+            tapSymbol("Ask Coach")
+            rig.talks.tell("small", question("q1", "Is a deload due?", "2030-06-15T10:00:00"))
+            rig.calls = CoachCalls(awaited = AwaitedAnswer("small", isStopping = false), onSend = onSend)
+            waitForIdle()
+            assertGone("Answer in progress")
+
+            openTalk()
+            standsIn.complete("small")
+            waitForIdle()
+            assertGone("Is a deload due?")
+            assertShows("This would suit you.")
+        }
+    }
+
+    @Test
     fun `while another conversation is answered the next question waits, and one tap leads there`() {
         val rig = CoachRig(emptyList())
         rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = false), onSend = { null })

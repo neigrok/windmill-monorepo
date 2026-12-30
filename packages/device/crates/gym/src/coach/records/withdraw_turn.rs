@@ -1,11 +1,12 @@
 use device_coach::asked::{ChatDraft, ChatRow};
+use device_coach::changes::Changes;
 use device_coach::picture::PictureRow;
 use device_kit::draft::{Draft, RecordWrite};
 use sync_core::id::RecordId;
 use sync_core::json::ObjectBuilder;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{Changes, CoachAct, Decision};
+use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::asked_question::TurnIds;
 use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_message::CoachMessage;
@@ -136,7 +137,7 @@ impl WithdrawTurn {
 impl CoachAct for WithdrawTurn {
     type Made = Result<Chat, RecordRefusal>;
 
-    const CHANGES: Changes = Changes::Gym;
+    const CHANGES: Changes = Changes::Product;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError> {
         let mut reading = CoachReading::new(desk.store())?;

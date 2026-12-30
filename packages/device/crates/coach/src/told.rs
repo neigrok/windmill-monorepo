@@ -42,6 +42,7 @@ pub enum Told {
 pub struct TurnTold {
     pub(crate) state: EndState,
     pub(crate) seat: SeatKind,
+    pub(crate) is_truncated: bool,
     pub(crate) code: Option<EndCode>,
     pub(crate) rounds: u64,
     pub(crate) runs: u64,
@@ -57,6 +58,10 @@ impl TurnTold {
 
     pub fn seat(&self) -> SeatKind {
         self.seat
+    }
+
+    pub fn is_truncated(&self) -> bool {
+        self.is_truncated
     }
 
     pub fn code(&self) -> Option<&EndCode> {

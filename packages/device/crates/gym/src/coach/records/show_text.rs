@@ -1,3 +1,4 @@
+use device_coach::changes::Changes;
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::coach::HeldAnswer;
 use product_gym::ids::MessageId;
@@ -5,7 +6,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{Changes, CoachAct, Decision};
+use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::coach_message::CoachMessage;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;

@@ -170,6 +170,10 @@ impl<R, M> Answer<R, M> {
         &self.turn
     }
 
+    pub fn into_parts(self) -> (End<R, M>, Turn) {
+        (self.end, self.turn)
+    }
+
     // The same for whoever asks only whether it is done.
     pub fn without_made(self) -> Answer<R> {
         let end = match self.end {

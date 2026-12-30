@@ -252,7 +252,7 @@ class AiLineTest {
 
     @Test
     fun `a pass that is refused ends the question and says why`() = runBlocking {
-        val server = PlayedAiService().apply { refusesPasses = true }
+        val server = PlayedAiService().apply { passRefused = PassRefused(401, "invalid_installation") }
         val app = App(folder.root, server, this)
         app.answers.turn(AiFeature.COACH, isOn = true)
 

@@ -19,6 +19,7 @@ pub mod open_turn;
 pub mod picture;
 pub mod record_refusal;
 pub mod record_write_fate;
+pub mod recorded;
 pub mod recover_turns;
 pub mod run_proposal;
 pub mod run_write;

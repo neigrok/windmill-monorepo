@@ -212,6 +212,7 @@ class TypedQuestionTest {
         var opened: FieldFake? = field
         val question = TypedQuestion(backgroundScope) { opened }
         backgroundScope.launch { question.keepAsTyped() }
+        question.choose { photo("big") }
         runCurrent()
 
         field.writes = false
@@ -225,12 +226,31 @@ class TypedQuestionTest {
         opened = theirs
         type(question, "Big goals?")
         assertEquals("Big goals?" to null, question.words.text to question.fault)
-        assertEquals(listOf("Big goals?"), theirs.writings)
+        assertEquals(listOf("Big goals? + Chosen big"), theirs.writings)
 
         opened = null
         question.followSignIn()
         type(question, "")
-        assertEquals(TypedQuestion.Stands.Unread to listOf("Big goals?"), question.stands to theirs.writings)
+        assertEquals(TypedQuestion.Stands.Unread to 1, question.stands to theirs.writings.size)
+    }
+
+    @Test
+    fun `a photo that is being prepared as somebody signs in stays on its way, and is kept in their field`() = runTest {
+        val ready = CompletableDeferred<AskedPicture.Chosen?>()
+        val theirs = FieldFake()
+        var opened = field
+        val question = TypedQuestion(backgroundScope) { opened }
+        backgroundScope.launch { question.keepAsTyped() }
+        question.choose { ready.await() }
+        runCurrent()
+
+        opened = theirs
+        question.followSignIn()
+        assertEquals(true, question.photo is TypedPhoto.Preparing)
+
+        ready.complete(photo("big"))
+        runCurrent()
+        assertEquals(emptyList<String>() to listOf(" + Chosen big"), field.writings to theirs.writings)
     }
 
     @Test

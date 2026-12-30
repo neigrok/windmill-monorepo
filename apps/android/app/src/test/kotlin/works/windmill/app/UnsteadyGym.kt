@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.time.LocalDate
+import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.core.Report
 import works.windmill.gym.routines.Movement
@@ -22,7 +23,7 @@ import works.windmill.journal.Verdict
 
 // The library over stores in this folder, as in the app.
 fun phoneDevice(folder: File, tell: (Report) -> Unit = { throw AssertionError("${it.call} failed") }) =
-    PhoneDevice({ storesIn(folder) }, tell)
+    PhoneDevice({ Device(storesIn(folder)) }, tell)
 
 fun storesIn(folder: File): DeviceStart {
     val backedUp = File(folder, "backed_up").apply { mkdirs() }

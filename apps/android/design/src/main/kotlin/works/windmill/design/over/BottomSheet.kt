@@ -34,7 +34,8 @@ import works.windmill.design.theme.Space
 
 // Rises from the foot over its page, as high as what it holds. A drag down, a tap beside it and the system's Back ask
 // `mayClose` first, and close it where nothing speaks against that. One that waits for its answer cannot be put away: it
-// has no handle, and Back leaves what lies under it by `onLeave`.
+// has no handle, and Back leaves what lies under it by `onLeave`. A sheet without gestures is still hidden by a tap beside
+// it, so this one refuses that too.
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun BottomSheet(
@@ -46,9 +47,10 @@ fun BottomSheet(
 ) {
     val open by rememberUpdatedState(isOpen)
     val may by rememberUpdatedState(mayClose)
+    val waits by rememberUpdatedState(onLeave != null)
     val state = rememberModalBottomSheetState(
         skipPartiallyExpanded = true,
-        confirmValueChange = { it != SheetValue.Hidden || !open || may() },
+        confirmValueChange = { it != SheetValue.Hidden || !open || (!waits && may()) },
     )
 
     LaunchedEffect(isOpen) { if (!isOpen) state.hide() }

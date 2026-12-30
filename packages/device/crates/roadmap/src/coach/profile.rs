@@ -1,11 +1,11 @@
 use std::error::Error;
 use std::fmt;
 
+use device_coach::gate::Gate;
 use device_coach::profile::{Profile, ProfileFault};
 use device_coach::schema::InputSchema;
 use device_coach::told::SeatKind;
 use product_roadmap::coach::{CoachMessage, MessageRole};
-use product_roadmap::ids::TreeId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
 
@@ -13,7 +13,7 @@ use crate::coach::ability::{ReadAbility, WriteAbility};
 use crate::coach::input::CallInput;
 use crate::coach::proposals::propose::ProposeRoadmapChange;
 use crate::coach::proposals::sent_change::SentChange;
-use crate::coach::refusal::CoachRefusal;
+use crate::coach::refusal::{CoachRefusal, RefusalCode};
 
 // What a conversation lets Coach do: each roadmap the person has can be read, one of their own that it is about can be written to, and changes can be proposed to any of their own that it may reach.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -23,13 +23,6 @@ pub enum CoachScope {
 }
 
 impl CoachScope {
-    pub fn new(about: Option<TreeId>, is_own: bool) -> CoachScope {
-        match about {
-            Some(_) => CoachScope::Roadmap { is_own },
-            None => CoachScope::EveryRoadmap,
-        }
-    }
-
     fn reads(self, ability: ReadAbility) -> bool {
         match ability {
             ReadAbility::ListTrees => self == CoachScope::EveryRoadmap,
@@ -264,6 +257,14 @@ impl RoadmapCoach {
         }
     }
 
+    // The word of ours that a refused call, or a refused question, goes by in our figures.
+    pub fn refusal_label(code: &str) -> &'static str {
+        let refused = RefusalCode::all().into_iter().map(RefusalCode::name);
+        let mut labels = refused.chain([Gate::STOPPED, Gate::TOO_MANY, Gate::NOT_OFFERED]);
+
+        labels.find(|label| *label == code).unwrap_or(Profile::PRODUCT_REFUSED)
+    }
+
     fn said(&self, name: &str) -> Result<&str, CoachWordsFault> {
         let said = self.words.get(name).and_then(Json::as_str);
 
@@ -277,7 +278,6 @@ mod tests {
     use product_roadmap::ids::MessageId;
 
     use super::*;
-    use crate::coach::refusal::RefusalCode;
 
     fn said(role: MessageRole, text: &str) -> CoachMessage {
         let message = CoachMessage::new(

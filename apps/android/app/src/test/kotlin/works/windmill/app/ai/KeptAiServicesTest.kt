@@ -223,9 +223,12 @@ class KeptAiServicesTest {
             waitUntilSo { isShown("Turn on echoes?") }
             pressBack()
             waitUntilSo { shadowOf(app.activity.get()).isTaskMovedToBack }
-            tapBeside()
+
             val question = onNode(hasText("Turn on echoes?"))
             val stood = question.fetchSemanticsNode().boundsInRoot
+            tapBeside()
+            assertEquals(stood, question.fetchSemanticsNode().boundsInRoot)
+
             question.performTouchInput {
                 down(center)
                 repeat(4) { moveBy(Offset(0f, 100f)) }
