@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.ArrivalKeeper
 import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
+import works.windmill.app.isOfSignIn
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
@@ -62,9 +63,14 @@ class SignInKeeper(
     private var counting: Job? = null
     private var onDeclined: () -> Unit = {}
 
+    // The page that the offer was made on, and what follows where its person comes out on another one.
+    private var offeredOn: Page? = null
+    private var onStrayed: () -> Unit = {}
+
     // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
     // of it that the server was asked about.
-    private var standing: Page? = null
+    var standing by mutableStateOf<Page?>(null)
+        private set
     private var visits = 0
     private var typed = ""
     private var asked: String? = null
@@ -141,9 +147,11 @@ class SignInKeeper(
         apple?.hearNetwork()
     }
 
-    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
+    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}, onStrayed: () -> Unit = {}) {
         offer = offered
+        offeredOn = standing
         this.onDeclined = onDeclined
+        this.onStrayed = onStrayed
         isOffering = true
     }
 
@@ -198,6 +206,7 @@ class SignInKeeper(
         typed = ""
         asked = null
         if (page is Page.EmailCode) receipt = null
+        if (page != offeredOn && !page.isOfSignIn) onStrayed()
     }
 
     fun send(address: String) {
@@ -402,6 +411,7 @@ val SignInOffer.wish: AppleWish
         SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
+        SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP
         SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
     }
 
@@ -411,6 +421,7 @@ val AppleWish.offer: SignInOffer?
         AppleWish.KEEP_PAGES -> SignInOffer.KeepPages
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
         AppleWish.PICK_UP -> SignInOffer.PickUp
+        AppleWish.SHARE_ROADMAP -> SignInOffer.ShareRoadmap
         AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
         AppleWish.ADD -> null
     }

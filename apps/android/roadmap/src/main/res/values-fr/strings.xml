@@ -705,4 +705,20 @@
     <string name="words_before">Avant</string>
     <string name="words_now">Maintenant</string>
     <string name="would_read">Le parcours serait à %1$s sur %2$s.</string>
+    <string name="share">Partager</string>
+    <string name="public_link">Lien public</string>
+    <string name="share_link">Partager le lien</string>
+    <string name="copy_link">Copier le lien</string>
+    <string name="share_sign_in">Se connecter</string>
+    <string name="sign_in_to_share">Connecte-toi pour partager un parcours.</string>
+    <string name="sharing_needs_connection">Le partage nécessite une connexion.</string>
+    <string name="only_you_can_view">Personne d’autre que toi ne peut voir ce parcours.</string>
+    <string name="anyone_can_view">Toute personne qui a ce lien peut voir et dupliquer ce parcours, et il peut apparaître dans la galerie publique.</string>
+    <string name="anyone_can_view_with_subtrees">Toute personne qui a ce lien peut voir et dupliquer ce parcours, sous-arbres compris, et il peut apparaître dans la galerie publique.</string>
+    <string name="link_opens_soon">Ce lien s’ouvrira une fois la modification arrivée sur Windmill. Toute personne qui l’a pourra alors voir et dupliquer ce parcours, et il pourra apparaître dans la galerie publique.</string>
+    <string name="link_opens_soon_with_subtrees">Ce lien s’ouvrira une fois la modification arrivée sur Windmill. Toute personne qui l’a pourra alors voir et dupliquer ce parcours, sous-arbres compris, et il pourra apparaître dans la galerie publique.</string>
+    <string name="link_opens_online">Ce lien s’ouvrira une fois la modification arrivée sur Windmill, quand tu seras de nouveau en ligne. Toute personne qui l’a pourra alors voir et dupliquer ce parcours, et il pourra apparaître dans la galerie publique.</string>
+    <string name="link_opens_online_with_subtrees">Ce lien s’ouvrira une fois la modification arrivée sur Windmill, quand tu seras de nouveau en ligne. Toute personne qui l’a pourra alors voir et dupliquer ce parcours, sous-arbres compris, et il pourra apparaître dans la galerie publique.</string>
+    <string name="link_opens_until_heard">Le lien continue de s’ouvrir jusqu’à ce que la modification atteigne Windmill.</string>
+    <string name="link_opens_until_online">Le lien continue de s’ouvrir jusqu’à ce que la modification atteigne Windmill, une fois que tu seras de nouveau en ligne.</string>
 </resources>

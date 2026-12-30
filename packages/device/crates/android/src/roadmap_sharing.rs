@@ -26,11 +26,11 @@ impl Device {
 
 #[uniffi::export]
 impl HeldRoadmap {
-    // None where the roadmap at the top was not read.
+    // None of one that a step owns, which is seen by whoever sees the roadmap of that step.
     pub fn sharing(&self) -> Result<Option<RoadmapSharingOut>, FailureOut> {
         FailureOut::or_read("roadmap.sharing", || {
             let roadmap = self.held().shown();
-            let sharing = roadmap.sharing()?;
+            let sharing = roadmap.sharing().filter(|sharing| sharing.is_at_top())?;
 
             Some(RoadmapSharingOut {
                 link: roadmap.link(None, &AppOrigin::new(PhoneApp::APP_ORIGIN)),

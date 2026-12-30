@@ -200,6 +200,7 @@
     <string name="set_aside_at_deletion">This phone also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.</string>
     <string name="set_broken_aside">Set it aside</string>
     <string name="sign_in">Sign in</string>
+    <string name="sign_in_to_share_roadmap">Sign in to share this roadmap.</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="sign_in_needs_connection">Sign-in needs a connection.</string>
     <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this phone.</string>

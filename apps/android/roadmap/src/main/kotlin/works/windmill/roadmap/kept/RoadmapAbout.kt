@@ -40,12 +40,24 @@ data class LegendKind(
 @Serializable
 data class KindKey(val id: String?, val hue: Hue)
 
+// Who can see a roadmap, and with it all those that its steps own.
+data class Sharing(
+    // Where everybody can open it. None while only its owner can see it.
+    val link: String? = null,
+    // Whether the account was heard to hold that too. Until then the link does what it did before.
+    val isHeard: Boolean = true,
+    val hasSubtrees: Boolean = false,
+)
+
 // What a person changes of a roadmap at once.
 sealed interface RoadmapChange {
     data class Rename(val title: String) : RoadmapChange
 
     // Into the folder with this id, or out of every one.
     data class File(val folder: String?) : RoadmapChange
+
+    // To everybody who has its link, or to its owner alone.
+    data class Share(val isPublic: Boolean) : RoadmapChange
 
     // An empty guide is none.
     data class WriteGuide(val words: Typed) : RoadmapChange

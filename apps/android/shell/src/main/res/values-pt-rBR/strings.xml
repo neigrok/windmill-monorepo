@@ -210,6 +210,7 @@
     <string name="set_aside_at_deletion">Ainda há neste celular um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.</string>
     <string name="set_broken_aside">Deixar de lado</string>
     <string name="sign_in">Entrar</string>
+    <string name="sign_in_to_share_roadmap">Entre para compartilhar este roteiro.</string>
     <string name="sign_in_again">Entrar de novo</string>
     <string name="sign_in_needs_connection">Para entrar, é preciso conexão.</string>
     <string name="sign_in_needs_connection_pages">Para entrar, é preciso conexão. Suas páginas estão salvas neste celular.</string>

@@ -4,7 +4,9 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,11 +32,12 @@ import works.windmill.design.over.BottomSheet
 import works.windmill.design.theme.Space
 
 // What an account is for, where a person is offered one: it keeps what this phone alone holds, or brings theirs back.
-// Whoever is paused signs in again, and sees which account that is in the place of its words.
+// Where something else needs one, its title says all of it. Whoever is paused signs in again, and sees which account that is.
 enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes internal val title: Int, @StringRes internal val words: Int?) {
     KeepPages(Design.drawable.cloud_upload, R.string.keep_your_pages, R.string.keep_your_pages_words),
     KeepLog(Design.drawable.cloud_upload, R.string.keep_your_log, R.string.keep_your_log_words),
     PickUp(Design.drawable.person_check, R.string.pick_up, R.string.pick_up_words),
+    ShareRoadmap(symbol = null, R.string.sign_in_to_share_roadmap, words = null),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 
@@ -85,12 +88,15 @@ internal fun Offer(offer: SignInOffer, isOffline: Boolean, doors: SignInDoors, a
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleLargeEmphasized,
         )
-        Text(
-            offer.words?.let { stringResource(it) } ?: address,
-            Modifier.padding(top = Space.close, bottom = 20.dp),
-            color = quiet,
-            style = MaterialTheme.typography.bodyLarge,
-        )
+        (offer.words?.let { stringResource(it) } ?: address).ifEmpty { null }?.let { words ->
+            Text(
+                words,
+                Modifier.padding(top = Space.close),
+                color = quiet,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        }
+        Spacer(Modifier.height(20.dp))
         Doors(doors, ButtonSize.Large, isOffline)
         UnderDoors(doors, isOffline, Modifier.padding(top = Space.close))
     }

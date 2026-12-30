@@ -80,6 +80,7 @@ import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapAbout
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Sharing
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.Subtask
@@ -148,6 +149,8 @@ class PicturesTest {
             step.copy(addedAt = Instant.parse(if (at < 6) "2030-01-31T07:40:00Z" else "2030-01-0${at / 4}T07:40:00Z"))
         },
     )
+
+    private val shared = house.copy(sharing = Sharing("https://windmill.works/t/house", hasSubtrees = true))
 
     private fun link(address: String, title: String) = StepLink(address, title, "example.com", opens = address)
 
@@ -277,6 +280,7 @@ class PicturesTest {
         "Delete folder" to "Ordner löschen",
         "Kinds" to "Kategorien",
         "Activity" to "Aktivität",
+        "Share" to "Teilen",
         "Discard all" to "Alle verwerfen",
         "Opens" to "Schaltet frei",
     )
@@ -287,6 +291,7 @@ class PicturesTest {
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
         "Activity" to "কার্যকলাপ",
+        "Share" to "শেয়ার করুন",
         "Guide" to "গাইড",
         "Delete folder" to "ফোল্ডার মুছুন",
     )
@@ -540,6 +545,15 @@ class PicturesTest {
                 tap("Discard all")
             } +
 
+            overlaidEverywhere("share", listOf(shared)) { openShare() } +
+            overlaid("share", "bengali", bengali, listOf(shared)) { openShare() } +
+            overlaid("share", "german-text-200", germanAndLarge, listOf(shared)) { openShare() } +
+            overlaid("share", "only-you", day) { openShare() } +
+            overlaid("share", "soon", night, listOf(shared.copy(sharing = shared.sharing.copy(isHeard = false)))) { openShare() } +
+            overlaid("share", "signed-out", day, seat = SharingSeat()) { openShare() } +
+            overlaid("share", "signed-out-night", night, seat = SharingSeat()) { openShare() } +
+            overlaid("share", "signed-out-german-text-200", germanAndLarge, seat = SharingSeat()) { openShare() } +
+
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
             overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") } +
@@ -591,8 +605,9 @@ class PicturesTest {
         phone: Phone,
         shown: List<FakeRoadmap> = roadmaps,
         layers: Int = 1,
+        seat: SharingSeat = SharingSeat(isSignedIn = true),
         lead: ComposeUiTest.() -> Unit,
-    ) = listOf(Picture(folder, name, phone, layers = layers, lead = lead) { Room(shown) })
+    ) = listOf(Picture(folder, name, phone, layers = layers, lead = lead) { Room(shown, seat = seat) })
 
     private fun everywhere(folder: String, shown: List<FakeRoadmap> = roadmaps, lead: ComposeUiTest.() -> Unit) =
         everyPhone.flatMap { (name, phone) -> picture(folder, name, phone, shown, lead = lead) }
@@ -864,6 +879,11 @@ class PicturesTest {
         tap("Roadmap details")
     }
 
+    private fun ComposeUiTest.openShare() {
+        act(hasText(house.title.orEmpty()), SemanticsActions.OnClick)
+        tap("Share")
+    }
+
     private fun ComposeUiTest.openAboutGarden() {
         openFolder("Everything")
         // Its row, and then the title of its Board.
@@ -898,7 +918,7 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Room(shown: List<FakeRoadmap>, aside: List<AsideGroup> = setAside) {
+    private fun Room(shown: List<FakeRoadmap>, aside: List<AsideGroup> = setAside, seat: SharingSeat = SharingSeat(isSignedIn = true)) {
         val scope = rememberCoroutineScope()
         val roadmap = remember {
             store = RoadmapFake(shown, aside, folders = if (shown === filed) folders else emptyList())
@@ -919,7 +939,7 @@ class PicturesTest {
         WindmillTheme(Palette.Roadmap) {
             RoadmapRoom(
                 menu = { IconButton(Design.drawable.map, "Roadmap", {}) },
-                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)),
+                Roadmap(store.moment, roadmap, coach, Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC), sharing = seat),
             )
         }
     }
@@ -980,6 +1000,9 @@ class PicturesTest {
 
     @Test
     fun `the activity of a roadmap`() = pictures.assertUnchanged("activity")
+
+    @Test
+    fun `who can see a roadmap`() = pictures.assertUnchanged("share")
 
     @Test
     fun `the kinds of a roadmap`() = pictures.assertUnchanged("kinds")
