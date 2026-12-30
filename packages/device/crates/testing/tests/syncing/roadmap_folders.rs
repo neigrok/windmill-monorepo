@@ -376,27 +376,35 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     let mut second = Owner::signed_in(&second_folder, &services);
     first.phone.comes_to_the_front();
 
-    for title in ["Big roadmap", "Late roadmap", "Small roadmap"] {
+    for title in [
+        "Big roadmap",
+        "Late roadmap",
+        "Moved roadmap",
+        "Small roadmap",
+    ] {
         first.plant(title);
     }
     let big = first.roadmap("Big roadmap");
+    let moved = first.roadmap("Moved roadmap");
     let small = first.roadmap("Small roadmap");
     first.make("Work", Some(big));
     first.make("Reading", Some(small));
     let work = first.folder("Work");
+    first.file("Moved roadmap", Some(work));
     let reading = first.folder("Reading");
     first.guide(reading, "One chapter a day.");
     let losses = |folder| first.phone.device.folder_losses(&first.list(), folder).0.unwrap();
-    let asked = losses(work);
-    assert_eq!(asked.roadmaps(), [big]);
+    let asked: BTreeSet<TreeId> = losses(work).roadmaps().iter().copied().collect();
+    assert_eq!(asked, BTreeSet::from([big, moved]));
 
     second.phone.comes_to_the_front();
     second.file("Late roadmap", Some(work));
+    second.file("Moved roadmap", None);
     first.phone.comes_to_the_front();
 
-    first.delete(work, asked.roadmaps().iter().copied().collect());
+    first.delete(work, asked);
     first.delete(reading, BTreeSet::new());
-    let left = ["Late roadmap, Small roadmap"];
+    let left = ["Late roadmap, Moved roadmap, Small roadmap"];
     assert_eq!(first.shown(), left);
 
     let taken_out = first.phone.device.file_roadmap(&first.list(), big, None);
@@ -407,7 +415,7 @@ fn a_deleted_folder_takes_the_roadmaps_that_were_asked_about_and_leaves_the_othe
     let before = [
         "Reading [One chapter a day.]: Small roadmap",
         "Work []: Big roadmap, Late roadmap",
-        "",
+        "Moved roadmap",
     ];
     assert_eq!(second.shown(), before);
 

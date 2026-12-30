@@ -116,4 +116,25 @@ class RoadmapWorkTest {
         assertEquals(plan, work.read(HELD_BY_WORK, into = null))
         assertEquals(null, work.read(HELD_BY_WORK, into = "big"))
     }
+
+    @Test
+    fun `words on a step are not kept any more once its folder has taken the roadmap along`() = runTest {
+        store.changeFolders { listOf(FakeFolder("work", "Work")) }
+        store.change { roadmaps -> roadmaps.map { it.copy(folder = "work") } }
+        val opened = store.moment.open("big") as Opening.Read
+        val work = work()
+        val edit = work.edit("big", "one")
+        edit.follow(opened.roadmap)
+
+        work.askAboutFolder(Folder("work", "Work"))
+        runCurrent()
+        work.confirm(checkNotNull(work.asked))
+        runCurrent()
+        assertEquals(emptyList<FakeRoadmap>(), store.moment.roadmaps)
+
+        edit.note.write(Typed("Small words", over = ""))
+        edit.keep()
+        runCurrent()
+        assertEquals(emptyMap<String, StepWords>(), store.drafts)
+    }
 }

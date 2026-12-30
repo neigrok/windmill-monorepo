@@ -1353,6 +1353,10 @@ mod tests {
             losses(&[first, second]),
             (vec!["Third roadmap".to_owned()], true)
         );
+        assert_eq!(
+            losses(&[third, second]),
+            (vec!["First roadmap".to_owned()], true)
+        );
         assert_eq!(losses(&[first]), (vec!["Third roadmap".to_owned()], false));
         assert_eq!(losses(&[]), (vec![], false));
     }

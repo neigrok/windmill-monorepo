@@ -228,6 +228,7 @@ class RoadmapDetailsTest {
     @Test
     fun `a guide is written with a tick, over nothing that is too long, and asks before it goes`() = inDetails {
         tap("Guide")
+        onNodeWithText("Only you and your agents can read it.", substring = true).assertDoesNotExist()
         tapSymbol("Edit")
         onNodeWithContentDescription("Save").assertIsNotEnabled()
         type("a".repeat(600), "What are you working toward?")

@@ -194,9 +194,18 @@ class MoveSheetTest {
 
         tap("Create")
         assertEquals(listOf("Health, 0 roadmaps", "Reading, 0 roadmaps", "Work, 1 roadmap"), rows())
+    }
+
+    @Test
+    fun `a roadmap that is back after it was gone does not bring its sheet with it`() = inList {
+        askToMove("Big roadmap")
+        val big = store.moment.roadmaps.first()
+        store.change { it - big }
+        wait(seconds = 1)
 
         store.change { it + big }
         wait(seconds = 1)
+        assertEquals(listOf("Big roadmap | 0 of 1 done"), rows().filter { "Big" in it })
         assertEquals(emptyList<String>(), choices())
     }
 
