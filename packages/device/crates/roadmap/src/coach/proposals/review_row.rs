@@ -1,7 +1,9 @@
 use product_roadmap::ids::{KindId, StepId};
-use product_roadmap::records::{Hue, MarkStatus};
+use product_roadmap::records::{Hue, Life, MarkStatus, Step};
+use product_roadmap::roadmap::Roadmap;
 
 use crate::coach::proposals::change::Change;
+use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::proposals::sent_change::ChangeOp;
 
 // The step or the kind that a change is read under: the one that waits for a link, and the one that stays of two that fold into one.
@@ -139,6 +141,30 @@ pub enum RowEffect {
     Costs(RemovalCost),
 }
 
+// What a row says first, in the order a person asks: whether the step or the kind comes or goes, then what it follows, then its words.
+#[derive(Clone, PartialEq)]
+pub enum RowHeadline<'r> {
+    AddsKind,
+    // None of a name before where this phone never had it.
+    RenamesKind { from: Option<&'r str> },
+    RecolorsKind,
+    Adds,
+    Splits { parts: usize },
+    Removes,
+    TakesIn { step: &'r str },
+    // One alone is named, and it may be new too.
+    Follows { step: &'r NamedStep },
+    FollowsSeveral { steps: usize },
+    Leaves { step: &'r str },
+    LeavesSeveral { steps: usize },
+    Renames { from: Option<&'r str> },
+    Describes,
+    ChangesLinks,
+    Moves { kind: &'r str },
+    MarksDone,
+    MarksNotDone,
+}
+
 // All that a set does to one step or one kind, which is what a person counts as a change.
 #[derive(Clone, PartialEq)]
 pub struct ReviewRow {
@@ -217,6 +243,85 @@ impl ReviewRow {
         ReviewRow {
             unlocks: Some(unlocks),
             ..self
+        }
+    }
+
+    // As it reads once it is applied: over the words that the phone kept as it applied it, and those of the step as it stands. Where another device applied it, a new name stands in the place of the old one.
+    pub fn applied(self, words: Option<&ReplacedWords>, now: Option<&Roadmap>) -> ReviewRow {
+        let before = words.and_then(|words| match &self.touched {
+            Touched::Step(step) => words.step(step),
+            Touched::Kind(kind) => words.kind(kind),
+        });
+        let stands = self.touched.step().and_then(|step| now?.step(step));
+        let stands = stands.filter(|step| step.present());
+
+        let renamed = self.renamed.as_ref().map(|_| {
+            let label = before.map_or(self.label.as_str(), |before| before.label());
+            label.to_owned()
+        });
+        let described = self.described.as_ref().map(|_| {
+            let from = before.map(|before| before.description()).unwrap_or_default();
+            let to = stands.map(Step::description).unwrap_or_default();
+            (from.to_owned(), to.to_owned())
+        });
+        ReviewRow {
+            renamed,
+            described,
+            ..self
+        }
+    }
+
+    pub fn headline(&self) -> RowHeadline<'_> {
+        let from = self.renamed().map(|from| Some(from).filter(|from| *from != self.label));
+        if self.touched.kind().is_some() {
+            if self.is_added {
+                return RowHeadline::AddsKind;
+            }
+            return match from {
+                Some(from) => RowHeadline::RenamesKind { from },
+                None => RowHeadline::RecolorsKind,
+            };
+        }
+
+        if self.is_added {
+            return RowHeadline::Adds;
+        }
+        if !self.parts.is_empty() {
+            return RowHeadline::Splits {
+                parts: self.parts.len(),
+            };
+        }
+        if self.is_removed {
+            return RowHeadline::Removes;
+        }
+        if let Some(merged) = self.merged.first() {
+            return RowHeadline::TakesIn {
+                step: merged.label(),
+            };
+        }
+
+        match (self.requires.as_slice(), self.drops.as_slice()) {
+            ([], []) => {}
+            ([step], _) => return RowHeadline::Follows { step },
+            ([], [step]) => return RowHeadline::Leaves { step: step.label() },
+            ([], steps) => return RowHeadline::LeavesSeveral { steps: steps.len() },
+            (steps, _) => return RowHeadline::FollowsSeveral { steps: steps.len() },
+        }
+        if let Some(from) = from {
+            return RowHeadline::Renames { from };
+        }
+        if self.described.is_some() {
+            return RowHeadline::Describes;
+        }
+        if self.has_new_links {
+            return RowHeadline::ChangesLinks;
+        }
+        if let Some((_, kind)) = self.kind() {
+            return RowHeadline::Moves { kind };
+        }
+        match self.status {
+            Some(MarkStatus::Complete) => RowHeadline::MarksDone,
+            Some(MarkStatus::Unmarked) | None => RowHeadline::MarksNotDone,
         }
     }
 

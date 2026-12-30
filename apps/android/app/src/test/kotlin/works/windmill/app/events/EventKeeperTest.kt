@@ -16,6 +16,7 @@ import works.windmill.app.phoneDevice
 import works.windmill.app.storesIn
 import works.windmill.core.AppBuild
 import works.windmill.core.AppEvent
+import works.windmill.core.Device
 import works.windmill.core.HelloAnswer
 import works.windmill.core.LaneName
 import works.windmill.core.RestoreOutcome
@@ -104,7 +105,7 @@ class EventKeeperTest {
         val storesOpen = CountDownLatch(1)
         val opening = {
             storesOpen.await(30, TimeUnit.SECONDS)
-            storesIn(folder.root)
+            Device(storesIn(folder.root))
         }
         val events = EventKeeper(PhoneDevice(opening) { throw AssertionError(it.call) }, intake, vault, build, this)
 

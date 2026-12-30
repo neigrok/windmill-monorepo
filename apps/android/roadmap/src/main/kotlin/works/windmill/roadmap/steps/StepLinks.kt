@@ -98,6 +98,9 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
     }
     BackHandler(isWriting, end)
 
+    val unsaved = words.text.toString().takeIf { it != standing?.title }.orEmpty()
+    LaunchedEffect(unsaved) { step.write(unsaved) }
+
     RoomPage(
         bar = { TopBar(stringResource(R.string.links), lead = { BackButton(if (isWriting) end else onBack) }) },
         foot = { if (isWriting) Foot { EndOfWriting(end, save, isReady = change != null && !isSaving) } },

@@ -1,4 +1,4 @@
-use device_coach::asked::{ChatDraft, TypedQuestion};
+use device_coach::asked::{ChatDraft, ChatField, TypedQuestion};
 use device_coach::picture::PictureBytes;
 use device_kit::acts::Held;
 use sync_replica::queries::binding::BindingQuery;
@@ -9,38 +9,7 @@ use crate::coach::records::chat::Chat;
 use crate::coach::records::coach_reading::CoachReading;
 use crate::errors::{ReadError, Unreadable};
 
-// The field a person types to Coach in, as a chat keeps it.
-#[derive(Clone, PartialEq, Eq)]
-pub struct ChatField {
-    chat: Chat,
-    // None where nothing is typed.
-    typed: Option<TypedQuestion>,
-    // Whether nothing is, and something waits to stand there.
-    is_due: bool,
-}
-
-impl ChatField {
-    pub fn new(chat: Chat, typed: Option<TypedQuestion>, is_due: bool) -> ChatField {
-        ChatField {
-            chat,
-            typed,
-            is_due,
-        }
-    }
-
-    pub fn chat(&self) -> &Chat {
-        &self.chat
-    }
-
-    pub fn typed(&self) -> Option<&TypedQuestion> {
-        self.typed.as_ref()
-    }
-
-    pub fn is_due(&self) -> bool {
-        self.is_due
-    }
-}
-
+// What stands in the field of a chat.
 #[derive(Clone)]
 pub struct ReadTyped {
     chat: Chat,
@@ -51,7 +20,7 @@ impl ReadTyped {
         ReadTyped { chat }
     }
 
-    fn field(self, store: &mut LentStore<'_, '_>) -> Result<ChatField, ReadError> {
+    fn field(self, store: &mut LentStore<'_, '_>) -> Result<ChatField<Chat>, ReadError> {
         let mut reading = CoachReading::new(store)?;
         let kept = reading.chat_row(&self.chat)?;
 
@@ -65,7 +34,7 @@ impl ReadTyped {
 }
 
 impl ReadingFunction for ReadTyped {
-    type Answer = Result<Held<ChatField>, Unreadable>;
+    type Answer = Result<Held<ChatField<Chat>>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let binding = store.read(&BindingQuery)?;

@@ -4,6 +4,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.kept.BoardQuery
@@ -31,7 +32,7 @@ fun plantedRoadmap(title: String, steps: List<PlantedStep>): Roadmap = runBlocki
     val folder = Files.createTempDirectory("planted").toFile()
     val (backedUp, leftOut) = listOf("backed_up", "left_out").map { File(folder, it).apply { mkdir() } }
     val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
-    val device = PhoneDevice({ start }) { throw AssertionError("${it.call} failed") }
+    val device = PhoneDevice({ Device(start) }) { throw AssertionError("${it.call} failed") }
 
     val keeper = RoadmapKeeper(StoredRoadmap(device), this)
     keeper.look()

@@ -5,12 +5,13 @@ use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, RoadmapAct};
 use crate::coach::proposals::base::StampBook;
-use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProposals};
+use crate::coach::proposals::held_proposal::{
+    ApplyingRow, HeldProposal, HeldProposals, ProposalRefusal,
+};
 use crate::coach::proposals::reduced::ReducedProposal;
 use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::proposals::review_rows::ReviewRows;
 use crate::coach::records::coach_reading::CoachReading;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::standing::{RoadmapCopy, StandingRoadmaps};
 use crate::coach::standing_reading::{Extent, StandingReading};
 use crate::drawn::RoadmapScope;
@@ -36,7 +37,7 @@ impl ApplyProposal {
         roadmaps: &StandingRoadmaps,
         landing: LandingNote,
         made: MadeNote,
-    ) -> Result<Decision<Result<ProposalState, RecordRefusal>>, ActError> {
+    ) -> Result<Decision<Result<ProposalState, ProposalRefusal>>, ActError> {
         let refused = |refusal| Ok(Decision::new(Err(refusal), None));
         let (held, tree) = match proposals.named(&self.proposal) {
             Ok(named) => named,
@@ -51,7 +52,7 @@ impl ApplyProposal {
 
         // Over a roadmap that an earlier act is not done with, nobody can tell what the changes come to.
         if !made.is_finished() {
-            return refused(RecordRefusal::RoadmapNotReady(tree));
+            return refused(ProposalRefusal::RoadmapNotReady(tree));
         }
         let stamps = roadmaps.copy(tree).map(RoadmapCopy::stamps).unwrap_or_default();
         if StampBook::new(tree, stamps).has_moved(&held.base()) {
@@ -63,14 +64,14 @@ impl ApplyProposal {
             Err(refusal) => return refused(refusal),
         };
         let Ok(after) = fold.roadmap() else {
-            return refused(RecordRefusal::RoadmapUnavailable(tree));
+            return refused(ProposalRefusal::RoadmapUnavailable(tree));
         };
 
         let before = fold.before();
         let reduced = ReducedProposal::new(before, after, fold.recolors());
         let leaving = roadmaps.copy(tree).map_or(0, |copy| copy.leaving().len());
         if !reduced.fits(before, leaving) {
-            return refused(RecordRefusal::FullRoadmap(tree));
+            return refused(ProposalRefusal::FullRoadmap(tree));
         }
 
         let rows = ReviewRows::new(&held.changes()).recorded(Some(before));
@@ -100,7 +101,7 @@ impl ApplyProposal {
 }
 
 impl RoadmapAct for ApplyProposal {
-    type Made = Result<ProposalState, RecordRefusal>;
+    type Made = Result<ProposalState, ProposalRefusal>;
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ActError> {
         let mut reading = RoadmapReading::new(desk.store())?;

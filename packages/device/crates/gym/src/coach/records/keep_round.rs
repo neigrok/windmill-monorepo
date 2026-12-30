@@ -1,10 +1,11 @@
 use device_ai::ids::CallId;
+use device_coach::changes::Changes;
 use device_coach::product::RoundMark;
 use device_kit::draft::Draft;
 use product_gym::ids::MessageId;
 use sync_replica_sqlite::function::WritingDesk;
 
-use crate::coach::records::act::{Changes, CoachAct, Decision};
+use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::coach_reading::CoachReading;
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::show_text::ShowText;

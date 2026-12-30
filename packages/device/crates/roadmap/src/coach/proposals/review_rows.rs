@@ -80,6 +80,20 @@ impl ReviewRows {
         self.changes.iter().map(Touched::new).collect::<BTreeSet<Touched>>().len()
     }
 
+    // Every step the changes name, those they add among them.
+    pub fn steps_named(&self) -> Vec<StepId> {
+        let named = self.changes.iter().flat_map(Change::steps_named);
+        let named: BTreeSet<&StepId> = named.chain(&self.added).collect();
+
+        named.into_iter().cloned().collect()
+    }
+
+    pub fn kinds_named(&self) -> Vec<KindId> {
+        let named: BTreeSet<&KindId> = self.changes.iter().flat_map(Change::kinds_named).collect();
+
+        named.into_iter().cloned().collect()
+    }
+
     // As the record alone says them, by the names the changes give or the roadmap holds, and with no word of what follows from them.
     pub fn recorded(&self, roadmap: Option<&Roadmap>) -> Vec<ReviewRow> {
         self.rows(roadmap, None)

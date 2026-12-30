@@ -1,14 +1,17 @@
 use std::path::PathBuf;
 use std::{env, fs, process};
 
-use device_gym::coach::records::act::{Changes, CoachAct, Decision};
+use device_coach::changes::Changes;
+use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
-use device_roadmap::acts::act::{Decision as RoadmapDecision, RoadmapAct};
+use device_roadmap::acts::act::{self, RoadmapAct};
 use device_roadmap::acts::list_draft::ListDraft;
+use device_roadmap::coach::room::conversation_list::ReadConversations;
+use device_roadmap::drawn::RoadmapScope;
 use device_roadmap::errors::ActError;
 use device_roadmap::roadmaps::Roadmaps;
 use product_roadmap::folders::{Folders, SentFolderName};
@@ -70,17 +73,29 @@ impl Folder {
         assert_eq!(planted.outcome(), Outcome::Done(()));
     }
 
-    // Two folders under one name, as two phones make them.
-    pub fn plant_twins(&self, name: &str) {
-        let place = DataPlace::new(&self.0, &self.0);
-        let roadmaps = Roadmaps::new(&place, Presence::new(true)).unwrap();
-        let list = roadmaps.list("1.0.0").unwrap().into_parts().0.unwrap();
-        let clock = ClockReading::new(9000, 1000, "first boot");
-        let plan = WritePlan::new(list.binding().cloned(), clock);
+    // The same for the records of the roadmaps, each draft into the scope that holds them.
+    pub fn plant_roadmaps(&self, planted: Vec<(RoadmapScope, Draft)>) {
+        let roadmaps = Roadmaps::new(&DataPlace::new(&self.0, &self.0), Presence::new(true));
+        let roadmaps = roadmaps.unwrap();
 
-        let twins = PlantedTwins(SentFolderName::new(name).unwrap());
-        let planted = roadmaps.act(plan, twins).unwrap();
-        assert_eq!(planted.outcome(), Outcome::Done(()));
+        for (scope, draft) in planted {
+            let list = roadmaps.store().read(ReadConversations::new(None)).unwrap();
+            let binding = list.into_parts().0.unwrap().binding().cloned();
+            let plan = WritePlan::new(binding, ClockReading::new(9000, 1000, "first boot"));
+
+            let planted = roadmaps.act(plan, PlantedRoadmap { scope, draft }).unwrap();
+            assert_eq!(planted.outcome(), Outcome::Done(()));
+        }
+    }
+
+    // Two folders under one name, as two phones make them: neither knows of the other's.
+    pub fn plant_twins(&self, name: &str) {
+        let name = SentFolderName::new(name).unwrap();
+        let others = Folders::default();
+        let twins = [1, 2].map(|id| others.creation(FolderId::derived(id), &name, None).unwrap());
+
+        let draft = twins.iter().fold(ListDraft::new(), ListDraft::with_folder);
+        self.plant_roadmaps(draft.into_written().into_iter().collect());
     }
 }
 
@@ -96,7 +111,7 @@ struct Planted(Draft);
 impl CoachAct for Planted {
     type Made = ();
 
-    const CHANGES: Changes = Changes::Gym;
+    const CHANGES: Changes = Changes::Product;
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         Ok(Decision::new((), self.0))
@@ -104,17 +119,15 @@ impl CoachAct for Planted {
 }
 
 #[derive(Clone)]
-struct PlantedTwins(SentFolderName);
+struct PlantedRoadmap {
+    scope: RoadmapScope,
+    draft: Draft,
+}
 
-impl RoadmapAct for PlantedTwins {
+impl RoadmapAct for PlantedRoadmap {
     type Made = ();
 
-    // Neither phone knows of the other's.
-    fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<RoadmapDecision<()>, ActError> {
-        let others = Folders::default();
-        let twins = [1, 2].map(|id| others.creation(FolderId::derived(id), &self.0, None).unwrap());
-
-        let draft = twins.iter().fold(ListDraft::new(), ListDraft::with_folder);
-        Ok(RoadmapDecision::new((), draft.into_written()))
+    fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<act::Decision<()>, ActError> {
+        Ok(act::Decision::new((), Some((self.scope, self.draft))))
     }
 }

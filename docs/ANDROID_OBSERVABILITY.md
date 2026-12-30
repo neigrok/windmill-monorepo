@@ -86,8 +86,9 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `ai_consent_answered` | feature; answer: turn_on, not_now, dismissed, leave_off | something is chosen in it, whether or not it could be kept |
 | `ai_consent_changed` | feature; to: on, off; where: ask, settings | a feature was turned on or off, and the phone has kept it |
 | `ai_consent_dropped` | feature | an answer that waited for one account was let go as another signed in |
-| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Coach is over |
+| `coach_turn` | state: completed, declined, failed, stopped, interrupted; seat: anon, bound; code, where it failed: our own word for why; truncated: whether its answer ended before all was said; rounds, ability_calls, refusals, answer_bytes, duration_ms | a turn of Gym's Coach is over |
 | `coach_ability` | name: an ability of the catalog, or `unoffered`; outcome: ok, or the code it was refused with | with the turn it was called in |
+| `roadmap_coach_turn`, `roadmap_coach_ability` | the same, of Roadmap's Coach and its own catalog | the same |
 | `journal_echo_ink` | action: open, close, back | the sheet of a page's echoes is opened or closed by the person, or they come back out of an earlier page |
 | `journal_echo_shown` | none | an echo's row is drawn in the sheet, once for each time the journal comes to the front |
 | `journal_echo_reader_opened` | none | the sheet stands over the whole window, with every echo of its page by year |

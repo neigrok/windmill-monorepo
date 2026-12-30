@@ -209,7 +209,8 @@ class RoadmapFake(
     }
 
     override suspend fun keep(roadmap: OpenRoadmap, step: NewStep): Ended<Unit> {
-        val words = listOf(step.title, step.description).filter(String::isNotBlank)
+        val links = step.links.flatMap { listOf(it.title, it.url) }
+        val words = (listOf(step.title, step.description) + links).filter(String::isNotBlank)
         if (words.isEmpty()) return Ended.Made(Unit)
 
         val change = AsideChange("draft of ${step.id}", words.first(), AsideDeed.NewStep, words.joinToString("\n\n"))

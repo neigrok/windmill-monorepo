@@ -223,6 +223,18 @@ class RoadmapsInsideTest {
     }
 
     @Test
+    fun `a new step sees a roadmap that comes while its own is chosen`() = inRoom {
+        tapSymbol("New step")
+        tap("Lands in Up next")
+        tap("Roadmap")
+        onNodeWithText("Late roadmap").assertDoesNotExist()
+
+        store.change { it + FakeRoadmap("late", "Late roadmap", listOf(FakeStep("late"))) }
+        waitForIdle()
+        onNodeWithText("Late roadmap").assertIsDisplayed()
+    }
+
+    @Test
     fun `where the roadmap is gone another is chosen from the step's page, which a refusal leaves open`() {
         val gone = FakeStep("map", "Small tasks", opens = OpenedRoadmap("gone", state = OpenedState.Missing))
         store = RoadmapFake(listOf(big.copy(steps = listOf(gone)), small))

@@ -1,6 +1,6 @@
 use device_coach::answer_report::AnswerReport;
 use device_coach::asked::ChatDraft;
-use device_coach::end::{EndState, TurnEnd};
+use device_coach::end::{AnswerStanding, EndState, TurnEnd};
 use device_coach::picture::PictureBytes;
 use device_coach::product::{Abilities, RoundMark, TurnRecords};
 use device_gym::acts::GymAct;
@@ -9,7 +9,7 @@ use device_gym::coach::gym_turn::TurnSubject;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::room::answer_reading::{ReadLine, ReadStep, StepDetail};
-use device_gym::coach::room::conversation::{AnswerStanding, RoomConversation, RoomMessage};
+use device_gym::coach::room::conversation::{RoomConversation, RoomMessage};
 use device_gym::coach::room::conversation_list::{ComesTo, ConversationList};
 use device_gym::coach::room::room_records::Made;
 use device_gym::workout::acts::WorkoutAct;

@@ -2,22 +2,21 @@ use std::sync::Arc;
 
 use device_account::account_call::{AccountCall, Secret};
 use device_app::turn::Turn;
-use device_coach::picture::{ChosenPicture, PictureBytes, TypedPicture};
+use device_coach::asked::ChatField;
+use device_coach::end::AnswerStanding;
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::coach_message::CoachMessage;
 use device_gym::coach::room::answer_reading::{ReadLine, ReadStep, StepDetail};
-use device_gym::coach::room::conversation::{
-    AnswerStanding, RoomAnswer, RoomConversation, RoomMessage,
-};
+use device_gym::coach::room::conversation::{RoomAnswer, RoomConversation, RoomMessage};
 use device_gym::coach::room::conversation_list::{ComesTo, ConversationList, ConversationRow};
 use device_gym::coach::room::room_records::Made;
-use device_gym::coach::room::typed::ChatField;
 use device_kit::acts::Held;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
 
 use crate::account_doors::AccountDoorCall;
+use crate::coach_pictures::{KeptPictureOut, QuestionPictureIn, SentPictureReadOut};
 use crate::coach_turn::BegunCoachOut;
 use crate::device::Device;
 use crate::gym::{GymAnswerOut, MovementOut, RoutineOut};
@@ -122,17 +121,7 @@ impl Device {
     pub fn gym_sent_picture(&self, picture: String) -> SentPictureReadOut {
         let (sent, turn) = self.0.gym_sent_picture(&picture);
 
-        let state = match sent {
-            Some(Some(picture)) => SentPictureOut::Here {
-                bytes: picture.bytes().to_vec(),
-            },
-            Some(None) => SentPictureOut::Elsewhere,
-            None => SentPictureOut::NotRead,
-        };
-        SentPictureReadOut {
-            picture: state,
-            turn: TurnOut::from(&turn),
-        }
+        SentPictureReadOut::new(sent, &turn)
     }
 
     pub fn gym_setup(&self) -> GymSetupReadOut {
@@ -302,8 +291,8 @@ pub enum GymAnswerStanding {
     Interrupted,
 }
 
-impl From<AnswerStanding> for GymAnswerStanding {
-    fn from(standing: AnswerStanding) -> Self {
+impl From<AnswerStanding<GymAbility>> for GymAnswerStanding {
+    fn from(standing: AnswerStanding<GymAbility>) -> Self {
         match standing {
             AnswerStanding::Working(latest) => GymAnswerStanding::Working {
                 latest: latest.map(CoachAbility::from),
@@ -606,7 +595,7 @@ pub struct GymQuestionReadOut {
 
 // The field of a chat as it stood when it was opened. What is typed since is kept over it, so it goes to nobody else.
 #[derive(uniffi::Object)]
-pub struct HeldGymQuestion(Held<ChatField>);
+pub struct HeldGymQuestion(Held<ChatField<Chat>>);
 
 #[uniffi::export]
 impl HeldGymQuestion {
@@ -621,72 +610,9 @@ impl HeldGymQuestion {
 
     pub fn picture(&self) -> Result<Option<KeptPictureOut>, FailureOut> {
         FailureOut::or_read("gym.question_picture", || {
-            let typed = self.0.shown().typed()?;
-
-            Some(KeptPictureOut {
-                id: typed.draft().picture()?.to_owned(),
-                bytes: typed.picture().map(PictureBytes::bytes).map(<[u8]>::to_vec),
-            })
+            self.0.shown().typed().and_then(KeptPictureOut::new)
         })
     }
-}
-
-// The picture beside a question that is not sent. It is the person's, so it is never printed.
-#[derive(PartialEq, uniffi::Record)]
-#[uniffi(name = "KeptPicture")]
-pub struct KeptPictureOut {
-    pub id: String,
-    // As the person chose it. None where this phone has it no more.
-    pub bytes: Option<Vec<u8>>,
-}
-
-// The picture that stands beside a question as it is kept.
-#[derive(uniffi::Enum)]
-#[uniffi(name = "QuestionPicture")]
-pub enum QuestionPictureIn {
-    // The one that was kept before, by its id.
-    Kept {
-        id: String,
-    },
-    // One just chosen, under an id of 22 to 64 letters, digits, - and _, which a random UUID is. The model reads the smaller copy, a JPEG.
-    Chosen {
-        id: String,
-        media_type: String,
-        original: Vec<u8>,
-        model: Vec<u8>,
-    },
-}
-
-impl QuestionPictureIn {
-    fn typed(self) -> Option<TypedPicture> {
-        Some(match self {
-            QuestionPictureIn::Kept { id } => TypedPicture::Kept(id),
-            QuestionPictureIn::Chosen {
-                id,
-                media_type,
-                original,
-                model,
-            } => TypedPicture::Chosen(ChosenPicture::new(&id, &media_type, original, model)?),
-        })
-    }
-}
-
-#[derive(uniffi::Record)]
-#[uniffi(name = "SentPictureRead")]
-pub struct SentPictureReadOut {
-    pub picture: SentPictureOut,
-    pub turn: TurnOut,
-}
-
-// A picture of a message. It is the person's, so it is never printed.
-#[derive(PartialEq, uniffi::Enum)]
-#[uniffi(name = "SentPicture")]
-pub enum SentPictureOut {
-    // As the person chose it.
-    Here { bytes: Vec<u8> },
-    // Its bytes stay on the phone that sent it.
-    Elsewhere,
-    NotRead,
 }
 
 #[derive(uniffi::Record)]
@@ -716,6 +642,7 @@ mod tests {
     use sync_core::json::Json;
 
     use super::*;
+    use crate::coach_pictures::SentPictureOut;
     use crate::gym::GymEndOut;
     use crate::testing::Folder;
 

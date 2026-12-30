@@ -1,5 +1,6 @@
 use std::convert::Infallible;
 
+use device_coach::changes::Changes;
 use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
 use sync_replica_sqlite::errors::TurnError;
@@ -27,14 +28,6 @@ impl<M> Decision<M> {
     pub fn into_parts(self) -> (M, Draft) {
         (self.made, self.draft)
     }
-}
-
-// What is to be read again once an act was done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Changes {
-    // The words of an answer, which its conversation alone shows.
-    AnswerText,
-    Gym,
 }
 
 // Something done to Coach's own records: it reads what it needs of the store, and decides in the same turn. A rule that refuses it is a part of what it makes known.

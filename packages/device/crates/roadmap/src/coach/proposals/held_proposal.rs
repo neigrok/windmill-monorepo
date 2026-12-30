@@ -10,10 +10,23 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::acts::act::Decision;
 use crate::coach::proposals::fold::ProposalFold;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::refusal::RefusalCode;
 use crate::coach::standing::StandingRoadmaps;
 use crate::drawn::{DrawnRecord, RoadmapScope};
+
+// Why a person's word on a proposal writes nothing, told before anything is.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProposalRefusal {
+    Gone(ProposalId),
+    // What it is about is no roadmap of the person's any more.
+    GoneRoadmap(TreeId),
+    // Not all of it is here yet.
+    RoadmapUnavailable(TreeId),
+    // Something that waits stands in the way: a delete that can still be undone, or the rest of what an earlier act writes.
+    RoadmapNotReady(TreeId),
+    // The new steps and links do not fit beside those that are there until the others go.
+    FullRoadmap(TreeId),
+}
 
 // The row that is written with the first of what an Apply writes: from then on the person has applied the proposal, whatever its record says yet.
 pub struct ApplyingRow;
@@ -72,20 +85,23 @@ impl HeldProposal {
         write.with_value("state", Json::String(state.name().into()))
     }
 
-    pub fn becoming(&self, state: ProposalState) -> Decision<Result<ProposalState, RecordRefusal>> {
+    pub fn becoming(
+        &self,
+        state: ProposalState,
+    ) -> Decision<Result<ProposalState, ProposalRefusal>> {
         let draft = Draft::new().with(HeldProposal::moved(self.id(), state));
 
         Decision::new(Ok(state), Some((RoadmapScope::Account, draft)))
     }
 
     // A roadmap that is still on its way may take it yet, and one that is gone never will.
-    pub fn refuse_closed(roadmaps: &StandingRoadmaps, tree: TreeId) -> Result<(), RecordRefusal> {
+    pub fn refuse_closed(roadmaps: &StandingRoadmaps, tree: TreeId) -> Result<(), ProposalRefusal> {
         match roadmaps.open(&tree.text(), None) {
             Ok(_) => Ok(()),
             Err(refusal) if refusal.code() == RefusalCode::RoadmapUnavailable => {
-                Err(RecordRefusal::RoadmapUnavailable(tree))
+                Err(ProposalRefusal::RoadmapUnavailable(tree))
             }
-            Err(_) => Err(RecordRefusal::GoneRoadmap(tree)),
+            Err(_) => Err(ProposalRefusal::GoneRoadmap(tree)),
         }
     }
 
@@ -94,7 +110,7 @@ impl HeldProposal {
         &self,
         roadmaps: &'r StandingRoadmaps,
         tree: TreeId,
-    ) -> Result<Option<ProposalFold<'r>>, RecordRefusal> {
+    ) -> Result<Option<ProposalFold<'r>>, ProposalRefusal> {
         let changes = self.changes();
         let refusal = match ProposalFold::of_record(roadmaps, tree, &changes) {
             Ok(fold) => return Ok(Some(fold)),
@@ -106,12 +122,13 @@ impl HeldProposal {
 
         let settled = roadmaps.clone().without_leaving();
         match ProposalFold::of_record(&settled, tree, &changes) {
-            Ok(_) => Err(RecordRefusal::RoadmapNotReady(tree)),
+            Ok(_) => Err(ProposalRefusal::RoadmapNotReady(tree)),
             Err(_) => Ok(None),
         }
     }
 
-    fn listed(payload: Option<&Payload>) -> Vec<Json> {
+    // What a list of a record holds, and nothing of one that cannot be read.
+    pub fn listed(payload: Option<&Payload>) -> Vec<Json> {
         let read = payload.and_then(|payload| Json::parse(payload.as_str().as_bytes()).ok());
 
         read.as_ref().and_then(Json::as_array).unwrap_or_default().to_vec()
@@ -139,11 +156,11 @@ impl HeldProposals {
     }
 
     // One a decision can be about, with its roadmap.
-    pub fn named(&self, id: &ProposalId) -> Result<(&HeldProposal, TreeId), RecordRefusal> {
+    pub fn named(&self, id: &ProposalId) -> Result<(&HeldProposal, TreeId), ProposalRefusal> {
         let held = self.find(id);
         let held = held.and_then(|held| Some((held, held.proposal.tree()?)));
 
-        held.ok_or(RecordRefusal::GoneProposal(id.clone()))
+        held.ok_or(ProposalRefusal::Gone(id.clone()))
     }
 
     // The decision that is made already: only the pending one of its roadmap moves, and one that was overtaken is told so.
@@ -151,7 +168,7 @@ impl HeldProposals {
         &self,
         held: &HeldProposal,
         tree: TreeId,
-    ) -> Option<Decision<Result<ProposalState, RecordRefusal>>> {
+    ) -> Option<Decision<Result<ProposalState, ProposalRefusal>>> {
         if self.is_applying(held.id()) {
             return Some(Decision::new(Ok(ProposalState::Applied), None));
         }

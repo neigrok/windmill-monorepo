@@ -1,6 +1,7 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
+use device_coach::asked::ChatField;
 use device_coach::picture::PictureBytes;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
@@ -18,7 +19,7 @@ use crate::coach::records::chat::Chat;
 use crate::coach::room::conversation::{ReadConversation, RoomConversation};
 use crate::coach::room::conversation_list::{ConversationList, ReadConversations};
 use crate::coach::room::setup::{ReadSetup, SetupPicture};
-use crate::coach::room::typed::{ChatField, ReadSentPicture, ReadTyped};
+use crate::coach::room::typed::{ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
 use crate::history::unsent::{ReadUnsent, ReadUnsentSets, UnsentSets, UnsentWorkouts};
 use crate::notes::{Notes, ReadNotes};
@@ -113,10 +114,14 @@ impl Gym {
         self.store.read(ReadConversations::new(&self.seeds, now))
     }
 
+    #[expect(
+        clippy::type_complexity,
+        reason = "an alias would hide what a read answers"
+    )]
     pub fn typed(
         &self,
         chat: Chat,
-    ) -> Result<Observed<Result<Held<ChatField>, Unreadable>>, StoreError> {
+    ) -> Result<Observed<Result<Held<ChatField<Chat>>, Unreadable>>, StoreError> {
         self.store.read(ReadTyped::new(chat))
     }
 

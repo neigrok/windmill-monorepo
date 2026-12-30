@@ -80,6 +80,8 @@ fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded
     let renamed = second.device.rename_step(&open, step(&open, "Big task"), "Bigger task");
     did(&mut second, renamed);
     second.marks_the_first_step();
+    let renamed = second.device.rename_step(&open, step(&open, "Small task"), "Smaller task");
+    did(&mut second, renamed);
     let saving = Saving::new(note("Two at a time."), StepDraft::default());
     let noted = second.device.save_step(&open, step(&open, "Small task"), saving);
     did(&mut second, noted);
@@ -103,16 +105,17 @@ fn what_was_written_in_a_roadmap_deleted_elsewhere_is_kept_until_it_is_discarded
         told(kept),
         [
             format!("{head}: Bigger task StepEdited: Bigger task"),
-            format!("{head}: Small task NoteEdited: Two at a time."),
+            format!("{head}: Smaller task StepEdited: Smaller task"),
+            format!("{head}: Smaller task NoteEdited: Two at a time."),
             format!("{head}: Last task StepEdited: Not saved."),
         ]
     );
     assert_eq!(list(&first).shown().set_aside().count(), 0);
 
-    let some = [ids(kept)[0].clone(), ids(kept)[2].clone()];
+    let some = [0, 1, 3].map(|place| ids(kept)[place].clone());
     let discarded = second.device.discard_set_aside(&read, &some);
     did(&mut second, discarded);
-    let left = [format!("{head}: Small task NoteEdited: Two at a time.")];
+    let left = [format!("{head}: Smaller task NoteEdited: Two at a time.")];
     assert_eq!(told(list(&second).shown().set_aside()), left);
 
     // Nothing of the roadmap is known to an app that starts now, so the note goes by its own first line.
@@ -206,24 +209,29 @@ fn what_is_still_being_typed_as_its_roadmap_goes_elsewhere_is_kept_until_it_is_d
     let words =
         "New task | All about it. | First page | https://example.com/one | https://example.com/two";
     let head = r#"Some("Original roadmap"), RoadmapDeleted"#;
+    // What was typed stands in the order of its steps' ids, and that of a planted step is drawn at random.
+    let mut kept = told(list(&second).shown().set_aside());
+    kept.sort();
     assert_eq!(
-        told(list(&second).shown().set_aside()),
+        kept,
         [
             format!("{head}: Big task StepEdited: The last word."),
-            format!("{head}: Without a name. NewStep: Without a name."),
             format!("{head}: New task NewStep: {words}"),
+            format!("{head}: Without a name. NewStep: Without a name."),
         ]
     );
 
     let mut second = WholePhone::new(&second_folder, &services);
     let read = list(&second);
     let head = "None, RoadmapDeleted";
+    let mut kept = told(read.shown().set_aside());
+    kept.sort();
     assert_eq!(
-        told(read.shown().set_aside()),
+        kept,
         [
+            format!("{head}: New task NewStep: {words}"),
             format!("{head}: The last word. StepEdited: The last word."),
             format!("{head}: Without a name. NewStep: Without a name."),
-            format!("{head}: New task NewStep: {words}"),
         ]
     );
     let all = ids(read.shown().set_aside());
