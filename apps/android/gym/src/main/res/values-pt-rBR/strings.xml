@@ -14,6 +14,7 @@
     <string name="agents_read_notes">Qualquer agente que você conectar ao Treino também pode ler.</string>
     <string name="all_movements">Todos os exercícios</string>
     <string name="all_there_is">Tudo</string>
+    <string name="allowance_lacks_room">Sua cota de IA não tem espaço para este pedido.</string>
     <string name="allowance_used">Você usou toda a sua cota de IA.</string>
     <string name="allowance_used_sign_in">Você usou toda a sua cota de IA. Entre para continuar.</string>
     <string name="allowance_used_until">Você usou toda a sua cota de IA. Ela renova em %1$s.</string>
@@ -23,6 +24,7 @@
     <string name="answer_cut_short">Interrompida. Peça ao Coach para continuar.</string>
     <string name="answer_declined">O Coach preferiu não responder a isso.</string>
     <string name="answer_failed">O Coach não conseguiu terminar. Pergunte de novo.</string>
+    <string name="answer_in_progress">Resposta em andamento</string>
     <string name="answer_interrupted">Interrompida. O que chegou fica guardado.</string>
     <string name="answer_stopped">Parada.</string>
     <string name="answering">Respondendo</string>
@@ -31,6 +33,7 @@
     <string name="applied_what">Aplicada · %1$s</string>
     <string name="apply">Aplicar</string>
     <string name="ask_about_training">Pergunte sobre seus treinos</string>
+    <string name="ask_again_later">Você pode perguntar de novo mais tarde.</string>
     <string name="barbell">Barra</string>
     <string name="best_in_twelve_weeks">Melhor em 12 semanas: %1$s, em %2$s.</string>
     <string name="bodyweight">Peso corporal</string>
@@ -58,8 +61,12 @@
     <string name="closed_after_four_hours">Encerrado após quatro horas sem série</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — um programa a partir de uma captura de tela ou das suas palavras.</string>
+    <string name="coach_capacity_used">A cota de IA do Coach não está disponível agora.</string>
+    <string name="coach_comes_back_on">%1$s Ele volta em %2$s.</string>
+    <string name="coach_did_not_answer">O Coach não respondeu. Tente de novo daqui a pouco.</string>
     <string name="coach_hello">Oi, eu sou o Coach. Posso ajudar com:</string>
     <string name="coach_is_thinking">O Coach está pensando</string>
+    <string name="coach_needs_sign_in">O Coach precisa do seu registro de treinos. Entre na sua conta.</string>
     <string name="coach_plans">%1$s — me conte seus objetivos, e eu planejo para eles.</string>
     <string name="coach_remembers">%1$s — eu guardo fatos importantes, como uma lesão antiga.</string>
     <string name="coach_sign_in">Entrar</string>
@@ -168,8 +175,8 @@
     <string name="enlarge_photo">Ampliar foto</string>
     <string name="equipment">Equipamento</string>
     <string name="estimated_best">Melhor estimado · %1$s</string>
-    <string name="estimated_kg">%1$s kg est.</string>
-    <string name="estimated_kg_on">%1$s kg est. · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0kg est.</string>
+    <string name="estimated_kg_on">%1$s\u00A0kg est. · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Gráfico de força estimada</string>
     <string name="fewer_reps">Menos reps</string>
@@ -185,6 +192,7 @@
     <string name="free_workout">Treino livre</string>
     <string name="from_a_connected_tool">De uma ferramenta conectada</string>
     <string name="from_whom">De: %1$s</string>
+    <string name="get_coach_update">Atualizar o app</string>
     <string name="get_windmill_one">Obter o Windmill One</string>
     <string name="gym_not_read">Não foi possível ler o Treino neste celular</string>
     <string name="gym_not_read_on_device">Não foi possível ler o Treino neste dispositivo</string>
@@ -206,8 +214,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg extra</string>
     <string name="kg_each">kg cada</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg no total</string>
     <string name="kilograms">%1$s quilos</string>
     <string name="last_done">Última vez</string>
@@ -229,6 +237,7 @@
         <item quantity="many">Registrar série, %1$s quilos, %2$s de repetições</item>
         <item quantity="other">Registrar série, %1$s quilos, %2$s repetições</item>
     </plurals>
+    <string name="log_still_arriving">Seu registro ainda está chegando neste celular. Pergunte de novo daqui a pouco.</string>
     <string name="log_still_readable">Você ainda pode ver seu registro.</string>
     <string name="log_today">Hoje</string>
     <string name="log_yesterday">Ontem</string>
@@ -294,6 +303,7 @@
         <item quantity="other">Sem alteração: %1$s exercícios</item>
     </plurals>
     <string name="no_coach_here">Este Windmill não tem o Coach</string>
+    <string name="no_connection_question_kept">Sem conexão. Sua pergunta fica guardada aqui.</string>
     <string name="no_conversations_yet">Nenhuma conversa ainda</string>
     <string name="no_estimate_in_window">Nenhuma estimativa válida neste período.</string>
     <string name="no_finished_workouts_yet">Nenhum treino finalizado ainda</string>
@@ -409,9 +419,11 @@
     <string name="replaced_not_applied">Uma sugestão mais nova substituiu esta. Não aplicada.</string>
     <string name="report_answer">Denunciar resposta</string>
     <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
+    <string name="report_not_sent">Não deu para enviar sua denúncia. Tente de novo.</string>
+    <string name="report_taken">Valeu. O Windmill recebeu sua denúncia.</string>
     <string name="report_this_answer">Denunciar esta resposta</string>
     <string name="reps">Reps</string>
-    <string name="reps_at_load">%1$s %2$s com %3$s kg</string>
+    <string name="reps_at_load">%1$s %2$s com %3$s\u00A0kg</string>
     <string name="reps_out_of_range">Reps, de 1 a %1$s.</string>
     <plurals name="reps_short">
         <item quantity="one">faltou %1$s</item>
@@ -433,6 +445,7 @@
     <string name="routine_created">Rotina criada</string>
     <string name="routine_gone">Essa rotina não está mais no seu programa</string>
     <string name="routine_gone_meanwhile">Essa rotina não está mais no seu programa.</string>
+    <string name="routine_gone_not_applied">%1$s não está mais no seu programa. Não aplicada.</string>
     <string name="routine_gone_not_started">Essa rotina não foi encontrada. Nenhum treino foi iniciado.</string>
     <string name="routine_history">Histórico</string>
     <string name="routine_may_still_come">Seu registro pode ainda estar sincronizando, ou esta rotina pode ter sido removida.</string>
@@ -534,11 +547,13 @@
     <string name="two_reps_short">faltaram duas</string>
     <string name="under_plan">%1$s abaixo do plano</string>
     <string name="unknown_movement">Exercício</string>
+    <string name="update_to_ask">Esta versão não pode mais perguntar ao Coach. Atualize o Windmill para continuar.</string>
     <string name="use_date">Usar data</string>
     <string name="use_time">Usar hora</string>
     <string name="used_in_order">O que o Coach usou, em ordem</string>
     <string name="used_to_be">era “%1$s”</string>
     <string name="varied_sets">Séries variadas</string>
+    <string name="view_chat">Ver conversa</string>
     <string name="volume">Volume</string>
     <string name="weigh_in">Registrar peso</string>
     <string name="weigh_in_date">Data</string>
@@ -548,7 +563,7 @@
     <string name="weigh_in_row">Pesagem</string>
     <string name="weight">Peso</string>
     <string name="weight_not_a_number">Isso ainda não é um número.</string>
-    <string name="weight_out_of_range">Entre %1$s e %2$s kg</string>
+    <string name="weight_out_of_range">Entre %1$s e %2$s\u00A0kg</string>
     <string name="well_done">Bom trabalho.</string>
     <string name="what_a_report_holds">O Windmill recebe sua pergunta, esta resposta e o que você escrever aqui.</string>
     <string name="what_coach_read">O que o Coach leu</string>

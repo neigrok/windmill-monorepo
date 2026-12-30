@@ -14,6 +14,7 @@
     <string name="agents_read_notes">Any agent you connect to Gym can read these too.</string>
     <string name="all_movements">All movements</string>
     <string name="all_there_is">All</string>
+    <string name="allowance_lacks_room">Your AI allowance has no room for this request.</string>
     <string name="allowance_used">You have used all of your AI allowance.</string>
     <string name="allowance_used_sign_in">You have used all of your AI allowance. Sign in to continue.</string>
     <string name="allowance_used_until">You have used all of your AI allowance. It renews on %1$s.</string>
@@ -23,6 +24,7 @@
     <string name="answer_cut_short">Cut short. Ask Coach to go on.</string>
     <string name="answer_declined">Coach declined to answer this.</string>
     <string name="answer_failed">Coach couldn’t finish. Ask again.</string>
+    <string name="answer_in_progress">Answer in progress</string>
     <string name="answer_interrupted">Interrupted. What arrived is kept.</string>
     <string name="answer_stopped">Stopped.</string>
     <string name="answering">Answering</string>
@@ -31,6 +33,7 @@
     <string name="applied_what">Applied · %1$s</string>
     <string name="apply">Apply</string>
     <string name="ask_about_training">Ask about your training</string>
+    <string name="ask_again_later">You can ask again later.</string>
     <string name="barbell">Barbell</string>
     <string name="best_in_twelve_weeks">Best in 12 weeks: %1$s, from %2$s.</string>
     <string name="bodyweight">Bodyweight</string>
@@ -58,8 +61,12 @@
     <string name="closed_after_four_hours">Closed after four hours without a set</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — a program from a screenshot or your own words.</string>
+    <string name="coach_capacity_used">Coach’s AI allowance is unavailable right now.</string>
+    <string name="coach_comes_back_on">%1$s It comes back on %2$s.</string>
+    <string name="coach_did_not_answer">Coach didn’t answer. Try again in a moment.</string>
     <string name="coach_hello">Hi, I’m Coach. I can help you with:</string>
     <string name="coach_is_thinking">Coach is thinking</string>
+    <string name="coach_needs_sign_in">Coach needs your workout log. Please sign in.</string>
     <string name="coach_plans">%1$s — tell me your goals, and I will plan for them.</string>
     <string name="coach_remembers">%1$s — I save important facts, like an old injury.</string>
     <string name="coach_sign_in">Sign in</string>
@@ -156,8 +163,8 @@
     <string name="enlarge_photo">Enlarge photo</string>
     <string name="equipment">Equipment</string>
     <string name="estimated_best">Estimated best · %1$s</string>
-    <string name="estimated_kg">%1$s kg est</string>
-    <string name="estimated_kg_on">%1$s kg est · %2$s · %3$s</string>
+    <string name="estimated_kg">%1$s\u00A0kg est</string>
+    <string name="estimated_kg_on">%1$s\u00A0kg est · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Estimated strength chart</string>
     <string name="fewer_reps">Fewer reps</string>
@@ -173,6 +180,7 @@
     <string name="free_workout">Free workout</string>
     <string name="from_a_connected_tool">From a connected tool</string>
     <string name="from_whom">From %1$s</string>
+    <string name="get_coach_update">Get the update</string>
     <string name="get_windmill_one">Get Windmill One</string>
     <string name="gym_not_read">Gym could not be read from this phone</string>
     <string name="gym_not_read_on_device">Gym could not be read from this device</string>
@@ -194,8 +202,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg added</string>
     <string name="kg_each">kg each</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilograms</string>
     <string name="last_done">Last done</string>
@@ -216,6 +224,7 @@
         <item quantity="one">Log set, %1$s kilograms, %2$s rep</item>
         <item quantity="other">Log set, %1$s kilograms, %2$s reps</item>
     </plurals>
+    <string name="log_still_arriving">Your log is still arriving on this phone. Ask again in a moment.</string>
     <string name="log_still_readable">You can still read your log.</string>
     <string name="log_today">Today</string>
     <string name="log_yesterday">Yesterday</string>
@@ -276,6 +285,7 @@
         <item quantity="other">No change: %1$s movements</item>
     </plurals>
     <string name="no_coach_here">This Windmill does not have Coach</string>
+    <string name="no_connection_question_kept">No connection. Your question is kept here.</string>
     <string name="no_conversations_yet">No conversations yet</string>
     <string name="no_estimate_in_window">No eligible estimate in this window.</string>
     <string name="no_finished_workouts_yet">No finished workouts yet</string>
@@ -390,6 +400,8 @@
     <string name="replaced_not_applied">A newer suggestion replaced this one. Not applied.</string>
     <string name="report_answer">Report answer</string>
     <string name="report_needs_a_connection">Reporting needs a connection.</string>
+    <string name="report_not_sent">Your report couldn’t be sent. Try again.</string>
+    <string name="report_taken">Thanks. Windmill got your report.</string>
     <string name="report_this_answer">Report this answer</string>
     <string name="reps">Reps</string>
     <string name="reps_at_load">%1$s %2$s at %3$s</string>
@@ -413,6 +425,7 @@
     <string name="routine_created">Routine created</string>
     <string name="routine_gone">That routine is no longer in your program</string>
     <string name="routine_gone_meanwhile">That routine is no longer in your program.</string>
+    <string name="routine_gone_not_applied">%1$s is no longer in your program. Not applied.</string>
     <string name="routine_gone_not_started">That routine can’t be found. No workout was started.</string>
     <string name="routine_history">History</string>
     <string name="routine_may_still_come">Your log may still be syncing, or this routine may have been removed.</string>
@@ -507,11 +520,13 @@
     <string name="two_reps_short">two short</string>
     <string name="under_plan">%1$s under plan</string>
     <string name="unknown_movement">Movement</string>
+    <string name="update_to_ask">This version can’t ask Coach any more. Update Windmill to continue.</string>
     <string name="use_date">Use date</string>
     <string name="use_time">Use time</string>
     <string name="used_in_order">What Coach used, in order</string>
     <string name="used_to_be">was “%1$s”</string>
     <string name="varied_sets">Varied sets</string>
+    <string name="view_chat">View chat</string>
     <string name="volume">Volume</string>
     <string name="weigh_in">Weigh in</string>
     <string name="weigh_in_date">Date</string>
@@ -521,7 +536,7 @@
     <string name="weigh_in_row">Weigh-in</string>
     <string name="weight">Weight</string>
     <string name="weight_not_a_number">That is not a number yet.</string>
-    <string name="weight_out_of_range">Between %1$s and %2$s kg</string>
+    <string name="weight_out_of_range">Between %1$s and %2$s\u00A0kg</string>
     <string name="well_done">Well done.</string>
     <string name="what_a_report_holds">Windmill gets your question, this answer and what you write here.</string>
     <string name="what_coach_read">What Coach read</string>

@@ -9,6 +9,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import works.windmill.gym.Gym
 import works.windmill.gym.coach.Coach
+import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachWork
 import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
@@ -39,6 +40,7 @@ class GymKeeper(
     outside: GymOutside,
     private val scope: CoroutineScope,
     private val onKeep: () -> (() -> Unit)? = { null },
+    private val coachCalls: () -> CoachCalls = { CoachCalls() },
 ) : ProgramStore, ProgramRules by rules, Training {
     private val newest = NewestGym(store, outside)
     private val workouts = WorkoutKeeper(newest, workoutRules)
@@ -58,7 +60,7 @@ class GymKeeper(
                 work,
                 workouts,
                 Logs(newest.log, logWork),
-                coach.talks?.let { Coach(it, coachWork) },
+                coach.talks?.let { Coach(it, coachWork, coachCalls()) },
                 NotTaken(now.notTaken.workouts, now.notTaken::trouble, notTakenWork),
                 now.refused,
                 closeRefused = { closeRefused(now) },
@@ -91,6 +93,8 @@ class GymKeeper(
 
         return newest.moment != null
     }
+
+    fun followSignIn() = coachWork.followSignIn()
 
     // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
     fun forgetQuestions() = coachWork.forgetQuestions()

@@ -729,8 +729,11 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     costs one question at each change and never a wait. An account's phone does not read the note.
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
-    and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
-    door keeps 2,000 bytes today, so step 27 gives a report a larger bound of its own; signed out it works the same.
+    and carries the question, the answer and what the person adds, which is what the dialog says it sends. The Rust
+    accounts service takes 32,768 bytes of a report (`context: coach-answer`) and 2,000 of anything else. Of a longer one
+    the phone cuts the answer alone, between two letters, and the text says so; a photo is named and not sent. It goes
+    with the session where there is one, and signed out as well. `Account doors CI` sends the longest one to the real
+    service both ways.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
@@ -1018,9 +1021,9 @@ by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of i
   1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
   to 0.92.
 
-With all of this the library is 6,361,592 bytes. On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a
-panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the
-ordered maps 0.4 MB. What is added costs so much:
+With all of this the library is 6,361,592 bytes, and 6,688,432 with Coach in the gym (step 27). On 2026-12-29 it was 7.0
+MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB,
+sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides;
@@ -1050,6 +1053,9 @@ Two more ways were looked into on 2026-12-29 and left:
   and a phone has to confirm it.
 - **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
   of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
+
+Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
+Coach in the library (2026-12-29).
 
 SQLite was built fast until 2026-12-28, and never measured small. Small, it takes 0.41 MB less of the library, and a
 push, a pull of 20,000 rows and a year of the gym take 0.98 to 1.03 of the processor's cycles they took, and 1.05 at
@@ -1172,17 +1178,41 @@ They come in three pull requests: a conversation read, with its photos, what it 
 the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
 blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
 
-**Nothing in the app leads to them until step 27.** One value in `GymRoom.kt`, `COACH_IS_OPEN`, is off, and with it Coach's
-tab, its button on the rack and its pages are absent. Whoever turns it gives the screens the acts they have as values
-already: to send, to stop, to sign in and to report. One that is none has no button.
+**The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
+no button.
 
 **Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
 review has Apply under all the changes. A removal is asked about there too.
 
+**A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
+foot does (`CardsInSight`).
+
+**A load stays with its unit.** No line's end comes between them: `Numbers.load(kg, unit)` joins the two, and `words.mjs`
+does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
+what it was.
+
 **The field keeps each letter.** `TypedQuestion` holds what is typed and chosen in one conversation for as long as the
 app lives, and writes it down as it changes, so what was on its way as a screen closed still comes to its own
-conversation. Whoever signs out takes it along (`GymKeeper.forgetQuestions`); what was kept stays in that person's store.
-What the network and an account give stands in `CoachCalls`, all of it none until step 27.
+conversation. Whoever signs in goes on typing where they were (`GymKeeper.followSignIn`): a field that was opened signed out
+is read again as theirs, for the gym's file takes nothing more under the phone's name. Whoever signs out takes it along
+(`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
+`CoachCalls`.
+
+**From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
+asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
+hands the question to `CoachTurns`, which carries one turn at a time and says where its question stands once the turn
+waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties its field once the question
+stands in a conversation, so one that could not go was never away, and reads its field again where the library has put a
+question back. How an answer ended is said in the conversation, and over the field stands only what keeps the next
+question back too. An answer of an account that is paused does not go on until its person has signed in again, so it is
+shown as interrupted.
+
+**TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
+says the whole answer, with how it ended, as it ends in sight.
+
+`drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
+under an answer, that answer reported, a change reviewed and applied, a reader who is not moved, what TalkBack is given,
+German and the largest text.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one
@@ -1205,21 +1235,21 @@ reach the model only through a change on all three sides.
 |---|---|---|
 | GY-01, the greeting | `KeepChatDraft` for what is typed or chosen; `Chat::New` for a conversation not begun; `Gym::setup`, whose `offers_setup` is the iPhone's `CoachSetupEligibility`; `PhoneFile::{is_coach_setup_answered, keep_coach_setup_answered}`, one row of `phone.db` for each seat, by the handle of its replica | Nothing. The shell adds that nothing else is open |
 | GY-02, a photo | `KeepChatDraft` takes the picture as `ChosenPicture`, under an id of 22 to 64 letters that Kotlin makes (a random UUID), and lets go of the one it replaces; one picture a question; `Gym::typed` gives it back with its bytes, and `Gym::sent_picture` that of a message | Nothing. The ways to a photo, the two sizes and the id stand in `gym/coach/field` |
-| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | The sentence, from the turn's end, with step 25 |
+| A question while the log is still arriving | `OpenTurn` refuses it with `log-arriving`, before anything is written or sent, and it stays in its field; `is_whole` of a conversation, of the list, of the proposals and of the notes, without which no screen says that there is none | Nothing: the turn's end says `LogArriving`, and the field has its sentence |
 | GY-03, GY-70, GY-71, GY-75, a conversation | `Gym::conversation` (`RoomConversation`): the messages in order and in windows, each answer with its `AnswerStanding`, what its calls made that still stands, its line, and whether a call needs an account | Nothing. The step's name is a code that Kotlin words |
-| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | A word there for that state, if a room can show it while the account is paused |
+| A conversation of somebody who is paused | A turn that a process left running is taken up only once its person has signed in again, so until then its answer still says *running* (`CoachTurns`) | Nothing. The room shows it as interrupted while the account is paused |
 | GY-05, GY-06, routines saved | `RoomAnswer::made`; `GymAct::StartWorkout` | Nothing. GY-04 is not built (its row says why) |
-| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | The last refusal as a typed value for the notice, with the time it ends. All but the drawing waits for steps 19a and 25 |
-| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | With an account: a decision that waits for its answer, one that no connection holds up, and one the account refused, with why. It comes with the test the row of step 27 owes |
+| GY-07, GY-08, GY-76, GY-78, refused or used up | `EndCode` and `Access` of `device_coach`; `CallRefusal` of `device_ai`; a refused question is back in its field (`WithdrawTurn`) | Nothing below the screens: a turn's end says why in a `TurnRefusal`, with the time what is used up is there again |
+| GY-09, GY-22, GY-72 to GY-74, proposals | `Gym::proposals` (`ProposalBoard`, `ProposalCard`, `ChangeBlock`, `ProposalStanding`), `waiting_on` for a routine's row, `GymAct::DecideProposal` | Nothing below the screens. A card's `SentDecision` says that the account has yet to answer, or why it did not apply it, and the card and the review say so |
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
-| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. The first reading of a process runs `RecoverTurn` by itself |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
 | GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |
 | GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
-| GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
+| GY-89, a report | The question and the answer, both in `CoachMessage` | Nothing. `HeldGymConversation::report` makes the call (`AnswerReport`, `AccountCall::ReportAnswer`), and `AccountDoors` carries it |
 
 **A note Coach changed or deleted.** `edit_note` and `delete_note` are written in `device_gym`, by the cases the iPhone
 runs. As on the iPhone, both land at once with the call's own record: no Undo holds a deletion, and neither has a card
@@ -1257,9 +1287,9 @@ Its boards are the iPhone's approved ones of folders (RM-115 on, in `docs/design
 Android's own parts, with pictures before the merge. It lands before the closed test (36): a person's folders would
 otherwise be missing on this phone alone.
 
-### Step 35: what our pages should say of a failure report
+### Step 35: what our pages should say of a report
 
-The live privacy page says more of Android than a report holds. Its sentences change with step 35, and the owner approves
+The live privacy page says more of Android than a failure report holds. Its sentences change with step 35, and the owner approves
 them. By `SentReport` a report holds:
 
 - **no id of the installation.** The page says that Sentry makes one and that a report carries it;
@@ -1267,6 +1297,13 @@ them. By `SentReport` a report holds:
 
 **Open: the connection's address.** The page says that an iPhone's report asks Sentry not to take one from the
 connection. Android's asks nothing of the kind, and what Sentry then keeps is to be looked up in its documentation.
+
+**A reported answer (D-21)** is to be named by the privacy page and by Google Play's form. By `AnswerReport` it holds the
+person's question right before the answer, the answer and the words they add; the account's id where they are signed in;
+and of a photo only that there was one. It holds no address and no id of the installation.
+The accounts service keeps it for 365 days (`RetentionWindows::FEEDBACK_DAYS`), and an account's deletion deletes that
+account's reports with it (`FeedbackRepository::forget`). One that was sent signed out names no account and no address, so
+nobody's deletion can find it: it goes after the year.
 
 ## §13 What can go wrong
 

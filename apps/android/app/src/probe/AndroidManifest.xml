@@ -24,10 +24,5 @@
             android:name=".probe.CoachActivity"
             android:exported="true"
             android:launchMode="singleTop" />
-
-        <!-- One turn of a Coach, opened by drive/coach.mjs alone. -->
-        <activity
-            android:name=".probe.TurnActivity"
-            android:exported="true" />
     </application>
 </manifest>

@@ -67,6 +67,7 @@ class CoachPicturesTest {
     private val day = Phone(412, 915)
     private val german = Phone(360, 800, language = "de")
     private val bengali = Phone(360, 800, language = "bn", night = true)
+    private val germanLargeText = Phone(360, 800, language = "de", textScale = 2f)
     private val largeText = Phone(412, 915, textScale = 2f)
     private val small = Phone(360, 640)
     private val onItsSide = Phone(915, 412, night = true)
@@ -160,13 +161,20 @@ class CoachPicturesTest {
             waitFor(photo and hasNoClickAction())
         },
         alone("report", day) {
-            ReportDialog(TextFieldState(), needsConnection = false, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState(), trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
         alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), needsConnection = true, onSend = {}, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
-        alone("report-german", german) {
-            ReportDialog(TextFieldState(), needsConnection = false, onSend = {}, onNo = {})
+        alone("report-sending", night) {
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, reportNumbers(), onSend = {}, onNo = {})
+        },
+        alone("report-not-sent", german) {
+            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, reportNumbers(), onSend = {}, onNo = {})
+        },
+        alone("report-german-text-200", germanLargeText) {
+            val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
+            ReportDialog(words, trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
         },
 
         history("night", night),
@@ -192,8 +200,11 @@ class CoachPicturesTest {
         field("typed", night, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
         field("typed-day", day, typed = FieldFake("My program, 3 days a week", KeptPicture("big", pictureBytes()))),
         field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12)), sameEverywhere = false),
-        field("allowance", day, CoachCalls(onSend = {}, refusal = CoachRefusal.AllowanceUsed(until = null), onSignIn = {}), sameEverywhere = false),
-        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = {}), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("allowance", day, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = {}), sameEverywhere = false),
+        field("offline", day, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.Offline)), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("update-text-200", largeText, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.Update), onUpdate = {}), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
+        field("sign-in-german", german, CoachCalls(onSend = { null }, refusal = CoachRefusal(CoachRefusal.Why.SignIn), onSignIn = {}), typed = FieldFake("Was mache ich am Dienstag?"), sameEverywhere = false),
+        field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = { null }), typed = FieldFake("What should Tuesday look like?"), sameEverywhere = false),
         field("absent", day, CoachCalls(CoachStands.Absent)),
 
         overWorkout("over-workout", day, loaded = photo),
@@ -252,7 +263,7 @@ class CoachPicturesTest {
     private fun field(
         name: String,
         phone: Phone,
-        calls: CoachCalls = CoachCalls(onSend = {}),
+        calls: CoachCalls = CoachCalls(onSend = { null }),
         typed: FieldFake = FieldFake(),
         sameEverywhere: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
@@ -277,7 +288,7 @@ class CoachPicturesTest {
         talks: TalksFake,
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
-        calls: CoachCalls = CoachCalls(onSend = {}, onStop = {}, onKeepRoutines = {}),
+        calls: CoachCalls = CoachCalls(onSend = { null }, onStop = {}, onKeepRoutines = {}),
         loaded: SemanticsMatcher? = null,
         lead: ComposeUiTest.() -> Unit,
     ): Picture {
@@ -296,7 +307,6 @@ class CoachPicturesTest {
                 GymRoom(
                     menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
                     Gym(program.program, work, workouts, coach = coach),
-                    hasCoach = true,
                 )
             }
         }
@@ -309,6 +319,9 @@ class CoachPicturesTest {
                 Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
             }
         }
+
+    @Composable
+    private fun reportNumbers() = numbers(ProgramFake(emptyList()).limits)
 
     @Composable
     private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {

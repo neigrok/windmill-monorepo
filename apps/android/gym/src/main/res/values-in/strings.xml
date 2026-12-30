@@ -14,6 +14,7 @@
     <string name="agents_read_notes">Agen apa pun yang kamu hubungkan ke Gym juga bisa membacanya.</string>
     <string name="all_movements">Semua gerakan</string>
     <string name="all_there_is">Semua</string>
+    <string name="allowance_lacks_room">Jatah AI-mu tidak cukup untuk permintaan ini.</string>
     <string name="allowance_used">Kamu sudah memakai seluruh jatah AI-mu.</string>
     <string name="allowance_used_sign_in">Kamu sudah memakai seluruh jatah AI-mu. Masuk untuk melanjutkan.</string>
     <string name="allowance_used_until">Kamu sudah memakai seluruh jatah AI-mu. Jatahnya diperbarui pada %1$s.</string>
@@ -23,6 +24,7 @@
     <string name="answer_cut_short">Terpotong. Minta Coach untuk melanjutkan.</string>
     <string name="answer_declined">Coach menolak menjawab ini.</string>
     <string name="answer_failed">Coach tidak bisa menyelesaikan jawabannya. Tanyakan lagi.</string>
+    <string name="answer_in_progress">Jawaban sedang ditulis</string>
     <string name="answer_interrupted">Terputus. Yang sudah sampai tetap disimpan.</string>
     <string name="answer_stopped">Dihentikan.</string>
     <string name="answering">Menjawab</string>
@@ -31,6 +33,7 @@
     <string name="applied_what">Diterapkan · %1$s</string>
     <string name="apply">Terapkan</string>
     <string name="ask_about_training">Tanya soal latihanmu</string>
+    <string name="ask_again_later">Kamu bisa bertanya lagi nanti.</string>
     <string name="barbell">Barbel</string>
     <string name="best_in_twelve_weeks">Terbaik dalam 12 minggu: %1$s, dari %2$s.</string>
     <string name="bodyweight">Berat badan</string>
@@ -58,8 +61,12 @@
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
     <string name="coach">Coach</string>
     <string name="coach_builds">%1$s — program dari tangkapan layar atau kata-katamu sendiri.</string>
+    <string name="coach_capacity_used">Jatah AI untuk Coach sedang tidak tersedia.</string>
+    <string name="coach_comes_back_on">%1$s Coach kembali pada %2$s.</string>
+    <string name="coach_did_not_answer">Coach tidak menjawab. Coba lagi sebentar lagi.</string>
     <string name="coach_hello">Hai, aku Coach. Aku bisa membantumu dengan:</string>
     <string name="coach_is_thinking">Coach sedang berpikir</string>
+    <string name="coach_needs_sign_in">Coach memerlukan log latihanmu. Silakan masuk.</string>
     <string name="coach_plans">%1$s — ceritakan tujuanmu, dan aku akan merencanakannya.</string>
     <string name="coach_remembers">%1$s — aku menyimpan fakta penting, seperti cedera lama.</string>
     <string name="coach_sign_in">Masuk</string>
@@ -144,8 +151,8 @@
     <string name="enlarge_photo">Perbesar foto</string>
     <string name="equipment">Alat</string>
     <string name="estimated_best">Perkiraan terbaik · %1$s</string>
-    <string name="estimated_kg">perkiraan %1$s kg</string>
-    <string name="estimated_kg_on">perkiraan %1$s kg · %2$s · %3$s</string>
+    <string name="estimated_kg">perkiraan %1$s\u00A0kg</string>
+    <string name="estimated_kg_on">perkiraan %1$s\u00A0kg · %2$s · %3$s</string>
     <string name="estimated_max">e1RM %1$s</string>
     <string name="estimated_strength_chart">Grafik perkiraan kekuatan</string>
     <string name="fewer_reps">Kurangi rep</string>
@@ -161,6 +168,7 @@
     <string name="free_workout">Latihan bebas</string>
     <string name="from_a_connected_tool">Dari alat yang terhubung</string>
     <string name="from_whom">Dari %1$s</string>
+    <string name="get_coach_update">Dapatkan pembaruan</string>
     <string name="get_windmill_one">Dapatkan Windmill One</string>
     <string name="gym_not_read">Gym tidak bisa dibaca dari ponsel ini</string>
     <string name="gym_not_read_on_device">Gym tidak bisa dibaca dari perangkat ini</string>
@@ -182,8 +190,8 @@
     <string name="kg">kg</string>
     <string name="kg_added">kg tambahan</string>
     <string name="kg_each">kg masing-masing</string>
-    <string name="kg_in_all">%1$s kg</string>
-    <string name="kg_on">%1$s kg · %2$s</string>
+    <string name="kg_in_all">%1$s\u00A0kg</string>
+    <string name="kg_on">%1$s\u00A0kg · %2$s</string>
     <string name="kg_total">kg total</string>
     <string name="kilograms">%1$s kilogram</string>
     <string name="last_done">Terakhir selesai</string>
@@ -203,6 +211,7 @@
     <plurals name="log_set_of">
         <item quantity="other">Catat set, %1$s kilogram, %2$s rep</item>
     </plurals>
+    <string name="log_still_arriving">Log kamu masih dimuat di ponsel ini. Tanyakan lagi sebentar lagi.</string>
     <string name="log_still_readable">Kamu tetap bisa membaca log kamu.</string>
     <string name="log_today">Hari ini</string>
     <string name="log_yesterday">Kemarin</string>
@@ -258,6 +267,7 @@
         <item quantity="other">Tidak berubah: %1$s gerakan</item>
     </plurals>
     <string name="no_coach_here">Windmill ini tidak memiliki Coach</string>
+    <string name="no_connection_question_kept">Tidak ada koneksi. Pertanyaanmu disimpan di sini.</string>
     <string name="no_conversations_yet">Belum ada percakapan</string>
     <string name="no_estimate_in_window">Tidak ada perkiraan yang memenuhi syarat dalam rentang ini.</string>
     <string name="no_finished_workouts_yet">Belum ada latihan yang selesai</string>
@@ -371,9 +381,11 @@
     <string name="replaced_not_applied">Saran yang lebih baru menggantikan saran ini. Tidak diterapkan.</string>
     <string name="report_answer">Laporkan jawaban</string>
     <string name="report_needs_a_connection">Untuk melapor perlu koneksi.</string>
+    <string name="report_not_sent">Laporanmu tidak bisa dikirim. Coba lagi.</string>
+    <string name="report_taken">Terima kasih. Windmill sudah menerima laporanmu.</string>
     <string name="report_this_answer">Laporkan jawaban ini</string>
     <string name="reps">Rep</string>
-    <string name="reps_at_load">%1$s %2$s dengan %3$s kg</string>
+    <string name="reps_at_load">%1$s %2$s dengan %3$s\u00A0kg</string>
     <string name="reps_out_of_range">Rep, 1 sampai %1$s.</string>
     <plurals name="reps_short">
         <item quantity="other">kurang %1$s</item>
@@ -393,6 +405,7 @@
     <string name="routine_created">Rutinitas dibuat</string>
     <string name="routine_gone">Rutinitas itu sudah tidak ada di programmu</string>
     <string name="routine_gone_meanwhile">Rutinitas itu sudah tidak ada di programmu.</string>
+    <string name="routine_gone_not_applied">%1$s tidak lagi ada di programmu. Tidak diterapkan.</string>
     <string name="routine_gone_not_started">Rutinitas itu tidak ditemukan. Tidak ada latihan yang dimulai.</string>
     <string name="routine_history">Riwayat</string>
     <string name="routine_may_still_come">Log kamu mungkin masih menyinkronkan, atau rutinitas ini mungkin sudah dihapus.</string>
@@ -480,11 +493,13 @@
     <string name="two_reps_short">kurang dua</string>
     <string name="under_plan">%1$s di bawah rencana</string>
     <string name="unknown_movement">Gerakan</string>
+    <string name="update_to_ask">Versi ini sudah tidak bisa bertanya ke Coach. Perbarui Windmill untuk melanjutkan.</string>
     <string name="use_date">Pakai tanggal</string>
     <string name="use_time">Pakai waktu</string>
     <string name="used_in_order">Yang dipakai Coach, berurutan</string>
     <string name="used_to_be">dulu “%1$s”</string>
     <string name="varied_sets">Set bervariasi</string>
+    <string name="view_chat">Lihat obrolan</string>
     <string name="volume">Volume</string>
     <string name="weigh_in">Catat berat</string>
     <string name="weigh_in_date">Tanggal</string>
@@ -494,7 +509,7 @@
     <string name="weigh_in_row">Catatan berat</string>
     <string name="weight">Berat</string>
     <string name="weight_not_a_number">Itu belum berupa angka.</string>
-    <string name="weight_out_of_range">Antara %1$s dan %2$s kg</string>
+    <string name="weight_out_of_range">Antara %1$s dan %2$s\u00A0kg</string>
     <string name="well_done">Kerja bagus.</string>
     <string name="what_a_report_holds">Windmill menerima pertanyaanmu, jawaban ini, dan yang kamu tulis di sini.</string>
     <string name="what_coach_read">Yang dibaca Coach</string>

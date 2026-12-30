@@ -97,6 +97,8 @@ while IFS= read -r library; do
   done < <("$llvm/llvm-readelf" --program-headers --wide "$library" | awk '$1 == "LOAD" {print $NF}')
 done < <(find "$opened/app/lib" -name '*.so')
 
+described="$(jq -r '.abilities[] | [.agent, .name, .description[:40]] | join("\t")' "$cases/gym/catalog-3.json")"
+
 while IFS= read -r processor; do
   library="$opened/app/lib/$processor/libdevice_android.so"
   if [[ ! -f "$library" ]]; then
@@ -129,6 +131,15 @@ while IFS= read -r processor; do
     first_case="${first_case%%$'\n'*}"
     expect_probe "the library for $processor holds the cases of $file" grep -aqF -- "$first_case" "$library"
   done <<<"$case_files"
+
+  # The build cuts what the catalog withholds from Coach. The abilities it offers are looked for too, so that the search is known to see one.
+  while IFS=$'\t' read -r agent ability words; do
+    if grep -aqF -- "$words" "$library"; then
+      [[ "$agent" != withheld ]] || fail "the library for $processor describes $ability, which the catalog withholds from Coach"
+    else
+      [[ "$agent" == withheld ]] || fail "the library for $processor does not describe $ability to Coach in the catalog's words"
+    fi
+  done <<<"$described"
 done < <(tr ',' '\n' <<<"$processors")
 
 expect_probe "the app holds the probe's page" grep -aq 'works/windmill/app/probe/ProbeActivity' "$opened"/app/*.dex

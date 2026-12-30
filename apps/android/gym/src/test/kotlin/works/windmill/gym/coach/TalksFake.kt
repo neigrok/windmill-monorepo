@@ -89,6 +89,7 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         private set
 
     private fun show() {
+        grown = emptyMap()
         talks = Shown(rows, kept, isWhole)
     }
 
@@ -96,6 +97,15 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         val before = kept[conversation] ?: TalkFake("Big talk", emptyList())
         kept = kept + (conversation to before.with(message))
         show()
+    }
+
+    // What was read, in turn.
+    val readings = mutableListOf<String>()
+    private var grown = emptyMap<String, TalkFake>()
+
+    // The words of an answer are written, which makes no newer moment.
+    fun grow(conversation: String, message: Message) {
+        grown = grown + (conversation to checkNotNull(grown[conversation] ?: kept[conversation]).with(message))
     }
 
     override suspend fun delete(conversation: String): Boolean {
@@ -189,11 +199,13 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         override val today: LocalDate = LocalDate.parse("2030-06-15")
 
         override suspend fun conversation(id: String): Conversation? {
+            readings += id
             if (!reads) return null
-            return kept[id] ?: TalkFake(title = null, emptyList(), isWhole)
+            return grown[id] ?: kept[id] ?: TalkFake(title = null, emptyList(), isWhole)
         }
 
         override suspend fun conversations(): Conversations? {
+            readings += "history"
             if (!reads) return null
             return RowsFake(rows, isWhole)
         }
@@ -283,10 +295,12 @@ fun proposal(
     unchanged: Int = 0,
     madeAt: Instant? = null,
     lastDoneAt: Instant? = null,
+    notApplied: NotApplied? = null,
 ) = Proposal(
     ProposalId.OfRoutine(id),
     ProposalTarget.OfRoutine(routine.lowercase(), routine, isRemoval),
     standing,
+    notApplied,
     loggedSince = null,
     summary = "",
     author,

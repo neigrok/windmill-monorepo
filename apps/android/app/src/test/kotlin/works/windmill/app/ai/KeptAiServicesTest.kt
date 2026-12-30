@@ -46,6 +46,7 @@ import works.windmill.app.Windmill
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.SignInKeeper
+import works.windmill.app.account.Whose
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.core.AiAnswers
@@ -116,20 +117,22 @@ class KeptAiServicesTest {
     private fun ComposeUiTest.isShown(words: String) = onAllNodes(hasText(words)).fetchSemanticsNodes().isNotEmpty()
 
     @Test
-    fun `the row and its page are there for somebody signed in alone, and a switch is said in You at once`() {
+    fun `the row and its page are there with an account and without one, and a switch is said in You at once`() {
         val pages = Pages(Page.You)
 
         played({ Windmill(pages, it.remembered, {}, {}, {}, signIn = it.signIn, aiAnswers = it.ai) }) { app, scope ->
             scope.launch { app.account.resume() }
             waitUntilSo { app.account.whose != null }
             waitForIdle()
-            assertFalse(isShown("AI services"))
-
-            pages.open(Page.AiServices)
-            waitUntilSo { pages.all.toList() == listOf<Page>(Page.You) }
+            tap("AI services")
+            onNode(isToggleable() and hasText("Coach")).assertIsOff().performClick()
+            waitUntilSo { app.ai.answers?.isCoachOn == true }
+            onNode(isToggleable() and hasText("Coach")).performClick()
+            waitUntilSo { app.ai.answers?.isCoachOn == false }
+            runOnIdle { pages.back() }
 
             scope.launch { app.account.signIn(Session("John Doe", Credential("one"), name = "John", email = "john@example.com")) }
-            waitUntilSo { isShown("AI services") }
+            waitUntilSo { app.account.whose is Whose.Persons && isShown("AI services") }
             assertTrue(isShown("Off"))
 
             tap("AI services")

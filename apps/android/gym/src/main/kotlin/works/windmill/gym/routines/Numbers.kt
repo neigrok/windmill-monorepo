@@ -29,6 +29,9 @@ class Numbers(locale: Locale, private val decimals: Int) {
 
     fun load(kg: Double): String = format.format(kg).replace('-', MINUS)
 
+    // 102.5 kg, which no line's end takes apart.
+    fun load(kg: Double, unit: String): String = "${load(kg)}\u00A0$unit"
+
     // By how much a key changes a load: +2.5.
     fun step(kg: Double): String = if (kg > 0) "+${load(kg)}" else load(kg)
 

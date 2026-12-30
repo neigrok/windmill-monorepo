@@ -2,11 +2,14 @@ use std::io::{self, Lines, StdinLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{env, process};
 
-use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, OpenedSession, Secret};
+use device_account::account_call::{
+    AccountAnswer, AccountCall, CallMethod, OpenedSession, Secret, hear_report,
+};
 use device_account::apple_walk::{AppleEnd, AppleStep, AppleWalk, AppleWish};
 use device_account::closing::Closing;
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
+use device_coach::answer_report::AnswerReport;
 use sync_core::id::AccountId;
 use sync_replica_sqlite::entropy::SystemEntropy;
 
@@ -40,9 +43,19 @@ fn main() {
         ["close-found", account] => {
             close(Closing::found(AccountId::new(account).unwrap()), &mut heard)
         }
+        ["report"] => {
+            let long = "é".repeat(20_000);
+            let report = AnswerReport::new("It adds up wrong.", "Big question", true, &long);
+            let call = AccountCall::ReportAnswer(Secret::new(&report.text()));
+            let (status, body) = carry(&call, &mut heard);
+            format!(
+                "{:?}",
+                hear_report(AccountAnswer::new(Some((status, &body))))
+            )
+        }
         _ => {
             eprintln!(
-                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods | close <account> | close-found <account>"
+                "account_doors google-sign-in | google-add | google-remove | apple-sign-in | apple-add <account> | apple-remove | methods | report | close <account> | close-found <account>"
             );
             process::exit(64);
         }

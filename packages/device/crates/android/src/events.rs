@@ -3,6 +3,7 @@ use std::sync::Arc;
 use device_account::event_queue::{Event, EventBatch, EventSeat, EventSource, EventValue};
 
 use crate::ai_answers::{AiChoiceIn, AiFeatureIo};
+use crate::coach_turn::CoachTurn;
 use crate::device::Device;
 use crate::sync::LaneIo;
 use crate::turn::TurnOut;
@@ -11,14 +12,12 @@ use crate::turn::TurnOut;
 impl Device {
     // Keeps what happened until it is sent.
     pub fn record(&self, event: AppEvent, build: AppBuild) -> TurnOut {
-        let source = EventSource::new(
-            &build.version,
-            &build.build,
-            &build.release,
-            &build.environment,
-        );
+        TurnOut::from(&self.0.record(&Event::from(event), &EventSource::from(build)))
+    }
 
-        TurnOut::from(&self.0.record(&Event::from(event), &source))
+    // Keeps what a turn of a Coach told of itself, once it is over.
+    pub fn record_turn(&self, turn: &CoachTurn, build: AppBuild) -> TurnOut {
+        TurnOut::from(&self.0.record_turn(&turn.0, &EventSource::from(build)))
     }
 
     // The batch to post now, or none until more happens or time goes by.
@@ -51,6 +50,17 @@ pub struct AppBuild {
     pub build: String,
     pub release: String,
     pub environment: String,
+}
+
+impl From<AppBuild> for EventSource {
+    fn from(build: AppBuild) -> Self {
+        EventSource::new(
+            &build.version,
+            &build.build,
+            &build.release,
+            &build.environment,
+        )
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -279,6 +289,7 @@ pub enum ApiOperation {
     CreateAppleAccount,
     ReadEchoes,
     MarkEchoes,
+    ReportAnswer,
 }
 
 #[derive(uniffi::Enum)]
@@ -542,6 +553,7 @@ impl ApiOperation {
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
+            ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
         }
     }
 }

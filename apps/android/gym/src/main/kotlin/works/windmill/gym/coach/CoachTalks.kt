@@ -5,7 +5,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import java.time.LocalDate
 import works.windmill.gym.coach.field.QuestionField
 
@@ -86,13 +88,17 @@ internal sealed interface Read<out T> {
 
 internal val <T> Read<T>.told: T? get() = (this as? Read.Told)?.value
 
-// Reads `what` anew in each newer moment while somebody looks at it. Until that has come the reading before it stays in sight.
+// Reads `what` anew in each newer moment while somebody looks at it, and each time it has grown since. Until that has come
+// the reading before it stays in sight, and one reading waits for the other.
 @Composable
-internal fun <T : Any> read(talks: Talks, what: Any?, isInSight: Boolean, ask: suspend Talks.() -> T?): Read<T> {
+internal fun <T : Any> read(talks: Talks, what: Any?, isInSight: Boolean, growth: Int? = null, ask: suspend Talks.() -> T?): Read<T> {
     var read by remember(what) { mutableStateOf<Read<T>>(Read.Waiting) }
+    val newestGrowth by rememberUpdatedState(growth)
 
     LaunchedEffect(talks, what, isInSight) {
-        if (isInSight) read = talks.ask()?.let { Read.Told(it) } ?: Read.Unread
+        if (!isInSight) return@LaunchedEffect
+
+        snapshotFlow { newestGrowth }.collect { read = talks.ask()?.let { Read.Told(it) } ?: Read.Unread }
     }
     return read
 }

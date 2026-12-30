@@ -1,3 +1,4 @@
+pub mod answer_report;
 pub mod asked;
 pub mod call;
 pub mod catalog;

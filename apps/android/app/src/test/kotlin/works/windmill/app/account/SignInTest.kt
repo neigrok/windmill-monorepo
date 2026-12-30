@@ -229,7 +229,7 @@ class SignInTest {
         app.activity.get().setContent {
             val keep = { app.signIn.offer(SignInOffer.KeepPages, onDeclined = app.journal::declineKeep) }
             val journal = @Composable { menu: @Composable () -> Unit -> KeptJournal(app.journal, app.activity.get().window, keep, menu = menu) }
-            val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym, hasCoach = true) }
+            val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym) }
             Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, signInMethods = app.methods, onLeft = app.gym::forgetQuestions)
         }
         waitUntilSo { app.account.progress != null }

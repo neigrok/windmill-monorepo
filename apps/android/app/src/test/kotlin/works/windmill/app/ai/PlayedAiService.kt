@@ -11,8 +11,14 @@ import works.windmill.system.ServiceStream
 import works.windmill.system.StreamedRequest
 import works.windmill.system.StreamingNetwork
 
-// What the service says to one request. One that stays open says nothing more and does not end, and what comes later is said once a test says it.
-class Said(val status: Int, val contentType: String, val isLeftOpen: Boolean = false, val later: Deferred<String>? = null, val body: (callId: String) -> String)
+// What the service says to one request. One that stays open says nothing more and does not end, and what comes later is said piece by piece, as a test says it.
+class Said(
+    val status: Int,
+    val contentType: String,
+    val isLeftOpen: Boolean = false,
+    val later: List<Deferred<String>> = emptyList(),
+    val body: (callId: String) -> String,
+)
 
 // Every door of ours that a question goes through, each request counted by what it asks for and who asks.
 class PlayedAiService : Network, StreamingNetwork {
@@ -52,7 +58,7 @@ class PlayedAiService : Network, StreamingNetwork {
         val said = says.removeFirst()
         val left = ArrayDeque<suspend () -> String>()
         left += { said.body(call) }
-        said.later?.let { later -> left += later::await }
+        for (piece in said.later) left += piece::await
         openStreams += 1
         try {
             return read(
@@ -89,7 +95,7 @@ fun ended(id: Int): String {
     return event(id, "ended", """{"stop":"completed","message":$message,"charged":"0.01","allowance":null}""")
 }
 
-fun events(isLeftOpen: Boolean = false, later: Deferred<String>? = null, body: (String) -> String) =
+fun events(isLeftOpen: Boolean = false, later: List<Deferred<String>> = emptyList(), body: (String) -> String) =
     Said(200, "text/event-stream", isLeftOpen, later, body)
 
 fun refusal(status: Int, code: String) = Said(status, "application/json") { """{"code":"$code","allowance":null}""" }

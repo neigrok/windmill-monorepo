@@ -47,7 +47,8 @@ const fail = (reason) => broken.add(reason);
 // A text as a file of Android's holds it: a mark stands before what XML or Android's own reader would take otherwise,
 // an apostrophe is curly though the iPhone's catalog has straight ones too, and a part to fill in has its place, which
 // the iPhone names only where a language changes the order. Every part is a text, a number too: Android would write a
-// number in the digits of the language, and Bengali has its own, while ours are Latin everywhere.
+// number in the digits of the language, and Bengali has its own, while ours are Latin everywhere. No line's end takes a
+// load from its unit.
 function written(text) {
   let place = 0;
 
@@ -57,7 +58,8 @@ function written(text) {
     .replace(/[\\"]|^[?@]/g, '\\$&')
     .replaceAll('\n', '\\n')
     .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;');
+    .replaceAll('<', '&lt;')
+    .replace(/(%\d+\$s) (?=(?:kg|кг)(?!\p{L}))/gu, '$1\\u00A0');
 }
 
 // A sentence is a text, or its forms by the names Android has for them where it counts.
@@ -87,6 +89,7 @@ function englishSentences(module, window) {
   let forms = null;
   for (const line of lines) {
     if (line.includes("'")) fail(`${path} has a straight apostrophe: ${line.trim()}`);
+    if (/%\d+\$s kg\b/.test(line)) fail(`${path} lets a line's end take a load from its unit, for want of \\u00A0: ${line.trim()}`);
     const sentence = /^ {4}<string name="(\w+)">(.+)<\/string>$/.exec(line);
     const counted = /^ {4}<plurals name="(\w+)">$/.exec(line);
     const form = /^ {8}<item quantity="(\w+)">(.+)<\/item>$/.exec(line);

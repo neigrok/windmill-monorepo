@@ -27,6 +27,7 @@ import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.content.IntentCompat
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -35,6 +36,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
+import works.windmill.gym.coach.AwaitedAnswer
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachRefusal
 import works.windmill.gym.coach.CoachRig
@@ -43,6 +45,7 @@ import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.answer
 import works.windmill.gym.coach.pictureBytes
+import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
 
@@ -153,7 +156,12 @@ class CoachFieldTest {
     fun `a question goes once it holds something, fits and is kept`() {
         val rig = CoachRig(emptyList())
         val sent = mutableListOf<Pair<String?, String?>>()
-        rig.calls = CoachCalls(onSend = { sent += it to rig.talks.typed[it]?.text })
+        rig.calls = CoachCalls(
+            onSend = { conversation ->
+                sent += conversation to rig.talks.typed[conversation]?.text
+                null
+            },
+        )
         inCoach(rig) {
             openTalk()
             val send = onNodeWithContentDescription("Ask Coach")
@@ -178,10 +186,121 @@ class CoachFieldTest {
     }
 
     @Test
+    fun `a question from a new chat leaves the field and opens the conversation it began, and a second tap sends nothing`() {
+        val rig = CoachRig(emptyList())
+        val standsIn = CompletableDeferred<String>()
+        var sent = 0
+        rig.calls = CoachCalls(
+            onSend = {
+                sent += 1
+                // The store empties the field with the same write that sends the question.
+                standsIn.await().also { rig.talks.typed.clear() }
+            },
+        )
+        inCoach(rig) {
+            type("Big goal")
+            tapSymbol("Ask Coach")
+            tapSymbol("Ask Coach")
+            assertShows("Big goal")
+
+            rig.talks.tell("small", question("q1", "Is a deload due?", "2030-06-15T10:00:00"))
+            standsIn.complete("small")
+            waitForIdle()
+            assertShows("Is a deload due?")
+            assertEquals("" to 1, typed() to sent)
+
+            // The field of the next new chat is empty too.
+            tapSymbol("History")
+            tapSymbol("New chat")
+            assertGone("Is a deload due?")
+            assertEquals("", typed())
+        }
+    }
+
+    @Test
+    fun `while another conversation is answered the next question waits, and one tap leads there`() {
+        val rig = CoachRig(emptyList())
+        rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = false), onSend = { null })
+        inCoach(rig) {
+            type("Big goal")
+            assertShows("Answer in progress")
+            onNodeWithContentDescription("Ask Coach").assertIsNotEnabled()
+
+            tap("View chat")
+            assertShows("This would suit you.")
+            assertGone("Answer in progress")
+        }
+    }
+
+    @Test
+    fun `without a connection the question stays, and Try again sends it as it stands now`() {
+        val rig = CoachRig(emptyList())
+        val sent = mutableListOf<String?>()
+        rig.calls = CoachCalls(
+            refusal = CoachRefusal(CoachRefusal.Why.Offline),
+            onSend = {
+                sent += rig.talks.typed[it]?.text
+                null
+            },
+        )
+        inCoach(rig) {
+            type("Big goal")
+            assertShows("No connection. Your question is kept here.")
+            tap("Try again")
+            assertEquals(listOf<String?>("Big goal"), sent)
+
+            type("")
+            assertGone("Try again")
+        }
+    }
+
+    @Test
+    fun `whatever keeps a question back says so, and offers what helps`() {
+        val rig = CoachRig(emptyList())
+        val back = LocalDate.parse("2030-11-01")
+        inCoach(rig) {
+            val said = CoachRefusal.Why.entries.associateWith { why ->
+                rig.calls = CoachCalls(refusal = CoachRefusal(why, back), onSend = { null }, onSignIn = {}, onUpdate = {})
+                waitForIdle()
+
+                spoken().dropWhile { it != "Build my own" }.drop(1).takeWhile { it != "Ask about your training" }.filter { it != "Add photo" }
+            }
+
+            val expected = mapOf(
+                CoachRefusal.Why.AllowanceUsed to listOf("You have used all of your AI allowance. Sign in to continue.", "Sign in"),
+                CoachRefusal.Why.AllowanceLacksRoom to listOf("Your AI allowance has no room for this request.", "Sign in"),
+                CoachRefusal.Why.CapacityUsed to listOf("Coach’s AI allowance is unavailable right now. It comes back on November 1."),
+                CoachRefusal.Why.Busy to listOf("You can ask again later."),
+                CoachRefusal.Why.SignIn to listOf("Coach needs your workout log. Please sign in.", "Sign in"),
+                CoachRefusal.Why.Update to listOf("This version can’t ask Coach any more. Update Windmill to continue.", "Get the update"),
+                CoachRefusal.Why.Offline to listOf("No connection. Your question is kept here."),
+                CoachRefusal.Why.LogArriving to listOf("Your log is still arriving on this phone. Ask again in a moment."),
+                CoachRefusal.Why.DidNotAnswer to listOf("Coach didn’t answer. Try again in a moment."),
+            )
+            assertEquals(expected, said)
+        }
+    }
+
+    @Test
+    fun `an answer of an account that is paused does not go on, and what arrived of it stays`() {
+        val rig = CoachRig(emptyList())
+        rig.calls = CoachCalls(isSignedIn = true, isPaused = true, onSend = { null }, onStop = {}, onSignIn = {})
+        inCoach(rig) {
+            openTalk()
+            rig.talks.tell("big", answer("a1", "Half an answer", "2030-06-15T10:00:10", Standing.Working(latest = null)))
+            waitForIdle()
+
+            assertShows("Half an answer")
+            assertNoButton("Stop response")
+            onNodeWithContentDescription("Ask Coach").assertIsNotEnabled()
+        }
+    }
+
+    @Test
     fun `while an answer is written here Stop stands where the arrow was, and elsewhere the next question waits`() {
         val rig = CoachRig(emptyList())
         var stops = 0
-        rig.calls = CoachCalls(onSend = {}, onStop = { stops += 1 })
+        rig.calls = CoachCalls(onSend = { null }, onStop = { stops += 1 })
         inCoach(rig) {
             openTalk()
             type("Big goal")
@@ -192,6 +311,11 @@ class CoachFieldTest {
             tapSymbol("Stop response")
             assertEquals(1, stops)
 
+            rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = true), onSend = { null }, onStop = { stops += 1 })
+            waitForIdle()
+            onNodeWithContentDescription("Stop response").assertIsNotEnabled()
+
+            rig.calls = CoachCalls(onSend = { null }, onStop = { stops += 1 })
             rig.talks.tell("big", answer("a1", "", "2030-06-15T10:00:10", Standing.WorkingElsewhere))
             waitForIdle()
             assertNoButton("Stop response")
@@ -204,12 +328,12 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         var asked = ""
         inCoach(rig) {
-            rig.calls = CoachCalls(refusal = CoachRefusal.AllowanceUsed(until = null), onSignIn = { asked += "sign in " })
+            rig.calls = CoachCalls(refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = { asked += "sign in " })
             waitForIdle()
             assertShows("You have used all of your AI allowance. Sign in to continue.")
             tap("Sign in")
 
-            val november = CoachRefusal.AllowanceUsed(LocalDate.parse("2030-11-01"))
+            val november = CoachRefusal(CoachRefusal.Why.AllowanceUsed, LocalDate.parse("2030-11-01"))
             rig.calls = CoachCalls(isSignedIn = true, refusal = november, onWindmillOne = { asked += "windmill one" })
             waitForIdle()
             assertShows("You have used all of your AI allowance. It renews on November 1.")
@@ -227,7 +351,7 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         inCoach(rig) {
             type("Big goal")
-            rig.calls = CoachCalls(CoachStands.AccountChanges, onSend = {})
+            rig.calls = CoachCalls(CoachStands.AccountChanges, onSend = { null })
             waitForIdle()
             assertShows("Your account is changing", "Your question is kept here.")
             assertEquals("Big goal", typed())

@@ -23,7 +23,7 @@ import works.windmill.design.R
 import works.windmill.design.theme.RESTING
 
 // Where one writes. `error` says what to do about it and stands in the place of `support`, a rule or a count. While what
-// was written is checked, a ring turns at its end.
+// was written is checked, a ring turns at its end. Past `mostLines` it scrolls within itself.
 @Composable
 fun Field(
     words: TextFieldState,
@@ -33,6 +33,7 @@ fun Field(
     support: String? = null,
     error: String? = null,
     severalLines: Boolean = false,
+    mostLines: Int = Int.MAX_VALUE,
     enabled: Boolean = true,
     isWorking: Boolean = false,
     inputTransformation: InputTransformation? = null,
@@ -59,7 +60,7 @@ fun Field(
         inputTransformation = inputTransformation,
         keyboardOptions = keyboardOptions,
         onKeyboardAction = onKeyboardAction,
-        lineLimits = if (severalLines) TextFieldLineLimits.MultiLine() else TextFieldLineLimits.SingleLine,
+        lineLimits = if (severalLines) TextFieldLineLimits.MultiLine(maxHeightInLines = mostLines) else TextFieldLineLimits.SingleLine,
         shape = MaterialTheme.shapes.medium,
         colors = fieldColours(),
     )
