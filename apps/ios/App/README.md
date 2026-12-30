@@ -917,7 +917,8 @@ is typed. A form with its own Save keeps nothing until it is saved, and is gone 
 for gym's Coach, a set, a routine, a movement, a weigh-in, a workout's planned sets, a saved workout's fix, a roadmap's guide
 and New Roadmap. A roadmap's name in Roadmap Details, and a kind's name and description, are written as their field is left.
 No door outside the app closes such a form unasked: each says whether it holds words (`OpenForms`, `View.holdsWords`,
-`RoadmapModel.formToAsk`), and the door waits on it (above, `AppModel.openPendingDoor`).
+`RoadmapModel.formToAsk`), and the door waits on it (above, `AppModel.openPendingDoor`). While it holds them `View.holdsWords`
+keeps its sheet under a swipe and a tap beside it, so they go only by its *Cancel*.
 Gym's `accountTransition` pauses training only while sign-out is open (`accountChanging`, set by the
 app) and while the engine changes the replica (`replicaChanging`, set by `GymBinding`). Pending
 sign-in, hello and adoption questions leave training available. `rest` is the authenticated
@@ -1048,7 +1049,8 @@ that fails is reported and made at the next launch; a Discard that no seat chang
 from a previous account/replica cannot publish into the active seat.
 
 The live workout's ledger is a card as tall as its rows, up to the room left 8 points above the rack,
-past which it scrolls; at accessibility sizes it takes the page's height. Movement paging dots and clocks
+past which it scrolls; at accessibility sizes it takes the page's height. A logged set's note stands under its numbers,
+two lines of it, the whole of it in Fix set. Movement paging dots and clocks
 remain, without the duplicate set statistics strip. Assembly, the movement menu's Add movement and the picker share one sheet destination. Selecting a
 movement returns to its live logger with existing sets and draft intact; cancellation leaves the workout unchanged.
 The movement's name is its native menu: a movement with nothing logged offers Edit sets and Swap movement, every one

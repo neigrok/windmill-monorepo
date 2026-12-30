@@ -253,7 +253,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   }
 
   // VoiceOver hears each ledger row's place and its numbers in words: a logged set as it was lifted, the current and
-  // planned rows as the load the plan expects by the plan's reps, and an open target past the plan.
+  // planned rows as the load the plan expects by the plan's reps, and an open target past the plan. A logged set's note
+  // follows its numbers.
   func testLedgerRowsSpeakTheirPlaceAndNumbersInWords() {
     let ledger = MovementLedger(sets: [trainingSet("first", kg: 100, reps: 1)],
                                 plan: RoutineEntry(exerciseId: ID("back-squat"), sets: [SetTarget(reps: 1, weightKg: 100), SetTarget(reps: 5, weightKg: 102.5), SetTarget(reps: 5), SetTarget()]),
@@ -261,6 +262,13 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
     XCTAssertEqual(ledger.rows.map { WorkoutLedgerRow(row: $0, unsent: $0.set?.id == ID("first")).spoken }, [
       "Set 1, logged, 100 kilograms, 1 rep, on this phone",
       "Set 2, current, 102.5 kilograms, 5 reps", "Set 3, planned, 20 kilograms, 5 reps", "Set 4, planned, 20 kilograms, max reps",
+    ])
+    var smooth = trainingSet("first", kg: 100, reps: 5), heavy = trainingSet("second", kg: 110, reps: 5)
+    smooth.note = "Smooth last rep"; heavy.note = "Left knee"
+    let noted = MovementLedger(sets: [smooth, heavy], plan: nil, lastTime: LastTime(exerciseId: ID("back-squat")))
+    XCTAssertEqual(noted.rows.map { WorkoutLedgerRow(row: $0, unsent: $0.set?.id == ID("second")).spoken }, [
+      "Set 1, logged, 100 kilograms, 5 reps, Smooth last rep", "Set 2, logged, 110 kilograms, 5 reps, on this phone, Left knee",
+      "Set 3, current, open target",
     ])
     let unread = MovementLedger(sets: [], plan: RoutineEntry(exerciseId: ID("back-squat"), sets: [SetTarget(), SetTarget()]),
                                 lastTime: LastTime(exerciseId: ID("back-squat"), isComplete: false))
@@ -293,7 +301,8 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
   }
 
   // The ledgers of 03.34a–c, drawn for design review as their boards have no fixture of their own: reality over the plan,
-  // a first time with no plan load and no history, and a last time not read yet, whose loads are placeholder bars.
+  // a first time with no plan load and no history, and a last time not read yet, whose loads are placeholder bars; and a
+  // ledger whose sets have notes, one past the two lines a row gives it.
   func testLedgerRowsOfThe0334Boards() async throws {
     try skipUnlessCapturing()
     let bench = ID<Exercise>("dumbbell-bench-press")
@@ -304,10 +313,14 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
                                    lastTime: LastTime(exerciseId: bench))
     let unread = MovementLedger(sets: [], plan: RoutineEntry(exerciseId: bench, sets: Array(repeating: SetTarget(reps: 8), count: 3)),
                                 lastTime: LastTime(exerciseId: bench, isComplete: false))
+    var short = trainingSet("first", of: bench, kg: 16, reps: 8), long = trainingSet("second", of: bench, kg: 18, reps: 7)
+    short.note = "Smooth last rep"
+    long.note = "Left shoulder clicked on the last two reps, so elbows closer in next time and a slower way down, then see whether 18 stays"
+    let noted = MovementLedger(sets: [short, long], plan: reality.plan, lastTime: reality.lastTime)
     XCTAssertEqual(reality.rows.map(\.reading), ["16 × 8", "18 × 7", "16 × 8"])
     XCTAssertEqual(firstTime.rows.map(\.reading), ["20 × 10", "20 × 10", "20 × 10"])
     XCTAssertEqual(unread.rows.map(\.load), [nil, nil, nil])
-    for (board, ledger) in [("03.34a-ledger-reality", reality), ("03.34b-ledger-first-time", firstTime), ("03.34c-ledger-unread", unread)] {
+    for (board, ledger) in [("03.34a-ledger-reality", reality), ("03.34b-ledger-first-time", firstTime), ("03.34c-ledger-unread", unread), ("ledger-noted", noted)] {
       for (name, appearance) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
         let card = LedgerCard(ledger: ledger, unsent: [], editable: false, open: { _ in }) { EmptyView() }
           .padding(RoomSpace.inset).frame(maxHeight: .infinity, alignment: .top).background(GymPalette.canvas)
@@ -369,6 +382,35 @@ func trainingSet(_ id: String, of exercise: ID<Exercise> = ID("back-squat"), in 
       "7 rows at xxxLarge": CardFit(height: .room, endsOnTheLastRow: true),
       "3 rows at AX3": CardFit(height: .room, endsOnTheLastRow: true),
     ])
+  }
+
+  // A note written on a logged set stands under its numbers: the card grows by it, and where the card is at its full height
+  // the current row still stands whole at its foot. The card opened again on its notes stands as it stood.
+  func testANoteOnASetTakesItsOwnLineAndLeavesTheCurrentRowWhole() async throws {
+    var cards: [String: [CardFit]] = [:]
+    for (name, logged) in [("3 rows", 2), ("7 rows", 6)] {
+      let (_, gym) = try fixture(planned: false, count: logged)
+      let window = try host(WorkoutScreen(gym: gym), appearance: .dark)
+      defer { window.isHidden = true; window.rootViewController = nil }
+      let bare = try await settledLedgerCard(in: window).fit
+
+      for (set, note) in zip(gym.workout.sets.suffix(2), ["Smooth last rep", String(repeating: "Left knee ", count: 20)]) {
+        let draft = SetFixDraft(set, account: gym.account)
+        draft.note = note
+        XCTAssertTrue(draft.save(gym))
+      }
+      let noted = try await settledLedgerCard(in: window).fit
+
+      let reopened = try host(WorkoutScreen(gym: gym), appearance: .dark)
+      defer { reopened.isHidden = true; reopened.rootViewController = nil }
+      cards[name] = [bare, noted, try await settledLedgerCard(in: reopened).fit]
+    }
+
+    let short = try XCTUnwrap(cards["3 rows"])
+    guard case .rows(let grown) = short[1].height else { return XCTFail("The card is as tall as its rows") }
+    XCTAssertGreaterThan(grown, 132)
+    XCTAssertEqual(short, [132, grown, grown].map { CardFit(height: .rows($0), endsOnTheLastRow: true) })
+    XCTAssertEqual(cards["7 rows"], Array(repeating: CardFit(height: .room, endsOnTheLastRow: true), count: 3))
   }
 
   // A line stands under every row of the ledger but the last, whose foot is the card's own edge (L.1).
