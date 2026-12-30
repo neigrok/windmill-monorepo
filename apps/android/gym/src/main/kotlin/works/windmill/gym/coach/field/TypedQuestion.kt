@@ -64,6 +64,7 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
 
     private class Kept(val text: String, val photo: String?)
 
+    // None until it was read, and none again where the one before it takes nothing more: the next write asks for it then.
     private var field: QuestionField? = null
     private var kept = Kept(text = "", photo = null)
     private val turns = Mutex()
@@ -93,11 +94,19 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         stands = Stands.Here
     }
 
+    // What is on the screen already is left there, and the cursor with it.
     private fun show(opened: QuestionField) {
+        take(opened)
+
+        if (!words.text.contentEquals(opened.text)) words.setTextAndPlaceCursorAtEnd(opened.text)
+        if (photo.asked?.id != opened.picture?.id) {
+            photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
+        }
+    }
+
+    private fun take(opened: QuestionField) {
         field = opened
         kept = Kept(opened.text, opened.picture?.id)
-        words.setTextAndPlaceCursorAtEnd(opened.text)
-        photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
     }
 
     // Keeps every letter for as long as somebody looks, and the last ones after that.
@@ -183,11 +192,10 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
 
             val opened = ask()
             when {
-                opened == null -> if (isKept) stands = Stands.Unread
+                opened == null -> if (isKept) stands = Stands.Unread else field = null
                 isKept -> show(opened)
                 else -> {
-                    field = opened
-                    kept = Kept(opened.text, opened.picture?.id)
+                    take(opened)
                     write()
                 }
             }
@@ -205,11 +213,14 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
     // One write after another, and each of what stands there by then, so many letters at once are written once. The bytes of
     // a photo go along the first time.
     private suspend fun write(): Boolean {
-        val field = field ?: return false
+        if (stands != Stands.Here) return false
+
+        val field = field ?: ask()?.also(::take)
         val text = words.text.toString()
         val asked = photo.asked
+        val picture = asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it }
 
-        val isWritten = isKept || field.keep(text, asked?.let { if (it.id == kept.photo) AskedPicture.Kept(it.id) else it })
+        val isWritten = field != null && (isKept || field.keep(text, picture))
         if (isWritten) {
             kept = Kept(text, asked?.id)
             if (fault == QuestionFault.NotKept) fault = null
