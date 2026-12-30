@@ -38,7 +38,9 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
                 answer = whose(words)
             else:
                 method, path, body = words.split(" ", 2)
-                answered = self.ask(method, path, body or None, bearer=bearer)
+                # Python's client writes a text in Latin-1, and what the phone sends is UTF-8.
+                sent = body.encode().decode("latin-1")
+                answered = self.ask(method, path, sent or None, bearer=bearer)
                 said.append((method, path, answered.status))
                 answer = f"{answered.status}\n{answered.text}"
             phone.stdin.write(answer + "\n")
@@ -191,6 +193,47 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
         self.assertEqual(self.phone("apple-add", john.account, bearer=john.session, page=self.page(email, subject)),
                          ([(*self.BACK[:2], 401)], "Rests(SignedOut)"))
         self.assertEqual(self.sql(f"select count(*) from user_identities where subject = '{subject}'"), "0")
+
+    CLOSE = ("DELETE", "/v1/me")
+    LOOK = ("GET", "/v1/me")
+
+    def test_an_account_is_closed_once_and_its_ended_session_confirms_nothing_until_its_person_signs_in_again(self):
+        john = self.person()
+
+        calls, end = self.phone("close", john.account, bearer=john.session)
+        closes = self.sql(f"select floor(extract(epoch from closes_at) * 1000)::bigint from users where id = '{john.account}'")
+        self.assertEqual((calls, end), ([(*self.CLOSE, 200)], f"ClosedUntil(EpochMillis({closes}))"))
+
+        self.assertEqual(self.phone("close-found", john.account, bearer=john.session),
+                         ([(*self.LOOK, 401), (*self.CLOSE, 401)], "Unknown(Unconfirmed)"))
+
+        back = self.ask("POST", "/v1/auth/verify-code", {"email": john.email, "code": self.mailed_code(john.email),
+                                                         "sessionTransport": "bearer"}).json
+        self.assertEqual(back["user"]["id"], john.account)
+        self.assertEqual(self.phone("close-found", john.account, bearer=back["session"]),
+                         ([(*self.LOOK, 200)], "Open"))
+
+    def test_an_account_that_another_session_names_is_not_closed(self):
+        john, jane = self.person(), self.person("jane.doe")
+
+        self.assertEqual(self.phone("close", john.account, bearer=jane.session),
+                         ([(*self.CLOSE, 409)], "Unknown(NotNow)"))
+        self.assertEqual([self.ask("GET", "/v1/me", bearer=person.session).status for person in (john, jane)], [200, 200])
+
+    def test_the_longest_report_of_an_answer_is_taken_from_whoever_sends_it(self):
+        self.addCleanup(self.sql, "delete from feedback where message like 'What is wrong:%'")
+        john = self.person()
+
+        ends = [self.phone("report", bearer=bearer) for bearer in (john.session, None)]
+
+        self.assertEqual(ends, [([("POST", "/v1/feedback", 202)], "Ok(())")] * 2)
+        kept = self.sql(
+            "select coalesce(user_id::text, 'nobody'), context, octet_length(message) > 32700, right(message, 23)"
+            " from feedback where message like 'What is wrong:%' order by id"
+        )
+        account = self.sql(f"select id from users where email = '{john.email}'")
+        said = "|coach-answer|t|The phone cut it here.]"
+        self.assertEqual(kept, f"{account}{said}\nnobody{said}")
 
 
 # The service's own cases are judged where the service is.

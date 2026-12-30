@@ -1,6 +1,8 @@
 package works.windmill.gym.coach.proposal
 
 import android.content.ComponentName
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -37,12 +40,14 @@ import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Verdict
+import works.windmill.gym.coach.answer
 import works.windmill.gym.coach.heavier
 import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
@@ -108,8 +113,8 @@ class ProposalTest {
     fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(CoachRig(listOf(heavy))) {
         val expected = listOf(
             "Legs 3 suggested changes",
-            "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
-            "Changed, Leg Curl", "Sets, 3 to 4", "Reps, 5", "Load, 100 kg to 102.5 kg",
+            "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100\u00A0kg to 102.5\u00A0kg",
+            "Changed, Leg Curl", "Sets, 3 to 4", "Reps, 5", "Load, 100\u00A0kg to 102.5\u00A0kg",
             "1 more change", "Reject", "Review",
         )
         assertEquals(expected, spokenCard())
@@ -136,7 +141,7 @@ class ProposalTest {
 
             val expected = listOf(
                 "Legs 1 suggested change · next time",
-                "Changed, Back Squat", "Target, 2 × 5 at 100 kg to 5 × 100 kg, 5 × 110 kg", "Rest, 2 min to 150 s",
+                "Changed, Back Squat", "Target, 2 × 5 at 100\u00A0kg to 5 × 100\u00A0kg, 5 × 110\u00A0kg", "Rest, 2 min to 150 s",
                 "Reject", "Review",
             )
             assertEquals(expected, spokenCard())
@@ -157,6 +162,63 @@ class ProposalTest {
             assertGone("From Coach", "Reject", "Review")
             assertShows("Applied · Legs")
         }
+    }
+
+    @Test
+    fun `what a decision came to is said at the foot only where its card is out of sight, and else to TalkBack alone`() {
+        val manager = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java))
+        manager.setEnabled(true)
+        fun announced() = manager.sentAccessibilityEvents
+            .filter { @Suppress("DEPRECATION") (it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) }
+            .map { it.text.joinToString("") }
+
+        val seen = CoachRig(listOf(heavy))
+        inTalk(seen) {
+            tap("Review")
+            tap("Apply")
+            onAllNodesWithText("Applied · Legs").assertCountEquals(1)
+            assertEquals(listOf("Applied · Legs"), announced())
+        }
+
+        val scrolledAway = CoachRig(listOf(heavy))
+        inTalk(scrolledAway) {
+            scrolledAway.talks.tell("big", answer("a2", (1..40).joinToString("\n\n") { "Part $it" }, "2030-06-15T10:20:10"))
+            waitForIdle()
+            assertShows("Part 40")
+
+            scrolledAway.asks.decide(heavy, Verdict.Apply)
+            mainClock.advanceTimeBy(500)
+            assertShows("Applied · Legs")
+            assertEquals(listOf("Applied · Legs"), announced())
+        }
+
+        val halfAway = CoachRig(listOf(heavy))
+        inTalk(halfAway) {
+            halfAway.talks.tell("big", answer("a2", (1..14).joinToString("\n\n") { "Part $it" }, "2030-06-15T10:20:10"))
+            waitForIdle()
+            onNodeWithText("Review").assertIsDisplayed()
+            onNodeWithText("3 suggested changes").assertIsNotDisplayed()
+
+            halfAway.asks.decide(heavy, Verdict.Apply)
+            mainClock.advanceTimeBy(500)
+            onAllNodesWithText("Applied · Legs").assertCountEquals(2)
+            assertEquals(listOf("Applied · Legs"), announced())
+        }
+    }
+
+    @Test
+    fun `an Apply that the account did not follow is told on the card and over the review, and can be made again`() {
+        val rig = CoachRig(listOf(heavy.copy(notApplied = NotApplied.Settled)))
+        inTalk(rig) {
+            assertShows("This suggestion was already answered. Not applied.")
+            tap("Review")
+            assertShows("This suggestion was already answered. Not applied.")
+            tap("Apply")
+            assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
+        }
+
+        val gone = heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged), notApplied = NotApplied.RoutineGone)
+        inTalk(CoachRig(listOf(gone))) { assertShows("Legs is no longer in your program. Not applied.") }
     }
 
     @Test
@@ -221,6 +283,7 @@ class ProposalTest {
             tap("Remove")
             tap("Remove routine")
             assertEquals(listOf(ProposalId.OfRoutine("gone") to Verdict.Apply), rig.talks.decisions)
+            mainClock.advanceTimeBy(500)
             assertShows("Applied · Arms · routine removed")
         }
     }

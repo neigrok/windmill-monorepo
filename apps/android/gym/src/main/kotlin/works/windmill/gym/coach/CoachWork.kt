@@ -35,8 +35,20 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         scope.launch { question(conversation).act() }
     }
 
+    // The question goes from its field once it stands in a conversation, and the one it began is opened.
+    fun send(conversation: String?, sent: suspend (conversation: String?) -> String?) = toQuestion(conversation) {
+        send {
+            val standsIn = sent(conversation)
+            if (conversation == null && standsIn != null) tell(Answer.Begun(standsIn))
+            standsIn != null
+        }
+    }
+
     // For a drawing: none until somebody has begun it.
     fun begunQuestion(conversation: String?): TypedQuestion? = questions[conversation]
+
+    // Whoever typed them signed out goes on with them as they sign in.
+    fun followSignIn() = questions.values.forEach { scope.launch { it.followSignIn() } }
 
     // Whoever typed them has left. What was kept of them stays with that person's gym, and is read again only there.
     fun forgetQuestions() = questions.clear()
@@ -65,6 +77,21 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
     fun move(note: String, below: String?) = ask(Act.MoveNote(note, below)) { act -> Answer.OfNote(act, store.move(act.id, act.below)) }
 
     fun deleteNote(note: String) = ask(Act.DeleteNote(note)) { act -> Answer.OfNote(act, store.deleteNote(act.id)) }
+
+    var isReporting by mutableStateOf(false)
+        private set
+
+    // It waits for the network, and nothing else waits for it.
+    fun report(report: AnswerReport, sent: suspend (AnswerReport) -> ReportTrouble?) {
+        if (isReporting) return
+
+        isReporting = true
+        scope.launch {
+            val trouble = sent(report)
+            isReporting = false
+            tell(Answer.Reported(report, trouble))
+        }
+    }
 
     fun length(note: String): NoteLength = store.length(note)
 
@@ -126,5 +153,11 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         data class OfNote(val act: Act.OfNote, val outcome: Ended<NoteRefusal>) : Answer
 
         data object NoNoteBegun : Answer
+
+        // None where it came through.
+        data class Reported(val report: AnswerReport, val trouble: ReportTrouble?) : Answer
+
+        // The conversation that a question from a new chat began.
+        data class Begun(val conversation: String) : Answer
     }
 }

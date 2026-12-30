@@ -3,6 +3,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use device_ai::doors::DoorFault;
 use device_ai::passes::{PassDesk, PassNumber};
 use device_ai::service::{Ask, ServiceHeard};
+use device_ai::wire::allowance::Allowance;
 use device_ai::wire::answer::{Awaited, CallAnswer};
 use device_ai::wire::request::{CallRequest, Method};
 
@@ -131,6 +132,11 @@ impl ServiceLine {
     // Whether nothing more of the answer is to be listened to.
     pub fn is_over(&self) -> bool {
         self.answer.as_ref().is_none_or(CallAnswer::is_over)
+    }
+
+    // What the service said is left, where its last answer told it.
+    pub fn allowance(&self) -> Option<Allowance> {
+        self.answer.as_ref()?.allowance()
     }
 
     // A pass says what its person had left as it was signed, so whoever asks next gets a new one.

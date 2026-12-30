@@ -155,7 +155,7 @@ fn start_app(script: Script, life: &Life) -> (Found, Option<TurnOver>) {
     let left = phone.act(9000, RecoverTurn);
     let has_draft = phone.held().draft.is_some();
     let (found, subject) = match left.mark().message() {
-        Some(message) => (Found::RunningTurn, TurnSubject::Left(message.clone())),
+        Some(_) => (Found::RunningTurn, TurnSubject::Left),
         None if has_draft => (Found::Question, TurnSubject::Draft(Chat::New)),
         None => return (Found::Nothing, None),
     };

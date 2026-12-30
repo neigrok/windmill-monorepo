@@ -435,4 +435,20 @@
     <string name="set_aside_title">Zurückgestellt</string>
     <string name="step_edited">Schritt bearbeitet</string>
     <string name="subtask_edited">Teilaufgabe bearbeitet</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="one">%1$s Roadmap</item>
+        <item quantity="other">%1$s Roadmaps</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">Der Ordner wurde anderswo gelöscht.</string>
+    <string name="folder_name_taken">Du hast schon einen Ordner namens %1$s.</string>
+    <string name="full_of_folders">Mehr Ordner gehen nicht. Lösch einen, um Platz zu schaffen.</string>
+    <string name="folder">Ordner</string>
+    <string name="make_or_move_one_here">Leg mit + eine an oder verschieb eine aus „Alle Roadmaps“ hierher.</string>
+    <string name="move">Verschieben</string>
+    <string name="move_to_folder">In Ordner verschieben</string>
+    <string name="new_folder">Neuer Ordner</string>
+    <string name="new_folder_and_more">Neuer Ordner…</string>
+    <string name="no_folder">Kein Ordner</string>
+    <string name="no_roadmaps_here_yet">Hier sind noch keine Roadmaps</string>
+    <string name="rename_folder">Ordner umbenennen</string>
 </resources>

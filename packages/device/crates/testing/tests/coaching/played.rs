@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, VecDeque};
 use std::mem;
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use device_account::event_queue::Event;
 use device_ai::doors::{DoorAnswer, DoorFault};
 use device_ai::ids::{CallId, PictureId};
 use device_ai::passes::{PassDesk, PassNumber, PassSeat, PassUse};
@@ -14,7 +15,7 @@ use device_app::report::Report;
 use device_app::service_line::SentCall;
 use device_app::turn::{self as app, Lane};
 use device_coach::call::{AbilityCall, AbilityRefusal, AbilityResult};
-use device_coach::end::{TurnEnd, TurnOver};
+use device_coach::end::{EndCode, TurnEnd, TurnOver};
 use device_coach::product::{
     Abilities, DraftRow, MarkedTurn, OpenedTurn, ProductFailure, ProductRule, Question, Ran,
     RoundMark, TurnRecords,
@@ -169,7 +170,19 @@ impl CoachProduct for StoryProduct {
         false
     }
 
-    fn hear_told(&mut self, told: &Told) {
+    fn conversation(&self) -> Option<&str> {
+        None
+    }
+
+    fn take_change(&mut self) -> bool {
+        false
+    }
+
+    fn text_writes(&self) -> u32 {
+        0
+    }
+
+    fn hear_told(&mut self, told: &Told) -> Option<Event> {
         let mut desk = self.desk();
         desk.printed += &format!("{told:?}\n");
         if let Told::Ability { refused, .. } = told {
@@ -180,6 +193,7 @@ impl CoachProduct for StoryProduct {
             }
         }
         desk.told.push(Played::telling(told));
+        None
     }
 
     fn take_reports(&mut self) -> Vec<Report> {
@@ -652,7 +666,7 @@ impl Played {
             .str("kind", "turn")
             .str("state", told.state().name())
             .str("seat", told.seat().name())
-            .str_or_null("code", told.code())
+            .str_or_null("code", told.code().map(EndCode::text))
             .count("rounds", told.rounds())
             .count("abilityCalls", told.runs())
             .count("refusals", told.refusals())

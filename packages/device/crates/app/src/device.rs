@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex};
 
 use device_account::account_desk::AccountDesk;
@@ -55,6 +54,7 @@ impl DeviceStart {
 
 // A phone's app below its screens. Each product stands behind a door of its own, and so does what belongs to the phone, so one that is shut shuts no other.
 pub struct Device {
+    pub(crate) place: DataPlace,
     pub(crate) journal: Door<Journal>,
     pub(crate) gym: Door<Gym>,
     pub(crate) roadmap: Door<Roadmaps>,
@@ -71,8 +71,6 @@ pub struct Device {
     pub(crate) connection: Arc<PhoneConnection>,
     pub(crate) clock: PhoneClock,
     pub(crate) entry: Entry,
-    // Whether Coach's room in the gym was read in this process.
-    pub(crate) has_gym_coach_begun: AtomicBool,
     pub(crate) app_version: String,
     // Or why there are none, which `today` tells each time it is asked.
     zone_tables: Result<ZoneTables, Cause>,
@@ -91,6 +89,7 @@ impl Device {
         };
 
         Device {
+            place: place.clone(),
             journal: Door::new(place, start.presence),
             gym: Door::new(place, start.presence),
             roadmap: Door::new(place, start.presence),
@@ -103,7 +102,6 @@ impl Device {
             connection: Arc::new(PhoneConnection::new()),
             clock: PhoneClock::new(&start.boot),
             entry,
-            has_gym_coach_begun: AtomicBool::new(false),
             app_version: start.app_version.clone(),
             zone_tables,
         }

@@ -5,6 +5,7 @@ use device_app::report::CallName;
 use device_app::roadmap::TypedStep;
 use device_app::turn::{Answer, End, Turn};
 use device_kit::acts::Held;
+use device_kit::watch::{Observed, Watch};
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::board::{
     Board, BoardColumn, BoardOrder, BoardQuery, BoardRow, QueryPart, Unlocks,
@@ -20,7 +21,8 @@ use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use device_roadmap::step::new_step::NewStep;
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::folders::SentFolderName;
+use product_roadmap::ids::{FolderId, KindId, StepId, TreeId};
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::{Hue, Link};
 use product_roadmap::roadmap::Roadmap;
@@ -46,6 +48,7 @@ pub struct RoadmapLimits {
     pub guide_length: u32,
     pub kind_name_length: u32,
     pub kind_description_length: u32,
+    pub folder_name_length: u32,
     pub steps: u32,
     // The most of a file that is read as a plan.
     pub plan_bytes: u32,
@@ -63,6 +66,7 @@ pub fn roadmap_limits() -> RoadmapLimits {
         guide_length: GuideText::MAX_CHARS as u32,
         kind_name_length: KindLabel::MAX_CHARS as u32,
         kind_description_length: KindDescription::MAX_CHARS as u32,
+        folder_name_length: SentFolderName::MAX_CHARS as u32,
         steps: Roadmap::MAX_STEPS as u32,
         plan_bytes: ReadPlan::MAX_BYTES as u32,
     }
@@ -83,14 +87,14 @@ impl Device {
         let (list, turn) = self.0.roadmaps();
 
         RoadmapsReadOut {
-            roadmaps: list.map(|list| Arc::new(HeldRoadmaps(list))),
+            roadmaps: list.map(|list| Arc::new(HeldRoadmaps::new(list))),
             turn: TurnOut::from(&turn),
         }
     }
 
     // The one of them that is shown before a person chooses: the last that was open, or else the last changed.
     pub fn first_roadmap(&self, roadmaps: Arc<HeldRoadmaps>) -> FirstRoadmapOut {
-        let (first, turn) = self.0.first_roadmap(&roadmaps.0);
+        let (first, turn) = self.0.first_roadmap(roadmaps.held());
 
         FirstRoadmapOut {
             id: first.map(TreeId::text),
@@ -114,12 +118,12 @@ impl Device {
         let (asked, turn) = self.0.open_roadmap(tree);
 
         RoadmapReadOut {
-            roadmap: match asked {
-                Some(Asked::Open(open)) => AskedRoadmapOut::Open {
-                    roadmap: Arc::new(HeldRoadmap(*open)),
+            roadmap: match asked.map(Observed::into_parts) {
+                Some((Asked::Open(open), watch)) => AskedRoadmapOut::Open {
+                    roadmap: Arc::new(HeldRoadmap { open: *open, watch }),
                 },
-                Some(Asked::Missing) => AskedRoadmapOut::Missing,
-                Some(Asked::OnItsWay(awaits)) => AskedRoadmapOut::OnItsWay {
+                Some((Asked::Missing, _)) => AskedRoadmapOut::Missing,
+                Some((Asked::OnItsWay(awaits), _)) => AskedRoadmapOut::OnItsWay {
                     awaits: AwaitsOut::from(awaits),
                 },
                 None => AskedRoadmapOut::NotRead,
@@ -128,10 +132,19 @@ impl Device {
         }
     }
 
+    // Whether the list may be another by now. What it awaits is not asked: that changes with the network too.
+    pub fn are_roadmaps_outdated(&self, roadmaps: Arc<HeldRoadmaps>) -> OutdatedReadOut {
+        OutdatedReadOut::new(self.0.is_roadmap_outdated(&roadmaps.watch))
+    }
+
+    pub fn is_roadmap_outdated(&self, roadmap: Arc<HeldRoadmap>) -> OutdatedReadOut {
+        OutdatedReadOut::new(self.0.is_roadmap_outdated(&roadmap.watch))
+    }
+
     // What goes with some steps, to be told before their delete is asked.
     pub fn step_losses(&self, roadmap: Arc<HeldRoadmap>, steps: Vec<String>) -> StepLossesReadOut {
         let steps = steps.iter().filter_map(|step| StepId::new(step).ok()).collect();
-        let (losses, turn) = self.0.step_losses(&roadmap.0, steps);
+        let (losses, turn) = self.0.step_losses(roadmap.held(), steps);
 
         StepLossesReadOut {
             losses: losses.as_ref().map(StepLossesOut::from),
@@ -161,29 +174,31 @@ impl Device {
     // An id for a roadmap that a person begins to make. Made twice under it, the second is refused as taken.
     pub fn mint_roadmap_id(&self, roadmaps: Arc<HeldRoadmaps>) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.mint_roadmap_id", || {
-            Some(self.0.mint_roadmap_id(&roadmaps.0))
+            Some(self.0.mint_roadmap_id(roadmaps.held()))
         })
     }
 
     // The same for a step.
     pub fn mint_step_id(&self, roadmap: Arc<HeldRoadmap>) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.mint_step_id", || {
-            Some(self.0.mint_step_id(&roadmap.0))
+            Some(self.0.mint_step_id(roadmap.held()))
         })
     }
 
-    // Of a plan that was read, under the name typed or its own.
+    // Of a plan that was read, under the name typed or its own, in a folder or in none.
     pub fn create_roadmap(
         &self,
         roadmaps: Arc<HeldRoadmaps>,
         id: String,
         plan: Arc<HeldPlan>,
         name: String,
+        folder: Option<String>,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.create", || {
             let tree = TreeId::new(&id).ok()?;
+            let folder = folder.map(|folder| FolderId::new(&folder)).transpose().ok()?;
 
-            Some(self.0.create_roadmap(&roadmaps.0, tree, &plan.0, &name))
+            Some(self.0.create_roadmap(roadmaps.held(), tree, &plan.0, &name, folder))
         })
     }
 
@@ -191,19 +206,19 @@ impl Device {
         RoadmapAnswerOut::or_mistaken("roadmap.delete", || {
             let tree = TreeId::new(&id).ok()?;
 
-            Some(self.0.delete_roadmap(&roadmaps.0, tree))
+            Some(self.0.delete_roadmap(roadmaps.held(), tree))
         })
     }
 
     pub fn rename_roadmap(&self, roadmap: Arc<HeldRoadmap>, name: String) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.rename", || {
-            Some(self.0.rename_roadmap(&roadmap.0, &name))
+            Some(self.0.rename_roadmap(roadmap.held(), &name))
         })
     }
 
     pub fn create_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIn) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.create_step", || {
-            Some(self.0.create_step(&roadmap.0, step.typed()?))
+            Some(self.0.create_step(roadmap.held(), step.typed()?))
         })
     }
 
@@ -214,7 +229,7 @@ impl Device {
         pasted: Arc<HeldPaste>,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.paste_steps", || {
-            Some(self.0.paste_steps(&roadmap.0, &pasted.0))
+            Some(self.0.paste_steps(roadmap.held(), &pasted.0))
         })
     }
 
@@ -227,7 +242,7 @@ impl Device {
         RoadmapAnswerOut::or_mistaken("roadmap.mark_step", || {
             let step = StepId::new(&step).ok()?;
 
-            Some(self.0.mark_step(&roadmap.0, step, StepMark::from(mark)))
+            Some(self.0.mark_step(roadmap.held(), step, StepMark::from(mark)))
         })
     }
 
@@ -246,7 +261,7 @@ impl Device {
                 None => None,
             };
 
-            Some(self.0.move_step(&roadmap.0, step, below, step_ids(&siblings)?))
+            Some(self.0.move_step(roadmap.held(), step, below, step_ids(&siblings)?))
         })
     }
 
@@ -257,13 +272,13 @@ impl Device {
         hue: RoadmapHue,
     ) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.recolor_steps", || {
-            Some(self.0.recolor_steps(&roadmap.0, step_ids(&steps)?, Hue::from(hue)))
+            Some(self.0.recolor_steps(roadmap.held(), step_ids(&steps)?, Hue::from(hue)))
         })
     }
 
     pub fn delete_steps(&self, roadmap: Arc<HeldRoadmap>, steps: Vec<String>) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.delete_steps", || {
-            Some(self.0.delete_steps(&roadmap.0, step_ids(&steps)?))
+            Some(self.0.delete_steps(roadmap.held(), step_ids(&steps)?))
         })
     }
 }
@@ -295,6 +310,23 @@ pub struct RoadmapReadOut {
     pub turn: TurnOut,
 }
 
+// Whether what was read is to be read anew. Any doubt says that it is.
+#[derive(uniffi::Record)]
+#[uniffi(name = "OutdatedRead")]
+pub struct OutdatedReadOut {
+    pub is_outdated: bool,
+    pub turn: TurnOut,
+}
+
+impl OutdatedReadOut {
+    pub fn new((is_outdated, turn): (bool, Turn)) -> OutdatedReadOut {
+        OutdatedReadOut {
+            is_outdated,
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
 #[derive(uniffi::Enum)]
 #[uniffi(name = "AskedRoadmap")]
 pub enum AskedRoadmapOut {
@@ -309,31 +341,42 @@ pub enum AskedRoadmapOut {
 
 // The person's own roadmaps as they stood at one moment, the last changed first. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldRoadmaps(Held<RoadmapList>);
+pub struct HeldRoadmaps {
+    list: Held<RoadmapList>,
+    watch: Watch,
+}
 
 impl HeldRoadmaps {
+    pub fn new(read: Observed<Held<RoadmapList>>) -> HeldRoadmaps {
+        let (list, watch) = read.into_parts();
+
+        HeldRoadmaps { list, watch }
+    }
+
     pub fn held(&self) -> &Held<RoadmapList> {
-        &self.0
+        &self.list
     }
 }
 
 #[uniffi::export]
 impl HeldRoadmaps {
     pub fn count(&self) -> Result<u32, FailureOut> {
-        FailureOut::or_read("roadmap.count", || self.0.shown().listings().len() as u32)
+        FailureOut::or_read("roadmap.count", || {
+            self.held().shown().listings().len() as u32
+        })
     }
 
     // What the rest of the list waits for. None where every roadmap is listed.
     pub fn awaits(&self) -> Result<Option<AwaitsOut>, FailureOut> {
         FailureOut::or_read("roadmap.awaits", || {
-            self.0.shown().awaits().map(AwaitsOut::from)
+            self.held().shown().awaits().map(AwaitsOut::from)
         })
     }
 
     // Those whose title holds the words: all of them where there are none.
     pub fn listed(&self, words: String) -> Result<Vec<ListedRoadmapOut>, FailureOut> {
         FailureOut::or_read("roadmap.listed", || {
-            self.0.shown().search(&words).into_iter().map(ListedRoadmapOut::from).collect()
+            self.held().shown().search(&words).into_iter().map(ListedRoadmapOut::from).collect()
         })
     }
 }
@@ -349,6 +392,8 @@ pub struct ListedRoadmapOut {
     pub hue: Option<RoadmapHue>,
     // Epoch milliseconds.
     pub updated_at: Option<u64>,
+    // One of `folders`, or none.
+    pub folder: Option<String>,
 }
 
 impl From<&Listing> for ListedRoadmapOut {
@@ -360,6 +405,7 @@ impl From<&Listing> for ListedRoadmapOut {
             counts: listing.counts().map(RoadmapCountsOut::from),
             hue: listing.hue().map(RoadmapHue::from),
             updated_at: listing.updated_at().map(|at| at.millis()),
+            folder: listing.folder().map(FolderId::text),
         }
     }
 }
@@ -418,31 +464,34 @@ impl From<RoadmapHue> for Hue {
 
 // One roadmap as it stood at one moment. Its steps stay here, and a screen takes those it draws. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldRoadmap(Held<OpenRoadmap>);
+pub struct HeldRoadmap {
+    open: Held<OpenRoadmap>,
+    watch: Watch,
+}
 
 impl HeldRoadmap {
     pub fn held(&self) -> &Held<OpenRoadmap> {
-        &self.0
+        &self.open
     }
 }
 
 #[uniffi::export]
 impl HeldRoadmap {
     pub fn head(&self) -> Result<RoadmapHeadOut, FailureOut> {
-        FailureOut::or_read("roadmap.head", || RoadmapHeadOut::from(self.0.shown()))
+        FailureOut::or_read("roadmap.head", || RoadmapHeadOut::from(self.held().shown()))
     }
 
     // The kinds a step may be given: those that have a name, and then each hue that is left.
     pub fn kinds(&self) -> Result<Vec<StepKindOut>, FailureOut> {
         FailureOut::or_read("roadmap.kinds", || {
-            self.0.shown().kinds().iter().map(StepKindOut::from).collect()
+            self.held().shown().kinds().iter().map(StepKindOut::from).collect()
         })
     }
 
     // The kinds that Find offers, which are none where the steps wear one hue.
     pub fn filters(&self) -> Result<Vec<StepKindOut>, FailureOut> {
         FailureOut::or_read("roadmap.filters", || {
-            self.0.shown().filters().iter().map(StepKindOut::from).collect()
+            self.held().shown().filters().iter().map(StepKindOut::from).collect()
         })
     }
 
@@ -451,7 +500,7 @@ impl HeldRoadmap {
         FailureOut::or_read("roadmap.step", || {
             let step = StepId::new(&id).ok()?;
 
-            self.0.shown().row(&step).map(|row| BoardStepOut::new(row, None))
+            self.held().shown().row(&step).map(|row| BoardStepOut::new(row, None))
         })
     }
 
@@ -459,7 +508,7 @@ impl HeldRoadmap {
     pub fn unlocks(&self, step: String) -> Result<Vec<String>, FailureOut> {
         FailureOut::or_read("roadmap.unlocks", || {
             let step = StepId::new(&step).ok();
-            let row = step.and_then(|step| self.0.shown().row(&step));
+            let row = step.and_then(|step| self.held().shown().row(&step));
             let steps = row.and_then(|row| row.unlocks()).map(Unlocks::steps);
 
             steps.unwrap_or_default().iter().map(|step| step.as_str().to_owned()).collect()
@@ -469,7 +518,7 @@ impl HeldRoadmap {
     // The steps that were not there yet at an earlier moment.
     pub fn steps_since(&self, earlier: Arc<HeldRoadmap>) -> Result<Vec<String>, FailureOut> {
         FailureOut::or_read("roadmap.steps_since", || {
-            let steps = self.0.shown().steps_since(earlier.0.shown()).into_iter();
+            let steps = self.held().shown().steps_since(earlier.held().shown()).into_iter();
 
             steps.map(|step| step.as_str().to_owned()).collect()
         })
@@ -477,7 +526,7 @@ impl HeldRoadmap {
 
     pub fn board(&self, query: BoardQueryIn) -> Result<Arc<HeldBoard>, FailureOut> {
         FailureOut::or_read("roadmap.query", || {
-            Arc::new(HeldBoard(self.0.shown().board(&query.query())))
+            Arc::new(HeldBoard(self.held().shown().board(&query.query())))
         })
     }
 
@@ -487,14 +536,14 @@ impl HeldRoadmap {
             let follows: Vec<StepId> =
                 follows.iter().filter_map(|step| StepId::new(step).ok()).collect();
 
-            NewStepLandingOut::from(self.0.shown().landing(&follows))
+            NewStepLandingOut::from(self.held().shown().landing(&follows))
         })
     }
 
     // A copied text read into this roadmap, or none where it holds no step.
     pub fn read_pasted(&self, text: String) -> Result<Option<Arc<HeldPaste>>, FailureOut> {
         FailureOut::or_read("roadmap.read_pasted", || {
-            self.0.shown().pasted(&text).map(|pasted| Arc::new(HeldPaste(pasted)))
+            self.held().shown().pasted(&text).map(|pasted| Arc::new(HeldPaste(pasted)))
         })
     }
 }
@@ -1204,6 +1253,7 @@ pub enum MadeOut {
     Roadmap { id: String },
     Steps { ids: Vec<String> },
     Kind { id: String },
+    Folder { id: String },
 }
 
 impl From<&()> for MadeOut {
@@ -1231,6 +1281,12 @@ impl From<&KindId> for MadeOut {
         MadeOut::Kind {
             id: kind.as_str().to_owned(),
         }
+    }
+}
+
+impl From<&FolderId> for MadeOut {
+    fn from(folder: &FolderId) -> Self {
+        MadeOut::Folder { id: folder.text() }
     }
 }
 
@@ -1368,6 +1424,18 @@ pub enum RoadmapRefusalOut {
         id: String,
         reason: LeadsBackOut,
     },
+    FolderName {
+        fault: TextFaultOut,
+    },
+    // It was deleted elsewhere.
+    FolderGone {
+        id: String,
+    },
+    // Another folder has the name, spelled as it says.
+    FolderNameTaken {
+        holder: String,
+    },
+    FoldersFull,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -1455,6 +1523,14 @@ impl From<&Refusal> for RoadmapRefusalOut {
                 id: tree.text(),
                 reason: LeadsBackOut::from(*reason),
             },
+            Refusal::FolderName(error) => RoadmapRefusalOut::FolderName {
+                fault: TextFaultOut::from(error),
+            },
+            Refusal::GoneFolder(folder) => RoadmapRefusalOut::FolderGone { id: folder.text() },
+            Refusal::TakenFolderName { holder_name } => RoadmapRefusalOut::FolderNameTaken {
+                holder: holder_name.clone(),
+            },
+            Refusal::FullOfFolders => RoadmapRefusalOut::FoldersFull,
             Refusal::Step { place, error } => {
                 let place = *place as u32;
                 match error {
@@ -1580,6 +1656,8 @@ mod tests {
         assert!(StepLabel::new(&text(limits.step_name_length + 1)).is_err());
         assert!(StepDescription::new(&text(limits.description_length)).is_ok());
         assert!(StepDescription::new(&text(limits.description_length + 1)).is_err());
+        assert!(SentFolderName::new(&text(limits.folder_name_length)).is_ok());
+        assert!(SentFolderName::new(&text(limits.folder_name_length + 1)).is_err());
     }
 
     #[test]
@@ -1634,7 +1712,7 @@ mod tests {
             else {
                 panic!("no id was minted");
             };
-            let answer = device.create_roadmap(list(), id, plan, String::new());
+            let answer = device.create_roadmap(list(), id, plan, String::new(), None);
             println!(
                 "a plan of {steps} read in {read:?}, made in {:?}",
                 started.elapsed()

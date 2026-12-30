@@ -1,14 +1,24 @@
 use std::sync::{Arc, Weak};
 
 use sync_replica::outcome::Decided;
-use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::{function, watch};
+
+use crate::turn_log::LoggedEngine;
 
 // What whoever shows an answer keeps to know when to ask again. Each engine counts its own turns from none, so it names the engine its count is of.
 #[derive(Clone, Debug)]
 pub struct Watch {
-    engine: Weak<Engine>,
+    engine: Weak<LoggedEngine>,
     watch: watch::Watch,
+}
+
+impl Watch {
+    // Whether the store may answer otherwise by now, under the engine it has. One of another opening of the store always may have: between the two lies a turn whose end nobody was told.
+    pub(crate) fn is_outdated(&self, engine: &Arc<LoggedEngine>) -> bool {
+        let is_of_this_opening = Weak::ptr_eq(&self.engine, &Arc::downgrade(engine));
+
+        !is_of_this_opening || engine.outdates(&self.watch)
+    }
 }
 
 // An answer of a product's store, and the watch over it.
@@ -19,7 +29,7 @@ pub struct Observed<A> {
 }
 
 impl Observed<()> {
-    pub(crate) fn new(engine: &Arc<Engine>, observed: watch::Observed<()>) -> Observed<()> {
+    pub(crate) fn new(engine: &Arc<LoggedEngine>, observed: watch::Observed<()>) -> Observed<()> {
         let engine = Arc::downgrade(engine);
         let watch = observed.into_parts().1;
 
@@ -58,19 +68,29 @@ impl<A> Observed<A> {
     }
 }
 
+impl<A, E> Observed<Result<A, E>> {
+    // None of a reading that failed, over which there is nothing to watch.
+    pub fn ok(self) -> Option<Observed<A>> {
+        let answer = self.answer.ok()?;
+
+        Some(Observed {
+            answer,
+            watch: self.watch,
+        })
+    }
+}
+
 // What came of a product's function that writes.
 #[derive(Debug)]
 pub struct Written<A> {
     answer: A,
-    engine: Weak<Engine>,
     written: function::Written<()>,
 }
 
 impl Written<()> {
-    pub(crate) fn new(engine: &Arc<Engine>, written: function::Written<()>) -> Written<()> {
+    pub(crate) fn new(written: function::Written<()>) -> Written<()> {
         Written {
             answer: (),
-            engine: Arc::downgrade(engine),
             written,
         }
     }
@@ -78,7 +98,6 @@ impl Written<()> {
     pub(crate) fn with_answer<A>(self, answer: A) -> Written<A> {
         Written {
             answer,
-            engine: self.engine,
             written: self.written,
         }
     }
@@ -93,13 +112,5 @@ impl<A> Written<A> {
     // What the commit of its gesture decided, none where it made none.
     pub fn decided(&self) -> Option<&Decided> {
         self.written.settled().map(|settled| settled.decided())
-    }
-
-    // Whether an answer is to be asked again after this write. One of another opening of the store always is: between the two lies a turn whose end nobody was told.
-    pub fn outdates(&self, watch: &Watch) -> bool {
-        let is_of_this_opening = Weak::ptr_eq(&self.engine, &watch.engine);
-
-        !is_of_this_opening
-            || self.written.settled().is_some_and(|settled| settled.outdates(&watch.watch))
     }
 }

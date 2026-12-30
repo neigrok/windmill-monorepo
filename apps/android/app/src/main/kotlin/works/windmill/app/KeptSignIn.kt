@@ -197,6 +197,8 @@ val SignInKeeper.asks: Boolean
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> false
     }
@@ -353,8 +355,7 @@ fun KeptYou(
                 },
             )
         },
-        // Signed out nothing here works with an AI service yet.
-        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } }.takeIf { account.person != null },
+        aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
     )
 }
 
@@ -484,6 +485,8 @@ private val AccountKeeper.standsBeforeItsEnd: SignInStand?
         is AccountProgress.Forgets,
         is AccountProgress.Sends,
         is AccountProgress.Clears,
+        is AccountProgress.Calls,
+        is AccountProgress.NotClosed,
         null,
         -> null
     }

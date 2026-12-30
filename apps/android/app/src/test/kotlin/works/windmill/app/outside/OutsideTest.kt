@@ -112,13 +112,13 @@ class OutsideTest {
     @Test
     fun `sets are logged by processes that have just begun, each once, and the card walks on to the next movement`() = runBlocking {
         val workout = Process(this).start(squats, rows)
-        assertEquals(listOf("80 kg × 5", "Back Squat · Set 1 of 2", both, "Big day"), shown)
+        assertEquals(listOf("80\u00A0kg × 5", "Back Squat · Set 1 of 2", both, "Big day"), shown)
         val tapped = logSet
         val first = tapped.card
 
         Process(this).acts.log(first)
         assertEquals(first, tapped.card)
-        assertEquals(listOf("80 kg × 5", "Back Squat · Set 2 of 2\nRest target 1:30", both, "Big day"), shown)
+        assertEquals(listOf("80\u00A0kg × 5", "Back Squat · Set 2 of 2\nRest target 1:30", both, "Big day"), shown)
 
         // A second tap on the card as it was, and one that lands on the next card as it comes.
         later = Duration.ZERO
@@ -129,10 +129,10 @@ class OutsideTest {
         // What is logged already is not said to have failed.
         later = Duration.ofMinutes(1)
         Process(this).acts.log(first)
-        assertEquals("80 kg × 5", shown?.first())
+        assertEquals("80\u00A0kg × 5", shown?.first())
 
         Process(this).acts.log(card)
-        assertEquals(listOf("40 kg × 8", "Bench Press · Set 1 of 1", both, "Big day"), shown)
+        assertEquals(listOf("40\u00A0kg × 8", "Bench Press · Set 1 of 1", both, "Big day"), shown)
 
         val opened = Process(this)
         opened.gym.readOnce()
@@ -156,7 +156,7 @@ class OutsideTest {
 
         // As the app is opened the card tells what stands again.
         process.gym.readNow()
-        assertEquals("90 kg × 3", shown?.first())
+        assertEquals("90\u00A0kg × 3", shown?.first())
 
         assertEquals(Outcome.Made(workout), process.work.finish(workout))
         assertEquals(null, shown)
@@ -182,7 +182,7 @@ class OutsideTest {
         assertEquals(again, shown)
 
         Process(this).acts.log(card)
-        assertEquals(listOf("80 kg × 5", "Back Squat · Set 2 of 2\nRest target 1:30", both, "Big day"), shown)
+        assertEquals(listOf("80\u00A0kg × 5", "Back Squat · Set 2 of 2\nRest target 1:30", both, "Big day"), shown)
     }
 
     @Test
@@ -191,7 +191,7 @@ class OutsideTest {
         val workout = process.start(squats, rows)
 
         process.work.keepPlace(workout, Place("bench-press", isHidden = true), NewSet("bench-press", 1, Lift(42.5, 6)))
-        assertEquals(listOf("42.5 kg × 6", "Bench Press · Set 1 of 1"), shown?.take(2))
+        assertEquals(listOf("42.5\u00A0kg × 6", "Bench Press · Set 1 of 1"), shown?.take(2))
 
         Process(this).acts.log(card)
         process.gym.readNow()
@@ -211,7 +211,7 @@ class OutsideTest {
 
         next.notice.switchedOn()
         next.outside.redraw()
-        assertEquals("80 kg × 5", shown?.first())
+        assertEquals("80\u00A0kg × 5", shown?.first())
 
         next.acts.swipedAway(workout)
         assertEquals(Outcome.Made(workout), next.work.finish(workout))

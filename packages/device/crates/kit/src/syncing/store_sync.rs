@@ -14,7 +14,6 @@ use sync_replica::puller::pull_answer::PullAnswer;
 use sync_replica::queries::due::{Due, DueQuery};
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::{AskedRequest, SaidWord};
-use sync_replica_sqlite::engine::Engine;
 use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use sync_replica_sqlite::errors::{CallError, TurnError};
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
@@ -25,6 +24,7 @@ use crate::syncing::awaits::Awaits;
 use crate::syncing::exchange::Exchange;
 use crate::syncing::live::LiveSocket;
 use crate::syncing::orders::{AskId, Heard, Order, Question, Request, Socket, SocketId, Stepped};
+use crate::turn_log::LoggedEngine;
 
 // What the store sends of its own. A pull is asked for beside it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +43,7 @@ pub(crate) struct StoreSync {
     // The version of the store's registry, which each request names.
     schema: u64,
     // The opening of the store it speaks for.
-    engine: Weak<Engine>,
+    engine: Weak<LoggedEngine>,
     // The last number given, to a request or to a socket.
     last_ask: u64,
     is_behind: bool,
@@ -130,7 +130,7 @@ impl StoreSync {
     // The replica lets go of the scopes a call could not read, and asks for them anew: each was due since the phone started, so no reading of its clocks is needed. What a person made and has not sent stays.
     pub fn forget(
         &mut self,
-        engine: &Engine,
+        engine: &LoggedEngine,
         unread: UnreadScopes,
     ) -> Result<(), CallError<TurnError>> {
         let moment = ClockReading::new(0, 0, "");
@@ -301,7 +301,7 @@ impl StoreSync {
     }
 
     // An engine that opened the store again knows of no request that the one before it sent, and has released what was held.
-    fn speak_for(&mut self, engine: &Arc<Engine>) {
+    fn speak_for(&mut self, engine: &Arc<LoggedEngine>) {
         if Weak::ptr_eq(&self.engine, &Arc::downgrade(engine)) {
             return;
         }
@@ -664,13 +664,17 @@ impl ReadingFunction for ReadDue {
 
 // The engine a step is made with, and when, and by which version of the app.
 pub(crate) struct Now<'e> {
-    engine: &'e Arc<Engine>,
+    engine: &'e Arc<LoggedEngine>,
     app_version: &'e str,
     moment: &'e ClockReading,
 }
 
 impl<'e> Now<'e> {
-    pub fn new(engine: &'e Arc<Engine>, app_version: &'e str, moment: &'e ClockReading) -> Now<'e> {
+    pub fn new(
+        engine: &'e Arc<LoggedEngine>,
+        app_version: &'e str,
+        moment: &'e ClockReading,
+    ) -> Now<'e> {
         Now {
             engine,
             app_version,

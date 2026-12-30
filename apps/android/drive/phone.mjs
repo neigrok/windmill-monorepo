@@ -104,7 +104,8 @@ export function screenAtRest() {
 
   return [...written.matchAll(/<node [^>]*>/g)].flatMap(([node]) => {
     const [left, top, right, bottom] = attribute(node, 'bounds').match(/\d+/g).map(Number);
-    const said = attribute(node, 'text') || attribute(node, 'content-desc');
+    // What no line's end may take apart is read like any other.
+    const said = (attribute(node, 'text') || attribute(node, 'content-desc')).replace(/\u00A0|&#160;/g, ' ');
     const isField = attribute(node, 'class').endsWith('EditText');
     return said ? [{ said, isField, x: (left + right) / 2, y: (top + bottom) / 2 }] : [];
   });

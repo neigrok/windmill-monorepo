@@ -1,5 +1,7 @@
 package works.windmill.roadmap.kept
 
+import kotlinx.serialization.Serializable
+
 // Where the roadmaps are kept, and all that a person does to them. By the time an act is answered, the room has been given
 // the `Roadmaps` that follow from it, all but their list.
 interface RoadmapStore {
@@ -16,7 +18,7 @@ interface RoadmapStore {
     suspend fun remember(roadmap: String)
 
     // For a screen that shows the list. Whoever lists the roadmaps reads each of them, which takes far longer than the Board
-    // of one, so a change to the steps of one waits for this until it is in `Roadmaps.listed`.
+    // of one, so whatever has changed since waits for this until it is in `Roadmaps.listed`.
     suspend fun refreshList()
 
     // Ticks a step off or takes that back, and answers with the steps this has unlocked.
@@ -56,6 +58,14 @@ interface RoadmapStore {
 
     suspend fun change(roadmap: String, change: RoadmapChange): Ended<Unit>
 
+    // From the list, whether it can be opened or not: into the folder with this id, or out of every one.
+    suspend fun file(roadmap: String, folder: String?): Ended<Unit>
+
+    // With the roadmap it is made for, where there is one.
+    suspend fun createFolder(name: String, roadmap: String?): Ended<Unit>
+
+    suspend fun renameFolder(folder: String, name: String): Ended<Unit>
+
     // The steps that a text holds, for a new roadmap or `into` one there is. None where it holds none.
     suspend fun readPlan(text: String, into: String?): Plan?
 
@@ -74,10 +84,11 @@ data class Limits(
     val guide: Int,
     val kindName: Int,
     val kindDescription: Int,
+    val folderName: Int,
 )
 
-// Without a plan it begins with one step, named as the roadmap.
-data class NewRoadmap(val id: String, val title: String, val plan: Plan?)
+// Without a plan it begins with one step, named as the roadmap. `folder` is the id of the one it is made in.
+data class NewRoadmap(val id: String, val title: String, val plan: Plan?, val folder: String? = null)
 
 // What was read from a text and is not yet anywhere.
 interface Plan {
@@ -101,12 +112,61 @@ sealed interface Ended<out T> {
     data object NotWritten : Ended<Nothing>
 }
 
-// Full holds as many steps as a roadmap may. ChangedElsewhere is a step or a roadmap that is not as it was, or is gone.
-// Overtaken is a line that another one has taken the place of since it was typed over. Unfit is what no roadmap can hold.
-// IsThisRoadmap, HoldsThisRoadmap and OpensThisRoadmap are ways in which a roadmap that a step would open leads back to it.
-// NothingOpens is a link that no app on the phone takes, NotExported a file that could not be written, and KindIsWorn
-// a kind that cannot be deleted while steps wear it.
-enum class Refusal { Full, KeepsOneStart, ChangedElsewhere, Overtaken, Unfit, IsThisRoadmap, HoldsThisRoadmap, OpensThisRoadmap, NothingOpens, NotExported, KindIsWorn, Other }
+// Why something was not done. A roadmap that is full holds as many steps as it may.
+@Serializable
+sealed interface Refusal {
+    @Serializable
+    data object Full : Refusal
+
+    @Serializable
+    data object KeepsOneStart : Refusal
+
+    // A step or a roadmap is not as it was, or is gone.
+    @Serializable
+    data object ChangedElsewhere : Refusal
+
+    // Another line has taken the place of this one since it was typed over.
+    @Serializable
+    data object Overtaken : Refusal
+
+    // No roadmap can hold it.
+    @Serializable
+    data object Unfit : Refusal
+
+    // The ways in which a roadmap that a step would open leads back to it.
+    @Serializable
+    data object IsThisRoadmap : Refusal
+
+    @Serializable
+    data object HoldsThisRoadmap : Refusal
+
+    @Serializable
+    data object OpensThisRoadmap : Refusal
+
+    // No app on the phone takes the link.
+    @Serializable
+    data object NothingOpens : Refusal
+
+    @Serializable
+    data object NotExported : Refusal
+
+    // The kind cannot be deleted while steps wear it.
+    @Serializable
+    data object KindIsWorn : Refusal
+
+    // `holder` is how the folder that has the name spells it.
+    @Serializable
+    data class FolderNameTaken(val holder: String) : Refusal
+
+    @Serializable
+    data object FolderGone : Refusal
+
+    @Serializable
+    data object FullOfFolders : Refusal
+
+    @Serializable
+    data object Other : Refusal
+}
 
 // What a person is asked about, and what goes with it.
 sealed interface Deletion {

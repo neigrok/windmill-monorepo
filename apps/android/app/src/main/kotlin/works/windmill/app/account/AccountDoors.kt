@@ -21,6 +21,7 @@ import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInMethods
 import works.windmill.core.SignInOutcome
+import works.windmill.core.hearAnswerReport
 import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
 import works.windmill.system.Credential
@@ -109,6 +110,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
     }
 
+    // Why a report did not come through, and none where it did. It may go without a session.
+    suspend fun report(call: AccountDoorCall, session: Credential?): ApiFailure? = carry(call, session) { status, _ ->
+        hearAnswerReport(status).let { it to it }
+    }
+
     // The way through Google's door, as the library leads it. With a session it adds the door to its account, and without one it opens a session.
     suspend fun google(session: Credential?, sheet: suspend (String) -> GoogleAnswer): GoogleEnd {
         val wish = if (session == null) GoogleWish.SIGN_IN else GoogleWish.ADD
@@ -138,7 +144,7 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         carry(call, session) { status, body -> Unit to walk.hearCall(status, body) }
 
     // A call that the library makes and whose answer it reads. What it finds wrong with the answer is told.
-    private suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {
+    suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: suspend (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {
         val method = when (call.method()) {
             CallMethod.GET -> Method.GET
             CallMethod.POST -> Method.POST
@@ -147,10 +153,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         val request = ServiceRequest(call.path(), headers = emptyMap(), session, call.body(), LONGEST_ANSWER, method)
         val began = TimeSource.Monotonic.markNow()
         val answer = withTimeoutOrNull(LONGEST_WAIT) { network.send(request) }
+        val took = began.took()
 
         val status = answer?.status?.toUShort()
         val (said, failure) = read(status, answer?.body ?: ByteArray(0))
-        failure?.let { tell(AppEvent.ApiRequestFailed(call.operation(), it, status, began.took())) }
+        failure?.let { tell(AppEvent.ApiRequestFailed(call.operation(), it, status, took)) }
         return said
     }
 

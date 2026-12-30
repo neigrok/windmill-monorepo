@@ -1,3 +1,4 @@
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::mem;
 use std::path::Path;
@@ -5,6 +6,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
+use device_account::account_call::{AccountAnswer, AccountCall, CallMethod};
 use device_account::account_desk::{FirstHello, Standstill};
 use device_app::account::Progress;
 use device_app::device::{Device, DeviceStart};
@@ -31,6 +33,7 @@ use device_testing::service::{self, Service};
 use product_gym::ids::MovementId;
 use product_gym::plan::{PlanEntry, Targets};
 use product_journal::day::Day;
+use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -38,10 +41,71 @@ use sync_replica::instance::presence::Presence;
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::AskedRequest;
 
+use crate::kept_readings::KeptReadings;
 use crate::pages::Folder;
 
-// The three services one account's phones speak with.
+// The accounts' own service, as far as the deletion of an account asks it.
+#[derive(Default)]
+pub struct Accounts {
+    closed: RefCell<BTreeSet<String>>,
+    // The accounts whose last session has ended. A sign-in opens another, and brings a closed account back.
+    ended: RefCell<BTreeSet<String>>,
+    // It knows a session that closed its account, and tells it so again.
+    pub remembers: Cell<bool>,
+    // What it was asked, by its doors.
+    pub asked: RefCell<Vec<&'static str>>,
+}
+
+impl Accounts {
+    // What it answers to a call with the session that the phone has of the account.
+    pub fn answer(&self, account: &AccountId, call: &AccountCall) -> (u16, Vec<u8>) {
+        let account = account.as_str();
+        let is_ended = self.ended.borrow().contains(account);
+        let is_closed = self.closed.borrow().contains(account);
+        let closed = br#"{"closesMs":1802592000000,"closingOn":"2027-02-14T08:00:00Z"}"#;
+
+        let is_deletion = call.method() == CallMethod::Delete;
+        self.asked.borrow_mut().push(if is_deletion { "delete" } else { "read" });
+        if is_ended && !(is_deletion && is_closed && self.remembers.get()) {
+            return (401, br#"{"error":"unauthenticated"}"#.to_vec());
+        }
+        if !is_deletion {
+            let me = r#"{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"#;
+            return (200, me.into());
+        }
+
+        assert_eq!(call.body(), Some(format!(r#"{{"account":"{account}"}}"#)));
+        self.closed.borrow_mut().insert(account.to_owned());
+        self.ended.borrow_mut().insert(account.to_owned());
+        (200, closed.to_vec())
+    }
+
+    pub fn is_closed(&self, account: &str) -> bool {
+        self.closed.borrow().contains(account)
+    }
+
+    // The account signed out elsewhere, or everywhere.
+    pub fn ends_session(&self, account: &str) {
+        self.ended.borrow_mut().insert(account.to_owned());
+    }
+
+    pub fn lets_in(&self, account: &str) {
+        self.closed.borrow_mut().remove(account);
+        self.ended.borrow_mut().remove(account);
+    }
+}
+
+// How far a call to the accounts' service comes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reach {
+    Answers,
+    Unreached,
+    AnswerLost,
+}
+
+// The services one account's phones speak with.
 pub struct Services {
+    pub accounts: Accounts,
     journal: Rc<dyn Service>,
     gym: Rc<dyn Service>,
     roadmap: Rc<dyn Service>,
@@ -50,6 +114,7 @@ pub struct Services {
 impl Services {
     pub fn new() -> Services {
         Services {
+            accounts: Accounts::default(),
             journal: Rc::from(service::journal()),
             gym: Rc::from(service::gym()),
             roadmap: Rc::from(service::roadmap()),
@@ -101,12 +166,16 @@ pub struct WholePhone<'s> {
     pub cleared: Vec<String>,
     // Whether the services take the credential of the account.
     pub is_let_in: bool,
+    // How far the next calls to the accounts' service come.
+    pub reach: Reach,
     // The service that takes only a newer app.
     pub outgrown_by: Option<Lane>,
     // What a person saw of the roadmaps and of tonight's page as the stores took their steps, each picture once.
     pub seen: Vec<String>,
     // A look may write, and its turn is followed like any other: only a test about what is seen asks for it.
     is_watched: bool,
+    // What it goes on showing of the roadmaps, to be compared after every turn with what stands.
+    pub kept: Option<KeptReadings>,
     reports: Vec<Report>,
 }
 
@@ -147,9 +216,11 @@ impl<'s> WholePhone<'s> {
             waiting: vec![],
             cleared: vec![],
             is_let_in: true,
+            reach: Reach::Answers,
             outgrown_by: None,
             seen: vec![],
             is_watched: false,
+            kept: None,
             reports: vec![],
         }
     }
@@ -173,6 +244,8 @@ impl<'s> WholePhone<'s> {
     // Signs in, and does all of it that asks nothing of the person.
     pub fn signs_in(&mut self, account: &str) -> Progress {
         let account = AccountId::new(account).unwrap();
+        self.services.accounts.lets_in(account.as_str());
+        self.credentials.retain(|kept| *kept != account);
         self.credentials.push(account.clone());
 
         let begun = self.device.begin_sign_in(account, &self.credentials);
@@ -207,6 +280,13 @@ impl<'s> WholePhone<'s> {
         self.settle(answered)
     }
 
+    // Deletes the account, and does all of it that asks nothing of the person.
+    pub fn deletes(&mut self, account: &str) -> Progress {
+        let account = AccountId::new(account).unwrap();
+        let begun = self.device.begin_closing(account, &self.credentials);
+        self.settle(begun)
+    }
+
     fn settle(&mut self, (mut progress, mut turn): (Progress, Turn)) -> Progress {
         let mut has_waited = false;
         let mut taken = 0;
@@ -236,12 +316,22 @@ impl<'s> WholePhone<'s> {
                     self.cleared.push(product.as_str().to_owned());
                     self.device.clear_showings(Lane::serving(&product), &self.credentials)
                 }
+                Progress::Stands(Standstill::Calls { account, call }) => {
+                    let answer = (self.reach != Reach::Unreached)
+                        .then(|| self.services.accounts.answer(&account, &call));
+                    let answer = answer.filter(|_| self.reach == Reach::Answers);
+                    let answer = answer.as_ref().map(|(status, body)| (*status, body.as_slice()));
+                    let (progress, turn, _) =
+                        self.device.hear_closing(AccountAnswer::new(answer), &self.credentials);
+                    (progress, turn)
+                }
                 Progress::Stands(
                     Standstill::Rests
                     | Standstill::Asks(_)
                     | Standstill::AsksToLeave(_)
                     | Standstill::Waits(_)
-                    | Standstill::Taken(_),
+                    | Standstill::Taken(_)
+                    | Standstill::NotClosed(_),
                 )
                 | Progress::Shut(_)
                 | Progress::Failed => return progress,
@@ -295,6 +385,12 @@ impl<'s> WholePhone<'s> {
                 "it never comes to rest"
             );
             self.reports.extend_from_slice(turn.reports());
+            if let Some(kept) = &mut self.kept {
+                let read = kept.compare(&self.device);
+                if read != Turn::default() {
+                    turns.push_back(read);
+                }
+            }
             for ordered in turn.orders() {
                 let lane = ordered.lane();
                 self.waiting.retain(|waiting| *waiting != lane);
@@ -349,7 +445,7 @@ impl<'s> WholePhone<'s> {
 
     fn look(&mut self) -> Turn {
         let (roadmaps, turn) = self.device.roadmaps();
-        let roadmaps = roadmaps.unwrap();
+        let roadmaps = roadmaps.unwrap().into_parts().0;
         let listings = roadmaps.shown().listings().iter();
         let listed: Vec<String> = listings
             .map(|listed| match listed.counts() {
@@ -371,7 +467,7 @@ impl<'s> WholePhone<'s> {
 
     // What the rest of the list of roadmaps waits for, and whether the gym and its log are all here.
     pub fn still_missing(&self) -> (Option<Awaits>, bool, bool) {
-        let roadmaps = self.device.roadmaps().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap().into_parts().0;
         let gym = self.device.gym_picture().0.unwrap();
         let history = self.device.history(&gym, "Europe/Berlin").0.unwrap();
 
@@ -390,7 +486,7 @@ impl<'s> WholePhone<'s> {
     pub fn shown(&self) -> [Vec<String>; 3] {
         let journal = self.device.journal_room().0.unwrap();
         let gym = self.device.gym_picture().0.unwrap();
-        let roadmaps = self.device.roadmaps().0.unwrap();
+        let roadmaps = self.device.roadmaps().0.unwrap().into_parts().0;
 
         let pages = journal.shown().earlier(Day::new("2026-02-01").unwrap());
         let days = pages.window(0, pages.count()).iter().map(|page| page.day().text());
@@ -437,6 +533,17 @@ impl<'s> WholePhone<'s> {
         let line = PlanEntry::new(squat, Targets::default());
         let typed = TypedRoutine::new(id, name.to_owned(), vec![line]);
         let answer = self.device.save_routine(&gym, typed);
+        assert_eq!(answer.end(), &End::Done(()));
+        self.follow(answer.turn().clone());
+    }
+
+    // The first of the program.
+    pub fn renames_routine(&mut self, name: &str) {
+        let gym = self.gym();
+        let routine = &gym.shown().program().routines().all()[0];
+        let lines = routine.entries().to_vec();
+        let typed = TypedRoutine::new(routine.id().clone(), name.to_owned(), lines);
+        let answer = self.device.save_routine(&gym, typed.edited());
         assert_eq!(answer.end(), &End::Done(()));
         self.follow(answer.turn().clone());
     }
@@ -522,11 +629,15 @@ impl<'s> WholePhone<'s> {
     }
 
     pub fn plants_roadmap(&mut self, plan: &str) {
-        let list = self.device.roadmaps().0.unwrap();
+        self.plants_roadmap_in(None, plan);
+    }
+
+    pub fn plants_roadmap_in(&mut self, folder: Option<FolderId>, plan: &str) {
+        let list = self.device.roadmaps().0.unwrap().into_parts().0;
         let End::Done(id) = self.device.mint_roadmap_id(&list).end().clone() else {
             panic!("no id was minted");
         };
-        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "");
+        let answer = self.device.create_roadmap(&list, id, &ReadPlan::new(plan), "", folder);
         assert!(matches!(answer.end(), End::Done(_)));
         self.follow(answer.turn().clone());
 
@@ -537,8 +648,9 @@ impl<'s> WholePhone<'s> {
 
     // The first of the list, as a person opens it.
     pub fn first_roadmap(&self) -> Held<OpenRoadmap> {
-        let tree = self.device.roadmaps().0.unwrap().shown().listings()[0].tree();
-        let Some(Asked::Open(open)) = self.device.open_roadmap(tree).0 else {
+        let tree = self.device.roadmaps().0.unwrap().into_parts().0.shown().listings()[0].tree();
+        let asked = self.device.open_roadmap(tree).0.unwrap();
+        let Asked::Open(open) = asked.into_parts().0 else {
             panic!("the roadmap is not read");
         };
         *open

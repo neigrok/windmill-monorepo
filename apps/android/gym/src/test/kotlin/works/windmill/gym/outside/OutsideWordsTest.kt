@@ -51,13 +51,13 @@ class OutsideWordsTest {
         val start = open.startedAt.toEpochMilli()
 
         val first = open.card(words(), loadDecimals = 2)
-        assertEquals(listOf("Legs", "102.5 kg × 5", "Back Squat · Set 1 of 2", 1), told(first))
+        assertEquals(listOf("Legs", "102.5\u00A0kg × 5", "Back Squat · Set 1 of 2", 1), told(first))
         assertEquals(NewSet("back-squat", 1, Lift(102.5, 5)), first.set)
         assertEquals(listOf(start, start + Duration.ofHours(4).toMillis()), listOf(first.sinceMs, first.closesAtMs))
 
         logNext()
         val second = open.card(words("de"), loadDecimals = 2)
-        assertEquals(listOf("Legs", "102,5 kg × 5", "Back Squat · Satz 2 von 2\nPausenvorgabe 1:30", 2), told(second))
+        assertEquals(listOf("Legs", "102,5\u00A0kg × 5", "Back Squat · Satz 2 von 2\nPausenvorgabe 1:30", 2), told(second))
         assertEquals(start + 60_000, second.sinceMs)
 
         logNext()

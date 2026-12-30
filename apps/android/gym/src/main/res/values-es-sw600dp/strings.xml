@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="log_still_arriving">Tu registro aún se está cargando en este dispositivo. Vuelve a preguntar en un momento.</string>
     <string name="routine_not_on_phone">La rutina aún no está en este dispositivo</string>
 </resources>

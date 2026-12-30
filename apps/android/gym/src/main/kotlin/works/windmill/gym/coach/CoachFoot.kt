@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
@@ -17,6 +18,7 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.coach.field.CoachField
 import works.windmill.gym.coach.field.FieldActs
 import works.windmill.gym.coach.field.FirstSteps
+import works.windmill.gym.coach.field.NoticeActs
 import works.windmill.gym.coach.field.NoticeCard
 import works.windmill.gym.coach.field.PhotoSource
 import works.windmill.gym.coach.field.TypedPhoto
@@ -43,15 +45,21 @@ private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) 
     }
     val question = begun ?: return
 
+    LaunchedEffect(place.talks, question) { question.readWhereEmpty() }
+
     val interactions = remember { MutableInteractionSource() }
     val isTyping by interactions.collectIsFocusedAsState()
     val tooLongBy = remember(question.words.text) { work.tooLongBy(question) }
 
-    val isAnswering = when (newest) {
-        is Standing.Working, Standing.WorkingElsewhere -> true
-        Standing.Whole, Standing.CutShort, Standing.Declined, Standing.Failed, Standing.Stopped, Standing.Interrupted, null -> false
-    }
+    val isAnswering = newest?.isUnderWay == true
+    val isFree = !isAnswering && calls.awaited == null && calls.stands == CoachStands.Open
     val isReady = question.stands == TypedQuestion.Stands.Here && !question.isEmpty && question.photo !is TypedPhoto.Preparing
+    val send = calls.onSend?.let { sent -> { work.send(conversation, sent) } }
+    val maySend = isReady && tooLongBy == 0 && isFree
+
+    // As a question leaves its field nothing stands over it, and its own conversation shows its answer.
+    val isLeaving = question.stands == TypedQuestion.Stands.Leaving || work.answer is CoachWork.Answer.Begun
+    val awaitedIn = calls.awaited?.conversation?.takeIf { it != conversation && !isLeaving }
     val choose = { source: PhotoSource -> place.sources.open(source, conversation) }
 
     Column(
@@ -62,17 +70,19 @@ private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) 
             FirstSteps(onScreenshot = { choose(PhotoSource.Library) }, place.onBuildOwn)
         }
 
-        fieldNotice(question, tooLongBy, work.questionBytes, calls, place.dates, place.numbers)?.let { NoticeCard(it) }
+        val acts = NoticeActs(onChat = awaitedIn?.let { chat -> { place.pages.openConversation(chat) } }, onSend = send.takeIf { maySend })
+        fieldNotice(question, tooLongBy, work.questionBytes, calls, acts, place.dates, place.numbers)?.let { NoticeCard(it) }
 
         CoachField(
             question,
             place.sources.all,
             FieldActs(
                 isAnsweringHere = newest is Standing.Working,
-                maySend = isReady && tooLongBy == 0 && !isAnswering && calls.stands == CoachStands.Open,
-                onPhoto = choose,
-                onSend = calls.onSend?.let { send -> { question.send { send(conversation) } } },
-                onStop = calls.onStop,
+                isStopping = calls.awaited?.isStopping == true,
+                maySend,
+                choose,
+                send,
+                calls.onStop,
             ),
             interactions,
         )
@@ -80,5 +90,5 @@ private fun FootOf(conversation: String?, newest: Standing?, place: CoachPlace) 
 }
 
 // None where it cannot be read, or where a question waits for one.
-private val Conversation.newestAnswer: Message.Answer?
+internal val Conversation.newestAnswer: Message.Answer?
     get() = window(maxOf(0, count - 1), minOf(1, count))?.lastOrNull() as? Message.Answer

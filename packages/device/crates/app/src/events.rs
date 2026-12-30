@@ -4,6 +4,7 @@ use device_account::event_post::PostFault;
 use device_account::event_queue::{Event, EventBatch, EventSource};
 use sync_replica_sqlite::entropy::SystemEntropy;
 
+use crate::coach_turn::CoachTurn;
 use crate::device::Device;
 use crate::report::{CallName, Cause, Report};
 use crate::turn::Turn;
@@ -22,6 +23,16 @@ impl Device {
             return turn.with_report(Report::new(call, Cause::word("events.full")));
         }
         turn
+    }
+
+    // Keeps what a turn of a Coach told of itself since it was asked last.
+    pub fn record_turn(&self, turn: &CoachTurn, source: &EventSource) -> Turn {
+        let events = turn.take_events();
+
+        events
+            .iter()
+            .map(|event| self.record(event, source))
+            .fold(Turn::default(), Turn::followed_by)
     }
 
     // The batch to send now, or none until more happens or time goes by.

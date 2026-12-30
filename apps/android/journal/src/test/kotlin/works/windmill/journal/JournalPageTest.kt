@@ -460,6 +460,27 @@ class JournalPageTest {
     }
 
     @Test
+    fun `a note that comes later leaves the first line where a finger may be on its way to it`() {
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true)
+
+        for (window in listOf("en-w412dp-h839dp-mdpi", "en-w360dp-h724dp-mdpi")) {
+            RuntimeEnvironment.setQualifiers(window)
+            val page = Writing(first.copy(offersHint = false, isFirstOpen = false), pages, scope)
+
+            onPage(earlier = emptyList(), page) {
+                val place = { IntArray(2).also(field::getLocationInWindow).toList() }
+                val opened = place()
+
+                runOnUiThread { page.invited(first) }
+                waitForIdle()
+                assertEquals("Start anywhere.", field.hint.toString())
+                assertEquals(Writing.FirstOpen.NoteStands, page.firstOpen)
+                assertEquals(window, opened, place())
+            }
+        }
+    }
+
+    @Test
     fun `a page that could not be saved says so under its words until another try keeps them`() = onPage {
         val sentence = "This page couldn’t be saved. Your writing stays in the editor."
         saved = { Saved.NotWritten }

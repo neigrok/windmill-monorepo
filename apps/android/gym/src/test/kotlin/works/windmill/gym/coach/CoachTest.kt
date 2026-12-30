@@ -2,6 +2,8 @@ package works.windmill.gym.coach
 
 import android.content.ClipboardManager
 import android.content.ComponentName
+import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
@@ -18,9 +20,12 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +34,8 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -36,6 +43,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -89,7 +97,7 @@ class CoachTest {
 
     private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
     private val work by lazy { CoachWork(talks, scope) }
-    private var hasCoach by mutableStateOf(true)
+    private var calls by mutableStateOf(CoachCalls())
 
     @Before
     fun `the empty activity is known`() {
@@ -104,7 +112,7 @@ class CoachTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work)), hasCoach = hasCoach)
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, calls)))
                 }
             }
             waitForIdle()
@@ -159,23 +167,6 @@ class CoachTest {
         }
 
     @Test
-    fun `until the room opens for Coach no way leads there, and a place kept there is the routines`() {
-        inRoom { restoration ->
-            tap("Coach")
-            tapSymbol("History")
-            tapSymbol("Back")
-
-            hasCoach = false
-            restoration.emulateSaveAndRestore()
-            waitForIdle()
-
-            assertGone("Coach")
-            onAllNodesWithContentDescription("History").assertCountEquals(0)
-            assertShows("Legs")
-        }
-    }
-
-    @Test
     fun `a conversation is read from its top down, each question before its answer and an answer before what one does with it`() = inTalk {
         assertEquals(
             listOf(
@@ -224,6 +215,61 @@ class CoachTest {
         tapSymbol("Jump to latest")
         assertShows("Part 42")
         onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+    }
+
+    @Test
+    fun `an answer that grows is read again in its conversation alone, and the last words come with its end`() = inTalk {
+        val at = "2030-06-15T12:00:10"
+        fun grows(text: String, conversation: String?, textWrites: Int) {
+            talks.grow("big", answer("a3", text, at, Standing.Working(latest = null)))
+            calls = CoachCalls(awaited = AwaitedAnswer(conversation, isStopping = false, textWrites))
+            waitForIdle()
+        }
+        talks.tell("big", answer("a3", "", at, Standing.Working(latest = null)))
+        waitForIdle()
+        talks.readings.clear()
+
+        grows("Great.", conversation = "small", textWrites = 1)
+        assertEquals(emptyList<String>(), talks.readings)
+        grows("Great. Two.", conversation = null, textWrites = 1)
+        assertShows("Great. Two.")
+        grows("Great. Two days.", conversation = "big", textWrites = 2)
+        assertShows("Great. Two days.")
+        assertEquals(listOf("big", "big"), talks.readings)
+
+        talks.tell("big", answer("a3", "Great. Two days. Rest.", at))
+        calls = CoachCalls()
+        waitForIdle()
+        assertShows("Great. Two days. Rest.")
+
+        talks.readings.clear()
+        calls = CoachCalls(isSignedIn = true)
+        waitForIdle()
+        assertEquals(emptyList<String>(), talks.readings)
+    }
+
+    @Test
+    fun `TalkBack is given an answer once, when it has ended, and none that had ended before`() {
+        val manager = shadowOf(RuntimeEnvironment.getApplication().getSystemService(AccessibilityManager::class.java))
+        manager.setEnabled(true)
+        fun announced() = manager.sentAccessibilityEvents
+            .filter { @Suppress("DEPRECATION") (it.eventType == AccessibilityEvent.TYPE_ANNOUNCEMENT) }
+            .map { it.text.joinToString("") }
+
+        inTalk {
+            val at = "2030-06-15T12:00:10"
+            for (text in listOf("", "# Big", "# Big plan\n\nTwo **days**")) {
+                talks.tell("big", answer("a3", text, at, Standing.Working(latest = null)))
+                waitForIdle()
+            }
+            assertEquals(emptyList<String>(), announced())
+
+            talks.tell("big", answer("a3", "# Big plan\n\nTwo **days** a week", at, Standing.CutShort))
+            waitForIdle()
+            talks.tell("big", answer("a3", "# Big plan\n\nTwo **days** a week", at, Standing.CutShort, read = ReadLine.Nothing))
+            waitForIdle()
+            assertEquals(listOf("Big plan\nTwo days a week\nCut short. Ask Coach to go on."), announced())
+        }
     }
 
     @Test
@@ -278,6 +324,58 @@ class CoachTest {
 
     private fun hasCustomAction(words: String) = SemanticsMatcher("can $words") { node ->
         node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == words }
+    }
+
+    @Test
+    fun `an answer is reported with what its person adds, and the words stay until that came through`() = inTalk { restoration ->
+        val reports = mutableListOf<AnswerReport>()
+        val ends = Channel<ReportTrouble?>()
+        fun end(trouble: ReportTrouble?) {
+            runBlocking { ends.send(trouble) }
+            waitForIdle()
+        }
+        fun openReport() {
+            onNodeWithText("Big answer").performTouchInput { longClick() }
+            waitForIdle()
+            tap("Report answer")
+        }
+        calls = CoachCalls(onReport = { report ->
+            reports += report
+            ends.receive()
+        })
+        waitForIdle()
+
+        openReport()
+        assertShows("Windmill gets your question, this answer and what you write here.")
+        onNode(hasSetTextAction() and hasText("What’s wrong? (optional)")).performTextInput("It adds up wrong.")
+        tap("Send")
+        onNodeWithText("Send").assertIsNotEnabled()
+        end(ReportTrouble.NoConnection)
+        assertShows("Reporting needs a connection.")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertShows("It adds up wrong.")
+
+        tap("Send")
+        assertGone("Reporting needs a connection.")
+        end(trouble = null)
+        assertGone("Report this answer")
+        assertShows("Thanks. Windmill got your report.")
+        assertEquals(List(2) { AnswerReport("big", "a1", "It adds up wrong.") }, reports)
+
+        openReport()
+        assertGone("It adds up wrong.")
+        val field = onNode(hasSetTextAction() and hasText("What’s wrong? (optional)"))
+        field.performTextInput("Wrong. ".repeat(300))
+        assertShows("Too long by 100 characters. The limit is 2,000.")
+        onNodeWithText("Send").assertIsNotEnabled()
+        field.performTextReplacement("Wrong. ".repeat(200))
+        assertGone("Too long by 100 characters. The limit is 2,000.")
+        tap("Send")
+        tap("Cancel")
+        end(ReportTrouble.NotTaken)
+        assertGone("Report this answer")
+        assertShows("Your report couldn’t be sent. Try again.")
     }
 
     @Test

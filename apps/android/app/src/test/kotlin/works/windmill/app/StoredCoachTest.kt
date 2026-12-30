@@ -17,6 +17,7 @@ import works.windmill.core.GymComesTo
 import works.windmill.core.GymConversationRow
 import works.windmill.core.GymMade
 import works.windmill.core.GymMessage
+import works.windmill.core.GymNotApplied
 import works.windmill.core.GymOutdatedBy
 import works.windmill.core.GymProposal
 import works.windmill.core.GymProposalName
@@ -25,6 +26,7 @@ import works.windmill.core.GymProposalTarget
 import works.windmill.core.GymReadLine
 import works.windmill.core.GymReadStep
 import works.windmill.core.GymRefusal
+import works.windmill.core.GymSentDecision
 import works.windmill.core.GymSides
 import works.windmill.core.GymStepDetail
 import works.windmill.core.GymVerdict
@@ -45,6 +47,7 @@ import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.Message
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
@@ -253,6 +256,7 @@ class StoredCoachTest {
             id = ProposalId.OfRoutine("big-proposal"),
             target = ProposalTarget.OfRoutine("big-routine", "Big day", isRemoval = false),
             standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged),
+            notApplied = NotApplied.Outdated(OutdatedBy.RoutineChanged),
             loggedSince = "back-squat",
             summary = "Fewer sets",
             author = Author.Agent("Big agent"),
@@ -280,6 +284,10 @@ class StoredCoachTest {
             unchanged = 4,
         )
         assertEquals(expected, shownProposal(proposal(values)))
+
+        // It is done here already, so nothing is said of it.
+        val unanswered = proposal(emptyList()).copy(sent = GymSentDecision.Unanswered(GymVerdict.APPLY))
+        assertEquals(null, shownProposal(unanswered).notApplied)
     }
 
     @Test
@@ -300,6 +308,7 @@ class StoredCoachTest {
         name = GymProposalName.Routine("big-proposal"),
         target = GymProposalTarget.Routine("big-routine", "Big day", isRemoval = false),
         standing = GymProposalStanding.Outdated(GymOutdatedBy.ROUTINE_CHANGED),
+        sent = GymSentDecision.NotApplied(GymNotApplied.Outdated(GymOutdatedBy.ROUTINE_CHANGED)),
         loggedSince = "back-squat",
         summary = "Fewer sets",
         isCoachS = false,

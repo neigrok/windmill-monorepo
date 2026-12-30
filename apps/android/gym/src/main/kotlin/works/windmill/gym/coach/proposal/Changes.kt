@@ -13,9 +13,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -23,7 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import works.windmill.design.R as Design
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -33,6 +33,9 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Sides
 import works.windmill.gym.routines.counted
+
+// As high as a line of the values on either side of it, and it grows with them.
+private val ARROW = 16.sp
 
 // One change as it is drawn. A dimmed one can no longer happen.
 internal class ShownChange(val kind: ChangeKind, val title: String, val values: List<ValueWords>)
@@ -90,7 +93,7 @@ private fun ChangeLine(change: ShownChange, isDimmed: Boolean) {
     }
 }
 
-// The label at the start and the value at the end. Where both do not fit into one line, the value goes under its label.
+// The label at the start and the value at the end, on one line for as long as all of it fits. Else what it becomes stands under what it was, and a value without room beside its label goes under that.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ValueLine(value: ValueWords, isDimmed: Boolean) {
@@ -105,10 +108,17 @@ private fun ValueLine(value: ValueWords, isDimmed: Boolean) {
         Text(value.label, Modifier.padding(end = Space.line), color = quiet, style = MaterialTheme.typography.bodyMedium)
 
         when (val sides = value.sides) {
-            is Sides.Changed -> Row(horizontalArrangement = Arrangement.spacedBy(Space.close), verticalAlignment = Alignment.CenterVertically) {
-                Old(sides.from, Modifier.weight(1f, fill = false))
-                Icon(painterResource(Design.drawable.arrow_forward), contentDescription = null, Modifier.size(16.dp), quiet)
-                New(sides.to, strong, Modifier.weight(1f, fill = false))
+            is Sides.Changed -> FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+                Old(sides.from)
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+                    Icon(
+                        painterResource(Design.drawable.arrow_forward),
+                        contentDescription = null,
+                        Modifier.size(with(LocalDensity.current) { ARROW.toDp() }).alignBy { it.measuredHeight * 13 / 16 },
+                        quiet,
+                    )
+                    New(sides.to, strong, Modifier.alignByBaseline())
+                }
             }
             is Sides.Same -> Text(sides.value, color = quiet, style = MaterialTheme.typography.bodyMedium)
             is Sides.New -> New(sides.value, strong)
@@ -127,10 +137,9 @@ private fun ValueWords.spoken(): String = when (sides) {
 }
 
 @Composable
-private fun Old(words: String, modifier: Modifier = Modifier) {
+private fun Old(words: String) {
     Text(
         words,
-        modifier,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textDecoration = TextDecoration.LineThrough,
         style = MaterialTheme.typography.bodyMedium,

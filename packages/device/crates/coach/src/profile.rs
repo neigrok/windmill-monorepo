@@ -61,7 +61,7 @@ impl fmt::Display for ProfileFault {
 impl std::error::Error for ProfileFault {}
 
 impl Profile {
-    const PRODUCT_REFUSED: &'static str = "product-refused";
+    pub const PRODUCT_REFUSED: &'static str = "product-refused";
 
     pub fn new(profile: &Json) -> Result<Profile, ProfileFault> {
         let version = Profile::count(profile, "version")?;
