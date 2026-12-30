@@ -68,7 +68,7 @@
     <string name="delete_account">Удалить аккаунт</string>
     <string name="delete_account_now">Удалить аккаунт сейчас?</string>
     <string name="delete_account_question">Удалить аккаунт?</string>
-    <string name="deleted_still_here">Аккаунт удалён, но на этом телефоне он ещё есть. Попробуй ещё раз.</string>
+    <string name="deleted_still_here">Его данные всё ещё на этом телефоне.</string>
     <string name="deletes_everywhere">Аккаунт и копия в облаке удалятся, а все устройства и подключённые инструменты сразу выйдут из него.</string>
     <string name="deleting">Удаление…</string>
     <string name="deletion_can_be_undone">30 дней вход вернёт всё, потом всё исчезнет навсегда. Сначала экспортируй копию: windmill.works.</string>

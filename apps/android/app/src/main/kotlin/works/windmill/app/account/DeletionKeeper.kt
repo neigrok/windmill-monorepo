@@ -32,26 +32,25 @@ class DeletionKeeper(private val phone: PhoneDevice, private val account: Accoun
 
     private var isAsked by mutableStateOf(false)
 
-    // The account is asked for, or has gone from its server and is leaving this phone.
-    val isUnderWay: Boolean get() = account.isDeleting || account.closedUntil != null && account.progress == null
+    // They have answered the last question for the address that they typed, so trying again asks nothing.
+    private var isMeant by mutableStateOf(false)
 
-    // Why the account is not deleted, or why this phone could not follow. It stands while the phone asks by itself again.
+    // The account is asked for, or is closed and has a page of its own.
+    val isUnderWay: Boolean get() = account.isDeleting || account.closedUntil != null
+
+    // Why the account is not deleted. It stands while the phone asks by itself again.
     val refusal: DeletionRefusal?
         get() {
             if (isUnderWay) return null
 
             return when (val rest = account.lastRest) {
                 is AccountProgress.NotClosed -> when (rest.why) {
-                    NotClosed.NO_ANSWER -> DeletionRefusal.NoAnswer
-                    NotClosed.NOT_NOW -> DeletionRefusal.NotNow
+                    NotClosed.NO_ANSWER -> DeletionRefusal.NoAnswer.takeIf { isMeant }
+                    NotClosed.NOT_NOW -> DeletionRefusal.NotNow.takeIf { isMeant }
                     NotClosed.NEWER_APP_ALONE -> DeletionRefusal.NewerAppAlone
                     NotClosed.UNCONFIRMED -> DeletionRefusal.Unconfirmed
                 }
-                is AccountProgress.Shut, is AccountProgress.Failed -> when {
-                    account.closedUntil != null -> DeletionRefusal.StillHere
-                    account.couldNotDelete -> DeletionRefusal.NotBegun
-                    else -> null
-                }
+                is AccountProgress.Shut, is AccountProgress.Failed -> DeletionRefusal.NotBegun.takeIf { isMeant }
                 is AccountProgress.Rests,
                 is AccountProgress.Asks,
                 is AccountProgress.AsksToLeave,
@@ -100,15 +99,19 @@ class DeletionKeeper(private val phone: PhoneDevice, private val account: Accoun
 
     fun delete() {
         isAsked = false
+        isMeant = true
         person?.let { account.delete(it.account) }
     }
 
-    // They have said twice that they mean it. An account that is closed has only this phone left to go from.
-    fun tryAgain() = if (account.closedUntil == null) delete() else account.goOnAsBefore()
+    // Another address is typed, so its person is asked anew.
+    fun typeAnew() {
+        isMeant = false
+    }
 
     private fun open() {
         person = account.person
         question = null
+        isMeant = false
         tell(AppEvent.AccountDelete(DeletionStep.SHOWN))
     }
 

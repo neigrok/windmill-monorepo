@@ -2,6 +2,9 @@ package works.windmill.app.account
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -41,6 +44,7 @@ import works.windmill.app.StoredArrival
 import works.windmill.app.StoredJournal
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
+import works.windmill.app.outside.Way
 import works.windmill.app.person
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
@@ -98,7 +102,9 @@ class DeletionTest {
         override fun open(closed: ByteArray) = if (isInReach) closed else throw IOException()
     }
 
-    private inner class App(scope: CoroutineScope) {
+    // One process of the app, over the files that all of them share.
+    private inner class App {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
         val server = Server()
         val told = mutableListOf<AppEvent>()
@@ -113,6 +119,12 @@ class DeletionTest {
         // The services take the credential no more.
         val driver = Driver(phone, server, { Holding.Nothing }, { }, scope)
         val remembered = remembersNothing()
+        var way by mutableStateOf<Way?>(null)
+
+        fun ends() {
+            scope.cancel()
+            if (!activity.get().isDestroyed) activity.close()
+        }
 
         // Of the deletion alone, by the step.
         val steps get() = told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
@@ -124,15 +136,34 @@ class DeletionTest {
 
     // John Doe is signed in and stands in You.
     private fun played(uses: ComposeUiTest.(App, Pages) -> Unit) = runEmptyComposeUiTest {
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-        val app = App(scope)
-        val pages = Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }
-        scope.launch {
+        val app = App()
+        app.scope.launch {
             app.account.resume()
             app.account.signIn(Session("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com"))
         }
         waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
 
+        val pages = Pages(Page.InRoom(Room.Journal)).apply { open(Page.You) }
+        show(app, pages)
+        uses(app, pages)
+        app.ends()
+    }
+
+    // Android ends the app and starts it again, on the page that it kept.
+    private fun ComposeUiTest.startsAnew(before: App, kept: Page, isKeyInReach: Boolean = true, uses: ComposeUiTest.(App, Pages) -> Unit) {
+        before.ends()
+        val app = App()
+        app.seal.isInReach = isKeyInReach
+        app.scope.launch { app.account.resume() }
+        waitUntilSo { app.account.progress != null }
+
+        val pages = Pages(Page.InRoom(Room.Journal)).apply { open(kept) }
+        show(app, pages)
+        uses(app, pages)
+        app.ends()
+    }
+
+    private fun ComposeUiTest.show(app: App, pages: Pages) {
         app.activity.get().setContent {
             Windmill(
                 pages,
@@ -140,15 +171,12 @@ class DeletionTest {
                 journal = { JournalRoom(it) },
                 gym = { GymRoom(it) },
                 roadmap = { RoadmapRoom(it) },
-                signIn = app.signIn,
+                app.way,
+                app.signIn,
                 deletion = app.deletion,
             )
         }
         waitForIdle()
-
-        uses(app, pages)
-        scope.cancel()
-        app.activity.close()
     }
 
     private fun ComposeUiTest.count(what: SemanticsMatcher) = onAllNodes(what).fetchSemanticsNodes().size
@@ -282,26 +310,58 @@ class DeletionTest {
     }
 
     @Test
-    fun `where the phone's key is out of reach nothing is asked, and an account that is closed goes once it is back`() = played { app, pages ->
+    fun `whoever types another address or finds the page again is asked once more`() = played { app, _ ->
         openPage()
-        app.seal.isInReach = false
         deletesAccount()
-        waitFor(hasText("Couldn’t delete your account. Try again."))
-        assertEquals(emptyList<Method>(), app.server.asked)
+        waitFor(hasText("Couldn’t delete your account. Check your connection and try again."))
+        onNode(hasSetTextAction()).performTextReplacement("jane@example.com")
+        onNode(hasSetTextAction()).performTextReplacement("john@example.com")
+        waitForIdle()
+        assertEquals(0, count(hasText("Try again")))
+        deletesAccount()
+        waitFor(hasText("Try again"))
+        assertEquals(List(2) { Method.DELETE }, app.server.asked)
 
-        app.seal.isInReach = true
+        startsAnew(app, Page.DeleteAccount) { next, _ ->
+            waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
+            onNode(hasSetTextAction()).performTextReplacement("john@example.com")
+            next.server.closes = { CLOSED }
+            deletesAccount()
+            waitFor(hasText("Your account is deleted"))
+            assertEquals(listOf(Method.GET, Method.DELETE), next.server.asked)
+        }
+    }
+
+    @Test
+    fun `nobody stands in an account that is deleted, though the phone cannot let go of it yet`() = played { app, pages ->
+        fun stands() = waitFor(hasText("Its data is still on this phone."))
+
+        openPage()
         app.server.closes = {
             app.seal.isInReach = false
             CLOSED
         }
-        tap("Try again")
-        waitFor(hasText("Your account is deleted, but it’s still on this phone. Try again."))
-        waitFor(hasText("Signed in as john@example.com"))
-
-        app.seal.isInReach = true
-        tap("Try again")
-        waitFor(hasText("Your account is deleted"))
+        deletesAccount()
+        stands()
+        waitFor(hasText("Sign in before Feb 14 to bring it back."))
         assertEquals(listOf<Page>(Page.AccountDeleted), pages.all.toList())
+        assertEquals(0, count(hasText("Done")))
+
+        // Neither a tile nor the next start leads into a room of it.
+        app.way = Way.WriteTonight
+        waitForIdle()
+        assertEquals(listOf<Page>(Page.AccountDeleted), pages.all.toList())
+        startsAnew(app, Page.Account, isKeyInReach = false) { next, nextPages ->
+            stands()
+            assertEquals(listOf<Page>(Page.AccountDeleted), nextPages.all.toList())
+
+            next.seal.isInReach = true
+            tap("Try again")
+            waitFor(hasText("Done"))
+            assertEquals(0, count(hasText("Its data is still on this phone.")))
+            assertEquals(Whose.Phones, next.account.whose)
+            assertEquals(emptyList<Method>(), next.server.asked)
+        }
         assertEquals(listOf(Method.DELETE), app.server.asked)
     }
 

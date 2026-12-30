@@ -25,6 +25,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
@@ -41,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
+import kotlinx.coroutines.flow.drop
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
@@ -77,13 +80,11 @@ enum class DeletionRefusal(@StringRes internal val words: Int) {
 
     // The phone could not begin.
     NotBegun(R.string.deletion_not_begun),
-
-    // It is deleted, and the phone could not let go of it.
-    StillHere(R.string.deleted_still_here),
 }
 
-// What the one button of the page does, by what stands in the way.
+// What the one button of the page does, by what stands in the way, and what follows as another address is typed.
 class DeletionActs(
+    val onType: () -> Unit,
     val onDelete: () -> Unit,
     val onTryAgain: () -> Unit,
     val onGetUpdate: () -> Unit,
@@ -104,6 +105,7 @@ fun DeleteAccountPage(
 ) {
     val typed = rememberTextFieldState()
     val scroll = rememberScrollState()
+    LaunchedEffect(typed) { snapshotFlow { typed.text.toString() }.drop(1).collect { acts.onType() } }
 
     Scaffold(
         Modifier.imePadding(),
@@ -208,7 +210,6 @@ private fun DeletionFoot(isConfirmed: Boolean, isCounted: Boolean, isUnderWay: B
         DeletionRefusal.NoAnswer,
         DeletionRefusal.NotNow,
         DeletionRefusal.NotBegun,
-        DeletionRefusal.StillHere,
         -> RedButton(Design.string.try_again, isConfirmed, isUnderWay, acts.onTryAgain)
         DeletionRefusal.NewerAppAlone ->
             Button(stringResource(R.string.get_update), acts.onGetUpdate, Modifier.fillMaxWidth(), style = ButtonStyle.Filled)
@@ -240,14 +241,23 @@ fun DeletionQuestion(onDelete: () -> Unit, onCancel: () -> Unit) = Dialog(
     no = stringResource(R.string.cancel_deleting),
 )
 
-// The account is deleted and nothing of it is here. Before `until` a sign-in brings it back.
+// The account is deleted, and before `until` a sign-in brings it back. Where the phone could not let go of it yet, its
+// person tries that again and is not done.
 @Composable
-fun AccountDeletedPage(until: LocalDate, onDone: () -> Unit) {
+fun AccountDeletedPage(until: LocalDate, isStillHere: Boolean, isUnderWay: Boolean, onTryAgain: () -> Unit, onDone: () -> Unit) {
     val locale = LocalConfiguration.current.locales[0]
     val day = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(locale, "MMMd"), locale).format(until)
 
     Scaffold(
-        bottomBar = { Foot { Button(stringResource(R.string.done), onDone, Modifier.fillMaxWidth(), style = ButtonStyle.Filled) } },
+        bottomBar = {
+            Foot {
+                when {
+                    !isStillHere -> Button(stringResource(R.string.done), onDone, Modifier.fillMaxWidth(), style = ButtonStyle.Filled)
+                    isUnderWay -> Button(stringResource(R.string.deleting), {}, Modifier.fillMaxWidth(), style = ButtonStyle.Filled, state = ButtonState.Working)
+                    else -> Button(stringResource(Design.string.try_again), onTryAgain, Modifier.fillMaxWidth(), style = ButtonStyle.Filled)
+                }
+            }
+        },
     ) { bars ->
         Box(Modifier.fillMaxSize().padding(bars), Alignment.Center) {
             Column(
@@ -271,6 +281,14 @@ fun AccountDeletedPage(until: LocalDate, onDone: () -> Unit) {
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleLargeEmphasized,
                 )
+                if (isStillHere) {
+                    Text(
+                        stringResource(R.string.deleted_still_here),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        style = MaterialTheme.typography.bodyLarge,
+                    )
+                }
                 Text(
                     stringResource(R.string.back_until, day),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1878,31 +1878,31 @@
     }
   },
   {
-    "android": "Your account is deleted, but it’s still on this phone. Try again.",
+    "android": "Its data is still on this phone.",
     "iphone": "Couldn’t delete your account. Check your connection and try again.",
     "why": "The iPhone never says that the account is gone while its files are still here.",
     "words": {
-      "bn": "আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে, কিন্তু এই ফোনে এখনো রয়ে গেছে। আবার চেষ্টা করুন।",
-      "de": "Dein Konto ist gelöscht, aber noch auf diesem Smartphone. Versuch es noch einmal.",
-      "es": "Se eliminó tu cuenta, pero sigue en este teléfono. Vuelve a intentarlo.",
-      "fr": "Ton compte est supprimé, mais il est encore sur ce téléphone. Réessaie.",
-      "id": "Akunmu sudah dihapus, tapi masih ada di ponsel ini. Coba lagi.",
-      "pt-BR": "Sua conta foi excluída, mas ainda está neste celular. Tente de novo.",
-      "ru": "Аккаунт удалён, но на этом телефоне он ещё есть. Попробуй ещё раз."
+      "bn": "এর ডেটা এখনো এই ফোনে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Smartphone.",
+      "es": "Sus datos siguen en este teléfono.",
+      "fr": "Ses données sont encore sur ce téléphone.",
+      "id": "Datanya masih ada di ponsel ini.",
+      "pt-BR": "Os dados dela ainda estão neste celular.",
+      "ru": "Его данные всё ещё на этом телефоне."
     }
   },
   {
-    "android": "Your account is deleted, but it’s still on this device. Try again.",
+    "android": "Its data is still on this device.",
     "iphone": "Couldn’t delete your account. Check your connection and try again.",
     "why": "The iPhone never says that the account is gone while its files are still here. The app runs on tablets and foldables too.",
     "words": {
-      "bn": "আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে, কিন্তু এই ডিভাইসে এখনো রয়ে গেছে। আবার চেষ্টা করুন।",
-      "de": "Dein Konto ist gelöscht, aber noch auf diesem Gerät. Versuch es noch einmal.",
-      "es": "Se eliminó tu cuenta, pero sigue en este dispositivo. Vuelve a intentarlo.",
-      "fr": "Ton compte est supprimé, mais il est encore sur cet appareil. Réessaie.",
-      "id": "Akunmu sudah dihapus, tapi masih ada di perangkat ini. Coba lagi.",
-      "pt-BR": "Sua conta foi excluída, mas ainda está neste dispositivo. Tente de novo.",
-      "ru": "Аккаунт удалён, но на этом устройстве он ещё есть. Попробуй ещё раз."
+      "bn": "এর ডেটা এখনো এই ডিভাইসে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Gerät.",
+      "es": "Sus datos siguen en este dispositivo.",
+      "fr": "Ses données sont encore sur cet appareil.",
+      "id": "Datanya masih ada di perangkat ini.",
+      "pt-BR": "Os dados dela ainda estão neste dispositivo.",
+      "ru": "Его данные всё ещё на этом устройстве."
     }
   },
   {

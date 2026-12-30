@@ -639,8 +639,14 @@ store is touched before the service has said `200` and `phone.db` holds that it 
 **The page says what goes before anything goes:** how many changes no service has confirmed, and the file that was set
 aside where there is one. It counts again for as long as it is shown, and nothing can be deleted before the first count.
 The person types the account's address, and one question follows the red button. Nothing takes the request back, so the
-page stays until it is known what came of it. The page after says until when signing in brings the account back, and it
-stands until its person has read it, also after the end of the app.
+page stays until it is known what came of it. Where nothing came of it, *Try again* asks nothing more, until another
+address is typed or the page is opened anew.
+
+**The page after says until when signing in brings the account back,** and stands until its person has read it. It stands
+from the moment that the phone knows the account is closed, so also where a step after the second fails: it then says that
+the account's data is still here, and *Try again* clears the phone alone. Nobody stands in an account that is closed: Back
+leaves the app there, no tile and no shortcut leads past it, and the next start of the app shows it again. Whatever is
+written meanwhile would go with the rest.
 
 **The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
 service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with

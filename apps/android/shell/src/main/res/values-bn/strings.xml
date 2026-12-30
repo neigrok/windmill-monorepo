@@ -68,7 +68,7 @@
     <string name="delete_account">অ্যাকাউন্ট মুছে ফেলুন</string>
     <string name="delete_account_now">আপনার অ্যাকাউন্ট এখনই মুছে ফেলবেন?</string>
     <string name="delete_account_question">আপনার অ্যাকাউন্ট মুছে ফেলবেন?</string>
-    <string name="deleted_still_here">আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে, কিন্তু এই ফোনে এখনো রয়ে গেছে। আবার চেষ্টা করুন।</string>
+    <string name="deleted_still_here">এর ডেটা এখনো এই ফোনে রয়ে গেছে।</string>
     <string name="deletes_everywhere">এতে আপনার অ্যাকাউন্ট আর ক্লাউডে থাকা এর কপি মুছে যায়, আর প্রতিটি ডিভাইস ও যুক্ত টুল সঙ্গে সঙ্গে সাইন আউট হয়ে যায়।</string>
     <string name="deleting">মুছে ফেলা হচ্ছে…</string>
     <string name="deletion_can_be_undone">30 দিনের মধ্যে সাইন ইন করলে সবকিছু ফিরে আসে; এরপর তা চিরতরে মুছে যায়। আগে windmill.works থেকে একটি কপি এক্সপোর্ট করে নিন।</string>

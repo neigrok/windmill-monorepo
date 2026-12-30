@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
+import works.windmill.app.Page
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
@@ -54,6 +55,7 @@ import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
+import works.windmill.shell.DeletionRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -727,6 +729,35 @@ class AccountKeeperTest {
         assertEquals(listOf(DELETION), server.asked)
         assertEquals("", app.words())
         assertEquals(emptyList<Session>(), app.vault.sessions())
+    }
+
+    @Test
+    fun `a deletion that the phone could not begin asks nothing, and goes on as its person tries again`() = played { _, server ->
+        val first = App(server, this)
+        first.starts()
+        first.signsIn("John Doe")
+
+        val seal = FailingSeal()
+        seal.isInReach = false
+        val next = App(server, this, seal)
+        next.starts()
+        next.rests()
+        val deletion = DeletionKeeper(next.phone, next.account, next.told::add)
+        deletion.standOn(Page.DeleteAccount)
+        assertEquals(null, deletion.refusal)
+        deletion.delete()
+        assertEquals(AccountProgress.Failed, next.rests())
+        assertEquals(DeletionRefusal.NotBegun, deletion.refusal)
+        assertEquals(emptyList<String>(), server.asked)
+
+        seal.isInReach = true
+        server.answers = { CLOSED }
+        deletion.delete()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals(listOf(DELETION), server.asked)
+
+        val steps = next.told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
+        assertEquals(listOf(DeletionStep.SHOWN, DeletionStep.FAILED), steps)
     }
 
     @Test

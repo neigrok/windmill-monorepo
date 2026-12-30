@@ -54,8 +54,9 @@ fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
         deletion.refusal,
         confirms = { confirmsDeletion(it, person.email) },
         DeletionActs(
+            onType = deletion::typeAnew,
             onDelete = deletion::ask,
-            onTryAgain = deletion::tryAgain,
+            onTryAgain = deletion::delete,
             onGetUpdate = { signIn.update.getUpdate(context::openStore) },
             onSignInAgain = { signIn.offer(SignInOffer.Again) },
         ),
@@ -64,7 +65,8 @@ fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
     if (deletion.asks) DeletionQuestion(onDelete = deletion::delete, onCancel = deletion::stay)
 }
 
-// It stands until its person has read it, though the app was ended meanwhile.
+// It stands until its person has read it, though the app was ended meanwhile, and leads nowhere before the phone holds
+// nothing of the account.
 @Composable
 fun KeptAccountDeleted(account: AccountKeeper, pages: Pages) {
     val until = account.closedUntil
@@ -75,9 +77,15 @@ fun KeptAccountDeleted(account: AccountKeeper, pages: Pages) {
     val last = remember { arrayOfNulls<Long>(1) }
     until?.let { last[0] = it }
     last[0]?.let {
-        AccountDeletedPage(Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate()) {
-            account.forgetClosedUntil()
-            pages.replaceAll(Page.WhereToStart)
-        }
+        AccountDeletedPage(
+            Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault()).toLocalDate(),
+            account.isStillHere,
+            isUnderWay = account.progress == null,
+            onTryAgain = account::tryAgain,
+            onDone = {
+                account.forgetClosedUntil()
+                pages.replaceAll(Page.WhereToStart)
+            },
+        )
     }
 }

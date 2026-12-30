@@ -3,7 +3,7 @@
     <string name="account_unread">অ্যাকাউন্টটি পড়া যায়নি। আপনার কাজ এই ডিভাইসেই থাকে। আবার চেষ্টা করুন।</string>
     <string name="ai_choice_only_here">%1$s-এর জন্য আপনার বাছাই অ্যাকাউন্টে সেভ করা যায়নি। এটি শুধু এই ডিভাইসেই চলবে।</string>
     <string name="all_stays_in_account">আপনার সব কাজ আপনার অ্যাকাউন্টেই থাকবে, শুধু এই ডিভাইস থেকে সরে যাবে।</string>
-    <string name="deleted_still_here">আপনার অ্যাকাউন্ট মুছে ফেলা হয়েছে, কিন্তু এই ডিভাইসে এখনো রয়ে গেছে। আবার চেষ্টা করুন।</string>
+    <string name="deleted_still_here">এর ডেটা এখনো এই ডিভাইসে রয়ে গেছে।</string>
     <string name="deletion_takes">সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ডিভাইস থেকে সরে যাবে।</string>
     <string name="discards_it">এটি এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>
     <string name="discards_them">এগুলো এই ডিভাইস থেকে মুছে যাবে। এটি আর ফেরানো যাবে না।</string>

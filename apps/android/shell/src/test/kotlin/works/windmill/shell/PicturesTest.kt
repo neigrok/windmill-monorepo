@@ -208,7 +208,6 @@ class PicturesTest {
 
     // The page before anything is typed and after, the last question, and the page after it. By day also all that may stand in the way.
     private fun deleting(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
-        val in30Days = LocalDate.of(2027, 1, 24)
         fun page(name: String, goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false) =
             deletion("delete-account-$folder", name, phone, goes, refusal, isUnderWay)
         fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
@@ -219,7 +218,8 @@ class PicturesTest {
             page("unsent", GoesToo(unsent = 3, hasSetAside = false)),
             page("unconfirmed", nothing, DeletionRefusal.Unconfirmed),
             shown("question", sameEverywhere = false) { DeletionQuestion({}, {}) },
-            shown("deleted") { AccountDeletedPage(in30Days) {} },
+            shown("deleted") { Deleted(isStillHere = false) },
+            shown("deleted-still-here") { Deleted(isStillHere = true) },
         )
         if (!isWhole) return everywhere
 
@@ -249,9 +249,13 @@ class PicturesTest {
         isUnderWay,
         refusal,
         confirms = { it == "john@example.com" },
-        DeletionActs({}, {}, {}, {}),
+        DeletionActs({}, {}, {}, {}, {}),
         onBack = {},
     )
+
+    @Composable
+    private fun Deleted(isStillHere: Boolean) =
+        AccountDeletedPage(LocalDate.of(2027, 1, 24), isStillHere, isUnderWay = false, onTryAgain = {}, onDone = {})
 
     // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
     // Coach's question is the longest, so it stands for the others where the words are long.

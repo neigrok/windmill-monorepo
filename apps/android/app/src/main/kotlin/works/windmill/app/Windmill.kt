@@ -58,18 +58,22 @@ fun Windmill(
         remembered.entered(room)
     }
 
-    // Whoever left finds the way in, as on a phone that nobody has signed in to. Whoever deleted their account reads that first.
+    // Nobody stands in an account that is deleted, though the phone could not let go of it yet. Its person reads that first.
     val account = signIn?.account
+    val isDeleted = account?.closedUntil != null
+    LaunchedEffect(isDeleted) { if (isDeleted) pages.replaceAll(Page.AccountDeleted) }
+
+    // Whoever left finds the way in, as on a phone that nobody has signed in to.
     LaunchedEffect(account?.hasLeft) {
         if (account?.hasLeft != true) return@LaunchedEffect
 
         remembered.left()
         onLeft()
-        pages.replaceAll(if (account.closedUntil == null) Page.WhereToStart else Page.AccountDeleted)
+        if (!isDeleted) pages.replaceAll(Page.WhereToStart)
         account.followLeaving()
     }
 
-    LaunchedEffect(way) { way?.let { enter(it.room) } }
+    LaunchedEffect(way) { if (!isDeleted) way?.let { enter(it.room) } }
 
     LaunchedEffect(pages.all.last()) { deletion?.standOn(pages.all.last()) }
 

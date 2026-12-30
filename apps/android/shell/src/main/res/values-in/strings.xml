@@ -68,7 +68,7 @@
     <string name="delete_account">Hapus akun</string>
     <string name="delete_account_now">Hapus akunmu sekarang?</string>
     <string name="delete_account_question">Hapus akunmu?</string>
-    <string name="deleted_still_here">Akunmu sudah dihapus, tapi masih ada di ponsel ini. Coba lagi.</string>
+    <string name="deleted_still_here">Datanya masih ada di ponsel ini.</string>
     <string name="deletes_everywhere">Ini menghapus akunmu beserta salinannya di cloud, dan setiap perangkat serta alat yang terhubung langsung keluar.</string>
     <string name="deleting">Menghapus…</string>
     <string name="deletion_can_be_undone">Selama 30 hari, masuk lagi akan mengembalikan semuanya; setelah itu, semuanya hilang selamanya. Ekspor salinannya dulu di windmill.works.</string>

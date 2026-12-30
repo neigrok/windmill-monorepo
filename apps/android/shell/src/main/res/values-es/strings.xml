@@ -68,7 +68,7 @@
     <string name="delete_account">Eliminar cuenta</string>
     <string name="delete_account_now">¿Eliminar tu cuenta ahora?</string>
     <string name="delete_account_question">¿Eliminar tu cuenta?</string>
-    <string name="deleted_still_here">Se eliminó tu cuenta, pero sigue en este teléfono. Vuelve a intentarlo.</string>
+    <string name="deleted_still_here">Sus datos siguen en este teléfono.</string>
     <string name="deletes_everywhere">Esto elimina tu cuenta y su copia en la nube, y cierra al instante la sesión en todos los dispositivos y herramientas conectadas.</string>
     <string name="deleting">Eliminando…</string>
     <string name="deletion_can_be_undone">Durante 30 días, iniciar sesión lo recupera todo; después, todo desaparece para siempre. Exporta primero una copia en windmill.works.</string>

@@ -3,7 +3,7 @@
     <string name="account_unread">Не удалось загрузить аккаунт. Твои данные остаются на этом устройстве. Попробуй ещё раз.</string>
     <string name="ai_choice_only_here">Твой выбор для %1$s не сохранился в аккаунте. Он действует только на этом устройстве.</string>
     <string name="all_stays_in_account">Всё твоё останется в аккаунте и исчезнет только с этого устройства.</string>
-    <string name="deleted_still_here">Аккаунт удалён, но на этом устройстве он ещё есть. Попробуй ещё раз.</string>
+    <string name="deleted_still_here">Его данные всё ещё на этом устройстве.</string>
     <string name="deletion_takes">Ты выйдешь из аккаунта везде, и всё твоё исчезнет с этого устройства.</string>
     <string name="discards_it">Это будет удалено с этого устройства. Отменить нельзя.</string>
     <string name="discards_them">Всё это будет удалено с этого устройства. Отменить нельзя.</string>

@@ -68,7 +68,7 @@
     <string name="delete_account">Supprimer le compte</string>
     <string name="delete_account_now">Supprimer ton compte maintenant ?</string>
     <string name="delete_account_question">Supprimer ton compte ?</string>
-    <string name="deleted_still_here">Ton compte est supprimé, mais il est encore sur ce téléphone. Réessaie.</string>
+    <string name="deleted_still_here">Ses données sont encore sur ce téléphone.</string>
     <string name="deletes_everywhere">Cela supprime ton compte et sa copie dans le cloud, et déconnecte aussitôt chaque appareil et outil connecté.</string>
     <string name="deleting">Suppression…</string>
     <string name="deletion_can_be_undone">Tout revient si tu te reconnectes sous 30 jours, puis c’est définitif. Exporte d’abord une copie sur windmill.works.</string>

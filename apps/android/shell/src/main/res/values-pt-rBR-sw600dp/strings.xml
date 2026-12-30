@@ -3,7 +3,7 @@
     <string name="account_unread">Não foi possível ler a conta. O que você fez continua neste dispositivo. Tente de novo.</string>
     <string name="ai_choice_only_here">Sua conta não conseguiu salvar sua escolha para %1$s. Ela só vale neste dispositivo.</string>
     <string name="all_stays_in_account">Tudo o que é seu continua na sua conta e só sai deste dispositivo.</string>
-    <string name="deleted_still_here">Sua conta foi excluída, mas ainda está neste dispositivo. Tente de novo.</string>
+    <string name="deleted_still_here">Os dados dela ainda estão neste dispositivo.</string>
     <string name="deletion_takes">Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste dispositivo.</string>
     <string name="discards_it">Isso é excluído deste dispositivo. Não dá para desfazer.</string>
     <string name="discards_them">Tudo é excluído deste dispositivo. Não dá para desfazer.</string>

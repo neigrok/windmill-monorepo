@@ -130,13 +130,12 @@ class AccountKeeper(
     var isDeleting by mutableStateOf(false)
         private set
 
-    // The last deletion could not begin, so nothing of the account is touched.
-    var couldNotDelete by mutableStateOf(false)
-        private set
-
-    // Until when the account that was deleted here can be brought back, in milliseconds since 1970. None once somebody signs in, or where the stores do not say.
+    // Until when the account that was deleted here can be brought back, in milliseconds since 1970, also where the phone could not let go of it yet. None once somebody signs in, or where the stores do not say.
     var closedUntil by mutableStateOf<Long?>(null)
         private set
+
+    // Something of the account that was deleted is on this phone yet. A store may hold it though nobody is signed in any more.
+    val isStillHere: Boolean get() = closedUntil != null && progress != AccountProgress.Rests
 
     // Somebody was signed in, and nobody is now, or was deleted here before this process and nobody has read it. It stands until the pages have followed.
     var hasLeft by mutableStateOf(false)
@@ -217,7 +216,6 @@ class AccountKeeper(
     fun delete(account: String) {
         carry { device, kept -> device.beginClosing(account, kept) }
         isDeleting = true
-        couldNotDelete = false
     }
 
     // Its person has read until when a sign-in brings it back.
@@ -261,7 +259,6 @@ class AccountKeeper(
 
         val isUnread = !isSettled.value && !isJoining
         val isUnanswered = (rest as? AccountProgress.NotClosed)?.isUnanswered == true
-        val isStillHere = closedUntil != null && rest != AccountProgress.Rests
         if (isUnread || isUnanswered || isStillHere) goOnAsBefore()
     }
 
@@ -290,6 +287,7 @@ class AccountKeeper(
                     carried?.cancelAndJoin()
                     say(said)
                 }
+                if (isKnown != null) closedUntil = closedUntil()
                 isKnown?.complete(Unit)
 
                 val waiting = Patience()
@@ -365,7 +363,6 @@ class AccountKeeper(
                 couldNotLeave = true
                 tell(AppEvent.AuthSignOutRefused)
             }
-            couldNotDelete = couldNotDelete || isDeleting
             tellDeletionFailed()
             if (isSigningIn) tell(AppEvent.ClientError(ClientOperation.SIGN_IN))
             isSigningIn = false

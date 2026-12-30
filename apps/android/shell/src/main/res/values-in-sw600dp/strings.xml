@@ -3,7 +3,7 @@
     <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di perangkat ini. Coba lagi.</string>
     <string name="ai_choice_only_here">Pilihanmu untuk %1$s tidak bisa disimpan di akunmu. Pilihan ini hanya berlaku di perangkat ini.</string>
     <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari perangkat ini.</string>
-    <string name="deleted_still_here">Akunmu sudah dihapus, tapi masih ada di perangkat ini. Coba lagi.</string>
+    <string name="deleted_still_here">Datanya masih ada di perangkat ini.</string>
     <string name="deletion_takes">Kamu keluar di semua perangkat, dan semua milikmu hilang dari perangkat ini.</string>
     <string name="discards_it">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_them">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>

@@ -68,7 +68,7 @@
     <string name="delete_account">Delete account</string>
     <string name="delete_account_now">Delete your account now?</string>
     <string name="delete_account_question">Delete your account?</string>
-    <string name="deleted_still_here">Your account is deleted, but it’s still on this phone. Try again.</string>
+    <string name="deleted_still_here">Its data is still on this phone.</string>
     <string name="deletes_everywhere">This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.</string>
     <string name="deleting">Deleting…</string>
     <string name="deletion_can_be_undone">For 30 days, signing in brings it all back; then it’s gone for good. Export a copy first at windmill.works.</string>

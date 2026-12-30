@@ -68,7 +68,7 @@
     <string name="delete_account">Excluir conta</string>
     <string name="delete_account_now">Excluir sua conta agora?</string>
     <string name="delete_account_question">Excluir sua conta?</string>
-    <string name="deleted_still_here">Sua conta foi excluída, mas ainda está neste celular. Tente de novo.</string>
+    <string name="deleted_still_here">Os dados dela ainda estão neste celular.</string>
     <string name="deletes_everywhere">Isso exclui sua conta e a cópia dela na nuvem, e encerra na hora a sessão em todos os dispositivos e ferramentas conectadas.</string>
     <string name="deleting">Excluindo…</string>
     <string name="deletion_can_be_undone">Por 30 dias, entrar de novo recupera tudo; depois, tudo some de vez. Exporte antes uma cópia em windmill.works.</string>

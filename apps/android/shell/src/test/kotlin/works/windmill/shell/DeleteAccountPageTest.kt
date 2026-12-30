@@ -30,7 +30,7 @@ class DeleteAccountPageTest {
         var goes by mutableStateOf<GoesToo?>(null)
         var isUnderWay by mutableStateOf(false)
         val done = mutableListOf<String>()
-        val acts = DeletionActs({ done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
+        val acts = DeletionActs({ done += "types" }, { done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
         setContent {
             WindmillTheme(Palette.Shell) {
                 DeleteAccountPage("john@example.com", goes, isUnderWay, refusal = null, { it == "john@example.com" }, acts, { done += "goes back" })
@@ -55,14 +55,14 @@ class DeleteAccountPageTest {
         waitForIdle()
         onNodeWithText("Deleting…").assertIsNotEnabled()
         onNodeWithContentDescription("Back").performClick()
-        assertEquals(listOf("deletes"), done)
+        assertEquals(listOf("types", "types", "types", "deletes"), done)
     }
 
     @Test
     fun `whatever stands in the way has one way on`() = runComposeUiTest {
         var refusal by mutableStateOf(DeletionRefusal.NoAnswer)
         val done = mutableListOf<String>()
-        val acts = DeletionActs({ done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
+        val acts = DeletionActs({ done += "types" }, { done += "deletes" }, { done += "tries again" }, { done += "updates" }, { done += "signs in" })
         setContent {
             WindmillTheme(Palette.Shell) {
                 DeleteAccountPage("john@example.com", goes = null, isUnderWay = false, refusal, { it.isNotEmpty() }, acts, onBack = {})
@@ -76,7 +76,7 @@ class DeleteAccountPageTest {
             val button = when (why) {
                 DeletionRefusal.NewerAppAlone -> "Get the update"
                 DeletionRefusal.SignedOut, DeletionRefusal.Unconfirmed -> "Sign in again"
-                DeletionRefusal.NoAnswer, DeletionRefusal.NotNow, DeletionRefusal.NotBegun, DeletionRefusal.StillHere -> "Try again"
+                DeletionRefusal.NoAnswer, DeletionRefusal.NotNow, DeletionRefusal.NotBegun -> "Try again"
             }
             done.clear()
             onNodeWithText(button).performClick()
@@ -89,7 +89,6 @@ class DeleteAccountPageTest {
             DeletionRefusal.SignedOut to "signs in",
             DeletionRefusal.Unconfirmed to "signs in",
             DeletionRefusal.NotBegun to "tries again",
-            DeletionRefusal.StillHere to "tries again",
         )
         assertEquals(expected, ways)
     }

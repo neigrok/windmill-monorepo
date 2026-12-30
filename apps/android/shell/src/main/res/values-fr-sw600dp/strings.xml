@@ -3,7 +3,7 @@
     <string name="account_unread">Impossible de lire le compte. Ton travail reste sur cet appareil. Réessaie.</string>
     <string name="ai_choice_only_here">Ton compte n’a pas pu enregistrer ton choix pour %1$s. Il ne vaut que sur cet appareil.</string>
     <string name="all_stays_in_account">Tout reste dans ton compte et s’en va seulement de cet appareil.</string>
-    <string name="deleted_still_here">Ton compte est supprimé, mais il est encore sur cet appareil. Réessaie.</string>
+    <string name="deleted_still_here">Ses données sont encore sur cet appareil.</string>
     <string name="deletion_takes">Tes sessions se ferment partout, et tout ce qui est à toi quitte cet appareil.</string>
     <string name="discards_it">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>
     <string name="discards_them">Ce contenu est supprimé de cet appareil. C’est irréversible.</string>

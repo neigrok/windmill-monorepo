@@ -68,7 +68,7 @@
     <string name="delete_account">Konto löschen</string>
     <string name="delete_account_now">Dein Konto jetzt löschen?</string>
     <string name="delete_account_question">Dein Konto löschen?</string>
-    <string name="deleted_still_here">Dein Konto ist gelöscht, aber noch auf diesem Smartphone. Versuch es noch einmal.</string>
+    <string name="deleted_still_here">Die Daten sind noch auf diesem Smartphone.</string>
     <string name="deletes_everywhere">Das löscht dein Konto und seine Kopie in der Cloud und meldet jedes Gerät und verbundene Tool sofort ab.</string>
     <string name="deleting">Wird gelöscht…</string>
     <string name="deletion_can_be_undone">30 Tage lang holt eine Anmeldung alles zurück, dann nie mehr. Exportiere vorher eine Kopie auf windmill.works.</string>
