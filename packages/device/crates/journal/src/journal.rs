@@ -5,6 +5,7 @@ use device_kit::errors::StoreError;
 use device_kit::own_rows::NoOwnRows;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
+use product_journal::day::Day;
 use product_journal::errors::Violation;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::function::WritePlan;
@@ -12,6 +13,7 @@ use sync_replica_sqlite::function::WritePlan;
 use crate::acts::PageAct;
 use crate::drawn::JournalScope;
 use crate::room::{ReadRoom, Room};
+use crate::talk::spoken_save::{HeldPage, ReadHeldPage};
 
 // The journal of a phone: its pages, over a store of their own.
 pub struct Journal {
@@ -43,6 +45,13 @@ impl Journal {
         self.store.read(ReadRoom)
     }
 
+    // Today's page and the mark of a take on it, for a step of Talk.
+    pub fn held_page(&self, today: Day) -> Result<Result<HeldPage, Violation>, StoreError> {
+        let (held, _) = self.store.read(ReadHeldPage(today))?.into_parts();
+
+        Ok(held)
+    }
+
     pub fn act(
         &self,
         plan: WritePlan,
@@ -59,13 +68,18 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_ai::ids::CallId;
+    use device_ai::words::Words;
     use device_kit::acts::Outcome;
-    use product_journal::day::Day;
+    use device_kit::day::EpochMillis;
+    use product_journal::document::Source;
     use product_journal::page::{Page, WrittenPage};
     use sync_replica::clock::ClockReading;
 
     use super::*;
     use crate::edit::PageEdit;
+    use crate::talk::mark::{MarkedSession, PageDigest, TakeMark};
+    use crate::talk::spoken_save::SpokenSave;
 
     struct Phone {
         root: PathBuf,
@@ -98,6 +112,10 @@ mod tests {
 
         fn held(&self) -> Held<Room> {
             self.journal.room().unwrap().into_parts().0.unwrap()
+        }
+
+        fn held_page(&self, day: Day) -> HeldPage {
+            self.journal.held_page(day).unwrap().unwrap()
         }
 
         fn room(&self) -> Room {
@@ -190,6 +208,32 @@ mod tests {
         let again = phone.act(PageAct::Delete(day));
         assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!again.has_written());
+    }
+
+    #[test]
+    fn spoken_words_and_their_mark_stand_as_the_take_expects_when_the_journal_is_opened_again() {
+        let mut phone = Phone::new("spoken");
+        let day = Day::new("2026-10-04").unwrap();
+        phone.save("2026-10-04", "Big task", "");
+
+        let call = CallId::new("AAAAAAAAAAAAAAAAAAAAAA").unwrap();
+        let words = Words::new("Small task".to_owned());
+        let session = MarkedSession::new(call, &words, EpochMillis::new(5000));
+        let spoken = page("2026-10-04", "Big task\n\nSmall task").with_source(Source::Spoken);
+        let digest = PageDigest::new(spoken.document().body());
+        let mark = TakeMark::new(day, 8, digest, vec![session]);
+        let save = SpokenSave::new(spoken.clone(), page("2026-10-04", "Big task"), Some(mark));
+
+        let expected = phone.held_page(day).after(&save);
+        assert!(phone.act(PageAct::Speak(save)).has_written());
+        phone.journal = Phone::open(&phone.root);
+        assert!(phone.held_page(day).holds_same(&expected));
+        assert_eq!(expected.text(), "Big task\n\nSmall task");
+
+        let undo = SpokenSave::new(page("2026-10-04", "Big task"), spoken, None);
+        let undo = undo.only_over(PageDigest::new("Another page"));
+        assert!(!phone.act(PageAct::Speak(undo)).has_written());
+        assert!(phone.held_page(day).holds_same(&expected));
     }
 
     #[test]
