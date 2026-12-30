@@ -16,6 +16,7 @@ use device_app::report::{CallName, Cause, Report};
 use device_app::service_line::SentCall;
 use device_app::turn::Lane;
 use device_coach::end::TurnOver;
+use device_kit::day::EpochMillis;
 use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
 use sync_core::id::AccountId;
@@ -232,6 +233,47 @@ fn a_sign_out_that_was_answered_before_a_kill_ends_the_turn_that_the_next_proces
         TurnNext::Over(TurnOver::Recorded(_))
     ));
     assert_eq!(process.product.held().told(), r#"interrupted """#);
+}
+
+#[test]
+fn a_deletion_of_the_account_ends_the_turn_before_its_service_is_asked() {
+    let folder = Folder::new("deletion");
+    let process = Process::new(&folder);
+    let (turn, _) = process.sending();
+
+    process.device.begin_closing(john(), &[john()]);
+
+    assert!(matches!(
+        turn.next().0,
+        TurnNext::Over(TurnOver::Recorded(_))
+    ));
+    assert_eq!(process.product.held().told(), r#"interrupted """#);
+}
+
+#[test]
+fn a_deletion_that_a_process_left_ends_the_turn_that_the_next_one_took_up() {
+    for is_confirmed in [false, true] {
+        let folder = Folder::new(&format!("left_deletion_{is_confirmed}"));
+        Process::new(&folder).sending();
+
+        let phone = PhoneFile::new(&DataPlace::new(&folder.0, &folder.0)).unwrap();
+        match is_confirmed {
+            true => phone.keep_closed(&john(), EpochMillis::new(1_000)).unwrap(),
+            false => phone.keep_asked_closing(&john()).unwrap(),
+        }
+        drop(phone);
+
+        let process = Process::new(&folder);
+        let turn = process.take_up().unwrap();
+        go_on(&turn);
+        process.device.resume_account(&[john()]);
+
+        assert!(matches!(
+            turn.next().0,
+            TurnNext::Over(TurnOver::Recorded(_))
+        ));
+        assert_eq!(process.product.held().told(), r#"interrupted """#);
+    }
 }
 
 #[test]

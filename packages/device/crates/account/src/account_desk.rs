@@ -636,7 +636,6 @@ impl AccountDesk {
             ClosingStep::Open => {
                 stores.phone().forget_closing()?;
                 self.wish = Wish::Resume;
-                stores.let_ask(true);
                 Ok(None)
             }
             ClosingStep::Unknown(why) => Ok(Some(Standstill::NotClosed(why))),
