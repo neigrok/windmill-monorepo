@@ -18,7 +18,7 @@ class BoardReadingTest {
     private val store = RoadmapFake(listOf(FakeRoadmap("big", "Big roadmap", chain)))
     private val reading = BoardReading()
 
-    private suspend fun read(query: BoardQuery = BoardQuery()) = reading.read(store.moment, "big", query)
+    private suspend fun read(query: BoardQuery = BoardQuery()) = reading.read(store.moment.open("big"), query, store.moment)
 
     private fun seen(stands: Boolean) = reading.board(store.moment, stands)
 

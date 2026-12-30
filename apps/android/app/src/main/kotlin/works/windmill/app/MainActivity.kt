@@ -12,6 +12,8 @@ import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import works.windmill.app.outside.Way
 import works.windmill.coach.field.TakenPhotos
+import works.windmill.design.bars.CloseButton
+import works.windmill.roadmap.cover.LinkedRoadmap
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
@@ -24,7 +26,7 @@ class MainActivity : ComponentActivity() {
         installSplashScreen().setKeepOnScreenCondition { app.remembered.firstPage == null }
         super.onCreate(savedInstanceState)
         // An activity made anew is given its old intent, which was followed before.
-        way = if (savedInstanceState == null) Way.asked(intent) else Way.kept(savedInstanceState)
+        way = if (savedInstanceState == null) Way.asked(intent, referrer) else Way.kept(savedInstanceState)
 
         app.tab?.standOver(this) { link -> app.signIn.apple?.hear(link) }
         app.google?.standOver(this)
@@ -39,7 +41,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val firstPage = app.remembered.firstPage ?: return@setContent
             Windmill(
-                rememberSaveable(saver = Pages.Saver) { Pages(way?.let { Page.InRoom(it.room) } ?: firstPage) },
+                rememberSaveable(saver = Pages.Saver) { Pages((way as? Way.IntoRoom)?.let { Page.InRoom(it.room) } ?: firstPage) },
                 app.remembered,
                 journal = { menu ->
                     KeptJournal(
@@ -62,12 +64,18 @@ class MainActivity : ComponentActivity() {
                     KeptRoadmap(app.roadmap, app.account, menu)
                     KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
                 },
+                ofLink = { address, onClose, onLeave ->
+                    KeptRoadmap(app.roadmap, app.account, menu = { CloseButton(onClose) }) { LinkedRoadmap(address, it, onClose, onLeave) }
+                    KeptCoachAsk(app.roadmapCoach, app.aiAnswers)
+                },
                 way,
+                onLinkOpen = { way = null },
                 app.signIn,
                 app.aiAnswers,
                 app.signInMethods,
                 app.deletion,
                 app.plans,
+                app.blockedPeople,
                 app::followLeaving,
             )
         }
@@ -75,7 +83,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
-        Way.asked(intent)?.let { way = it }
+        // Who sent it is known for as long as this runs, and is read from the intent before it unless this one takes its place.
+        setIntent(intent)
+        Way.asked(intent, referrer)?.let { way = it }
         hearLink(intent)
     }
 

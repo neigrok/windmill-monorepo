@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use device_account::phone_file::PhoneFile;
 use device_graph::layout::engine::LayoutName;
@@ -36,9 +37,9 @@ use device_roadmap::list::RoadmapList;
 use device_roadmap::losses::{FolderLosses, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::openable::OpenableRoadmaps;
+use device_roadmap::owners_progress::OwnersProgress;
 use device_roadmap::read_plan::{PastedSteps, ReadPlan};
 use device_roadmap::roadmaps::Roadmaps;
-use device_roadmap::shared_roadmap::SharedRoadmap;
 use device_roadmap::step::draft::Typed;
 use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
@@ -324,9 +325,14 @@ impl Device {
         let_go.1.with_more(Lane::Roadmap)
     }
 
-    pub fn shared_roadmap(&self, tree: TreeId) -> (Option<SharedRoadmap>, Turn) {
+    // As its readers see it, with how far its owner is once the service has said so.
+    pub fn shared_roadmap(
+        &self,
+        tree: TreeId,
+        progress: Option<Arc<OwnersProgress>>,
+    ) -> (Option<Observed<Asked>>, Turn) {
         self.roadmap.read(CallName::new("roadmap.shared"), |roadmaps| {
-            Ok(roadmaps.shared(tree, &self.app_version)?.into_parts().0.ok())
+            Ok(roadmaps.shared(tree, progress, &self.app_version)?.ok())
         })
     }
 

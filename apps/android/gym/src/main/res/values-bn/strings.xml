@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — আপনার লক্ষ্য বলুন, আমি সেই অনুযায়ী পরিকল্পনা করব।</string>
     <string name="coach_remembers">%1$s — পুরোনো চোটের মতো জরুরি তথ্য আমি সেভ করে রাখি।</string>
     <string name="coach_suggests">%1$s — আমাকে জিজ্ঞেস করুন, আমি আপনার রুটিনে পরিবর্তনের প্রস্তাব দেব।</string>
+    <string name="copy_workout_link">লিংক কপি করুন</string>
     <plurals name="count_of_characters">
         <item quantity="one">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
         <item quantity="other">%1$s বা তার কম অক্ষর ব্যবহার করুন।</item>
@@ -138,6 +139,7 @@
     <string name="free_workout">রুটিন ছাড়া ওয়ার্কআউট</string>
     <string name="from_a_connected_tool">একটি যুক্ত টুল থেকে</string>
     <string name="from_whom">%1$s থেকে</string>
+    <string name="get_link">লিংক নিন</string>
     <string name="gym_not_read">এই ফোন থেকে জিম পড়া যায়নি</string>
     <string name="gym_not_read_on_device">এই ডিভাইস থেকে জিম পড়া যায়নি</string>
     <string name="gym_not_saved">জিম এই পরিবর্তনটি সেভ করতে পারেনি। আবার চেষ্টা করুন।</string>
@@ -169,6 +171,10 @@
     <string name="later_weigh_in">পরের ওজন এন্ট্রি</string>
     <string name="later_workout">পরের ওয়ার্কআউট</string>
     <string name="line_not_closed">জিম এই মেসেজটি সরাতে পারেনি। আবার চেষ্টা করুন।</string>
+    <string name="link_live_offline">শেয়ার করতে ইন্টারনেট সংযোগ লাগে। লিংকটি এখনো চালু আছে।</string>
+    <string name="link_live_still">লগ সাড়া দেয়নি — লিংকটি এখনো চালু আছে</string>
+    <string name="link_not_made">লগ সাড়া দেয়নি — লিংক তৈরি হয়নি</string>
+    <string name="link_not_made_offline">শেয়ার করতে ইন্টারনেট সংযোগ লাগে। লিংক তৈরি হয়নি।</string>
     <string name="linked_to">যুক্ত: %1$s</string>
     <string name="load">ওজন</string>
     <string name="load_not_under_zero">ওজন, 0 বা তার বেশি।</string>
@@ -343,6 +349,7 @@
     <string name="rest_of">বিশ্রাম %1$s</string>
     <string name="rest_target">বিশ্রামের লক্ষ্য %1$s</string>
     <string name="retry">আবার চেষ্টা করুন</string>
+    <string name="revoke_workout_link">লিংক প্রত্যাহার করুন</string>
     <string name="room_for">%1$sটির জায়গা আছে। আরেকটি যোগ করার আগে একটি সরান।</string>
     <string name="routine">রুটিন</string>
     <string name="routine_changed_after">এই প্রস্তাবের পরে %1$s বদলেছে। কিছুই প্রয়োগ হয়নি।</string>
@@ -398,6 +405,8 @@
         <item quantity="other">%2$s সেটের মধ্যে %1$s</item>
     </plurals>
     <string name="sets_out_of_range">সেট, 1 থেকে %1$s।</string>
+    <string name="share_workout">এই ওয়ার্কআউট শেয়ার করুন</string>
+    <string name="share_workout_link">শেয়ার করুন</string>
     <plurals name="short_workout">
         <item quantity="one">%1$s মি.</item>
         <item quantity="other">%1$s মি.</item>
@@ -405,6 +414,7 @@
     <string name="show">দেখান</string>
     <string name="show_less">কম দেখান</string>
     <string name="show_on_lock_screen_question">ওয়ার্কআউটটা লক স্ক্রিনে দেখাব?</string>
+    <string name="sign_in_to_share_workout">শেয়ার করতে সাইন ইন করুন</string>
     <string name="since_last_set">শেষ সেট থেকে</string>
     <string name="spoken_change">%1$s, %2$s থেকে %3$s</string>
     <string name="start">শুরু করুন</string>
@@ -456,6 +466,11 @@
     <string name="workout_changed_since">এই প্রস্তাবের পরে ওয়ার্কআউটটি বদলেছে। কিছুই প্রয়োগ হয়নি।</string>
     <string name="workout_finished">শেষ</string>
     <string name="workout_has_finished">ওয়ার্কআউটটি শেষ হয়ে গেছে। কিছুই প্রয়োগ হয়নি।</string>
+    <string name="workout_link_dead">লিংকটি বন্ধ হয়ে গেছে</string>
+    <string name="workout_link_live">লিংকটি চালু আছে</string>
+    <string name="workout_link_opens">লিংক থাকলে যে কেউ এই ওয়ার্কআউট দেখতে পারবে।\nসেটের নোটও থাকে।\nলিংক 30 দিন থাকে। যেকোনো সময় শেয়ার বন্ধ করুন।</string>
+    <string name="workout_link_opens_nothing">এখনো যার কাছে আছে, সে কিছুই দেখতে পাবে না। যখন খুশি নতুন একটি বানাতে পারেন।</string>
+    <string name="workout_link_until">এই লিংক যার কাছে থাকবে, সে শুধু এই একটি ওয়ার্কআউট দেখতে পারবে। এটি %1$s তারিখে কাজ করা বন্ধ করবে, আর প্রত্যাহার করলে সঙ্গে সঙ্গে বন্ধ হয়ে যাবে।</string>
     <string name="workout_more">আরও</string>
     <string name="workout_no_longer_here">এই ওয়ার্কআউটটি আর এখানে নেই</string>
     <string name="workout_no_longer_open">এই ওয়ার্কআউটটি আর খোলা নেই</string>

@@ -13,7 +13,7 @@ once more.
 
 | # | What Google asks | What stands today | What it takes |
 |---|---|---|---|
-| 1 | An app that shows what other people publish has terms that its people accept before they publish, and a way inside the app to report such content and the people behind it, and to block them [G12] | A roadmap with a public link can be read by anybody. The app makes such links, and it is about to open other people's, follow them and fork them (#1279, #1287). It has no way to report a roadmap and shows no terms. The iPhone keeps to a person's own roadmaps and the links shared with them for the same reason ([R-16](../../foundation/roadmap-ios.md)) | The owner decides, before the closed test: a *Report this roadmap* on somebody else's roadmap and the terms at sign-in, or the first version without other people's roadmaps |
+| 1 | An app that shows what other people publish has terms that its people accept before they publish, and a way inside the app to report such content and the people behind it, and to block them [G12] | A roadmap with a public link can be read by anybody. The app makes such links, opens other people's roadmaps and forks them. Its menu there has *Report roadmap*, without an account, and *Block this person*, with one; *You* lists who is blocked; the sign-in names the Terms, without which nobody publishes. The iPhone keeps to a person's own roadmaps and the links shared with them for the same reason ([R-16](../../foundation/roadmap-ios.md)) | Before the closed test: the service's doors of a block in production, a sentence in the terms on what may not be published, and somebody who reads the reports and can close a roadmap |
 | 2 | A health app that is no medical device says so in its description on the store, in Google's own words, and the app reminds people to ask a professional about their health [G3] | Neither sentence stands anywhere. Coach is told to "avoid medical diagnosis" ([prompt.md](../../../packages/api-contract/gym/coach/prompt.md)), which nobody reads | One sentence in the listing (under [Health](#1-health-apps)) and one in the app, best beside Coach in Gym |
 | 3 | The privacy policy covers the app itself and names it [G9] [G10] | [privacy.html](https://windmill.works/privacy.html) speaks of a browser and of the iPhone app, and of Android only in part. What it leaves out is under [The privacy policy](#10-what-else-the-page-asks) | Its sentences are step 35's, and the owner approves them |
 | 4 | The page for deleting an account names the app or its developer as the store does, and leads to the deletion without the app [G5] | The way is there and works. The pages speak of the web and the iPhone | One sentence on [support.html](https://windmill.works/support.html) |
@@ -171,7 +171,7 @@ address that the form asks for is where the certificate goes: **not known**, the
 | Do people see what others make? | **Yes.** A roadmap whose owner makes a public link can be read by whoever has the link, and stands in the gallery on the web | `packages/device/crates/roadmap/src/sharing.rs`, [terms](https://windmill.works/terms.html) |
 | Can people talk to each other? | No. There is no chat, no comment and no profile | No such page in `apps/android` |
 | Does it show others where somebody is? | No | No permission for a place |
-| Does it make content with AI? | **Yes**: Coach answers questions in words, for whoever turned it on. Each answer can be reported in the app | `apps/android/coach/src/main/kotlin/works/windmill/coach/ReportDialog.kt` |
+| Does it make content with AI? | **Yes**: Coach answers questions in words, for whoever turned it on. Each answer can be reported in the app | `apps/android/design/src/main/kotlin/works/windmill/design/over/ReportDialog.kt` |
 | Does it sell digital goods? | No, until step 33; then **yes**, a subscription | `docs/foundation/subscriptions.md` |
 | Is it a browser or a door to the open web? | No. A link opens in the phone's browser | `apps/android/roadmap/src/main/kotlin/works/windmill/roadmap/steps/StepTexts.kt` |
 
@@ -301,7 +301,7 @@ with it once before it is filed.
 
 ## What only the owner can say
 
-1. Other people's roadmaps in the first version: with a way to report them, or without them (the first table, 1).
+1. The sentence in the terms on what may not be published (the first table, 1).
 2. The two sentences about health, and where the app says its own.
 3. The target age. The advice is 18 and over.
 4. Whether each of the six companies works under an agreement that makes it a service provider.

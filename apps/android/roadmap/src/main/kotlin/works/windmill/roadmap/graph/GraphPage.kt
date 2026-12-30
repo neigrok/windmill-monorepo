@@ -18,7 +18,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -59,7 +58,7 @@ internal fun GraphPage(
     acts: StepActs,
     pages: RoadmapPages,
     bar: @Composable () -> Unit,
-    onPaste: () -> Unit,
+    plus: @Composable () -> Unit,
     snackbar: @Composable () -> Unit,
 ) {
     val graph = drawn?.graph
@@ -83,7 +82,7 @@ internal fun GraphPage(
 
     BackHandler(enabled = chosen != null && open == pages.open) { pages.select(null) }
     LaunchedEffect(view) { view.watch { pages.leaveAt(id, it) } }
-    Seek(graph, view, open.sought, acts, pages)
+    Seek(graph, view, open.sought, acts)
 
     Scaffold(
         topBar = { OnColumn(bar) },
@@ -98,11 +97,10 @@ internal fun GraphPage(
                     MapFoot(
                         graph,
                         offer,
-                        acts.coach,
+                        acts.door,
                         onStep = pick,
                         onFit = view::showWhole,
-                        onNew = { acts.begin() },
-                        onPaste = onPaste,
+                        plus,
                     )
                 }
             }
@@ -119,7 +117,7 @@ private fun OnColumn(content: @Composable () -> Unit) {
 
 // Brings a step into the middle that was asked for on the Board, or has just been made.
 @Composable
-private fun Seek(graph: Graph, view: MapView, sought: String?, acts: StepActs, pages: RoadmapPages) {
+private fun Seek(graph: Graph, view: MapView, sought: String?, acts: StepActs) {
     if (sought == null) return
 
     LaunchedEffect(graph, sought, view.stage == null) {
@@ -127,8 +125,7 @@ private fun Seek(graph: Graph, view: MapView, sought: String?, acts: StepActs, p
         if (view.stage == null) return@LaunchedEffect
 
         view.show(graph.seats.across[step], graph.seats.down[step])
-        if (sought in acts.work.made) acts.work.lightMade()
-        pages.found()
+        acts.found(sought)
     }
 }
 

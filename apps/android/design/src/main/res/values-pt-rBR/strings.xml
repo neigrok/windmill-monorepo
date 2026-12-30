@@ -9,7 +9,17 @@
     <string name="dismiss">Dispensar</string>
     <string name="keep_it">Manter</string>
     <string name="only_here">Só neste celular</string>
+    <string name="nothing_opens_link">Nenhum app aqui abre este link.</string>
+    <string name="not_unblocked">Não deu para desbloquear esta pessoa. Tente de novo.</string>
+    <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
+    <string name="report_not_sent">Não deu para enviar sua denúncia. Tente de novo.</string>
+    <string name="report_taken">Valeu. O Windmill recebeu sua denúncia.</string>
+    <string name="send">Enviar</string>
     <string name="today">Hoje</string>
+    <string name="this_needs_a_connection">Para isso, você precisa de conexão.</string>
+    <string name="too_long">Passou %1$s caracteres do limite. O limite é %2$s.</string>
     <string name="try_again">Tentar de novo</string>
+    <string name="unblock">Desbloquear</string>
+    <string name="what_is_wrong">O que há de errado? (opcional)</string>
     <string name="yesterday">Ontem</string>
 </resources>

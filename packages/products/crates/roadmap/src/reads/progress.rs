@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 
-use crate::account::{Account, Counts, OpeningKind, OpeningStatus};
+use crate::account::{Account, Counts, Opening, OpeningKind, OpeningStatus};
 use crate::ids::{StepId, TreeId};
 use crate::reads::reader::Reader;
 use crate::records::{Branch, Mark, MarkStatus, Pointer, Step};
@@ -17,11 +17,15 @@ impl<'a> DatedStep<'a> {
     pub fn new(account: &Account, roadmap: &Roadmap, step: &'a Step) -> DatedStep<'a> {
         let mark = roadmap.mark(step.id());
         let marked_at = mark.and_then(Mark::at);
-        let stamped_mark =
-            mark.is_some_and(|mark| mark.is_complete() && mark.stamp().minted().is_some());
+        // A mark that a person made dates its step, and so does each of a read elsewhere that says how far the roadmap is.
+        let is_dated_by_mark = |opening: &Opening| {
+            mark.filter(|mark| mark.is_complete()).is_some_and(|mark| {
+                mark.stamp().minted().is_some() || account.is_told(opening.tree())
+            })
+        };
 
         let opening = match account.followed_opening(roadmap.tree(), step.id()) {
-            Some(opening) if !stamped_mark => opening,
+            Some(opening) if !is_dated_by_mark(opening) => opening,
             Some(_) | None => {
                 return DatedStep {
                     step: step.id(),

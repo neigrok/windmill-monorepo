@@ -320,6 +320,29 @@ class RoadmapCoachKeeperTest {
         }
     }
 
+    // As while the model prepares a change: it says nothing more for long, and the last words are what a person looks at.
+    @Test
+    fun `words that come right after others stand in the conversation though nothing follows them`() {
+        val server = PlayedAiService()
+        val rest = CompletableDeferred<String>()
+        server.says += events(later = listOf(CompletableDeferred(text(3, "plan")), rest)) { started(it) + text(2, "Big ") }
+
+        inApp(server) {
+            val conversation = checkNotNull(asks("Big question", FieldKey(opens())))
+            withTimeout(30_000) { while (answer(conversation) != "Big plan" to Standing.Working(latest = null)) delay(10) }
+
+            rest.complete(ended(4))
+            turns.finish()
+            assertEquals("Big plan" to Standing.Whole, answer(conversation))
+        }
+    }
+
+    private suspend fun Process.answer(conversation: String): Pair<String, Standing> {
+        val answer = coach.talks.conversation(conversation)?.window(1, 1)?.single() as Message.Answer
+
+        return answer.text to answer.standing
+    }
+
     @Test
     fun `an answer that its person stopped waits for nobody`() {
         val server = PlayedAiService()

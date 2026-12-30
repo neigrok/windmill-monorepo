@@ -15,6 +15,7 @@ impl DoorCall {
         match self.call.method() {
             CallMethod::Get => CallMethodOut::Get,
             CallMethod::Post => CallMethodOut::Post,
+            CallMethod::Put => CallMethodOut::Put,
             CallMethod::Delete => CallMethodOut::Delete,
         }
     }
@@ -44,6 +45,7 @@ impl DoorCall {
 pub enum CallMethodOut {
     Get,
     Post,
+    Put,
     Delete,
 }
 

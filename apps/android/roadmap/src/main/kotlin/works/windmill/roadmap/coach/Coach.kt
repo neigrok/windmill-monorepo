@@ -29,6 +29,7 @@ import works.windmill.design.acts.RoundDoor
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
+import works.windmill.roadmap.board.FootDoor
 import works.windmill.roadmap.coach.proposal.ProposalWork
 import works.windmill.roadmap.isPhone
 import works.windmill.roadmap.kept.Opening
@@ -56,15 +57,15 @@ interface Coach {
 data class EndedAnswer(val about: FieldKey?, val conversation: String?, val hasAnswer: Boolean)
 
 // The way to Coach from one roadmap. Its words say what goes on behind it, and it leads to that first.
-class CoachDoor(private val coach: Coach, private val pages: RoadmapPages, private val roadmap: String) {
+class CoachDoor(private val coach: Coach, private val pages: RoadmapPages, private val roadmap: String) : FootDoor {
     // About a step, or about the whole roadmap.
     fun ask(step: String?) = pages.askCoach(FieldKey(roadmap, step))
 
     @Composable
-    fun Wide(step: String?) = Way(step) { words, state, open -> DoorButton(words, Design.drawable.forum, open, state = state) }
+    override fun Wide(step: String?) = Way(step) { words, state, open -> DoorButton(words, Design.drawable.forum, open, state = state) }
 
     @Composable
-    fun Round(step: String?) = Way(step) { words, state, open -> RoundDoor(words, Design.drawable.forum, open, state) }
+    override fun Round(step: String?) = Way(step) { words, state, open -> RoundDoor(words, Design.drawable.forum, open, state) }
 
     @Composable
     private fun Way(step: String?, door: @Composable (words: String, state: DoorState, open: () -> Unit) -> Unit) {

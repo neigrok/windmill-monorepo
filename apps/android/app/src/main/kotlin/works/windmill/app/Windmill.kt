@@ -2,6 +2,7 @@ package works.windmill.app
 
 import android.app.UiModeManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.LocalActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -9,10 +10,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.PlanKeeper
@@ -35,8 +39,9 @@ import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // The whole app on the screen: each page in its own colours, as light as a person wants them, and the ways from one to
-// another. A `way` from outside the app leads into its room, and the room follows it to its end. Without a `signIn` the
-// phone's rooms are all there is. What a person who signs out leaves in the rooms goes by `onLeft`.
+// another. A `way` from outside the app leads into its room, and the room follows it to its end, or it is a link, which is
+// followed once its page is open. Without a `signIn` the phone's rooms are all there is. What a person who signs out leaves
+// in the rooms goes by `onLeft`.
 @Composable
 fun Windmill(
     pages: Pages,
@@ -44,12 +49,15 @@ fun Windmill(
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
     gym: @Composable (menu: @Composable () -> Unit) -> Unit,
     roadmap: @Composable (menu: @Composable () -> Unit) -> Unit,
+    ofLink: @Composable (address: String, onClose: () -> Unit, onLeave: () -> Unit) -> Unit = { _, _, _ -> },
     way: Way? = null,
+    onLinkOpen: () -> Unit = {},
     signIn: SignInKeeper? = null,
     aiAnswers: AiAnswersKeeper? = null,
     signInMethods: SignInMethodsKeeper? = null,
     deletion: DeletionKeeper? = null,
     plans: PlanKeeper? = null,
+    blocked: BlockedPeopleKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -75,7 +83,16 @@ fun Windmill(
         account.followLeaving()
     }
 
-    LaunchedEffect(way) { if (!isDeleted) way?.let { enter(it.room) } }
+    LaunchedEffect(way) {
+        when (way) {
+            is Way.IntoRoom -> if (!isDeleted) enter(way.room)
+            is Way.ByLink -> {
+                if (!isDeleted) pages.open(Page.OfLink(way.address, way.isFromOtherApp))
+                onLinkOpen()
+            }
+            null -> Unit
+        }
+    }
 
     LaunchedEffect(pages.all.last()) { deletion?.standOn(pages.all.last()) }
 
@@ -101,9 +118,13 @@ fun Windmill(
                             gym,
                             roadmap,
                         )
+                        is Page.OfLink -> {
+                            val close = { pages.close(page) }
+                            ofLink(page.address, close, if (page.isFromOtherApp) wayToOtherApp(onGone = close) else close)
+                        }
                         Page.You ->
                             if (signIn != null) {
-                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers, plans)
+                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers, plans, blocked)
                             } else {
                                 YouPage(
                                     appearance,
@@ -117,6 +138,7 @@ fun Windmill(
                             KeptAccount(kept, pages, signInMethods, onDelete = deletion?.let { { pages.open(Page.DeleteAccount) } })
                         }
                         Page.Plan -> if (account != null && plans != null) KeptPlan(plans, account, pages)
+                        Page.BlockedPeople -> if (account != null && blocked != null) KeptBlockedPeople(blocked, account, pages)
                         Page.DeleteAccount -> if (signIn != null && deletion != null && plans != null) KeptDeletion(signIn, deletion, plans, pages)
                         Page.AccountDeleted -> account?.let { KeptAccountDeleted(it, pages) }
                         Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
@@ -136,6 +158,30 @@ fun Windmill(
     }
 }
 
+// Back leads to the app that lies behind this one, as whatever else is done with the page. What was looked at is closed
+// once nobody sees it, or as the person is back: Android may stop an app long after they left it, or not at all.
+@Composable
+private fun wayToOtherApp(onGone: () -> Unit): () -> Unit {
+    val activity = requireNotNull(LocalActivity.current)
+    var isLeaving by remember { mutableStateOf(false) }
+
+    val leave = {
+        isLeaving = activity.moveTaskToBack(true)
+        if (!isLeaving) onGone()
+    }
+    val endLeaving = {
+        if (isLeaving) {
+            isLeaving = false
+            onGone()
+        }
+    }
+    BackHandler(onBack = leave)
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { endLeaving() }
+    LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { endLeaving() }
+
+    return leave
+}
+
 // Whoever is signed in, or on their way, is not asked to sign in again.
 private val SignInKeeper.wayBack: (() -> Unit)?
     get() = when (account.whose) {
@@ -146,6 +192,7 @@ private val SignInKeeper.wayBack: (() -> Unit)?
 private val Page.palette: Palette
     get() = when (this) {
         is Page.InRoom -> room.palette
+        is Page.OfLink -> Room.Roadmap.palette
         Page.Introduction,
         Page.WhereToStart,
         Page.BringingBack,
@@ -154,6 +201,7 @@ private val Page.palette: Palette
         Page.Account,
         Page.Plan,
         Page.AiServices,
+        Page.BlockedPeople,
         Page.DeleteAccount,
         Page.AccountDeleted,
         Page.EmailAddress,

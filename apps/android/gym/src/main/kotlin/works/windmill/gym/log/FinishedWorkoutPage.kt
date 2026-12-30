@@ -70,6 +70,7 @@ internal class FinishedWorkoutActs(
     val onRecord: (Movement) -> Unit,
     val onFix: (Movement, LoggedSet) -> Unit,
     val onDelete: (Movement, LoggedSet) -> Unit,
+    val onShare: () -> Unit,
     val onDiscard: () -> Unit,
     val onBack: () -> Unit,
 )
@@ -98,7 +99,10 @@ internal fun FinishedWorkoutPage(
                 workout.shownName,
                 line = logDates(today).span(workout.startedAt, workout.finishedAt),
                 lead = { BackButton(acts.onBack) },
-            ) { WorkoutMenu(acts.onDiscard) }
+            ) {
+                IconButton(Design.drawable.share, stringResource(R.string.share_workout), acts.onShare)
+                WorkoutMenu(acts.onDiscard)
+            }
         },
         snackbar = snackbar,
     ) { inside ->

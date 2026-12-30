@@ -91,7 +91,7 @@ class WaysInTest {
 
         val old = Intent(routines).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
         val elsewhere = Intent(routines).setComponent(ComponentName(app, MainActivity::class.java))
-        assertEquals(listOf(null, null), listOf(Way.asked(old), Way.asked(elsewhere)))
+        assertEquals(listOf(null, null), listOf(Way.asked(old, null), Way.asked(elsewhere, null)))
     }
 
     @Test
@@ -100,7 +100,7 @@ class WaysInTest {
 
         val kept = ways.map { way -> Way.kept(Bundle().also { Way.keep(way, it) }) }
         assertEquals(ways, kept)
-        assertEquals(ways, ways.map { Way.asked(it.intent(app)) })
+        assertEquals(ways, ways.map { Way.asked(it.intent(app), null) })
     }
 
     @Test

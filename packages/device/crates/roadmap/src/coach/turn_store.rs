@@ -186,10 +186,6 @@ impl TurnStore {
         &self.roadmaps
     }
 
-    pub fn now(&self) -> u64 {
-        self.clock.now().wall()
-    }
-
     pub fn take_faults(&mut self) -> Vec<TurnFault> {
         mem::take(&mut self.faults)
     }

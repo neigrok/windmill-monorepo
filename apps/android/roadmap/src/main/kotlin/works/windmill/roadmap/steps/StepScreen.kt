@@ -21,6 +21,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
+import works.windmill.roadmap.board.OwnStepActs
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.board.StepActs
 import works.windmill.roadmap.board.openWords
@@ -74,6 +76,7 @@ import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.PlacedStep
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepEdit
 import works.windmill.roadmap.kept.StepPage
@@ -83,7 +86,7 @@ import works.windmill.roadmap.stepTitle
 
 // How many of the steps that a locked one waits for stand under its line at once, and how much of a long description does.
 private const val WAITS_SHOWN = 3
-private const val DESCRIPTION_LINES = 8
+internal const val DESCRIPTION_LINES = 8
 
 // The texts of a step's page, one of which has the keyboard.
 enum class StepField { Name, Description, Note, Line }
@@ -244,15 +247,14 @@ class StepWriting(val edit: StepEdit, val focus: StepFocus, val limits: Limits)
 private fun StepContent(
     page: StepPage,
     writing: StepWriting,
-    acts: StepActs,
+    acts: OwnStepActs,
     scroll: LazyListState,
     inside: PaddingValues,
     onDeleteNote: () -> Unit,
 ) {
-    var isUnfolded by rememberSaveable { mutableStateOf(false) }
-    var showsAllWaits by rememberSaveable { mutableStateOf(false) }
+    val folds = rememberFolds()
     val edit = writing.edit
-    val opensLink = linkOpener(acts.work)
+    val opensLink = linkOpener { acts.work.refuse(Refusal.NothingOpens) }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(inside).fade(scroll),
@@ -264,28 +266,7 @@ private fun StepContent(
         if (edit.isGone) {
             item("gone") { QuietLine(stringResource(R.string.step_deleted_elsewhere)) }
         } else {
-            item("line") {
-                val leads = page.requires.size + page.opens.size > page.waits.size
-                StandsLine(page, isUnfolded, onTap = { isUnfolded = !isUnfolded }.takeIf { leads })
-            }
-
-            if (isUnfolded) {
-                beside(R.string.requires, page.requires, acts)
-                beside(R.string.opens, page.opens, acts)
-            } else {
-                val shown = if (showsAllWaits) page.waits else page.waits.take(WAITS_SHOWN)
-                items(shown, key = { "waits ${it.row.id}" }) { BesideRow(it, acts) }
-                if (shown.size < page.waits.size) {
-                    item("more waits") {
-                        ListRow(
-                            RowWords(counted(R.plurals.more_steps, page.waits.size - shown.size)),
-                            place = RowPlace.Bare,
-                            voice = RowVoice.Quiet,
-                            acts = RowActs(onTap = { showsAllWaits = true }),
-                        )
-                    }
-                }
-            }
+            standing(page, folds, acts)
         }
 
         val hasDescription = edit.description.text.isNotBlank() || edit.description.typed != null
@@ -339,6 +320,42 @@ internal fun QuietLine(words: String) {
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         style = MaterialTheme.typography.bodyMedium,
     )
+}
+
+// What is unfolded of the steps around one.
+internal class Folds(isUnfolded: MutableState<Boolean>, showsAllWaits: MutableState<Boolean>) {
+    var isUnfolded by isUnfolded
+    var showsAllWaits by showsAllWaits
+}
+
+@Composable
+internal fun rememberFolds() = Folds(rememberSaveable { mutableStateOf(false) }, rememberSaveable { mutableStateOf(false) })
+
+// Where the step stands, and beneath that the steps it waits for, or all of those on both of its sides.
+internal fun LazyListScope.standing(page: StepPage, folds: Folds, acts: StepActs) {
+    item("line") {
+        val leads = page.requires.size + page.opens.size > page.waits.size
+        StandsLine(page, folds.isUnfolded, onTap = { folds.isUnfolded = !folds.isUnfolded }.takeIf { leads })
+    }
+
+    if (folds.isUnfolded) {
+        beside(R.string.requires, page.requires, acts)
+        beside(R.string.opens, page.opens, acts)
+        return
+    }
+
+    val shown = if (folds.showsAllWaits) page.waits else page.waits.take(WAITS_SHOWN)
+    items(shown, key = { "waits ${it.row.id}" }) { BesideRow(it, acts) }
+    if (shown.size == page.waits.size) return
+
+    item("more waits") {
+        ListRow(
+            RowWords(counted(R.plurals.more_steps, page.waits.size - shown.size)),
+            place = RowPlace.Bare,
+            voice = RowVoice.Quiet,
+            acts = RowActs(onTap = { folds.showsAllWaits = true }),
+        )
+    }
 }
 
 // Where the step stands: its kind, and what it waits for, what it unlocks or what it has opened. It unfolds into the steps
@@ -444,7 +461,7 @@ private fun Description(writing: StepWriting) {
 // What can be done to the step now, in the thumb's reach, with the way to Coach beside it, or alone where there is nothing to
 // do.
 @Composable
-private fun StepFoot(step: PlacedStep, acts: StepActs) {
+private fun StepFoot(step: PlacedStep, acts: OwnStepActs) {
     val act = footAct(step, acts)
     val coach = acts.coach
 
@@ -463,7 +480,7 @@ private fun FootButton(act: FootAct) =
 
 // Tick it off, and for a moment after take that back. A step that stands for a roadmap leads there instead, however far it has
 // come.
-private fun footAct(step: PlacedStep, acts: StepActs): FootAct? {
+private fun footAct(step: PlacedStep, acts: OwnStepActs): FootAct? {
     val row = step.row
     val opened = row.opens
     val isNext = step.state == StepState.UpNext

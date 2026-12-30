@@ -64,17 +64,12 @@
     <string name="question_is_kept">Your question is kept here.</string>
     <string name="question_not_kept">Your draft couldn’t be saved. Try again.</string>
     <string name="question_not_read">Your draft couldn’t be read.</string>
-    <string name="question_too_long">Too long by %1$s characters. The limit is %2$s.</string>
     <string name="reject">Reject</string>
     <string name="remove_photo">Remove photo</string>
     <string name="report_answer">Report answer</string>
-    <string name="report_needs_a_connection">Reporting needs a connection.</string>
-    <string name="report_not_sent">Your report couldn’t be sent. Try again.</string>
-    <string name="report_taken">Thanks. Windmill got your report.</string>
     <string name="report_this_answer">Report this answer</string>
     <string name="review">Review</string>
     <string name="select_text">Select text</string>
-    <string name="send">Send</string>
     <string name="send_to_coach">Ask Coach</string>
     <string name="stop_response">Stop response</string>
     <string name="stopped">Stopped</string>
@@ -88,5 +83,4 @@
     <string name="view_chat">View chat</string>
     <string name="what_a_report_holds">Windmill gets your question, this answer and what you write here.</string>
     <string name="what_coach_read">What Coach read</string>
-    <string name="what_is_wrong">What’s wrong? (optional)</string>
 </resources>

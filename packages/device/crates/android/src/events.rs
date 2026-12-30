@@ -316,8 +316,15 @@ pub enum ApiOperation {
     CreateAppleAccount,
     ReadEchoes,
     MarkEchoes,
-    ReportAnswer,
+    Report,
     ForkRoadmap,
+    RoadmapProgress,
+    BlockPerson,
+    UnblockPerson,
+    AskAboutBlock,
+    ReadBlockedPeople,
+    ShareWorkout,
+    RevokeWorkoutLink,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -604,8 +611,15 @@ impl ApiOperation {
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
-            ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
+            ApiOperation::Report => ("POST", "/v1/feedback", "feedback"),
             ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
+            ApiOperation::RoadmapProgress => ("GET", "/v1/trees", "roadmap_progress"),
+            ApiOperation::BlockPerson => ("PUT", "/v1/trees", "roadmap_block"),
+            ApiOperation::UnblockPerson => ("DELETE", "/v1/trees", "roadmap_block"),
+            ApiOperation::AskAboutBlock => ("GET", "/v1/trees", "roadmap_block"),
+            ApiOperation::ReadBlockedPeople => ("GET", "/v1/blocks", "roadmap_blocks"),
+            ApiOperation::ShareWorkout => ("POST", "/gym/v1", "gym_rest"),
+            ApiOperation::RevokeWorkoutLink => ("DELETE", "/gym/v1", "gym_rest"),
         }
     }
 }

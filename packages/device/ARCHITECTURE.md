@@ -506,6 +506,9 @@ A deletion is asked about before it is made and has no Undo here, so none is hel
 act too.
 
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+- **WorkoutLink** (`workout_link.rs`): what anybody reads one workout by. The gym's service makes it and ends it, so here are
+  the two calls and what the answers to them say. The phone keeps none: a workout has one at a time, and asked for again it
+  is the same one.
 
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,
@@ -714,11 +717,19 @@ product's too (`written_plan`).
 - **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
   to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
   `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
-- **SharedRoadmap** (`shared_roadmap.rs`): what is known of a roadmap that somebody else shows, once its address was read
-  (`product_roadmap`'s `RoadmapAddress`): its title, why it is not here yet, or that nobody shows one there. It is on no
-  list, in no search and no count, nothing exports it, and Coach is not told of it among the person's own. **ForkCall** has
-  the service copy it. The phone names the copy before it asks, and the request by it: so asked for once more after an
-  answer was lost, it is made once, and the phone derives no id by the service's rules.
+- **A roadmap that somebody else shows** is an `OpenRoadmap` too, for its readers (`for_readers`), once all of it came: the
+  pages of the person's own show it, with nothing to change. Its address is read by `product_roadmap`'s `RoadmapAddress`. It
+  is on no list, in no search and no count, nothing exports it, and Coach is not told of it among the person's own.
+- **OwnersProgress** (`owners_progress.rs`): how far the owner of such a roadmap is. No record that its readers receive says
+  so, so a door of the service tells it, by `answers.json`. Until it is heard the steps stand as they were planted.
+- **ForkCall** (`fork_call.rs`) has the service copy it. The phone names the copy before it asks, and the request by it: so
+  asked for once more after an answer was lost, it is made once, and the phone derives no id by the service's rules.
+- **PersonBlock** (`blocked_people.rs`): the person who made a roadmap is blocked, or no longer. Nobody is told who that is,
+  so the roadmap names them, and only a `BlockEnd::Done` changed anything. **BlockedPeople** are those of an account, by the
+  roadmaps they were blocked by, so many at a time. The store holds none of it: what a blocked person shows is refused by the
+  service, as something private is.
+- **RoadmapReport** (`roadmap_report.rs`): what a person tells us of somebody else's roadmap, short enough in every script for
+  the service to take it.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

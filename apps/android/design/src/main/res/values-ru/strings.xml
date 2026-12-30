@@ -9,7 +9,17 @@
     <string name="dismiss">Скрыть</string>
     <string name="keep_it">Оставить</string>
     <string name="only_here">Только на этом телефоне</string>
+    <string name="nothing_opens_link">Здесь нет приложения, которое откроет эту ссылку.</string>
+    <string name="not_unblocked">Не получилось разблокировать. Попробуй ещё раз.</string>
+    <string name="report_needs_a_connection">Чтобы пожаловаться, нужен интернет.</string>
+    <string name="report_not_sent">Не получилось отправить жалобу. Попробуй ещё раз.</string>
+    <string name="report_taken">Спасибо. Windmill получил твою жалобу.</string>
+    <string name="send">Отправить</string>
     <string name="today">Сегодня</string>
+    <string name="this_needs_a_connection">Для этого нужен интернет.</string>
+    <string name="too_long">Длиннее лимита на %1$s симв. Лимит — %2$s.</string>
     <string name="try_again">Попробовать снова</string>
+    <string name="unblock">Разблокировать</string>
+    <string name="what_is_wrong">Что не так? (можно не писать)</string>
     <string name="yesterday">Вчера</string>
 </resources>

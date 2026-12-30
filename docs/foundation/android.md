@@ -788,8 +788,9 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
   finer rules Android 15 and later read, can close what the manifest names and open nothing beyond it [S15]. So the
-  manifest names the two, narrowly and nothing more, and an address the app does not know goes back to the browser.
-  The owner allowed `/t/t_` on 2026-12-30, on `windmill.works` over https alone; it comes with the reader's page.
+  manifest names the two, narrowly and nothing more. The owner allowed `/t/t_` on 2026-12-30, on `windmill.works` over
+  https alone. An address that begins like a roadmap's and names none opens the app too, which says that this roadmap
+  can't be opened, as the iPhone does.
   - The site's file names every certificate Google signs the app with, which is not ours (§10).
   - Its finer rules stand in this order: `/t/*` with `#/browse*` is excluded, then `/t/t_*` opens the app, then
     `/signin/apple` does. The last has to be among them, since where a file has rules an address that fits none of them
@@ -1043,7 +1044,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.03 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.07 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1252,7 +1253,8 @@ is set for what is built and for what is being built:
 | Air, for mends | 50 |
 
 Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, Share (step 23) 11, somebody else's roadmap with its
-fork (step 23) 24, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
+fork (step 23) 24, the page that a link to one opens (step 23) 26, a workout's link (step 23) 6, a report and a block
+(step 23) 11, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
@@ -1267,10 +1269,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 55 | the folders, 98 |
+| The rest of sharing and links (step 23) | 12 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 85 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 42 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
@@ -1326,7 +1328,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, and a copy of it. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link; a roadmap's report, and the block of whoever made one. **Left:** the two abilities of Coach over a workout's link. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
@@ -1403,6 +1405,12 @@ where the library has put a question back. How an answer ended is said in the co
 only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
 signed in again, so it is shown as interrupted.
 
+**An answer grows once a second, and its last words come too.** While Coach prepares a change it says nothing for long, and
+what it said just before is all a person has to look at. So words that come within a second of the last ones that were
+written wait for the end of it, and no longer: after each call `CoachTurn::shows_in` names the time that is left,
+`CoachTurns` waits so long and calls `show_text`. Nothing waits where no words do, and a turn that ends in that second
+writes them with its end.
+
 **One line to Coach, and it says who holds it.** The phone runs one turn, whichever the product: the service lets a free
 account in for one call at a time, so a second turn beside it would be refused in the middle of its answer. A question
 asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
@@ -1473,6 +1481,63 @@ changes are applied.
 `drive/roadmap-coach.mjs` goes that way on an emulator: a question from the foot of the Board, which says what goes on and
 that the answer is ready, a proposal on the Graph and in words, applied, on the Board after the end of the app, where the
 search finds it, and its record in German and in the largest text.
+
+### Step 23: a roadmap that a link leads to
+
+**An address of the person's own opens their room there,** with the roadmap or the step it names, on top of nothing. Whose it
+is is known once the list has come; where that takes longer than ten seconds the roadmap is asked for as anybody's.
+
+**Somebody else's is shown by the pages of the person's own,** with nothing to tick and nothing to write. It opens on the
+Graph; a step's link opens the step. The one act is *Fork roadmap*. The copy takes its place once it is among the person's
+roadmaps. How far its owner is comes from a door of the service's, asked once as the page opens and never told who asks.
+Where it does not answer, the steps stand as they were planted. A mark that the owner makes meanwhile is seen the next time.
+
+**Where a roadmap can't be opened the page does not say why,** since whoever has its address is not told that a private one is
+there. Signed out it offers *Sign in*, for it may be their own. An app that is too old says that it has to be updated.
+
+**Nobody is asked before a link is followed,** since nothing is lost by it: the page lies on those that were open, and what
+was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this
+app leads back to its page. The page outlives its process.
+
+**Which of the two it was the system says,** as it hands the link over (`Activity.getReferrer`), and a link without a sender
+counts as another app's. Time does not tell it: a phone may stop an app ten seconds after it was left. An app that gives itself
+out for this one only makes Back lead to a page of this one.
+
+`drive/roadmap.mjs` goes both ways on an emulator, by links that another app hands over and by one in a step's note.
+
+### Step 23: a report and a block
+
+Google asks both of any app that shows what other people publish: a way to report it, and a way to block whoever made it.
+
+**A report names the roadmap and nobody.** It goes to the door that Coach's reports go to, under a name of its own
+(`roadmap-report`), without the session of whoever is signed in. What a person adds is theirs to leave out, and stays in its
+field where the report did not get through.
+
+**A person is blocked by a roadmap of theirs,** since the app is told nowhere who made one. The account keeps the block, so
+it needs one, and it counts on every device and on the web. The question says what follows; once it is done the page leads
+back to where the person came from, which may be another app, so a line of the system's says it (`Toast`). A copy that they
+made stays. Wherever the service does not say *done*, all is as it was and the app says that it did not work.
+
+**The link that somebody was blocked by leads to *Unblock*.** Another roadmap of theirs only *can't be opened*, as a private
+one: that they made it is not told. The service is asked about a block only where a roadmap can't be opened and somebody is
+signed in.
+
+***Blocked people* in *You*** lists them by those roadmaps, each with *Unblock*, for as long as there is one. *You* shows what
+was heard last while the app has run, and no fault; the page itself says that it could not load, and tries again.
+
+**What may be the person's own has neither in its menu.** The two come once all of their roadmaps are known.
+
+### Step 23: a workout's link
+
+**It is made and ended by the gym's service at once,** and needs a connection and an account. The sheet starts anew each time
+it is opened, so *Get a link* is how a person sees a link that is live already: a workout has one at a time. What was told
+to one account is not shown to the next one on the phone, and a link that was asked for before the sheet was closed is told
+to nobody.
+
+**The address is a secret of its workout.** Whoever has it reads the workout, so it stands on the sheet and nowhere else: in
+no report, no event and nothing that prints, and another app is given the link alone, without the workout's name.
+
+**It opens in the browser.** The app takes no such address.
 
 ### Step 30: Talk
 

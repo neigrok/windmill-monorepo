@@ -9,7 +9,17 @@
     <string name="dismiss">Ausblenden</string>
     <string name="keep_it">Behalten</string>
     <string name="only_here">Nur auf diesem Smartphone</string>
+    <string name="nothing_opens_link">Hier öffnet keine App diesen Link.</string>
+    <string name="not_unblocked">Diese Person ließ sich nicht entblocken. Versuch es noch einmal.</string>
+    <string name="report_needs_a_connection">Zum Melden brauchst du eine Verbindung.</string>
+    <string name="report_not_sent">Deine Meldung ließ sich nicht senden. Versuch es noch einmal.</string>
+    <string name="report_taken">Danke. Windmill hat deine Meldung bekommen.</string>
+    <string name="send">Senden</string>
     <string name="today">Heute</string>
+    <string name="this_needs_a_connection">Dafür brauchst du eine Verbindung.</string>
+    <string name="too_long">Um %1$s Zeichen zu lang. Die Grenze liegt bei %2$s.</string>
     <string name="try_again">Erneut versuchen</string>
+    <string name="unblock">Entblocken</string>
+    <string name="what_is_wrong">Was stimmt nicht? (optional)</string>
     <string name="yesterday">Gestern</string>
 </resources>

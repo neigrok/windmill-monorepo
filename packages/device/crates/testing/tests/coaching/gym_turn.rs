@@ -216,8 +216,20 @@ fn a_growing_answer_changes_its_words_alone_and_the_gym_once_it_ends() {
     });
     assert_eq!(grown, [(1, vec![]), (2, vec![])]);
 
-    // The last of them come with the end.
-    wire::hear(&turn, &[three, ended].concat());
+    // The last of them come within that second, and nothing has to follow them.
+    wire::hear(&turn, &three);
+    thread::sleep(Duration::from_millis(turn.shows_in().unwrap_or(0)));
+    assert_eq!(turn.show_text().changed(), []);
+    assert_eq!(
+        (turn.text_writes() - writes_before, turn.shows_in()),
+        (3, None)
+    );
+    assert_eq!(
+        process.conversations(),
+        [["Big task?", "working: One two three"]]
+    );
+
+    wire::hear(&turn, &ended);
     let mut changed = Vec::new();
     while let TurnNext::Steps = turn.next().0 {
         changed.extend_from_slice(turn.step().changed());

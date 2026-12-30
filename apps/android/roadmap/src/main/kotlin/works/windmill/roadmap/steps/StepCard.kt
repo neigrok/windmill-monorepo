@@ -44,13 +44,14 @@ import works.windmill.design.rows.SwipedRow
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.roadmap.R
-import works.windmill.roadmap.board.StepActs
+import works.windmill.roadmap.board.OwnStepActs
 import works.windmill.roadmap.board.openedLine
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.OwnLink
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepPage
@@ -80,7 +81,7 @@ private sealed interface CardItem {
 internal fun LazyListScope.stepCard(
     page: StepPage,
     writing: StepWriting,
-    acts: StepActs,
+    acts: OwnStepActs,
     opensLink: (StepLink) -> Unit,
     onDeleteNote: () -> Unit,
 ) {
@@ -201,7 +202,7 @@ internal fun ActedRow(place: RowPlace, acts: List<LineAct>, row: @Composable (Ho
 }
 
 @Composable
-private fun NoteRow(page: StepPage, writing: StepWriting, acts: StepActs, place: RowPlace, onDeleteNote: () -> Unit) {
+private fun NoteRow(page: StepPage, writing: StepWriting, acts: OwnStepActs, place: RowPlace, onDeleteNote: () -> Unit) {
     val edit = writing.edit
     val says = stringResource(R.string.step_note)
 
@@ -219,7 +220,7 @@ private fun NoteRow(page: StepPage, writing: StepWriting, acts: StepActs, place:
     }
 
     var isOpen by rememberSaveable { mutableStateOf(false) }
-    val words = noteWords(page.beside.noteBlocks, addressOpener(acts.work))
+    val words = noteWords(page.beside.noteBlocks, addressOpener { acts.work.refuse(Refusal.NothingOpens) })
     val delete = LineAct(stringResource(R.string.delete_note), Design.drawable.delete, destroys = true, act = onDeleteNote)
 
     ActedRow(place, listOf(delete)) { hold ->

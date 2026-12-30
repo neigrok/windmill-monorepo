@@ -6,12 +6,18 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import works.windmill.app.account.AccountKeeper
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
 import works.windmill.shell.StoreShut
 
 // Roadmap over what is kept. Until that is read there is the bar alone, and where it cannot be read the room says so.
 @Composable
-fun KeptRoadmap(keeper: RoadmapKeeper, account: AccountKeeper, menu: @Composable () -> Unit) {
+fun KeptRoadmap(
+    keeper: RoadmapKeeper,
+    account: AccountKeeper,
+    menu: @Composable () -> Unit,
+    content: @Composable (Roadmap?) -> Unit = { RoadmapRoom(menu, it) },
+) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { keeper.look() }
 
     // Whoever shares a roadmap is shown whether they have to sign in, and a service may say so while they look.
@@ -21,6 +27,6 @@ fun KeptRoadmap(keeper: RoadmapKeeper, account: AccountKeeper, menu: @Composable
     if (keeper.isShut) {
         WindmillTheme(Palette.Shell) { StoreShut(onTryAgain = keeper::look, menu) }
     } else {
-        RoadmapRoom(menu, room)
+        content(room)
     }
 }

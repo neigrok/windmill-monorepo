@@ -65,7 +65,7 @@ fun BoardList(
         state = scroll,
         contentPadding = PaddingValues(start = Space.side, end = Space.side, bottom = Space.side),
     ) {
-        if (layout.isAllDone) item("all done", contentType = "all done") { AllDone(board.done.count, onShare, Modifier.animateItem()) }
+        if (layout.praises) item("all done", contentType = "all done") { AllDone(board.done.count, onShare, Modifier.animateItem()) }
 
         if (board.upNext.count > 0) {
             head(StepState.UpNext, board.upNext.count, HeadVoice.Strong)
@@ -126,7 +126,7 @@ private fun LazyListScope.steps(state: StepState, rows: Windows<StepRow>, shown:
     items(shown, key = { rows.row(place(it)).id }, contentType = { state }) { at ->
         val row = rows.row(place(at))
 
-        Step(row, state, ground(state, at, shown) { rows.row(place(it)).id in use.acts.work.lit }, isLast = at == shown - 1, use)
+        Step(row, state, ground(state, at, shown) { use.acts.isLit(rows.row(place(it)).id) }, isLast = at == shown - 1, use)
     }
 }
 

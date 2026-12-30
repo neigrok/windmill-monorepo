@@ -422,7 +422,6 @@
     <string name="new_subtask">Новая подзадача</string>
     <string name="none">Нет</string>
     <string name="step_note">Заметка</string>
-    <string name="nothing_opens_link">Здесь нет приложения, которое откроет эту ссылку.</string>
     <string name="only_you">Только ты</string>
     <string name="opened">Открыл «%1$s»</string>
     <plurals name="opened_steps">
@@ -799,9 +798,24 @@
     <string name="fork_it_first">Чужая карта? Сначала скопируй её себе — копия будет твоей.</string>
     <string name="no_roadmap_at_address">По этому адресу нет карты, доступной тебе.</string>
     <string name="sign_in_to_open">Войди, чтобы открыть эту карту.</string>
+    <string name="shared_roadmap_and_progress">Карта по ссылке · %1$s</string>
+    <string name="cannot_be_opened">Эту карту нельзя открыть</string>
+    <string name="private_or_moved">Возможно, карта личная или перемещена.</string>
+    <string name="update_to_continue">Обнови Windmill, чтобы продолжить.</string>
     <string name="fork_roadmap">Скопировать карту себе</string>
     <string name="sign_in_to_fork">Войти, чтобы скопировать</string>
     <string name="forking">Копируем…</string>
     <string name="forking_needs_connection">Чтобы скопировать, нужна связь.</string>
     <string name="not_forked">Не удалось скопировать карту себе. Попробуй ещё раз.</string>
+    <string name="report_roadmap">Пожаловаться на карту</string>
+    <string name="report_this_roadmap">Пожаловаться на эту карту</string>
+    <string name="what_a_roadmap_report_holds">Windmill получит эту карту и то, что ты напишешь здесь.</string>
+    <string name="block">Заблокировать</string>
+    <string name="block_this_person">Заблокировать этого человека</string>
+    <string name="block_question">Заблокировать этого человека?</string>
+    <string name="what_blocking_does">Карты, которыми он делится, больше не будут у тебя открываться. Твоя копия останется у тебя.</string>
+    <string name="you_blocked_this_person">Этот человек у тебя заблокирован</string>
+    <string name="unblock_to_open">Разблокируй его, чтобы открыть эту карту.</string>
+    <string name="not_blocked">Не получилось заблокировать. Попробуй ещё раз.</string>
+    <string name="no_room_to_block">Больше заблокировать нельзя. Сначала разблокируй кого-нибудь.</string>
 </resources>

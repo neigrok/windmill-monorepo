@@ -64,8 +64,8 @@ import works.windmill.roadmap.kept.Openable
 import works.windmill.roadmap.kept.OpenableRow
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
+import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.SharedRoadmap
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.areComing
 import works.windmill.roadmap.lists.NoneFound
@@ -75,7 +75,7 @@ import works.windmill.roadmap.refusalWords
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.sharing.CopiedLinkRow
 import works.windmill.roadmap.sharing.ForkFirst
-import works.windmill.roadmap.sharing.Forking
+import works.windmill.roadmap.sharing.ForkUnderWay
 import works.windmill.roadmap.sharing.PastedLink
 import works.windmill.roadmap.sharing.sharedRoadmap
 
@@ -117,11 +117,11 @@ fun AttachRoadmap(
 
     var link by rememberSaveable(stateSaver = PastedLink.Saver) { mutableStateOf(null) }
     val linked = (link as? PastedLink.ToShared)?.roadmap
-    val seen by produceState<SharedRoadmap?>(null, linked) {
+    val seen by produceState<Opening?>(null, linked) {
         value = null
         if (linked != null) shared.seen(linked).collect { value = it }
     }
-    val readable = seen as? SharedRoadmap.Readable
+    val readable = (seen as? Opening.Read)?.roadmap
 
     LaunchedEffect(roadmap, roadmaps) {
         val page = step.page(roadmap) ?: return@LaunchedEffect onBack()
@@ -188,7 +188,7 @@ fun AttachRoadmap(
             Foot {
                 when (val stands = link) {
                     is PastedLink.ToShared -> if (readable != null) ForkFirst(stands, room, onChange = { link = it })
-                    is PastedLink.Copied -> Forking()
+                    is PastedLink.Copied -> ForkUnderWay()
                     PastedLink.Nowhere, is PastedLink.ToOwn, null -> Unit
                 }
                 SearchField(typed, stringResource(R.string.find_a_roadmap))

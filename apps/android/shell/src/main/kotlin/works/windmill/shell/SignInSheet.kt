@@ -16,6 +16,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -40,6 +41,8 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     Talk(symbol = null, R.string.talk_signed_out, R.string.talk_signed_out_words),
     ShareRoadmap(symbol = null, R.string.sign_in_to_share_roadmap, words = null),
     ForkRoadmap(symbol = null, R.string.sign_in_to_fork_roadmap, words = null),
+    OpenRoadmap(symbol = null, R.string.sign_in_to_open_roadmap, words = null),
+    BlockPerson(symbol = null, R.string.sign_in_to_block_person, words = null),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 
@@ -121,19 +124,22 @@ internal fun Doors(doors: SignInDoors, size: ButtonSize, isOffline: Boolean) = C
     )
 }
 
-// Why the doors rest, or why the last one that was tried has not opened.
+// Why the doors rest, or why the last one that was tried has not opened, and what a person agrees to at any of them.
 @Composable
-internal fun UnderDoors(doors: SignInDoors, isOffline: Boolean, modifier: Modifier) {
+internal fun UnderDoors(doors: SignInDoors, isOffline: Boolean, modifier: Modifier) = Column(modifier.fillMaxWidth()) {
     val refusal = doors.refusal
-    val words = if (isOffline) R.string.sign_in_needs_connection else refusal?.words ?: return
+    val words = if (isOffline) R.string.sign_in_needs_connection else refusal?.words
     val isFailure = !isOffline && refusal?.isFailure == true
 
-    Text(
-        stringResource(words),
-        modifier.semantics { liveRegion = LiveRegionMode.Polite },
-        color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+    if (words != null) {
+        Text(
+            stringResource(words),
+            Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            color = if (isFailure) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+    TermsLink(Modifier.align(Alignment.CenterHorizontally))
 }
 
 @Composable

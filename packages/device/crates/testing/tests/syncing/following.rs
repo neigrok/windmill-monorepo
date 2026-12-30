@@ -1,19 +1,22 @@
 use std::mem;
+use std::sync::Arc;
 
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::device::Device;
 use device_app::turn::{End, Lane};
+use device_kit::service_call::ServiceAnswer;
 use device_kit::store::DataPlace;
 use device_kit::syncing::awaits::Awaits;
 use device_kit::syncing::orders::{Heard, Speaker};
 use device_roadmap::coach::standing_reading::{Extent, StandingReading};
 use device_roadmap::errors::Unreadable;
-use device_roadmap::open::Asked;
+use device_roadmap::open::{Asked, OpenRoadmap};
+use device_roadmap::owners_progress::OwnersProgress;
 use device_roadmap::reading::RoadmapReading;
 use device_roadmap::roadmaps::Roadmaps;
-use device_roadmap::shared_roadmap::SharedRoadmap;
 use product_roadmap::ids::TreeId;
+use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::Visibility;
 use sync_core::id::AccountId;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -23,6 +26,24 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
+
+// What a phone shows of a roadmap that somebody shares: its title, once it is here.
+#[derive(Debug, PartialEq)]
+enum Seen {
+    Open(String),
+    OnItsWay(Awaits),
+    Missing,
+}
+
+impl Seen {
+    fn new(asked: Asked) -> Seen {
+        match asked {
+            Asked::Open(open) => Seen::Open(open.shown().title().to_owned()),
+            Asked::OnItsWay(awaits) => Seen::OnItsWay(awaits),
+            Asked::Missing => Seen::Missing,
+        }
+    }
+}
 
 // Somebody who pasted the address of a roadmap on a phone of theirs.
 struct Reader<'s> {
@@ -48,8 +69,9 @@ impl<'s> Reader<'s> {
         self.phone.follow(let_go);
     }
 
-    fn sees(&self) -> SharedRoadmap {
-        self.phone.device.shared_roadmap(self.pasted).0.unwrap()
+    fn sees(&self) -> Seen {
+        let asked = self.phone.device.shared_roadmap(self.pasted, None).0;
+        Seen::new(asked.unwrap().into_parts().0)
     }
 
     // As whom the roadmaps were asked for since this was last asked, one after the other.
@@ -106,20 +128,38 @@ impl<'s> Sharer<'s> {
         let tree = self.phone.first_roadmap().shown().tree();
         format!("{}/t/{}", Device::APP_ORIGIN, tree.text())
     }
-}
 
-fn readable(title: &str) -> SharedRoadmap {
-    SharedRoadmap::Readable {
-        title: Some(title.to_owned()),
+    // What the service tells a reader of how far they are.
+    fn progress(&self) -> Arc<OwnersProgress> {
+        let open = self.phone.first_roadmap();
+        let done = open.shown().rows().iter().filter(|row| row.state() == StepState::Complete);
+        let marks = done.map(|row| {
+            let step = row.step().as_str();
+            format!(r#"{{"node":"{step}","status":"complete","at":"1000:0:sharer"}}"#)
+        });
+        let marks: Vec<String> = marks.collect();
+
+        let body = format!(r#"{{"marks":[{}],"subtrees":[]}}"#, marks.join(","));
+        let answer = ServiceAnswer::new(Some((200, body.as_bytes())));
+        Arc::new(OwnersProgress::heard(answer).unwrap())
     }
 }
 
+// In the order of the names, since a phone names its steps by chance.
+fn standings(open: &OpenRoadmap) -> Vec<(&str, StepState)> {
+    let rows = open.rows().iter();
+    let mut standings: Vec<_> = rows.map(|row| (row.label(), row.state())).collect();
+    standings.sort_unstable_by_key(|(label, _)| *label);
+    standings
+}
+
 // The title of it that lies in the store of a phone that is not running.
-fn left_in(folder: &Folder, tree: TreeId) -> SharedRoadmap {
+fn left_in(folder: &Folder, tree: TreeId) -> Seen {
     let place = DataPlace::new(folder.path(), folder.path());
     let roadmaps = Roadmaps::new(&place, Presence::new(false)).unwrap();
 
-    roadmaps.shared(tree, "1.0.0").unwrap().into_parts().0.unwrap()
+    let asked = roadmaps.shared(tree, None, "1.0.0").unwrap().into_parts().0;
+    Seen::new(asked.unwrap())
 }
 
 #[test]
@@ -142,23 +182,23 @@ fn a_shared_roadmap_is_read_while_it_is_open_here_whether_or_not_somebody_is_sig
         let unreached = reader.phone.device.hear(Lane::Roadmap, Heard::NetworkGone);
         reader.phone.follow(unreached);
         let asked = reader.phone.device.follow_roadmap(reader.pasted);
-        assert_eq!(reader.sees(), SharedRoadmap::OnItsWay(Awaits::Network));
+        assert_eq!(reader.sees(), Seen::OnItsWay(Awaits::Network));
         reader.phone.follow(asked);
-        assert_eq!(reader.sees(), readable("Original roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
 
         sharer.phone.renames_the_first_roadmap("Big roadmap");
         reader.phone.comes_to_the_front();
-        assert_eq!(reader.sees(), readable("Big roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Big roadmap".to_owned()));
 
         sharer.shows_it(Visibility::Private);
         reader.phone.comes_to_the_front();
-        assert_eq!(reader.sees(), SharedRoadmap::Missing);
+        assert_eq!(reader.sees(), Seen::Missing);
 
         sharer.shows_it(Visibility::Public);
         sharer.phone.renames_the_first_roadmap("Original roadmap");
         reader.lets_go();
         reader.follows();
-        assert_eq!(reader.sees(), readable("Original roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
     }
 }
 
@@ -184,7 +224,7 @@ fn a_shared_roadmap_stays_open_while_its_reader_signs_in_and_is_asked_for_as_the
     for (phone, has_work) in [(empty, false), (working, true)] {
         let mut reader = Reader::new(phone, &link);
         reader.follows();
-        assert_eq!(reader.sees(), readable("Original roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
         assert_eq!(reader.speakers(), [Speaker::Nobody]);
 
         let signed_in = reader.phone.signs_in("Jane Doe");
@@ -194,20 +234,69 @@ fn a_shared_roadmap_stays_open_while_its_reader_signs_in_and_is_asked_for_as_the
             let joined = reader.phone.answers(SignInChoice::Add);
             assert_eq!(joined, Progress::Stands(Standstill::Rests));
         }
-        assert_eq!(reader.sees(), readable("Original roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
 
         reader.speakers();
         sharer.phone.renames_the_first_roadmap("Big roadmap");
         reader.phone.comes_to_the_front();
         let jane = Speaker::Account(AccountId::new("Jane Doe").unwrap());
-        assert_eq!(reader.sees(), readable("Big roadmap"));
+        assert_eq!(reader.sees(), Seen::Open("Big roadmap".to_owned()));
         assert_eq!(reader.speakers(), [jane]);
 
         reader.lets_go();
         reader.phone.comes_to_the_front();
-        assert_eq!(reader.sees(), SharedRoadmap::Missing);
+        assert_eq!(reader.sees(), Seen::Missing);
         sharer.phone.renames_the_first_roadmap("Original roadmap");
     }
+}
+
+#[test]
+fn a_reader_is_shown_how_far_the_owner_is_and_changes_nothing_there() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("progress_sharer");
+    let mut sharer = Sharer::new(&sharers_folder, &services);
+    let folder = Folder::new("progress_reader");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("Jane Doe");
+
+    let mut reader = Reader::new(phone, &sharer.link());
+    reader.follows();
+    sharer.phone.marks_the_first_step();
+
+    let shown = |progress| {
+        let asked = reader.phone.device.shared_roadmap(reader.pasted, progress).0;
+        let Asked::Open(open) = asked.unwrap().into_parts().0 else {
+            panic!("the roadmap is not here");
+        };
+        open
+    };
+    let untold = shown(None);
+    let told = shown(Some(sharer.progress()));
+    assert_eq!(
+        standings(untold.shown()),
+        [
+            ("Big task", StepState::Locked),
+            ("Original roadmap", StepState::Available),
+            ("Small task", StepState::Locked)
+        ]
+    );
+    assert_eq!(
+        standings(told.shown()),
+        [
+            ("Big task", StepState::Available),
+            ("Original roadmap", StepState::Complete),
+            ("Small task", StepState::Available)
+        ]
+    );
+
+    let renamed = reader.phone.device.rename_roadmap(&told, "Small roadmap");
+    reader.phone.follow(renamed.turn().clone());
+    sharer.phone.comes_to_the_front();
+    assert_eq!(
+        sharer.phone.first_roadmap().shown().title(),
+        "Original roadmap"
+    );
+    assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
 }
 
 #[test]
@@ -222,7 +311,7 @@ fn a_roadmap_somebody_else_shows_is_in_nothing_that_is_read_of_the_readers_own()
 
     let mut reader = Reader::new(phone, &sharer.link());
     reader.follows();
-    assert_eq!(reader.sees(), readable("Original roadmap"));
+    assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
 
     let list = reader.phone.device.roadmaps().0.unwrap().into_parts().0;
     let titles = |listed: Vec<Option<&str>>| -> Vec<String> {
@@ -260,7 +349,7 @@ fn whoever_is_signed_out_is_told_that_the_app_is_too_old_only_while_they_look_at
     reader.phone.outgrown_by = Some(Lane::Roadmap);
     reader.follows();
 
-    assert_eq!(reader.sees(), SharedRoadmap::OnItsWay(Awaits::Update));
+    assert_eq!(reader.sees(), Seen::OnItsWay(Awaits::Update));
     assert_eq!(reader.phone.device.needs_update().0, Some(true));
 
     reader.lets_go();
@@ -281,11 +370,14 @@ fn what_was_open_as_the_app_was_killed_is_dropped_as_it_starts_again_and_on_a_ne
 
     let copied = folder.copied("dropped_new_phone");
     for folder in [&folder, &copied] {
-        assert_eq!(left_in(folder, tree), readable("Original roadmap"));
+        assert_eq!(
+            left_in(folder, tree),
+            Seen::Open("Original roadmap".to_owned())
+        );
 
         let mut phone = WholePhone::new(folder, &services);
         phone.comes_to_the_front();
         drop(phone);
-        assert_eq!(left_in(folder, tree), SharedRoadmap::Missing);
+        assert_eq!(left_in(folder, tree), Seen::Missing);
     }
 }

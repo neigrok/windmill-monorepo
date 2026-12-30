@@ -249,7 +249,7 @@ impl Account {
 
         let branches = Branches::new(trees_by_id.values().collect());
         let standings = Standings::new(&branches, &roadmaps_by_tree);
-        let opened = Opened::new(&branches, &roadmaps_by_tree, &standings);
+        let opened = Opened::new(&branches, &roadmaps_by_tree, &standings, BTreeMap::new());
         let loops = Loops::new(&opened);
 
         Ok(Account {
@@ -275,12 +275,24 @@ impl Account {
         }
 
         let standings = Standings::new(&self.branches, &roadmaps);
-        let opened = Opened::new(&self.branches, &roadmaps, &standings);
+        let opened = Opened::new(&self.branches, &roadmaps, &standings, self.opened.told);
         let loops = Loops::new(&opened);
 
         Account {
             roadmaps,
             standings,
+            opened,
+            loops,
+            ..self
+        }
+    }
+
+    // What a read elsewhere says some roadmaps have come to. One that was read here counts from its own steps all the same.
+    pub fn with_told(self, told: BTreeMap<TreeId, Counts>) -> Account {
+        let opened = Opened::new(&self.branches, &self.roadmaps, &self.standings, told);
+        let loops = Loops::new(&opened);
+
+        Account {
             opened,
             loops,
             ..self
@@ -324,7 +336,7 @@ impl Account {
         }
 
         let standings = Standings::new(&branches, &roadmaps);
-        let opened = Opened::new(&branches, &roadmaps, &standings);
+        let opened = Opened::new(&branches, &roadmaps, &standings, self.opened.told);
         let loops = Loops::new(&opened);
 
         Account {
@@ -467,6 +479,11 @@ impl Account {
         self.opened.latest_mark(id)
     }
 
+    // Whether a read elsewhere alone says how far it is, so that nothing here can date it.
+    pub(crate) fn is_told(&self, id: TreeId) -> bool {
+        self.opened.told.contains_key(&id)
+    }
+
     pub fn loops(&self) -> &[Vec<TreeId>] {
         self.loops.loops()
     }
@@ -590,6 +607,8 @@ impl Standings {
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Opened {
     roadmaps: BTreeMap<TreeId, OpenedRoadmap>,
+    // Of those alone that were not read here, and of none that is hidden.
+    told: BTreeMap<TreeId, Counts>,
     openers: BTreeMap<TreeId, Vec<TreeId>>,
     naming: BTreeMap<TreeId, Vec<TreeId>>,
 }
@@ -599,6 +618,7 @@ impl Opened {
         branches: &Branches,
         roadmaps: &BTreeMap<TreeId, Roadmap>,
         standings: &Standings,
+        mut told: BTreeMap<TreeId, Counts>,
     ) -> Opened {
         let mut opened: BTreeMap<TreeId, OpenedRoadmap> = roadmaps
             .values()
@@ -608,13 +628,18 @@ impl Opened {
                 (roadmap.tree(), opened_roadmap)
             })
             .collect();
+        told.retain(|tree, _| {
+            !roadmaps.contains_key(tree) && standings.standing(*tree) != Standing::Hidden
+        });
 
         let mut openers: BTreeMap<TreeId, Vec<TreeId>> = BTreeMap::new();
         let mut naming: BTreeMap<TreeId, Vec<TreeId>> = BTreeMap::new();
         for (&tree, opened_roadmap) in &opened {
             for opening in opened_roadmap.openings().values() {
                 naming.entry(opening.tree()).or_default().push(tree);
-                if OpeningStatus::standing().contains(&opening.status()) {
+
+                let stands = OpeningStatus::standing().contains(&opening.status());
+                if stands || told.contains_key(&opening.tree()) {
                     openers.entry(opening.tree()).or_default().push(tree);
                 }
             }
@@ -622,7 +647,9 @@ impl Opened {
 
         let mut completed: Vec<TreeId> = opened
             .iter()
-            .filter(|(_, opened_roadmap)| opened_roadmap.counts().is_complete())
+            .map(|(tree, opened_roadmap)| (tree, opened_roadmap.counts()))
+            .chain(told.iter().map(|(tree, &counts)| (tree, counts)))
+            .filter(|(_, counts)| counts.is_complete())
             .map(|(&tree, _)| tree)
             .collect();
         while let Some(tree) = completed.pop() {
@@ -641,6 +668,7 @@ impl Opened {
 
         Opened {
             roadmaps: opened,
+            told,
             openers,
             naming,
         }
@@ -661,7 +689,9 @@ impl Opened {
     }
 
     fn counts(&self, tree: TreeId) -> Option<Counts> {
-        self.roadmaps.get(&tree).map(OpenedRoadmap::counts)
+        let read = self.roadmaps.get(&tree).map(OpenedRoadmap::counts);
+
+        read.or_else(|| self.told.get(&tree).copied())
     }
 
     fn latest_mark(&self, tree: TreeId) -> Option<&DatedStamp> {

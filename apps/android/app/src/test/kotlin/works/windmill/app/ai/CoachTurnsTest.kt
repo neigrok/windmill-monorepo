@@ -42,6 +42,8 @@ import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.CoachStands
 import works.windmill.coach.FieldKey
+import works.windmill.coach.Message
+import works.windmill.coach.Standing
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
 import works.windmill.core.Cause
@@ -133,6 +135,12 @@ class CoachTurnsTest {
             gym.ask { it.keepGymQuestion(field, question, null) }
 
             return (turns.ask(FieldKey()) { device, account -> device.askGymCoach(field, account).coach } as? AskedTurn.Runs)?.turn
+        }
+
+        suspend fun gymAnswer(conversation: String): Pair<String, Standing> {
+            val answer = storedGymCoach.conversation(conversation)?.window(1, 1)?.single() as Message.Answer
+
+            return answer.text to answer.standing
         }
 
         fun calls(keeper: CoachCallsKeeper, whose: String? = null): CoachCalls {
@@ -339,6 +347,24 @@ class CoachTurnsTest {
         pieces.last().complete(text(4, "plan") + ended(5))
         app.turns.finish()
         assertTrue(app.changes > changesBefore)
+        app.dies()
+    }
+
+    // As while the model prepares a change: it says nothing more for long, and the last words are what a person looks at.
+    @Test
+    fun `words that come right after others stand in the gym's conversation though nothing follows them`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        server.says += events(later = listOf(CompletableDeferred(text(3, "plan")), rest)) { started(it) + text(2, "Big ") }
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+
+        val running = checkNotNull(app.asksGym("Big task"))
+        val conversation = checkNotNull(running.findConversation())
+        withTimeout(30_000) { while (app.gymAnswer(conversation) != "Big plan" to Standing.Working(latest = null)) delay(10) }
+        rest.complete(ended(4))
+        app.turns.finish()
+        assertEquals("Big plan" to Standing.Whole, app.gymAnswer(conversation))
         app.dies()
     }
 

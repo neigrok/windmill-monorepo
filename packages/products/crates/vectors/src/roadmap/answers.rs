@@ -1,6 +1,6 @@
 use product_roadmap::account::{Account, Counts, OpeningKind, OpeningStatus, Standing};
 use product_roadmap::folders::Folders;
-use product_roadmap::ids::StepId;
+use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::diagnostics::{
     Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind,
 };
@@ -50,34 +50,6 @@ pub fn account(account: &Account, names: &Names) -> Value {
                 None => "unread",
             };
 
-            let openings: Vec<Value> = account
-                .openings(id)
-                .iter()
-                .map(|opening| {
-                    let kind = match opening.kind() {
-                        OpeningKind::Subtree => "subtree",
-                        OpeningKind::Pointer => "pointer",
-                    };
-                    let status = match opening.status() {
-                        OpeningStatus::Loaded => "loaded",
-                        OpeningStatus::Unread => "unread",
-                        OpeningStatus::Unknown => "unknown",
-                        OpeningStatus::Dangling => "dangling",
-                    };
-                    let standing = OpeningStatus::standing().contains(&opening.status());
-
-                    json!({
-                        "node": opening.step().as_str(),
-                        "kind": kind,
-                        "tree": names.name(opening.tree()),
-                        "status": status,
-                        "complete": account.is_complete(opening.tree()),
-                        "counts": counts(account.counts(opening.tree())),
-                        "loop": standing && account.shares_a_loop(id, opening.tree()),
-                    })
-                })
-                .collect();
-
             json!({
                 "id": names.name(id),
                 "standing": standing,
@@ -86,7 +58,7 @@ pub fn account(account: &Account, names: &Names) -> Value {
                 "read": read,
                 "counts": counts(account.counts(id)),
                 "complete": account.is_complete(id),
-                "openings": openings,
+                "openings": openings(account, id, names),
             })
         })
         .collect();
@@ -98,6 +70,36 @@ pub fn account(account: &Account, names: &Names) -> Value {
         .collect();
 
     json!({"trees": trees, "loops": loops})
+}
+
+pub fn openings(account: &Account, tree: TreeId, names: &Names) -> Value {
+    account
+        .openings(tree)
+        .iter()
+        .map(|opening| {
+            let kind = match opening.kind() {
+                OpeningKind::Subtree => "subtree",
+                OpeningKind::Pointer => "pointer",
+            };
+            let status = match opening.status() {
+                OpeningStatus::Loaded => "loaded",
+                OpeningStatus::Unread => "unread",
+                OpeningStatus::Unknown => "unknown",
+                OpeningStatus::Dangling => "dangling",
+            };
+            let standing = OpeningStatus::standing().contains(&opening.status());
+
+            json!({
+                "node": opening.step().as_str(),
+                "kind": kind,
+                "tree": names.name(opening.tree()),
+                "status": status,
+                "complete": account.is_complete(opening.tree()),
+                "counts": counts(account.counts(opening.tree())),
+                "loop": standing && account.shares_a_loop(tree, opening.tree()),
+            })
+        })
+        .collect()
 }
 
 fn counts(counts: Option<Counts>) -> Value {

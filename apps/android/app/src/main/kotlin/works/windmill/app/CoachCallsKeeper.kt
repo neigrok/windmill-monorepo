@@ -20,15 +20,14 @@ import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.CoachStands
 import works.windmill.coach.FieldKey
-import works.windmill.coach.ReportTrouble
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
 import works.windmill.core.AiUse
-import works.windmill.core.ApiFailure
 import works.windmill.core.CoachAccess
 import works.windmill.core.LaneName
 import works.windmill.core.TurnOver
 import works.windmill.core.TurnRefusal
+import works.windmill.design.over.ReportTrouble
 import works.windmill.system.Holding
 import works.windmill.system.SessionVault
 
@@ -151,11 +150,7 @@ class CoachCallsKeeper(
             Holding.Nothing, Holding.Unknown, null -> null
         }
 
-        return when (call.use { doors.report(it, session) }) {
-            null -> null
-            ApiFailure.TRANSPORT -> ReportTrouble.NoConnection
-            ApiFailure.HTTP, ApiFailure.DECODE -> ReportTrouble.NotTaken
-        }
+        return call.use { doors.report(it, session) }
     }
 
     fun hearNetworkBack() {

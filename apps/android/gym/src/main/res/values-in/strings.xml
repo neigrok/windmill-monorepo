@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — ceritakan tujuanmu, dan aku akan merencanakannya.</string>
     <string name="coach_remembers">%1$s — aku menyimpan fakta penting, seperti cedera lama.</string>
     <string name="coach_suggests">%1$s — tanya aku, dan aku menyarankan perubahan untuk rutinitasmu.</string>
+    <string name="copy_workout_link">Salin tautan</string>
     <plurals name="count_of_characters">
         <item quantity="other">Gunakan maksimal %1$s karakter.</item>
     </plurals>
@@ -127,6 +128,7 @@
     <string name="free_workout">Latihan bebas</string>
     <string name="from_a_connected_tool">Dari alat yang terhubung</string>
     <string name="from_whom">Dari %1$s</string>
+    <string name="get_link">Dapatkan tautan</string>
     <string name="gym_not_read">Gym tidak bisa dibaca dari ponsel ini</string>
     <string name="gym_not_read_on_device">Gym tidak bisa dibaca dari perangkat ini</string>
     <string name="gym_not_saved">Gym tidak bisa menyimpan perubahan ini. Coba lagi.</string>
@@ -158,6 +160,10 @@
     <string name="later_weigh_in">Catatan berat berikutnya</string>
     <string name="later_workout">Latihan berikutnya</string>
     <string name="line_not_closed">Gym tidak bisa menutup pesan ini. Coba lagi.</string>
+    <string name="link_live_offline">Berbagi memerlukan koneksi. Tautannya masih aktif.</string>
+    <string name="link_live_still">log tidak menjawab — tautan masih aktif</string>
+    <string name="link_not_made">log tidak menjawab — tautan tidak dibuat</string>
+    <string name="link_not_made_offline">Berbagi memerlukan koneksi. Tautannya tidak dibuat.</string>
     <string name="linked_to">Terhubung ke %1$s</string>
     <string name="load">Beban</string>
     <string name="load_not_under_zero">Beban, 0 atau lebih.</string>
@@ -324,6 +330,7 @@
     <string name="rest_of">istirahat %1$s</string>
     <string name="rest_target">Target istirahat %1$s</string>
     <string name="retry">Coba lagi</string>
+    <string name="revoke_workout_link">Cabut tautan</string>
     <string name="room_for">Hanya muat %1$s. Hapus satu sebelum menambah yang lain.</string>
     <string name="routine">Rutinitas</string>
     <string name="routine_changed_after">%1$s berubah setelah saran ini. Tidak ada yang diterapkan.</string>
@@ -374,12 +381,15 @@
         <item quantity="other">%1$s dari %2$s set</item>
     </plurals>
     <string name="sets_out_of_range">Set, 1 sampai %1$s.</string>
+    <string name="share_workout">Bagikan latihan ini</string>
+    <string name="share_workout_link">Bagikan</string>
     <plurals name="short_workout">
         <item quantity="other">%1$s mnt</item>
     </plurals>
     <string name="show">Tampilkan</string>
     <string name="show_less">Lebih sedikit</string>
     <string name="show_on_lock_screen_question">Tampilkan di layar kunci?</string>
+    <string name="sign_in_to_share_workout">Masuk untuk berbagi</string>
     <string name="since_last_set">Sejak set terakhir</string>
     <string name="spoken_change">%1$s, %2$s menjadi %3$s</string>
     <string name="start">Mulai</string>
@@ -431,6 +441,11 @@
     <string name="workout_changed_since">Latihan ini berubah setelah saran ini. Tidak ada yang diterapkan.</string>
     <string name="workout_finished">Selesai</string>
     <string name="workout_has_finished">Latihan ini sudah selesai. Tidak ada yang diterapkan.</string>
+    <string name="workout_link_dead">Tautan sudah mati</string>
+    <string name="workout_link_live">Tautan aktif</string>
+    <string name="workout_link_opens">Siapa pun yang punya tautannya bisa membaca latihan ini.\nTermasuk catatan set.\nTautan berlaku 30 hari. Hentikan berbagi kapan saja.</string>
+    <string name="workout_link_opens_nothing">Siapa pun yang masih punya tautan itu tidak akan melihat apa pun. Kamu bisa membuat tautan baru kapan saja.</string>
+    <string name="workout_link_until">Siapa pun yang punya tautan ini bisa membaca satu latihan ini. Tautan berhenti berfungsi pada %1$s, dan mencabutnya langsung mematikannya.</string>
     <string name="workout_more">Lainnya</string>
     <string name="workout_no_longer_here">Latihan ini sudah tidak ada di sini</string>
     <string name="workout_no_longer_open">Latihan ini sudah tidak terbuka</string>

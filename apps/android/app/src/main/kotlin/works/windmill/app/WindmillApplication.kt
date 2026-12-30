@@ -47,6 +47,9 @@ import works.windmill.core.Report
 import works.windmill.core.TalkHeard
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
+import works.windmill.gym.sharing.LinkSeat
+import works.windmill.gym.sharing.LinkWork
+import works.windmill.gym.sharing.WorkoutSharing
 import works.windmill.journal.LookingBack
 import works.windmill.roadmap.SharingSeat
 import works.windmill.roadmap.SharingWish
@@ -129,7 +132,19 @@ open class WindmillApplication(
     }
     val account =
         AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
-    val gym = GymKeeper(StoredGym(phone), storedGymCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
+    private val workoutLinks = LinkWork(WorkoutLinksKeeper(network, vault, events::tell), scope)
+    val gym: GymKeeper = GymKeeper(
+        StoredGym(phone),
+        storedGymCoach,
+        LibraryRules,
+        LibraryWorkoutRules(phone),
+        ::libraryWeights,
+        outside,
+        ::workoutSharing,
+        scope,
+        ::wayToKeep,
+        ::gymCoachCalls,
+    )
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
@@ -160,8 +175,10 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    private val sharedRoadmaps = SharedRoadmapsKeeper(phone, calls, vault) { account.person?.account }
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
+    private val storedRoadmap = StoredRoadmap(phone)
+    val sharedRoadmaps = SharedRoadmapsKeeper(phone, storedRoadmap, network, doors, vault, events::tell) { account.person?.account }
+    val blockedPeople = BlockedPeopleKeeper(network, vault, sharedRoadmaps, events::tell, scope)
+    val roadmap: RoadmapKeeper = RoadmapKeeper(storedRoadmap, sharedRoadmaps, scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -217,6 +234,7 @@ open class WindmillApplication(
         gym.forgetQuestions()
         roadmapTalks.work.forgetQuestions()
         plans.forget()
+        blockedPeople.forget()
     }
 
     // Whoever closes this offer is not made it again.
@@ -245,6 +263,21 @@ open class WindmillApplication(
         )
     }
 
+    // Whoever signs in to share a workout goes on with it as with a roadmap.
+    private fun workoutSharing(): WorkoutSharing {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
+
+        return WorkoutSharing(
+            workoutLinks,
+            LinkSeat(
+                person?.takeUnless { it.isPaused }?.account,
+                signIn.coversPage,
+                onSignIn = { signIn.offer(offer) { if (it == OfferTurn.Strayed) workoutLinks.close() } },
+            ),
+        )
+    }
+
     private fun sharingSeat(): SharingSeat =
         SharingSeat(isSignedIn = account.person?.isPaused == false, signIn.isOffline, signIn.coversPage, ::offerSharing)
 
@@ -253,6 +286,8 @@ open class WindmillApplication(
         val first = when (wish) {
             SharingWish.Share -> SignInOffer.ShareRoadmap
             SharingWish.Fork -> SignInOffer.ForkRoadmap
+            SharingWish.Open -> SignInOffer.OpenRoadmap
+            SharingWish.Block -> SignInOffer.BlockPerson
         }
         val offer = if (account.person == null) first else SignInOffer.Again
 

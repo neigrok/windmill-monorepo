@@ -65,17 +65,12 @@
     <string name="question_is_kept">Tu pregunta se guarda aquí.</string>
     <string name="question_not_kept">No se pudo guardar tu borrador. Vuelve a intentarlo.</string>
     <string name="question_not_read">No se pudo leer tu borrador.</string>
-    <string name="question_too_long">Sobran %1$s caracteres. El límite es %2$s.</string>
     <string name="reject">Rechazar</string>
     <string name="remove_photo">Quitar foto</string>
     <string name="report_answer">Reportar respuesta</string>
-    <string name="report_needs_a_connection">Para reportar necesitas conexión.</string>
-    <string name="report_not_sent">No se pudo enviar tu reporte. Vuelve a intentarlo.</string>
-    <string name="report_taken">Gracias. Windmill recibió tu reporte.</string>
     <string name="report_this_answer">Reportar esta respuesta</string>
     <string name="review">Revisar</string>
     <string name="select_text">Seleccionar texto</string>
-    <string name="send">Enviar</string>
     <string name="send_to_coach">Preguntar a Coach</string>
     <string name="stop_response">Detener respuesta</string>
     <string name="stopped">Detenida</string>
@@ -90,5 +85,4 @@
     <string name="view_chat">Ver conversación</string>
     <string name="what_a_report_holds">Windmill recibe tu pregunta, esta respuesta y lo que escribas aquí.</string>
     <string name="what_coach_read">Lo que leyó Coach</string>
-    <string name="what_is_wrong">¿Qué está mal? (opcional)</string>
 </resources>

@@ -46,8 +46,13 @@ class GymKeeperTest {
         coroutineContext.job.children.forEach { it.join() }
     }
 
-    private suspend fun CoroutineScope.keeper(store: GymStore) =
-        GymKeeper(store, StoredGymCoach(phoneDevice(phone.root)), LibraryRules, NoWorkoutRules, ::libraryWeights, NothingOutside, this).also { look(it) }
+    private suspend fun CoroutineScope.keeper(store: GymStore): GymKeeper {
+        val coach = StoredGymCoach(phoneDevice(phone.root))
+        val keeper = GymKeeper(store, coach, LibraryRules, NoWorkoutRules, ::libraryWeights, NothingOutside, { sharesNothing(this) }, this)
+        look(keeper)
+
+        return keeper
+    }
 
     // No test here asks one.
     private object NoWorkoutRules : WorkoutRules {

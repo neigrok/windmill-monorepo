@@ -6,13 +6,13 @@ use device_kit::acts::Held;
 use device_kit::syncing::awaits::Awaits;
 use product_roadmap::account::{Account, Counts, Opening, OpeningKind, OpeningStatus, Standing};
 use product_roadmap::addresses::AppOrigin;
-use product_roadmap::errors::Capacity;
-use product_roadmap::ids::{KindId, StepId, TreeId};
+use product_roadmap::errors::{AccountError, Capacity};
+use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::effects::Effects;
 use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
 use product_roadmap::reads::legend::{Legend, LegendEntry};
 use product_roadmap::reads::progress::Progress;
-use product_roadmap::records::{Hue, Kind, Step};
+use product_roadmap::records::{Hue, Kind, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::time::{EpochMillis, RecordStamp};
 use sync_replica::model::replica_meta::Binding;
@@ -24,6 +24,7 @@ use crate::export::ExportedRoadmap;
 use crate::graph::{RoadmapGraph, Unseated};
 use crate::held::Outstanding;
 use crate::opened_roadmap::OpenedRoadmap;
+use crate::owners_progress::OwnersProgress;
 use crate::read_plan::PastedSteps;
 use crate::roadmap_names::RoadmapNames;
 use crate::set_aside::known_names::KnownNames;
@@ -178,6 +179,33 @@ impl OpenRoadmap {
         })
     }
 
+    // One that somebody shows, as its readers see it: with how far its owner is, and without what nobody tells them, which is where a step of another owns it and what is in those that its own steps open. None of one that is not shown.
+    pub fn for_readers(
+        roadmap: Roadmap,
+        progress: Option<&OwnersProgress>,
+    ) -> Result<Option<OpenRoadmap>, AccountError> {
+        let tree = roadmap.tree();
+        let Some(meta) = roadmap.meta().cloned() else {
+            return Ok(None);
+        };
+
+        let planted = OwnersProgress::planted(roadmap.steps());
+        let progress = progress.unwrap_or(&planted);
+        let reach = meta.reach();
+        let shown =
+            roadmap.with_meta(meta.with_visibility(reach)).with_marks(progress.marks().to_vec());
+
+        let trees = vec![Tree::new(tree, None)];
+        let account = Account::new(AccountId::new("owner"), trees, vec![shown])?;
+        let account = account.with_told(progress.subtrees().clone());
+        Ok(OpenRoadmap::new(
+            account,
+            &RoadmapNames::default(),
+            tree,
+            false,
+        ))
+    }
+
     // What the person keeps beside its steps, and what they typed on their pages and have not saved.
     pub fn with_beside(self, workspaces: Workspaces, drafts: StepDrafts) -> OpenRoadmap {
         OpenRoadmap {
@@ -202,6 +230,13 @@ impl OpenRoadmap {
 
     pub fn counts(&self) -> Counts {
         self.counts
+    }
+
+    // Whether a step of another roadmap owns it, so that it is copied with that one alone.
+    pub fn is_subtree(&self) -> bool {
+        let meta = self.account.roadmap(self.tree).and_then(Roadmap::meta);
+
+        meta.is_some_and(|meta| meta.parent().is_some())
     }
 
     pub fn row(&self, step: &StepId) -> Option<&Arc<BoardRow>> {
@@ -489,8 +524,11 @@ impl OpenRoadmap {
 
 #[cfg(test)]
 mod tests {
+    use device_kit::service_call::ServiceAnswer;
     use product_roadmap::account::OpeningStatus;
-    use product_roadmap::records::Hue;
+    use product_roadmap::ids::FracKey;
+    use product_roadmap::records::{Branch, Edge, Hue, MarkStatus, Meta, Parent, Visibility};
+    use product_roadmap::time::RecordStamp;
     use product_vectors::roadmap::records::{Names, RoadmapRecord};
     use serde_json::{Value, json};
 
@@ -713,6 +751,91 @@ mod tests {
                 ("own", "Below", None, Some(Counts::new(0, 1)), false),
             ]
         );
+    }
+
+    #[test]
+    fn the_readers_of_a_roadmap_see_how_far_its_owner_is_and_what_it_was_planted_with_until_then() {
+        let tree = TreeId::new("t_0000000000000001").unwrap();
+        let below = TreeId::new("t_0000000000000002").unwrap();
+        let step = |id: &str| {
+            Step::new(StepId::new(id).unwrap(), RecordStamp::Unstamped)
+                .with_label(id.to_owned())
+                .with_ord(FracKey::new(id))
+        };
+        let shown = |parent: Option<Parent>| {
+            let meta = Meta::new("Original roadmap".to_owned())
+                .with_visibility(Visibility::Private)
+                .with_reach(Visibility::Public)
+                .with_parent(parent);
+            let subtree = Branch::new(below, RecordStamp::Unstamped);
+            let steps = vec![
+                step("big"),
+                step("last"),
+                step("small").with_branch(Some(subtree)),
+                step("start").with_status(Some(MarkStatus::Complete)),
+            ];
+            let edges = [("start", "big"), ("small", "last")];
+            let edges = edges
+                .map(|(from, to)| Edge::new(StepId::new(from).unwrap(), StepId::new(to).unwrap()));
+            Roadmap::new(
+                tree,
+                Some(meta),
+                steps,
+                edges.to_vec(),
+                vec![],
+                vec![],
+                vec![],
+            )
+            .unwrap()
+        };
+        let stands = |open: &OpenRoadmap| -> Vec<(String, StepState)> {
+            let rows = open.rows().iter();
+            rows.map(|row| (row.label().to_owned(), row.state())).collect()
+        };
+        let named = |stands: [(&str, StepState); 4]| {
+            stands.map(|(label, state)| (label.to_owned(), state)).to_vec()
+        };
+
+        let open = OpenRoadmap::for_readers(shown(None), None).unwrap().unwrap();
+        assert_eq!(
+            stands(&open),
+            named([
+                ("big", StepState::Available),
+                ("last", StepState::Locked),
+                ("small", StepState::Available),
+                ("start", StepState::Complete),
+            ])
+        );
+        let origin = AppOrigin::new("https://windmill.works");
+        assert_eq!(
+            open.link(None, &origin).as_deref(),
+            Some("https://windmill.works/t/t_0000000000000001")
+        );
+        assert!(!open.is_subtree());
+
+        let body = r#"{"marks":[{"node":"big","status":"complete","at":"3000:1:phone","markedAt":4000}],
+            "subtrees":[{"node":"small","tree":"t_0000000000000002","done":2,"total":2}]}"#;
+        let answer = ServiceAnswer::new(Some((200, body.as_bytes())));
+        let progress = OwnersProgress::heard(answer).unwrap();
+        let open = OpenRoadmap::for_readers(shown(None), Some(&progress)).unwrap().unwrap();
+        assert_eq!(
+            stands(&open),
+            named([
+                ("big", StepState::Complete),
+                ("last", StepState::Available),
+                ("small", StepState::Complete),
+                ("start", StepState::Available),
+            ])
+        );
+        let opened = open.rows()[2].opens().unwrap();
+        assert_eq!(opened.counts(), Some(Counts::new(2, 2)));
+
+        let parent = Parent::new(below, StepId::new("big").unwrap());
+        let open = OpenRoadmap::for_readers(shown(Some(parent)), None).unwrap().unwrap();
+        assert!(open.is_subtree());
+
+        let nothing = Roadmap::new(tree, None, vec![], vec![], vec![], vec![], vec![]).unwrap();
+        assert!(OpenRoadmap::for_readers(nothing, None).unwrap().is_none());
     }
 
     #[test]

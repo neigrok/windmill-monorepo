@@ -198,18 +198,14 @@ fn what_coach_proposes_waits_and_the_routine_stays_as_it_was() {
 }
 
 #[test]
-fn an_answer_is_written_once_a_second_and_its_end_whole() {
-    let mut asked = Asked::new("paced");
+fn an_answer_is_written_as_far_as_it_has_grown_and_its_end_whole() {
+    let mut asked = Asked::new("grown");
     let shown = |asked: &Asked| asked.phone.held().told();
 
-    asked.clock.wind(999);
     asked.turn.show(&words("One")).unwrap();
-    assert_eq!(shown(&asked), r#"running """#);
-    asked.clock.wind(1);
-    asked.turn.show(&words("One two")).unwrap();
-    assert_eq!(shown(&asked), r#"running "One two""#);
+    assert_eq!(shown(&asked), r#"running "One""#);
     asked.turn.show(&words("One two three")).unwrap();
-    assert_eq!(shown(&asked), r#"running "One two""#);
+    assert_eq!(shown(&asked), r#"running "One two three""#);
 
     let end = asked.end(EndState::Completed, "One two three four");
     assert_eq!(end.state(), EndState::Completed);

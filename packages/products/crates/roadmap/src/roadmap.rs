@@ -158,6 +158,13 @@ impl Roadmap {
         }
     }
 
+    pub fn with_meta(self, meta: Meta) -> Roadmap {
+        Roadmap {
+            meta: Some(meta),
+            ..self
+        }
+    }
+
     // The roadmap as a reader of it plans on it: his own marks in place of its owner's, its structure the owner's.
     pub fn with_marks(self, marks: Vec<Mark>) -> Roadmap {
         Roadmap {
