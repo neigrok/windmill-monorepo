@@ -173,7 +173,7 @@ private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar:
             title = stringResource(R.string.discard_draft_question),
             yes = Answer(stringResource(R.string.discard_draft), destroys = true, act = guide::closeDraft),
             onNo = { asks = false },
-            no = stringResource(R.string.leave_it),
+            no = stringResource(Design.string.cancel),
         )
     }
 }

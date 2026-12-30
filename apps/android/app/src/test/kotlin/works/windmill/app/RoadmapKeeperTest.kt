@@ -17,8 +17,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
-import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.LeadsBack
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening

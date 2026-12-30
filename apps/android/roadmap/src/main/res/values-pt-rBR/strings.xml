@@ -101,8 +101,6 @@
     <string name="ask_coach">Perguntar ao Coach</string>
     <string name="branches">Ramos</string>
     <string name="brick">Tijolo</string>
-    <string name="leave_it">Cancelar</string>
-    <string name="deletion_is_final">Não dá para desfazer.</string>
     <string name="clear_plan">Limpar</string>
     <string name="complete">Concluir</string>
     <string name="copy_on_device_unread">Não foi possível ler a cópia neste dispositivo.</string>
@@ -322,7 +320,6 @@
         <item quantity="many">%1$s pela frente</item>
         <item quantity="other">%1$s pela frente</item>
     </plurals>
-    <string name="today">Hoje</string>
     <string name="unlocks">Libera %1$s</string>
     <string name="unlocks_and_more">Libera %1$s +%2$s</string>
     <string name="unsaved_words_go">O que você escreveu e não salvou também é excluído.</string>
@@ -334,7 +331,6 @@
         <item quantity="many">%1$s a seguir</item>
         <item quantity="other">%1$s a seguir</item>
     </plurals>
-    <string name="yesterday">Ontem</string>
     <string name="your_roadmaps">Seus roteiros</string>
     <string name="your_first_step">Sua primeira etapa</string>
     <string name="added">Adicionado</string>

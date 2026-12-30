@@ -20,9 +20,9 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.longClick
@@ -53,11 +53,11 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
+import works.windmill.gym.GymRoom
+import works.windmill.gym.GymWay
 import works.windmill.gym.RefusedChange
 import works.windmill.gym.RefusedSet
 import works.windmill.gym.WhyRefused
-import works.windmill.gym.GymRoom
-import works.windmill.gym.GymWay
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork

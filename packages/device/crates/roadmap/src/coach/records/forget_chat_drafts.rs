@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
+use device_coach::picture::PictureRow;
 use device_kit::draft::Draft;
-use device_kit::picture_row::PictureRow;
 use product_roadmap::ids::TreeId;
 use sync_replica_sqlite::function::WritingDesk;
 

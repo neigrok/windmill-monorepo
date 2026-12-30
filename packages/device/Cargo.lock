@@ -301,6 +301,7 @@ dependencies = [
 name = "device_coach"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "device_ai",
  "sync_core",
 ]
@@ -343,7 +344,6 @@ dependencies = [
 name = "device_kit"
 version = "0.0.0"
 dependencies = [
- "base64",
  "jiff",
  "rustix",
  "serde",

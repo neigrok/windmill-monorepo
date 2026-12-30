@@ -56,8 +56,8 @@ import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
-import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery

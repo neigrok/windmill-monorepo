@@ -17,14 +17,15 @@ import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.LocalTime
+import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.theme.largeText
 import works.windmill.design.theme.onItsSide
+import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.log.DayPicker
-import works.windmill.gym.log.LogDates
 
 private enum class Picker { Day, Time }
 
@@ -52,7 +53,7 @@ internal fun rememberMomentPickers(at: LocalDateTime, today: LocalDate, onChoose
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ClockPicker(time: LocalTime, onChoose: (LocalTime) -> Unit, onClose: () -> Unit) {
-    val picked = rememberTimePickerState(time.hour, time.minute, LogDates.hasWholeDay(LocalContext.current))
+    val picked = rememberTimePickerState(time.hour, time.minute, Dates.hasWholeDay(LocalContext.current))
 
     val use = @Composable {
         Button(
@@ -63,7 +64,7 @@ private fun ClockPicker(time: LocalTime, onChoose: (LocalTime) -> Unit, onClose:
         )
     }
     val cancel = @Composable {
-        Button(stringResource(R.string.cancel_deletion), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
+        Button(stringResource(Design.string.cancel), onClose, style = ButtonStyle.Text, size = ButtonSize.Small)
     }
 
     // Material sets its two buttons side by side at any width, where a long word in large text would break letter by letter.

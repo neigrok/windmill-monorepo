@@ -51,6 +51,7 @@ import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs

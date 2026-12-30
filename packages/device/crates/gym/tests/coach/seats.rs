@@ -1,12 +1,12 @@
 use std::collections::BTreeMap;
 
 use device_coach::asked::ChatDraft;
+use device_coach::picture::PictureFiles;
 use device_gym::coach::records::bring_forward::BringForward;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::own_rows::GymRows;
 use device_kit::own_rows::OwnRows;
-use device_kit::picture_row::PictureFiles;
 use sync_core::id::{AccountId, RecordId};
 use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::hooks::answered_push::{KeptRow, RenamedRecord};

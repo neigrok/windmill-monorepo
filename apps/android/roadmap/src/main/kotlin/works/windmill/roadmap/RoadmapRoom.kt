@@ -25,6 +25,7 @@ import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.pages.PageStack
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.StatePage
 import works.windmill.roadmap.aside.SetAsidePage
 import works.windmill.roadmap.board.BoardFrame
@@ -371,16 +372,6 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
             )
         }
     }
-}
-
-// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
-@Composable
-internal fun <T : Any> whileOpen(shown: T?): T? {
-    val last = remember { arrayOfNulls<Any>(1) }
-    if (shown != null) last[0] = shown
-
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T?
 }
 
 // Leads to what has been made, and away from what is gone. A refusal is told in the sheet that asked, or over the foot.

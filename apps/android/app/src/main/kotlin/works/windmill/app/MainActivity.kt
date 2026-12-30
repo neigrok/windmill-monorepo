@@ -11,7 +11,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.WindowCompat
 import works.windmill.app.outside.Way
-import works.windmill.gym.coach.field.TakenPhotos
+import works.windmill.coach.field.TakenPhotos
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {

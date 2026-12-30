@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Atrás</string>
+    <string name="cancel">Cancelar</string>
+    <string name="cannot_undo_this">No se puede deshacer.</string>
     <string name="clear">Borrar</string>
     <string name="close">Cerrar</string>
     <string name="dismiss">Cerrar</string>
     <string name="keep_it">Conservar</string>
     <string name="only_here">Solo en este teléfono</string>
+    <string name="today">Hoy</string>
     <string name="try_again">Reintentar</string>
+    <string name="yesterday">Ayer</string>
 </resources>

@@ -121,7 +121,7 @@ internal fun WorkoutList(
                 acts.onRemove(movement)
             },
             onNo = { asked = null },
-            no = stringResource(R.string.cancel_deletion),
+            no = stringResource(Design.string.cancel),
         )
     }
 }

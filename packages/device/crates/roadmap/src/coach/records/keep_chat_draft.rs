@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use device_coach::asked::ChatDraft;
+use device_coach::picture::{PictureFiles, PictureRow};
 use device_kit::draft::Draft;
-use device_kit::picture_row::{PictureFiles, PictureRow};
 use product_roadmap::records::Life;
 use sync_replica_sqlite::function::WritingDesk;
 

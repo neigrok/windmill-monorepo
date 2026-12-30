@@ -1,6 +1,6 @@
 use device_coach::asked::{ChatDraft, ChatRow};
+use device_coach::picture::PictureRow;
 use device_kit::draft::{Draft, RecordWrite};
-use device_kit::picture_row::PictureRow;
 use sync_core::id::RecordId;
 use sync_core::json::ObjectBuilder;
 use sync_replica_sqlite::function::WritingDesk;

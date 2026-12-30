@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -26,6 +27,8 @@ import androidx.compose.ui.unit.dp
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import works.windmill.design.R
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.theme.Space
@@ -103,4 +106,10 @@ fun StatePage(
 
         button?.invoke()
     }
+}
+
+// Something is there and could not be read. Whoever wants to tries once more.
+@Composable
+fun UnreadPage(words: String, onAgain: () -> Unit) {
+    StatePage(StateSymbol.Unread, words) { Button(stringResource(R.string.try_again), onAgain, size = ButtonSize.Small) }
 }

@@ -216,9 +216,6 @@ for every product: done, refused by a rule of the product's, not taken by the ph
 this build cannot read. Which rules those are, and what a record says, stay the product's. One that is done answers what
 it made, a new step's id, and most acts make nothing.
 
-A `PictureRow` (`picture_row.rs`) is the phone's row of a picture that goes with a question. It reads the bytes a model is
-sent strictly, and holds the kit's edge to `base64`. A row that does not decode is no picture.
-
 A `LocalDay` is a day of the calendar that every client keeps, years 1 to 9999, held to the kit's shared cases. A `Zone`
 says which one an instant falls on. **The host names the zone and the place of the zone tables; nothing is looked for.**
 `jiff`, which reads them, would by itself open the copy in Android's system folder and not the part that is updated on its
@@ -350,7 +347,10 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   the text; `withdraw` is given the question and answers with the `DraftRow` it went back to. `Abilities` answers the
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
-  a message names it. Both rooms keep them.
+  a message names it. Both rooms keep them, and show a draft as a `TypedQuestion`, with its picture beside it.
+- **PictureRow** (`picture.rs`): the phone's row of a picture that goes with a question. It reads the bytes a model is sent
+  strictly, and holds the crate's edge to `base64`. A row that does not decode is no picture. A `TypedPicture` stands beside
+  a question as it is typed: the one that is kept, or a `ChosenPicture`, whose files go into that row.
 - **AnswerReport** (`answer_report.rs`): what a person tells us of an answer that they report. It holds as much as our
   service takes, and of a longer one only the answer is cut, which it says.
 - **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
@@ -579,7 +579,7 @@ What the model may read and write of the gym, and the turn that keeps it.
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
   there, by `AnswerReading` its line and its steps, and `report` for whoever reports it. `ConversationList` is all of them, the last one spoken in first, each
-  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
+  with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` (`device_coach`) in it. A `ChatRow`
   (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
   the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.
   `SetupPicture` tells a gym nobody has
@@ -792,7 +792,7 @@ the load changes (`load_steps`).
 | `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
 | `device_account` | `device_kit`, `sync_replica_sqlite` |
 | `device_ai` | `sync_core` |
-| `device_coach` | `device_ai`, `sync_core` |
+| `device_coach` | `device_ai`, `sync_core`; `base64`, for a picture's row |
 | `device_graph` | nothing |
 | `device_kit` | `sync_replica_sqlite`, `sync_replica`, `sync_core`; `jiff`, without the zones it can bundle; `rustix`, for the clock that counts sleep |
 | `device_gym` | `device_ai`, `device_coach`, `device_kit`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym` |
