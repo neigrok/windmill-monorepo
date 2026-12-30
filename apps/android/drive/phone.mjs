@@ -110,15 +110,20 @@ export function screenAtRest() {
   });
 }
 
-// The one a drive sets where it needs a locked phone, and takes away again.
+// The one a drive sets where it needs a locked phone, and takes away again. The lock of a phone that somebody carries is not
+// touched: this may be its own PIN, and any other would count as a wrong try.
 export const PIN = '1234';
+export const isEmulator = () => phone('getprop ro.boot.qemu; getprop ro.kernel.qemu').split('\n').includes('1');
 
 export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
 
 // However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed and nothing open.
 async function bringToRest() {
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
-  if (isLocked()) phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
+  if ((await within(3_000, () => !isLocked())) === null) {
+    if (!isEmulator()) throw new Error('the phone is locked. Unlock it by hand, and start the drive again');
+    phone(`locksettings clear --old ${PIN} || true; wm dismiss-keyguard`);
+  }
   phone('cmd statusbar collapse; input keyevent KEYCODE_HOME');
 
   const isAtRest = () =>

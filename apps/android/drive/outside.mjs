@@ -6,13 +6,13 @@
 //
 //   node drive/outside.mjs [--abi arm64-v8a] [--built]
 //
-// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept, and sets a PIN that it takes
-// away again.
+// Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept. An emulator it locks with a PIN
+// that it takes away again, and on a phone that somebody carries it leaves that part out.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, colours, installProbe, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, windowInFront, within } from './phone.mjs';
+import { allHolds, APP, colours, installProbe, isEmulator, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, windowInFront, within } from './phone.mjs';
 import { openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
@@ -294,6 +294,11 @@ const allowOnLockScreen = (isWhole) =>
 
 async function onLockedPhone() {
   console.log('\nOn a locked phone');
+  if (!isEmulator()) {
+    console.log('         this phone keeps its own lock, so it is not seen');
+    return;
+  }
+
   phone(`cmd statusbar add-tile ${TILE}`);
   phone(`locksettings set-pin ${PIN}`);
 
@@ -403,5 +408,5 @@ await walk.run(async () => {
   await onLockedPhone();
   await end();
 });
-phone(`locksettings clear --old ${PIN} || true`);
+if (isEmulator()) phone(`locksettings clear --old ${PIN} || true`);
 process.exit(allHolds() ? 0 : 1);
