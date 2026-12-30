@@ -57,15 +57,27 @@ pub struct Shell {
     introduction_seen: bool,
     appearance: Appearance,
     last_room: Option<Room>,
+    is_copied: bool,
 }
 
 impl Shell {
-    pub fn new(introduction_seen: bool, appearance: Appearance, last_room: Option<Room>) -> Shell {
+    pub fn new(
+        introduction_seen: bool,
+        appearance: Appearance,
+        last_room: Option<Room>,
+        is_copied: bool,
+    ) -> Shell {
         Shell {
             introduction_seen,
             appearance,
             last_room,
+            is_copied,
         }
+    }
+
+    // This phone was set up from another one, and this is the app's first start on it.
+    pub fn is_copied(self) -> bool {
+        self.is_copied
     }
 
     pub fn appearance(self) -> Appearance {

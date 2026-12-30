@@ -4,10 +4,11 @@ name: Android CI
 # with warnings denied and the tests; the app's modules, its words against the iPhone's, the theme against what Figma
 # says, and every part, the way in and the frame around the rooms against their pictures; every shared case of the
 # products through the binding, on Linux; the release, with its size, pages, symbols, permissions and languages checked;
-# that only the release speaks to the real services; and the app gone through and the probe driven on an emulator. A pull
-# request gets the newest Android with pages of 16 KB. Android 11, the oldest the app serves, and Android 14, the first
-# with a preview of Back, run each night, and no branch waits for them.
-# GitHub keeps a night only for a workflow on main, so until this file is there the two run after each merge into
+# that only the release speaks to the real services; and the app gone through, a new phone set up from an old one and the
+# probe driven on an emulator. A pull request gets the newest Android with pages of 16 KB. Android 11, the oldest the app
+# serves, Android 14, the first with a preview of Back, and what the release keeps on a phone run each night, and no
+# branch waits for them.
+# GitHub keeps a night only for a workflow on main, so until this file is there the three run after each merge into
 # android-app instead. The day it reaches main ends that: android-app then leaves the branches and the images below.
 #
 # Until a phone is on the cable, the emulator is the only proof on Android's own runtime. It proves that the library
@@ -222,6 +223,11 @@ jobs:
         timeout-minutes: 10
         run: node drive/echoes.mjs --built --abi x86_64
 
+      - name: Set up a new phone
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/new-phone.mjs --built --abi x86_64
+
       - name: Drive the probe
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
@@ -244,3 +250,37 @@ jobs:
           echo "Which processes and pages came and went:"
           grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
           tail -500 said.log
+
+  # The probe keeps files of its own on a phone, so the release is looked at itself. That takes a build and an emulator more, and
+  # no request waits for it. It speaks to the real services, and the drive cuts the emulator off from them first.
+  release:
+    if: github.event_name == 'schedule' || github.ref == 'refs/heads/android-app'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - name: The release, for the emulator's processor
+        run: ./gradlew :app:assembleRelease -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+
+      - name: Start the emulator
+        timeout-minutes: 10
+        run: ./drive/start-emulator.sh 'system-images;android-37.2;google_apis_ps16k;x86_64' 180
+
+      - name: What the release keeps on a phone
+        timeout-minutes: 10
+        run: node drive/new-phone.mjs --release --built --abi x86_64
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-release-showed
+          path: apps/android/build/drive
+          if-no-files-found: ignore
