@@ -1325,7 +1325,7 @@ shared cases (`packages/api-contract/roadmap/coach/receipts.json`), which its te
 line and leads nowhere, and what was taken back on the web reads *Undone*. There is no Undo here, as on the iPhone.
 
 **Names lead to steps.** Where an answer names a step of its roadmap, the name opens that step (`AnswerNames`), also
-while the answer still grows.
+while the answer still grows. A name counts only where it stands by itself: *Sail* is not named in *Sailing*.
 
 **History begins with this roadmap.** Its own conversations stand first and the others under *Other conversations*, and the
 title's menu narrows it to one roadmap. A tag says what a conversation is about and what came of it.
