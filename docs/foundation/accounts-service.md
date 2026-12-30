@@ -5,8 +5,8 @@ reviews, code and roadmap nodes can cite them.
 
 ## §0 Status and scope
 
-**Status:** Built, and put in the C++ server's place by the pull request that carries this line (§6). The C++ stays in
-the repository for a week after, for the way back (§5, step 6). The owner asked on 2026-12-29 for the last C++ to go.
+**Status:** Live since 2026-12-30 (#1184, §6). The C++ stays in the repository until 2027-01-06, for the way back (§5,
+step 6). The owner asked on 2026-12-29 for the last C++ to go.
 Merging one account into another was removed the same day, ahead of this.
 
 **Scope:** `backend/` is the last C++ in the repository: one program, `windmill_server`, which keeps the accounts every
@@ -151,7 +151,8 @@ Each step lands by itself, and the server works after each.
 6. **Remove.** `backend/platform`, its tests, CMake, Drogon, the image and the C++ jobs of CI. `backend/db` and
    `backend/AUTH.md` move into the service, `backend/deploy` to `deploy/`. The receipt's table is dropped. What the
    deploy keeps for the old image goes: `AI_INSTALLATION_PROXY_MODE`, `SENTRY_LOG_LEVEL`, the health check on the public
-   port and a root file system the container can write. So do the old names in Sentry's alert rule.
+   port and a root file system the container can write. So do the old names in Sentry's alert rule, and the stopped
+   container `windmill-migrate-1` on the host, which every deploy warns of.
 
 ## §6 The swap
 
@@ -184,7 +185,7 @@ Each step lands by itself, and the server works after each.
 
 ## §7 Open
 
-- **Draft PR #610** gives the database a role of its own for the server. It touches the same deploy as step 5. It lands
-  before the swap or is made again after it.
+- **Draft PR #610** gives the database a role of its own for the C++ server. It was made before the swap, so it is made
+  again for this service.
 - **The branch `android-app`** changes the product crates. Step 3 moves files under it, so whichever lands second
   is rebased.
