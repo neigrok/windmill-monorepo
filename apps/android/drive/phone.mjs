@@ -57,6 +57,7 @@ export async function within(waitMs, look) {
   return null;
 }
 
+export const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
 export const windowInFront = () => phone('dumpsys window').match(/mCurrentFocus=.*/)?.[0] ?? 'nothing';
 
 const isInFront = (page) =>

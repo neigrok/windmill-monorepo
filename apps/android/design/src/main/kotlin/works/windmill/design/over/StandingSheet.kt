@@ -119,10 +119,21 @@ val halfSheet: Dp
 
 // What is left of a standing sheet at the foot of its page while one walks through the page. It looks like the sheet
 // itself let down that far, and stands under it: the sheet uncovers it as it goes down, and covers it again when a tap or
-// a drag upwards on the bar opens the sheet. `stamp` says where one is, `opens` what a tap does, and the button leads back.
+// a drag upwards on the bar opens the sheet. `stamp` says where one is, and `heard` says it to TalkBack; `opens` is what a
+// tap does, where there is a sheet to open. The button leads back.
 @Composable
-fun LoweredBar(isThere: Boolean, stamp: String, opens: String, onOpen: () -> Unit, button: @Composable () -> Unit) {
+fun LoweredBar(
+    isThere: Boolean,
+    stamp: String,
+    heard: String,
+    opens: String,
+    onOpen: (() -> Unit)?,
+    button: @Composable () -> Unit,
+) {
     val open by rememberUpdatedState(onOpen)
+    val way = Modifier
+        .draggable(rememberDraggableState { if (it < 0) open?.invoke() }, Orientation.Vertical)
+        .clickable(interactionSource = null, indication = null, onClickLabel = opens) { open?.invoke() }
 
     AnimatedVisibility(isThere, enter = EnterTransition.None, exit = slideOutVertically { it }) {
         Box(Modifier.fillMaxWidth(), Alignment.BottomCenter) {
@@ -131,8 +142,7 @@ fun LoweredBar(isThere: Boolean, stamp: String, opens: String, onOpen: () -> Uni
                     .widthIn(max = ColumnWidth)
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.surfaceContainerLow, sheetShape)
-                    .draggable(rememberDraggableState { if (it < 0) open() }, Orientation.Vertical)
-                    .clickable(interactionSource = null, indication = null, onClickLabel = opens) { open() }
+                    .then(if (onOpen == null) Modifier else way)
                     .navigationBarsPadding()
                     .padding(start = Space.side, end = Space.side, bottom = Space.line),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -140,7 +150,7 @@ fun LoweredBar(isThere: Boolean, stamp: String, opens: String, onOpen: () -> Uni
                 Handle()
                 Text(
                     stamp,
-                    Modifier.padding(top = Space.close, bottom = Space.line),
+                    Modifier.padding(top = Space.close, bottom = Space.line).semantics { contentDescription = heard },
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.labelMedium,
                 )

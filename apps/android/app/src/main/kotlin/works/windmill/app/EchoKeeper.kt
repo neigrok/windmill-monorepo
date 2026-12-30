@@ -121,11 +121,19 @@ class EchoKeeper(
         }
     }
 
+    override suspend fun followed(echo: Echo, from: LocalDate) {
+        val account = known?.account() ?: return
+
+        carry(EchoCall.Open(from.toString(), echo.day.toString()), account)
+    }
+
     override fun tell(step: EchoStep) {
         val counted = when (step) {
             EchoStep.Opened -> CountedStep.SHEET_OPENED
             EchoStep.Shown -> CountedStep.SHOWN
             EchoStep.OpenedInFull -> CountedStep.READER_OPENED
+            EchoStep.Followed -> CountedStep.FOLLOWED
+            EchoStep.WentBack -> CountedStep.WENT_BACK
             EchoStep.Closed -> CountedStep.SHEET_CLOSED
         }
         tell(AppEvent.JournalEcho(counted))

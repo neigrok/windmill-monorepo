@@ -96,7 +96,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     }
 
     @Composable
-    fun Content(writing: Writing, window: Window, onRefused: () -> Unit, modifier: Modifier = Modifier) {
+    fun Content(writing: Writing, window: Window, isWaiting: Boolean, onRefused: () -> Unit, modifier: Modifier = Modifier) {
         val look = look()
         val hint = if (writing.offersHint) stringResource(R.string.start_anywhere) else null
 
@@ -119,6 +119,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
                 isWritten = false
             },
             update = {
+                it.isEnabled = !isWaiting
                 it.wear(look)
                 it.invite(hint)
             },

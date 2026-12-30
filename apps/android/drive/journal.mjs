@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, open, OPTIONS, phone, picture, pictures, say, within } from './phone.mjs';
+import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, phone, picture, pictures, say, within } from './phone.mjs';
 
 const BACK = 4;
 const HOME = 3;
@@ -44,7 +44,6 @@ function nodes() {
 }
 
 const field = () => nodes().find((node) => node.field);
-const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
 const becomes = async (holds) => (await within(10_000, holds)) !== null;
 // Android 14's own keyboard hangs for over a minute once a very long text is copied, and drops the letters of the next walk.
 const beginKeyboardAnew = () => {

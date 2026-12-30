@@ -52,7 +52,9 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
                 HeldOrigin.COPIED -> EchoOrigin.Copied
             }
 
-            Echo(LocalDate.parse(echo.day), echo.words, origin, echo.isUseful)
+            val place = echo.start.toInt() until echo.end.toInt()
+
+            Echo(LocalDate.parse(echo.day), echo.words, place, origin, echo.isUseful)
         }
 
         override suspend fun save(day: LocalDate, words: String, over: String): WriteEnd =

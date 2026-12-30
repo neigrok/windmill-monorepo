@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">আপনার বাছাই সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
+    <string name="back_to_tonight">আজ রাতের পাতায় ফিরুন</string>
     <string name="copy">কপি করুন</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">পাতা মুছুন</string>
@@ -12,7 +13,13 @@
     <string name="just_start_typing">শুধু লিখতে শুরু করুন</string>
     <string name="just_start_typing_on_two_lines">শুধু লিখতে\nশুরু করুন</string>
     <string name="not_useful">কাজের নয়</string>
+    <plurals name="months_before">
+        <item quantity="one">%1$s মাস</item>
+        <item quantity="other">%1$s মাস</item>
+    </plurals>
     <string name="older_lines">আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো।</string>
+    <string name="open_days">মেনু খুলুন</string>
+    <string name="open_page">খুলুন</string>
     <string name="page_full">এই পাতা ভরে গেছে। যা লিখেছেন তা সেভ করতে পাতাটি ছোট করুন।</string>
     <string name="page_not_backed_up">আপনার লেখা এখনো এই ফোনে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
     <string name="page_not_backed_up_on_device">আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
@@ -23,10 +30,20 @@
         <item quantity="other">আগে লেখা %1$sটি অংশ</item>
     </plurals>
     <string name="read_only">%1$s, শুধু পড়ার জন্য</string>
+    <string name="show_passages">দেখান</string>
     <string name="something_copied">যা আপনি টুকে রেখেছিলেন</string>
     <string name="start_anywhere">যেকোনো জায়গা থেকে শুরু করুন।</string>
+    <string name="tonight">আজ রাত</string>
     <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>
     <string name="useful">কাজের</string>
+    <plurals name="weeks_before">
+        <item quantity="one">%1$s সপ্তাহ</item>
+        <item quantity="other">%1$s সপ্তাহ</item>
+    </plurals>
     <string name="write">লিখুন</string>
     <string name="write_tonight">আজ রাতে লিখুন</string>
+    <plurals name="years_before">
+        <item quantity="one">%1$s বছর</item>
+        <item quantity="other">%1$s বছর</item>
+    </plurals>
 </resources>

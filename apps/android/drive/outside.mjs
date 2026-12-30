@@ -12,8 +12,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, colours, installProbe, isEmulator, isLocked, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
-import { openApp, Walk } from './walk.mjs';
+import { allHolds, APP, colours, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, PIN, say, screen, screenAtRest, TILE, windowInFront, within } from './phone.mjs';
+import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
 const ROUTINE = 'Big day';
 const WAIT = 20_000;
@@ -257,17 +257,22 @@ async function swipeAway() {
   await closeShade();
 }
 
-async function showAgain() {
+async function showAgain(isInJournal) {
   if (sdk < 34) return;
 
   console.log('\nShown again');
   phone(`am force-stop ${APP}`);
   await openApp();
-  if (await within(5_000, () => walk.find('Journal'))) {
+  if (isInJournal) {
+    await walk.place('Write');
+    // Longer than the question waits for the answers of an account.
+    await sleep(5_000);
+    say(!walk.find(ECHOES_ASKED), 'the journal has its answer about echoes, and does not ask again');
     await walk.tap('Journal');
     await walk.tap('Gym');
   }
   const row = await within(WAIT, () => screen().filter(({ said }) => said === ROUTINE).at(1));
+  if (row === null) throw new Error(`no open workout beside its routine, only: ${screen().map(({ said }) => said).join(', ')}`);
   tapAt(row);
   await walk.tap('This workout');
   say(await walk.shows('Notification off'), 'the workout says that its notification is off');
@@ -351,6 +356,7 @@ async function onLockedPhone() {
   say(await waitsFor(6), 'and then the set is logged that the tile was tapped for');
 }
 
+// Answers whether it has led into the journal, where the app opens again then.
 async function shortcuts() {
   console.log('\nThe launcher');
   const offered = phone(`dumpsys shortcut`);
@@ -373,13 +379,20 @@ async function shortcuts() {
   await walk.keepPicture('launcher');
   if (!isMenuOpen()) {
     console.log('         the menu of its icon could not be opened, so it is not seen');
-    return;
+    return false;
   }
 
   say(true, 'a long press on the icon shows Write tonight and Open workout');
   await walk.tap('Write tonight');
-  say(await walk.shows('Write'), 'Write tonight leads to the journal');
+  await walk.leaveEchoesOff();
+  say((await within(WAIT, keyboardIsUp)) !== null, 'Write tonight leads to the journal, and the keyboard comes by itself');
+
+  // It says that it is up before it takes letters.
+  await sleep(2_000);
+  phone('input text Small%stask');
+  say(await walk.shows('Small task'), 'for tonight to be written on');
   await walk.keepPicture('write-tonight');
+  return true;
 }
 
 async function end() {
@@ -403,8 +416,8 @@ try {
     await logWithoutTheApp();
     await openFromTheCard();
     await swipeAway();
-    await shortcuts();
-    await showAgain();
+    const isInJournal = await shortcuts();
+    await showAgain(isInJournal);
     await onLockedPhone();
     await end();
   });

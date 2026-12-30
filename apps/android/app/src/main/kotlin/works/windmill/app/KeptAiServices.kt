@@ -34,30 +34,39 @@ fun KeptAiServices(aiAnswers: AiAnswersKeeper, account: AccountKeeper, pages: Pa
     )
 }
 
-// The question that `usage` waits for. It stands until an answer to it is kept, and where the page under it waits too, Back
-// leaves the app.
+// The question that `usage` waits for, while there is one. It stands until an answer to it is kept, and where the page under
+// it waits too, Back leaves the app.
 @Composable
-fun KeptAiAsk(aiAnswers: AiAnswersKeeper, usage: AiUse, ask: AiAsk, onAnswered: (AiChoice) -> Unit) {
+fun KeptAiAsk(aiAnswers: AiAnswersKeeper, usage: AiUse, ask: AiAsk?, onAnswered: (AiChoice) -> Unit) {
     val activity = requireNotNull(LocalActivity.current)
     val scope = rememberCoroutineScope()
-    var choosing by remember(ask) { mutableStateOf(Choosing.Not) }
-    LaunchedEffect(ask) { aiAnswers.shown(ask) }
+    var choosing by remember { mutableStateOf(Choosing.Not) }
+    var asked by remember { mutableStateOf(ask) }
+    LaunchedEffect(ask) {
+        if (ask == null) return@LaunchedEffect
 
+        asked = ask
+        choosing = Choosing.Not
+        aiAnswers.shown(ask)
+    }
+
+    // What was asked is still said as the sheet goes down.
+    val said = asked ?: return
     AiServicesAsk(
-        ask.feature,
-        isOpen = choosing != Choosing.Kept,
+        said.feature,
+        isOpen = ask != null && choosing != Choosing.Kept,
         isUnkept = choosing == Choosing.Unkept,
         onAnswer = { choice ->
             if (choosing == Choosing.Not || choosing == Choosing.Unkept) {
                 choosing = Choosing.UnderWay
                 scope.launch {
-                    val isKept = aiAnswers.choose(usage, ask, choice)
+                    val isKept = aiAnswers.choose(usage, said, choice)
                     choosing = if (isKept) Choosing.Kept else Choosing.Unkept
                     if (isKept) onAnswered(choice)
                 }
             }
         },
-        onLeave = ({ activity.moveTaskToBack(true); Unit }).takeIf { ask.isBlocking },
+        onLeave = ({ activity.moveTaskToBack(true); Unit }).takeIf { said.isBlocking },
     )
 }
 

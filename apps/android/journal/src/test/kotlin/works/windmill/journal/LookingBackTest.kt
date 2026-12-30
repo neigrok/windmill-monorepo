@@ -14,8 +14,8 @@ import works.windmill.design.over.SheetHeight
 class LookingBackTest {
     private val tonight = LocalDate.of(2026, 10, 4)
     private val yesterday = LocalDate.of(2026, 10, 3)
-    private val big = Echo(LocalDate.of(2026, 3, 14), "Big task", EchoOrigin.Typed, isUseful = false)
-    private val small = Echo(LocalDate.of(2025, 8, 22), "Small task", EchoOrigin.Spoken, isUseful = true)
+    private val big = Echo(LocalDate.of(2026, 3, 14), "Big task", 0..7, EchoOrigin.Typed, isUseful = false)
+    private val small = Echo(LocalDate.of(2025, 8, 22), "Small task", 0..9, EchoOrigin.Spoken, isUseful = true)
     private val service = PlayedEchoes(tonight to listOf(big, small), yesterday to listOf(small))
 
     private fun TestScope.open(day: LocalDate = tonight): LookingBack {

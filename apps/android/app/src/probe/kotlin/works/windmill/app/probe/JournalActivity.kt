@@ -112,7 +112,8 @@ class JournalActivity : ComponentActivity() {
                 val tonight = journal.open?.writing?.given?.takeIf { it.day == day && it.words.isNotBlank() } ?: return emptyList()
 
                 return nights.map { ago ->
-                    Echo(tonight.day.minusDays(ago), "Small task $ago", EchoOrigin.entries[(ago % 3).toInt()], isUseful)
+                    val words = "Small task $ago"
+                    Echo(tonight.day.minusDays(ago), words, words.indices, EchoOrigin.entries[(ago % 3).toInt()], isUseful)
                 }
             }
 
@@ -140,6 +141,8 @@ class JournalActivity : ComponentActivity() {
                 }
                 return true
             }
+
+            override suspend fun followed(echo: Echo, from: LocalDate) = Unit
 
             override fun tell(step: EchoStep) = Unit
         }

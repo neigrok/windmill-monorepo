@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
                         app.lookingBack,
                         window,
                         app::keepPages,
+                        app.aiAnswers,
                         asksToWrite = way == Way.WriteTonight,
                         onAsked = { way = null },
                         menu,
