@@ -1,5 +1,5 @@
 use device_coach::asked::SentPicture;
-use device_kit::picture_row::PictureRow;
+use device_coach::picture::PictureRow;
 use product_gym::coach::{Held, Message, Role};
 use product_gym::coach_calls::TurnCalls;
 

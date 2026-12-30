@@ -1,9 +1,9 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
+use device_coach::picture::PictureBytes;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
-use device_kit::picture_row::PictureBytes;
 use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::Observed;
 use product_gym::ids::{MovementId, NoteId, RoutineId, ThreadId, WorkoutId};

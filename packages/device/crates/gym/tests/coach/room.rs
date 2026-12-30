@@ -1,6 +1,7 @@
 use device_coach::answer_report::AnswerReport;
 use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
+use device_coach::picture::PictureBytes;
 use device_coach::product::{Abilities, RoundMark, TurnRecords};
 use device_gym::acts::GymAct;
 use device_gym::coach::ability::GymAbility;
@@ -14,7 +15,6 @@ use device_gym::coach::room::room_records::Made;
 use device_gym::workout::acts::WorkoutAct;
 use device_gym::workout::rack_set::RackSet;
 use device_gym::workout::sets::NewSet;
-use device_kit::picture_row::PictureBytes;
 use product_gym::ids::{MessageId, MovementId, NoteId, ThreadId};
 use product_gym::time::EpochMillis;
 use product_gym::values::HeldLoad;

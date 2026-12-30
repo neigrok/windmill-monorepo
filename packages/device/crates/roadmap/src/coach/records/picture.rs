@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 
 use device_coach::asked::SentPicture;
-use device_kit::picture_row::PictureRow;
+use device_coach::picture::PictureRow;
 use product_roadmap::coach::CoachMessage;
 use sync_core::json::Json;
 

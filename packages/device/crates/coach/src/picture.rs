@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
+use device_ai::ids::PictureId;
 use sync_core::json::{Json, ObjectBuilder};
 
 // A picture a person sent to a Coach, as a row of the phone's keeps it: the original, and beside it the smaller copy a model reads.
@@ -38,6 +39,52 @@ impl PictureFiles {
             .str("original", &STANDARD.encode(self.original.as_slice()))
             .str("model", &STANDARD.encode(self.model.as_slice()))
             .object()
+    }
+}
+
+// A picture as a person just chose it, with the smaller copy that a model reads. It is theirs, so it is never printed.
+pub struct ChosenPicture {
+    id: PictureId,
+    files: PictureFiles,
+}
+
+impl ChosenPicture {
+    // None under an id that the AI service would refuse, and none of a copy that holds nothing.
+    pub fn new(
+        id: &str,
+        media_type: &str,
+        original: Vec<u8>,
+        model: Vec<u8>,
+    ) -> Option<ChosenPicture> {
+        let id = PictureId::new(id)?;
+        let files = PictureFiles::new(media_type, original, model);
+
+        files.is_whole().then_some(ChosenPicture { id, files })
+    }
+
+    pub fn id(&self) -> &str {
+        self.id.as_str()
+    }
+
+    pub fn into_files(self) -> PictureFiles {
+        self.files
+    }
+}
+
+// The picture beside the words of a question that is typed.
+pub enum TypedPicture {
+    // The one that the field was opened with, or that was kept since, by its id.
+    Kept(String),
+    Chosen(ChosenPicture),
+}
+
+impl TypedPicture {
+    // Its id, and its files where they are not kept yet.
+    pub fn into_parts(self) -> (String, Option<PictureFiles>) {
+        match self {
+            TypedPicture::Kept(id) => (id, None),
+            TypedPicture::Chosen(chosen) => (chosen.id().to_owned(), Some(chosen.into_files())),
+        }
     }
 }
 
