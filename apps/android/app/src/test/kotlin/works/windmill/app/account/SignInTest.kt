@@ -71,6 +71,7 @@ import works.windmill.core.AccountScreen
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleWish
 import works.windmill.core.Heard
+import works.windmill.core.Provider
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UpdateStep
 import works.windmill.core.UpdateTrigger
@@ -841,7 +842,7 @@ class SignInTest {
 
             app.chosenAtGoogle = GoogleAnswer.Statement("John Doe")
             tap("Continue with Google")
-            waitUntilSo { app.methods.isGoogleInUse }
+            waitUntilSo { app.methods.inUse == Provider.GOOGLE }
             waitForIdle()
             assertEquals(listOf(0, 1), listOf(count(inUse), count("Update required")))
             tap("Keep working on this phone")
