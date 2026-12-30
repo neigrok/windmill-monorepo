@@ -91,6 +91,17 @@ impl MessageState {
             | MessageState::Stopped => true,
         }
     }
+
+    // Whether the next question tells the model of a turn that stands so. A declined one it does not: the provider usually declines a conversation that still holds it.
+    pub fn is_remembered(self) -> bool {
+        match self {
+            MessageState::Completed
+            | MessageState::Failed
+            | MessageState::Stopped
+            | MessageState::Interrupted => true,
+            MessageState::Running | MessageState::Declined => false,
+        }
+    }
 }
 
 // A register an intent writes on a message, with what it sent where the rule reads that.

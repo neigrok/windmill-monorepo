@@ -57,6 +57,19 @@ impl Conversation {
         &self.messages
     }
 
+    // The turns that the next question is told of, oldest first: each question with its answer.
+    pub fn remembered(&self) -> Vec<CoachMessage> {
+        let is_coach = |message: &CoachMessage| message.role() == Some(MessageRole::Coach);
+        let turns = self.messages.windows(2).filter(|pair| {
+            let [question, answer] = pair else {
+                return false;
+            };
+            !is_coach(question) && is_coach(answer) && answer.state().is_remembered()
+        });
+
+        turns.flatten().cloned().collect()
+    }
+
     pub fn proposals(&self) -> &[(CoachProposal, ProposalState)] {
         &self.proposals
     }

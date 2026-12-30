@@ -2,7 +2,7 @@ use device_coach::asked::{ChatDraft, SentPicture};
 use device_coach::changes::Changes;
 use device_coach::picture::PictureRow;
 use device_kit::draft::Draft;
-use product_gym::coach::{Message, MessageState};
+use product_gym::coach::MessageState;
 use product_gym::ids::{MessageId, ThreadId, WorkoutId};
 use product_gym::reads::conversation::Conversation;
 use product_gym::time::EpochMillis;
@@ -41,15 +41,40 @@ impl CarriedPicture {
     }
 }
 
+// The turns of a conversation that the next question is told of, oldest first.
+#[derive(Clone)]
+pub struct EarlierTurns(Vec<CoachMessage>);
+
+impl EarlierTurns {
+    pub fn new(messages: &[CoachMessage]) -> EarlierTurns {
+        let said = messages.iter().map(CoachMessage::message).cloned().collect();
+        let recent = Conversation::new(said).recent();
+        let told = recent.iter().filter_map(|recent| {
+            messages.iter().find(|message| message.message().id() == recent.id())
+        });
+
+        EarlierTurns(told.cloned().collect())
+    }
+
+    pub fn messages(&self) -> &[CoachMessage] {
+        &self.0
+    }
+
+    // The model reads the words of the newest question again, so its pictures go along once more.
+    pub fn pictures(&self) -> &[SentPicture] {
+        let newest = self.0.iter().rfind(|message| !message.is_answer());
+        newest.map(CoachMessage::pictures).unwrap_or_default()
+    }
+}
+
 // What a turn was opened with, read as its records were written.
 #[derive(Clone)]
 pub struct OpenedRecords {
     ids: TurnIds,
-    // The turns before it that the question carries, oldest first.
-    earlier: Vec<Message>,
+    earlier: EarlierTurns,
     open_workout: Option<WorkoutId>,
     asked: ChatDraft,
-    // This question's own and that of the question before it, newest first, so two at most: a question has one.
+    // This question's own and that of the newest one it is told of, in this order, so two at most: a question has one.
     pictures: Vec<CarriedPicture>,
 }
 
@@ -58,8 +83,8 @@ impl OpenedRecords {
         &self.ids
     }
 
-    pub fn earlier(&self) -> &[Message] {
-        &self.earlier
+    pub fn earlier(&self) -> &[CoachMessage] {
+        self.earlier.messages()
     }
 
     pub fn open_workout(&self) -> Option<&WorkoutId> {
@@ -170,11 +195,8 @@ impl CoachAct for OpenTurn {
             Err(refusal) => return Ok(Decision::unchanged(Err(refusal))),
         };
 
-        let said = messages.iter().map(CoachMessage::message).cloned().collect();
-        let conversation = Conversation::new(said);
-        let last = conversation.last_question().map(Message::id);
-        let last = messages.iter().find(|message| Some(message.message().id()) == last);
-        for picture in last.map(CoachMessage::pictures).unwrap_or_default() {
+        let earlier = EarlierTurns::new(&messages);
+        for picture in earlier.pictures() {
             pictures.push(OpenTurn::carried(&mut reading, picture.id())?);
         }
 
@@ -206,7 +228,7 @@ impl CoachAct for OpenTurn {
             .with_device_row(&self.chat.row_key(), waiting);
         let opened = OpenedRecords {
             ids,
-            earlier: conversation.recent(),
+            earlier,
             open_workout,
             asked,
             pictures,

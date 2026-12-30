@@ -14,6 +14,7 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::cases::{Case, CaseFile};
 use crate::coach::ability::GymAbility;
+use crate::coach::profile::GymCoach;
 use crate::coach::records::act::Decision;
 use crate::coach::records::asked_question::{AskedQuestion, TurnIds};
 use crate::coach::records::call_register::CallRegister;
@@ -23,7 +24,7 @@ use crate::coach::records::end_turn::EndTurn;
 use crate::coach::records::fail_turn::FailTurn;
 use crate::coach::records::forget_turn::ForgetTurn;
 use crate::coach::records::keep_round::KeepRound;
-use crate::coach::records::open_turn::OpenTurn;
+use crate::coach::records::open_turn::{EarlierTurns, OpenTurn};
 use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::records::recover_turn::RecoverTurn;
 use crate::coach::records::run_call::{AskedCall, RanCall, RunCall};
@@ -430,4 +431,35 @@ fn every_case_of_a_conversation_is_answered_or_left_out_by_name() {
             "a share recorded on a running turn whose receipt this build cannot read is refused unreadable",
         ]
     );
+}
+
+#[test]
+fn a_question_is_told_the_turns_before_it_and_brings_the_pictures_that_every_case_names() {
+    let file = CaseFile::new(include_str!(
+        "../../../../../../api-contract/gym/domain/coach-earlier.json"
+    ));
+    let coach = GymCoach::new().unwrap();
+
+    for case in file.cases() {
+        let messages: Vec<CoachMessage> = case
+            .input()
+            .get("messages")
+            .and_then(Json::as_array)
+            .unwrap()
+            .iter()
+            .map(|message| case.form(GymScope::MESSAGE, message, StoredRecord::message))
+            .collect();
+        let (before, asked) = messages.split_at(messages.len() - 2);
+
+        let earlier = EarlierTurns::new(before);
+        let pictures = asked[0].pictures().iter().chain(earlier.pictures());
+        let pictures = pictures.map(|picture| Json::String(picture.id().into())).collect();
+
+        let told = ObjectBuilder::new()
+            .str("told", &coach.history(earlier.messages()).unwrap())
+            .json("pictures", Json::Array(pictures))
+            .object();
+        assert_eq!(&told, case.expected(), "{}", case.name());
+    }
+    assert_eq!(file.cases().len(), 7);
 }

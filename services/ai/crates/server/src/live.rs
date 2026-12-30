@@ -605,6 +605,7 @@ async fn open(
                 failure_kind: Some(failure.kind),
                 refusal: failure.refusal,
                 tool_fault: None,
+                stream_fault: None,
                 usage: None,
                 went_away: None,
                 late_frames: None,
@@ -975,6 +976,7 @@ impl Live {
                 }),
                 refusal: None,
                 tool_fault: None,
+                stream_fault: None,
                 usage: None,
                 went_away: match end {
                     SessionEnd::Gone(how) => Some(how),

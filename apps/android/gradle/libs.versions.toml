@@ -1,6 +1,8 @@
 [versions]
 # Kotlin names the newest build plugin it is tested with, and the plugin the oldest Gradle it runs on.
 agp = "9.4.1"
+# The packer of resources that this plugin fetches by itself. After a change of the plugin the first build names the new one.
+aapt2 = "9.4.1-15978811"
 kotlin = "2.5.0"
 compose-bom = "2026.12.00"
 activity = "1.13.1"
@@ -28,6 +30,7 @@ robolectric-android = "17-robolectric-16653203-i7"
 roborazzi = "1.81.0"
 
 [libraries]
+android-aapt2 = { module = "com.android.tools.build:aapt2", version.ref = "aapt2" }
 android-build = { module = "com.android.tools.build:gradle-api", version.ref = "agp" }
 androidx-activity = { module = "androidx.activity:activity", version.ref = "activity" }
 androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activity" }

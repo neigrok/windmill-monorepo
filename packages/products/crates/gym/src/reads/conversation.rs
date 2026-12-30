@@ -1,4 +1,4 @@
-use crate::coach::{Message, MessageState, Role};
+use crate::coach::{Message, Role};
 
 // The messages of one conversation, in the order they were said.
 pub struct Conversation(Vec<Message>);
@@ -18,7 +18,7 @@ impl Conversation {
         &self.0
     }
 
-    // The newest turns that ended with an answer, oldest first, with no more of them than fit. A turn is told whole or not at all.
+    // The newest turns that the next question is told, oldest first, with no more of them than fit. A turn is told whole or not at all.
     pub fn recent(&self) -> Vec<Message> {
         let mut turns: Vec<[&Message; 2]> = Vec::new();
         let mut bytes = 0;
@@ -28,7 +28,7 @@ impl Conversation {
             };
             let is_turn = question.role() == Role::Lifter
                 && answer.role() == Role::Coach
-                && answer.state() == MessageState::Completed;
+                && answer.state().is_remembered();
             if !is_turn {
                 continue;
             }
@@ -42,15 +42,12 @@ impl Conversation {
 
         turns.into_iter().rev().flatten().cloned().collect()
     }
-
-    pub fn last_question(&self) -> Option<&Message> {
-        self.0.iter().rfind(|message| message.role() == Role::Lifter)
-    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::coach::MessageState;
     use crate::ids::{MessageId, ThreadId};
     use crate::time::EpochMillis;
 
@@ -74,20 +71,30 @@ mod tests {
     }
 
     #[test]
-    fn a_question_carries_the_newest_turns_that_were_answered() {
+    fn a_question_carries_the_turns_before_it_however_they_ended_but_one_declined_or_still_running()
+    {
         let messages = [
             turn(1000, "Big task?", "Do it.", MessageState::Completed),
-            turn(2000, "Lost task?", "Half", MessageState::Interrupted),
-            turn(3000, "Small task?", "Later.", MessageState::Completed),
+            turn(2000, "Failed task?", "Half", MessageState::Failed),
+            turn(3000, "Stopped task?", "", MessageState::Stopped),
+            turn(4000, "Lost task?", "Lost", MessageState::Interrupted),
+            turn(5000, "Declined task?", "No.", MessageState::Declined),
+            turn(6000, "Small task?", "So far", MessageState::Running),
         ];
-        let messages = messages.concat();
-        let last = Conversation::new(messages.clone());
 
         assert_eq!(
-            told(messages),
-            ["Big task?", "Do it.", "Small task?", "Later."]
+            told(messages.concat()),
+            [
+                "Big task?",
+                "Do it.",
+                "Failed task?",
+                "Half",
+                "Stopped task?",
+                "",
+                "Lost task?",
+                "Lost"
+            ]
         );
-        assert_eq!(last.last_question().map(Message::text), Some("Small task?"));
     }
 
     #[test]

@@ -355,15 +355,16 @@ impl Phone {
 
     // A question about the roadmap that waits to be sent, with a picture beside it.
     pub fn ask(&self, words: &str) {
+        self.types(words, Phone::PICTURE);
+    }
+
+    pub fn types(&self, words: &str, picture: &str) {
         let original = vec![137, 80, 78, 71, 13, 10, 26, 10];
         let model = vec![255, 216, 255, 224, 0, 16];
-        let picture = PictureFiles::new("image/png", original, model);
-        let draft = ChatDraft::new(words.to_owned(), Some(Phone::PICTURE.to_owned()));
+        let files = PictureFiles::new("image/png", original, model);
+        let draft = ChatDraft::new(words.to_owned(), Some(picture.to_owned()));
 
-        self.act(
-            2000,
-            KeepChatDraft::new(Phone::chat(), draft, Some(picture)),
-        );
+        self.act(2000, KeepChatDraft::new(Phone::chat(), draft, Some(files)));
     }
 
     pub fn turn(&self, clock: &WoundClock, subject: TurnSubject) -> RoadmapTurn {

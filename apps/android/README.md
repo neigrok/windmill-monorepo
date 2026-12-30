@@ -67,6 +67,32 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
 ([android.md](../../docs/foundation/android.md), §7.1).
 
+## Every file by its sum
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library, plugin and tool that Gradle fetches, and of the
+files that say what each brings along. Gradle stops at one that is not in it, and at one whose bytes are others. After
+a version has changed, all of it is taken anew:
+
+```sh
+rm gradle/verification-metadata.xml
+for client in "" any; do
+  ./gradlew --write-verification-metadata sha256 --refresh-dependencies -Pwindmill.googleClient=$client help
+done
+```
+
+It builds nothing. It runs twice, since a build with Google's half takes some libraries in another version, and
+`--refresh-dependencies` asks for every file again: Gradle leaves out some that this machine has read before, and
+another machine would then stop at them.
+
+All of the first list was compared with what the makers publish beside their files, and nothing differed: 621 of its 982
+sums by SHA-256, and 361 by SHA-1, since Maven Central has nothing stronger for those. The list itself holds SHA-256 for
+every one.
+
+The change may hold the versions that you changed and what those bring, and nothing else. A new sum beside an old
+version is a file that somebody has replaced: find out why before anything is built. CI fetches the files by itself,
+so it stops where this machine was given others. `aapt2` is a file for each system, and its number in
+`libs.versions.toml` follows the build plugin's: a build that lacks it says which one it wants.
+
 ## The look
 
 It is decided in Figma. `design/figma/read-look.js` reads the colours, the type and the corners out of the Design System

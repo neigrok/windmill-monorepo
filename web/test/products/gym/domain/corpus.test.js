@@ -1,6 +1,7 @@
 // @ts-check
 
 import assert from 'node:assert/strict';
+import { register } from 'node:module';
 import test from 'node:test';
 import { SaveDraft } from '../../../../src/platform/domain-kit/drafts.js';
 import { DecodeError, Fields, Id } from '../../../../src/platform/domain-kit/entities.js';
@@ -28,7 +29,7 @@ import { AdoptWorkout, SignedOutWorkout } from '../../../../src/products/gym/dom
 import { CoachRoutineImport, ImportCoachRoutineBatch } from '../../../../src/products/gym/domain/coachOnboarding.js';
 import { DiscardSignedOutWorkout, RecoverStrandedSets, SaveRefusedStart, SetFix, WorkoutFix, WorkoutRecovery } from '../../../../src/products/gym/domain/workoutRecovery.js';
 import { DomainNotice } from '../../../../src/platform/domain-kit/refusals.js';
-import { AbilityCall, CoachMessage, CoachRules, CoachThread, Picture, ReadServed } from '../../../../src/products/gym/domain/coach/conversation.js';
+import { AbilityCall, CoachMessage, CoachRules, CoachThread, Conversation, Picture, ReadServed } from '../../../../src/products/gym/domain/coach/conversation.js';
 import { BeginRound, DeleteConversation, EndTurn, FailTurn, ForgetRunningTurn, OpenTurn, RecoverMark, StreamTurnText, WithdrawTurn } from '../../../../src/products/gym/domain/coach/turn.js';
 import { Instant } from '../../../../src/platform/domain-kit/time.js';
 import { Catalog } from '../../../../src/platform/domain-kit/abilities.js';
@@ -42,6 +43,9 @@ import { compareJcs } from '../../../../../packages/api-contract/sync/reference/
 import { ProductCorpus } from '../../../platform/domain-kit/productCorpus.js';
 import { RegistryCheck, RuleBookCheck, RuleBookParity } from '../../../platform/domain-kit/checks.js';
 import { Contract, momentOf, savedForm, withRecordsReversed } from '../../../platform/domain-kit/vectors.js';
+
+register('../../../jsxLoader.mjs', import.meta.url);
+const { GymProfile } = await import('../../../../src/products/gym/coach/profile.js');
 
 /** @typedef {import('../../../platform/domain-kit/vectors.js').Vector} Vector */
 /** @typedef {import('../../../../src/platform/domain-kit/values.js').Json} Json */
@@ -681,6 +685,14 @@ const handlers = {
       }
       default: throw new Error(`unclaimed coach conversation action ${vector.input.action}`);
     }
+  },
+  // The turn being asked is the last two messages: what it is told of those before it, and the pictures that go along.
+  'gym/domain/coach-earlier.json': (vector) => {
+    const messages = vector.input.messages.map((/** @type {any} */ form) => CoachMessage.decode(Fields.values('message', form.id, form.fields)));
+    const [lifter, coach] = messages.slice(-2).map((/** @type {any} */ message) => message.id);
+    const conversation = new Conversation(messages);
+    return { told: new GymProfile().history(conversation.history(coach)),
+      pictures: conversation.contextPictures({ lifter, coach }).map((picture) => picture.id) };
   },
   'gym/rules/collation.json': (vector) => ({ result: { order: [...vector.input.names].sort(Collation.compare) } }),
   'gym/rules/bodyweight.json': (vector) => corpus.read(vector, WeighIn.scope, (read) => {
