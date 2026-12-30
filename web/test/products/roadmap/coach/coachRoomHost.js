@@ -30,6 +30,7 @@ import { ended, okAllowance } from '../../../platform/agent/playedAi.js';
 import { beacon, learnToSailNodes } from '../browserFixture.js';
 import { scene } from '../skillTreeViewHost.js';
 import { catalogImports } from '../../../../scripts/catalogs.js';
+import { receivedText } from '../../../receivedText.mjs';
 
 const root = fileURLToPath(new URL('../../../../', import.meta.url));
 
@@ -245,8 +246,8 @@ export async function startCoachRoom({ realScene = false } = {}) {
     if (url.pathname.startsWith('/roadmap/v1/sync/')) {
       const account = request.headers['x-fixture-account'] || null;
       const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
-      let text = '';
-      for await (const chunk of request) text += chunk;
+      const text = await receivedText(request);
+      if (text === null) return;
       if (endpoint === 'hello') {
         const answer = hello({ state: host.state, registry, account, serverTime: Date.now() });
         return json(answer.status, answer.body);

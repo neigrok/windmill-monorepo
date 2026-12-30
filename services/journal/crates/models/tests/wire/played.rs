@@ -1,4 +1,5 @@
 use std::collections::VecDeque;
+use std::future::pending;
 use std::sync::{Arc, Mutex};
 
 use axum::Router;
@@ -8,7 +9,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use reqwest::Url;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 
 // One request as it arrived.
 #[derive(Clone, Debug, PartialEq)]
@@ -40,23 +41,37 @@ impl Played {
         (played, format!("http://{address}").parse().unwrap())
     }
 
-    // An address where nothing listens.
+    // An address where nothing listens, kept by a socket until the test ends: given back, another test could listen there.
     pub async fn nowhere() -> Url {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
-        drop(listener);
+        let kept = TcpSocket::new_v4().unwrap();
+        kept.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = kept.local_addr().unwrap();
+        tokio::spawn(async move {
+            pending::<()>().await;
+            drop(kept);
+        });
 
         format!("http://{address}").parse().unwrap()
     }
 
-    // An address that lets go of its first request once a byte of it has come, and where nothing listens after it.
+    // Lets go of its first request at a byte; then nothing listens, as a second socket that never does keeps the address.
     pub async fn gone_after_one() -> Url {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let address = listener.local_addr().unwrap();
+        let kept = TcpSocket::new_v4().unwrap();
+        kept.set_reuseport(true).unwrap();
+        kept.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let address = kept.local_addr().unwrap();
+
+        let listening = TcpSocket::new_v4().unwrap();
+        listening.set_reuseport(true).unwrap();
+        listening.bind(address).unwrap();
+        let listener = listening.listen(16).unwrap();
         tokio::spawn(async move {
             let (mut connection, _) = listener.accept().await.unwrap();
             drop(listener);
             connection.read_u8().await.unwrap();
+            drop(connection);
+            pending::<()>().await;
+            drop(kept);
         });
 
         format!("http://{address}").parse().unwrap()

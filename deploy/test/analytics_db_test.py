@@ -41,9 +41,11 @@ class AnalyticsDbTest(unittest.TestCase):
                                            "DOMAIN_APP=app.localhost\nDOMAIN_API=api.localhost\nACME_EMAIL=ops@example.invalid\n")
 
     def compose(self, *arguments, check=True, environment=None):
-        return subprocess.run(["docker", "compose", "-p", self.name, *arguments], cwd=self.project,
-                              env={**os.environ, **(environment or {})}, capture_output=True, text=True,
-                              timeout=180, check=check)
+        result = subprocess.run(["docker", "compose", "-p", self.name, *arguments], cwd=self.project,
+                                env={**os.environ, **(environment or {})}, capture_output=True, text=True, timeout=180)
+        if check:
+            self.assertEqual(result.returncode, 0, result.stderr)
+        return result
 
     # Each one-shot alone, as the deploy runs it once the one before it has exited.
     def provision(self, one_shot):

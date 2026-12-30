@@ -146,7 +146,7 @@ test('Chromium: the gym room draws from the browser’s copy while the account�
 test('Chromium: a paused session keeps the room, with sign-in at the account seat beside it, and clears its cookie once', async (t) => {
   const { page, asked } = await boot(t, { seeded: true, me: 'nobody' });
   await withBrowserErrors(page, async () => {
-    await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost' && window.replica()?.authPaused === true);
+    await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'ghost' && window.replica()?.authPaused === true);
     await page.locator('.gym-routine-name').waitFor();
     assert.deepEqual(await page.locator('.gym-routine-name').allTextContents(), ['Held routine A']);
     assert.deepEqual(await page.evaluate(() => [document.getElementById('auth-state').textContent, window.replica().state]), ['ghost', 'bound']);
@@ -162,7 +162,7 @@ test('Chromium: a browser signed out draws the room on its own copy', async (t) 
   const { page, asked } = await boot(t, { seeded: false, me: 'nobody' });
   await withBrowserErrors(page, async () => {
     await page.locator('.gym-room').waitFor();
-    await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost');
+    await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'ghost');
     assert.equal(await page.locator('.gym-coach-door').count(), 0, 'no sign-in pitch stands in the room’s place');
     assert.equal(await page.locator('.gym-tabs a').count(), 3);
     assert.deepEqual(await page.evaluate(() => [window.replica().state, window.issues ?? []]), ['anon', []]);
@@ -218,7 +218,7 @@ test('Chromium: a page restored from the back/forward cache keeps the room, a ty
 test('Chromium: another tab’s account is not drawn under this tab’s, which waits for the shell to catch up', async (t) => {
   const { context, page } = await boot(t, { seeded: true, me: 'A' });
   await withBrowserErrors(page, async () => {
-    await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'signed-in');
+    await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'signed-in');
     await page.locator('.gym-routine-name').waitFor();
     assert.deepEqual(await page.locator('.gym-routine-name').allTextContents(), ['Held routine A']);
     const other = await context.newPage();

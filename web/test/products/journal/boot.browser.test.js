@@ -129,7 +129,7 @@ async function boot(t, { height = 1000, readAiServices = (route) => route.fulfil
     await page.reload();
     await page.waitForFunction(() => window.entryReady);
     await page.evaluate(() => window.mount());
-    await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'signed-in');
+    await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'signed-in');
     await page.getByText('A wrote on day 1.').waitFor();
   });
   return { context, page };

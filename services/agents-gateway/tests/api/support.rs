@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use service_process::environment::Variables;
 use service_process::telemetry::CapturedLines;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 use tokio::time::sleep;
 use tokio_util::sync::{CancellationToken, DropGuard};
@@ -81,16 +81,15 @@ pub struct ProductService {
 
 impl ProductService {
     pub async fn start(answer: fn(&Value) -> Response) -> Self {
-        Self::start_at("127.0.0.1:0".parse().unwrap(), 0, answer).await
+        Self::start_on(TcpListener::bind("127.0.0.1:0").await.unwrap(), 0, answer)
     }
 
     // One that is busy for the first requests it is sent.
-    pub async fn start_at(
-        address: SocketAddr,
+    pub fn start_on(
+        listener: TcpListener,
         busy_for: usize,
         answer: fn(&Value) -> Response,
     ) -> Self {
-        let listener = TcpListener::bind(address).await.unwrap();
         let address = listener.local_addr().unwrap();
 
         let heard = Arc::new(Mutex::new(Vec::new()));
@@ -125,9 +124,11 @@ impl ProductService {
         self.heard.lock().unwrap().clone()
     }
 
-    // A port where nobody listens, until someone starts there.
-    pub async fn no_one() -> SocketAddr {
-        TcpListener::bind("127.0.0.1:0").await.unwrap().local_addr().unwrap()
+    // A port where nobody listens until this socket does. Given back, it would be the next test's to listen at.
+    pub fn no_one() -> TcpSocket {
+        let kept = TcpSocket::new_v4().unwrap();
+        kept.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        kept
     }
 }
 

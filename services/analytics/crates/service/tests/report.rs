@@ -22,7 +22,7 @@ use serde_json::{Value, json};
 use sqlx::Connection;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use support::{Database, FakeDoor, Lines, unique, without_timestamp};
+use support::{Database, FakeDoor, Lines, unique, until, without_timestamp};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing_subscriber::filter::filter_fn;
@@ -350,16 +350,21 @@ async fn a_zone_the_service_does_not_take_fails_each_make_as_zone_unknown_backin
     let database = Database::new().await;
     let (lines, _guard) = captured();
     let (mut clock, lease, _wakes) = clock(&database, "Mars/Olympus_Mons").await;
-    // Makes at 0, 0.4 s and 1.2 s, then 2 s: three within 1.6 s, where a retry's 100 ms would make sixteen.
+    // Makes at 0, 0.4 s and 1.2 s, where a retry's 100 ms would bring the third in 0.2 s. A slow machine is only later.
     clock.pace.backoff = Backoff {
         first: Duration::from_millis(400),
         most: Duration::from_millis(800),
     };
     let progress = Arc::new(Liveness::default()).register("report", Duration::from_secs(60));
     let stop = CancellationToken::new();
+    let started = Instant::now();
     let running = tokio::spawn(clock.run(progress, stop.clone()));
 
-    tokio::time::sleep(Duration::from_millis(1_600)).await;
+    until("a third make", Duration::from_secs(20), || {
+        of(&lines, "report.make").len() == 3
+    })
+    .await;
+    let third_after = started.elapsed();
     stop.cancel();
     running.await.unwrap();
 
@@ -368,6 +373,10 @@ async fn a_zone_the_service_does_not_take_fails_each_make_as_zone_unknown_backin
     assert_eq!(
         of(&lines, "report.make"),
         [failed.clone(), failed.clone(), failed]
+    );
+    assert!(
+        third_after >= Duration::from_millis(1_200),
+        "{third_after:?}"
     );
     assert_eq!(kept(&database).await, []);
     assert!(!lines.text().contains("Mars"));
