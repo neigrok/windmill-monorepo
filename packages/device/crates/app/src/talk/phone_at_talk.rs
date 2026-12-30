@@ -12,6 +12,7 @@ use device_coach::turn::Connection;
 use device_journal::acts::PageAct;
 use device_journal::talk::spoken_save::SpokenSave;
 use device_kit::day::EpochMillis;
+use device_kit::syncing::awaits::Awaits;
 use product_journal::day::Day;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
@@ -94,11 +95,13 @@ impl TalkPhone for PhoneAtTalk<'_> {
         self.heed(told);
     }
 
-    fn has_caught_up(&self) -> bool {
-        let call = CallName::new("talk.has_caught_up");
-        let told = self.device.journal.ask(call, |journal| journal.has_caught_up());
+    // A journal that cannot be read now says nothing of the network.
+    fn awaits_pages(&self) -> Option<Awaits> {
+        let call = CallName::new("talk.awaits_pages");
+        let version = &self.device.app_version;
+        let told = self.device.journal.ask(call, |journal| journal.awaits_pages(version));
 
-        self.heed(told).unwrap_or_default()
+        self.heed(told).unwrap_or(Some(Awaits::Answers))
     }
 
     fn read_page(&self, at: EpochMillis, zone: &str) -> Option<PageRead> {

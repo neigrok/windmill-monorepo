@@ -123,15 +123,15 @@ it starts both together and reads the rows once both have answered. It stops at 
 | State | Read from | Talk does |
 |---|---|---|
 | Signed out | the shell, or a session the server has refused (the app's paused state) | The button is shown and opens the sign-in door. (R-4) |
-| Offline | no connection, at the press or once both reads have answered; the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
-| This build is retired | the pass door's `client-update-required` | Asks for an update. |
+| Offline | no connection, at the press or once both reads have answered; the journal's service not answering while the press waits for its pages (§5.1); the subscription read finding none, or not answered in time | Says Talk needs a connection, and typing goes on. |
+| This build is retired | the pass door's `client-update-required`; the journal's service refusing this build while the press waits for its pages (§5.1) | Asks for an update. |
 | Session refused | a 401 from the subscription route; the pass door's `unauthenticated` or `invalid_installation` | As signed out: opens the sign-in door. |
 | No Windmill One | the subscription's `windmillOne` false | On the iPhone, where the account's subscription read lists `app_store` in `purchasable` and the build may sell to it ([subscriptions](subscriptions.md) INV-12), opens the store door, the Windmill One screen, in the band's place once the finger lifts. Otherwise says Talk is part of Windmill One, with no offer. (R-13) |
 | Windmill One with no funded period | `windmillOne` true and the allowance's `capabilities.transcription` false, read under a pass fetched at the press; the live door's `funding_required` | Says Talk returns when the period is paid. |
 | Standing unknown | the subscription not read (its 429 or 5xx, or an answer that is not a subscription) and no allowance read with `capabilities.transcription` true | The row of what failed: the AI read's own row below when it failed; otherwise Busy for a 429 or 5xx, and A defect for anything else. |
 | Allowance used | `subject_exhausted`, returning at the allowance's `budgetResetsAt` | Says when it returns. |
 | Another request running | `concurrency_exhausted` | Says so; nothing is recorded. |
-| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection, was not answered in time or could not be read, the pass door's 5xx that names no refusal among them, while the backend answered | Says to try again in a moment. |
+| Busy | `busy`, `rate_limited`, `accounting_unavailable`, from either door; an AI read that found no connection, was not answered in time or could not be read, the pass door's 5xx that names no refusal among them, while the backend answered; the journal's pages not here in time though their service answers (§5.1) | Says to try again in a moment. |
 | Talk is off | the pass door's 404 or `unavailable`; the live door's `provider_unavailable` or `paused` | Says Talk is not available now. |
 | A defect | any other refusal of either door, among them `invalid_request`, `conflict`, `too_large`, `untrusted-origin` and every `pass_` code but one `pass_expired`; an allowance the AI client finds malformed; an allowance whose `code` no row names | Says Talk is not available now, and is reported. |
 | Microphone not allowed | the system: refused or restricted already, or refused when asked the first time here, once every row above has passed (R-10) | Points to Settings. |
@@ -164,8 +164,20 @@ it starts both together and reads the rows once both have answered. It stops at 
 1. The room saves the page first, so the take reads the page the person sees. The press then waits
    until the journal's scope has been pulled whole since the app or the page started, so a page
    another device wrote is the take's head; the head is read only after. While it waits, Talk shows
-   what connecting shows on a slow open and listening on a quick one, and nothing new is drawn. A
-   wait with no connection, or none within `OPEN_WAIT`, is Offline. Then the device checks §4's states.
+   what connecting shows on a slow open and listening on a quick one, and nothing new is drawn. Then
+   the device checks §4's states.
+
+   A wait with no connection is Offline at once. One in which the pages have not come within
+   `OPEN_WAIT` is told by what the journal's sync heard last, and never by the time alone:
+   - Offline where its last request got no answer. A page that a network puts in an answer's place, as
+     one that asks for a sign-in does, is none.
+   - Busy where its service answered, a 429 or a 5xx as well as pages of which more are still to come.
+
+   An answer that ends the sync ends the wait with it: a refused session is Signed out, and a refused
+   build This build is retired.
+
+   Android does this. The iPhone and the web still say Offline of every wait that `OPEN_WAIT` ends,
+   until they follow.
 2. It mints a `callId`, writes the mark, and opens the live door,
    `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is
    replaced in that write and its recovery ends: the page keeps the words it has.
