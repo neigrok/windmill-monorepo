@@ -1038,7 +1038,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.07 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.08 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1247,8 +1247,8 @@ is set for what is built and for what is being built:
 | Air, for mends | 50 |
 
 Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, Share (step 23) 11, somebody else's roadmap with its
-fork (step 23) 24, the page that a link to one opens (step 23) 26, a workout's link (step 23) 6, a report and a block
-(step 23) 11, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
+fork (step 23) 24, the page that a link to one opens (step 23) 26, a workout's link (step 23) 6, Coach's two calls for
+it (step 23) 9, a report and a block (step 23) 11, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
@@ -1263,10 +1263,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 12 | the folders, 98 |
+| The rest of sharing and links (step 23) | 3 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 42 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
