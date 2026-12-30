@@ -26,7 +26,8 @@ pictures lie in `build/drive`, and at every FAIL one of that moment with the pho
 - **The Android SDK**, named by `ANDROID_HOME` or by `sdk.dir` in `local.properties`: `platforms;android-37.2`,
   `build-tools;37.0.0`, `platform-tools` and `ndk;30.0.16248370`. Gradle fetches none of them: it stops at a missing one.
   A platform unpacked by hand is a missing one until it holds the `package.xml` that Google's `sdkmanager` writes.
-- **Rust**, by rustup, with the target of the phone: `rustup target add aarch64-linux-android`, inside `packages/device`.
+- **Rust**, by rustup, with the target of the phone: `rustup toolchain install`, which brings the sources of Rust's own
+  library too, and `rustup target add aarch64-linux-android`, both inside `packages/device`.
 
 The Android that pictures are drawn on is a library like the others, and Gradle fetches it. The versions of everything
 else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
