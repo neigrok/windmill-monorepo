@@ -1,7 +1,9 @@
 package works.windmill.app
 
+import works.windmill.core.AccountDoorCall
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
+import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.Conversations
@@ -22,6 +24,9 @@ interface CoachStore {
     suspend fun conversation(id: String): Conversation?
 
     suspend fun conversations(): ConversationsMoment?
+
+    // The call that reports an answer with its question and what the person adds. None where it is not here.
+    suspend fun report(report: AnswerReport): AccountDoorCall?
 
     // The field of a conversation, or of the one that its question will begin, where none is named.
     suspend fun question(conversation: String?): QuestionMoment?

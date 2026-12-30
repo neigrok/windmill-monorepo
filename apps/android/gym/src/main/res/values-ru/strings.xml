@@ -438,6 +438,8 @@
     <string name="replaced_not_applied">Это предложение заменено более новым. Не применено.</string>
     <string name="report_answer">Пожаловаться на ответ</string>
     <string name="report_needs_a_connection">Чтобы пожаловаться, нужен интернет.</string>
+    <string name="report_not_sent">Не получилось отправить жалобу. Попробуй ещё раз.</string>
+    <string name="report_taken">Спасибо. Windmill получил твою жалобу.</string>
     <string name="report_this_answer">Пожаловаться на этот ответ</string>
     <string name="reps">Повторения</string>
     <string name="reps_at_load">%1$s: %2$s с весом %3$s кг</string>

@@ -419,6 +419,8 @@
     <string name="replaced_not_applied">Uma sugestão mais nova substituiu esta. Não aplicada.</string>
     <string name="report_answer">Denunciar resposta</string>
     <string name="report_needs_a_connection">Para denunciar, você precisa de conexão.</string>
+    <string name="report_not_sent">Não deu para enviar sua denúncia. Tente de novo.</string>
+    <string name="report_taken">Valeu. O Windmill recebeu sua denúncia.</string>
     <string name="report_this_answer">Denunciar esta resposta</string>
     <string name="reps">Reps</string>
     <string name="reps_at_load">%1$s %2$s com %3$s kg</string>

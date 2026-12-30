@@ -1325,6 +1325,34 @@
     }
   },
   {
+    "android": "Your report couldn’t be sent. Try again.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "আপনার রিপোর্ট পাঠানো যায়নি। আবার চেষ্টা করুন।",
+      "de": "Deine Meldung ließ sich nicht senden. Versuch es noch einmal.",
+      "es": "No se pudo enviar tu reporte. Vuelve a intentarlo.",
+      "fr": "Impossible d’envoyer ton signalement. Réessaie.",
+      "id": "Laporanmu tidak bisa dikirim. Coba lagi.",
+      "pt-BR": "Não deu para enviar sua denúncia. Tente de novo.",
+      "ru": "Не получилось отправить жалобу. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Thanks. Windmill got your report.",
+    "iphone": "Copy answer",
+    "why": "Only Android reports an answer. Google Play asks for it.",
+    "words": {
+      "bn": "ধন্যবাদ। Windmill আপনার রিপোর্ট পেয়েছে।",
+      "de": "Danke. Windmill hat deine Meldung bekommen.",
+      "es": "Gracias. Windmill recibió tu reporte.",
+      "fr": "Merci. Windmill a bien reçu ton signalement.",
+      "id": "Terima kasih. Windmill sudah menerima laporanmu.",
+      "pt-BR": "Valeu. O Windmill recebeu sua denúncia.",
+      "ru": "Спасибо. Windmill получил твою жалобу."
+    }
+  },
+  {
     "android": "None",
     "name": "no_target",
     "iphone": "change-field.no-target",

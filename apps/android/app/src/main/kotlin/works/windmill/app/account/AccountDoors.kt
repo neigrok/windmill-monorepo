@@ -20,6 +20,7 @@ import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInMethods
 import works.windmill.core.SignInOutcome
+import works.windmill.core.hearAnswerReport
 import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
 import works.windmill.system.Credential
@@ -107,6 +108,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     // Why the provider still opens the account, and none where it does no more.
     suspend fun remove(provider: Provider, session: Credential): ProviderRefusal? = AccountDoorCall.removes(provider).use { call ->
         carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
+    }
+
+    // Why a report did not come through, and none where it did. It may go without a session.
+    suspend fun report(call: AccountDoorCall, session: Credential?): ApiFailure? = carry(call, session) { status, _ ->
+        hearAnswerReport(status).let { it to it }
     }
 
     // The way through Google's door, as the library leads it. With a session it adds the door to its account, and without one it opens a session.

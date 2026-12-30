@@ -259,6 +259,7 @@ pub enum ApiOperation {
     SendGoogleStatement,
     SendAppleReturn,
     CreateAppleAccount,
+    ReportAnswer,
 }
 
 #[derive(uniffi::Enum)]
@@ -497,6 +498,7 @@ impl ApiOperation {
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
             ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
+            ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
         }
     }
 }

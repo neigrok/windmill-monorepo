@@ -6,7 +6,7 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::sign_in_methods::Provider;
 
-// What a phone holds for a person and tells nobody: the credential of a session, or what Google says of who somebody is.
+// What a phone holds for a person and prints nowhere: the credential of a session, what Google says of who somebody is, or what they wrote to us.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Secret(Box<str>);
 
@@ -71,6 +71,8 @@ pub enum AccountCall {
         code: Secret,
         ticket: Secret,
     },
+    // What a person tells us of an answer of Coach's. They may be signed out.
+    ReportAnswer(Secret),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -89,7 +91,8 @@ impl AccountCall {
             | AccountCall::SendGoogleStatement(_)
             | AccountCall::SendAppleReturn { .. }
             | AccountCall::CreateAppleAccount(_)
-            | AccountCall::ProveAppleAccount { .. } => CallMethod::Post,
+            | AccountCall::ProveAppleAccount { .. }
+            | AccountCall::ReportAnswer(_) => CallMethod::Post,
         }
     }
 
@@ -103,6 +106,7 @@ impl AccountCall {
             AccountCall::SendAppleReturn { .. } => "/v1/auth/apple/browser",
             AccountCall::CreateAppleAccount(_) => "/v1/auth/apple/create",
             AccountCall::ProveAppleAccount { .. } => "/v1/auth/verify-code",
+            AccountCall::ReportAnswer(_) => "/v1/feedback",
         }
     }
 
@@ -127,6 +131,10 @@ impl AccountCall {
                 .str("code", code.as_str())
                 .str("appleTicket", ticket.as_str())
                 .str("sessionTransport", "bearer"),
+            // What a report of an answer is called there, which lets it be long.
+            AccountCall::ReportAnswer(report) => {
+                fields.str("context", "coach-answer").str("message", report.as_str())
+            }
         };
 
         Some(Canonical::new(&sent.object()).into_string())
@@ -200,5 +208,48 @@ impl<'a> AccountAnswer<'a> {
             Some(429 | 500..) => Some(ProviderRefusal::NotNow),
             Some(_) => None,
         }
+    }
+}
+
+// Whether a report of an answer was taken.
+pub fn hear_report(answer: AccountAnswer<'_>) -> Result<(), CallFault> {
+    match answer.status() {
+        Some(202) => Ok(()),
+        Some(_) | None => Err(answer.fault()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_report_of_an_answer_goes_as_one_and_counts_as_taken_only_where_our_service_says_so() {
+        let call = AccountCall::ReportAnswer(Secret::new("Question:\nBig question"));
+        let body = r#"{"context":"coach-answer","message":"Question:\nBig question"}"#;
+        assert_eq!(
+            (call.method(), call.path()),
+            (CallMethod::Post, "/v1/feedback")
+        );
+        assert_eq!(call.body().as_deref(), Some(body));
+        assert_eq!(format!("{call:?}"), "ReportAnswer(Secret)");
+
+        let heard =
+            [Some(202), Some(200), Some(400), Some(503), None].map(|status: Option<u16>| {
+                hear_report(AccountAnswer::new(
+                    status.map(|status| (status, b"{}".as_slice())),
+                ))
+            });
+        let refused = Err(CallFault::Refused);
+        assert_eq!(
+            heard,
+            [
+                Ok(()),
+                Err(CallFault::Unreadable),
+                refused,
+                refused,
+                Err(CallFault::NoAnswer)
+            ]
+        );
     }
 }

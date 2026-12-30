@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use device_account::account_call::{AccountCall, Secret};
 use device_app::gym_coach::TypedPicture;
 use device_app::turn::Turn;
 use device_gym::coach::ability::GymAbility;
@@ -17,6 +18,7 @@ use device_kit::picture_row::PictureBytes;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
 
+use crate::account_doors::AccountDoorCall;
 use crate::coach_turn::BegunCoachOut;
 use crate::device::Device;
 use crate::gym::{GymAnswerOut, MovementOut, RoutineOut};
@@ -204,6 +206,21 @@ impl HeldGymConversation {
             let steps = self.0.shown().steps(&answer).ok()??;
 
             Some(steps.iter().map(GymReadStepOut::from).collect())
+        })
+    }
+
+    // The call that reports an answer, with its question and what the person adds. None where there is no such answer.
+    pub fn report(
+        &self,
+        answer: String,
+        words: String,
+    ) -> Result<Option<Arc<AccountDoorCall>>, FailureOut> {
+        FailureOut::or_read("gym.report_answer", || {
+            let answer = MessageId::new(&answer).ok()?;
+            let report = self.0.shown().report(&answer, &words)?;
+            let call = AccountCall::ReportAnswer(Secret::new(&report.text()));
+
+            Some(Arc::new(AccountDoorCall::new(call)))
         })
     }
 }

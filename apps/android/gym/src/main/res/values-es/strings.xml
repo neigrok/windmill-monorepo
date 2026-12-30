@@ -419,6 +419,8 @@
     <string name="replaced_not_applied">Una sugerencia más reciente reemplazó a esta. No se aplicó.</string>
     <string name="report_answer">Reportar respuesta</string>
     <string name="report_needs_a_connection">Para reportar necesitas conexión.</string>
+    <string name="report_not_sent">No se pudo enviar tu reporte. Vuelve a intentarlo.</string>
+    <string name="report_taken">Gracias. Windmill recibió tu reporte.</string>
     <string name="report_this_answer">Reportar esta respuesta</string>
     <string name="reps">Reps</string>
     <string name="reps_at_load">%1$s: %2$s con %3$s kg</string>

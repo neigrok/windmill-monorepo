@@ -220,7 +220,7 @@ mod tests {
     use device_kit::draft::{Draft, RecordWrite};
     use device_kit::store::DataPlace;
     use product_gym::errors::RecordRef;
-    use product_gym::ids::{MovementId, RoutineProposalId};
+    use product_gym::ids::{MessageId, MovementId, RoutineProposalId};
     use product_gym::plan::{PlanEntry, Targets};
     use sync_core::id::RecordId;
     use sync_core::json::Json;
@@ -423,6 +423,15 @@ mod tests {
         };
         assert_eq!(answer.message().message().text(), "Big answer");
         assert_eq!(answer.standing(), AnswerStanding::Stopped);
+
+        let report = |message: &str| {
+            let message = MessageId::new(message).unwrap();
+            talk.shown().report(&message, "It is wrong.").map(|report| report.text())
+        };
+        let reported =
+            "What is wrong:\nIt is wrong.\n\nQuestion:\nBig task?\n\nAnswer:\nBig answer";
+        assert_eq!(report("big-talk-answer").as_deref(), Some(reported));
+        assert_eq!(report("big-talk-question"), None);
 
         let field = read(phone.device.gym_question(Chat::In(thread("big-talk"))));
         let keep = |text: &str| phone.device.keep_gym_question(&field, text.to_owned(), None);

@@ -24,6 +24,9 @@ class CoachCalls(
     val onWindmillOne: (() -> Unit)? = null,
     val onKeepRoutines: (() -> Unit)? = null,
     val onUpdate: (() -> Unit)? = null,
+
+    // Tells Windmill about an answer, and says why that did not come through, or nothing where it did.
+    val onReport: (suspend (AnswerReport) -> ReportTrouble?)? = null,
 )
 
 // While the account changes a question waits in its field. A Windmill may have no Coach at all.
@@ -37,3 +40,8 @@ class AwaitedAnswer(val conversation: String?, val isStopping: Boolean, val text
 data class CoachRefusal(val why: Why, val until: LocalDate? = null) {
     enum class Why { AllowanceUsed, AllowanceLacksRoom, CapacityUsed, Busy, SignIn, Update, Offline, LogArriving, DidNotAnswer }
 }
+
+// An answer that a person reports, and what they add.
+data class AnswerReport(val conversation: String, val answer: String, val words: String)
+
+enum class ReportTrouble { NoConnection, NotTaken }

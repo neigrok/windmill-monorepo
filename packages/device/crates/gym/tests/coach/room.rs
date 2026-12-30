@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use device_coach::answer_report::AnswerReport;
 use device_coach::asked::ChatDraft;
 use device_coach::end::{EndState, TurnEnd};
 use device_coach::product::{Abilities, RoundMark, TurnRecords};
@@ -257,6 +258,43 @@ fn a_conversation_is_read_in_windows_in_the_order_it_was_said() {
     let gone = phone.conversation("gone-talk");
     assert_eq!((gone.thread(), gone.count()), (None, 0));
     assert_eq!(conversation.thread().unwrap().title(), "big-talk");
+}
+
+#[test]
+fn an_answer_is_reported_with_the_question_right_before_it_and_a_question_is_not_reported() {
+    let folder = Folder::new("room_report");
+    let phone = Phone::new(folder.path());
+    phone.thread("big-talk");
+    let photo =
+        r#""pictures":[{"id":"photo-of-the-rack","mediaType":"image/jpeg","localOnly":true}]"#;
+    let said = [
+        (
+            "question-1",
+            r#""role":"lifter","text":"First question""#.to_owned(),
+        ),
+        (
+            "question-2",
+            format!(r#""role":"lifter","text":"Next question",{photo}"#),
+        ),
+        (
+            "answer-1",
+            r#""role":"coach","state":"completed","text":"First answer""#.to_owned(),
+        ),
+        (
+            "question-3",
+            r#""role":"lifter","text":"Last question""#.to_owned(),
+        ),
+    ];
+    for (at, (id, fields)) in said.iter().enumerate() {
+        phone.said("big-talk", id, 1000 * (at as u64 + 1), fields);
+    }
+
+    let conversation = phone.conversation("big-talk");
+    let report = |id: &str| conversation.report(&MessageId::new(id).unwrap(), "It is wrong.");
+
+    let reported = AnswerReport::new("It is wrong.", "Next question", true, "First answer");
+    assert_eq!(report("answer-1"), Some(reported));
+    assert_eq!([report("question-2"), report("answer-gone")], [None, None]);
 }
 
 #[test]

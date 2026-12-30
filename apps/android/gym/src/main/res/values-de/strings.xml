@@ -400,6 +400,8 @@
     <string name="replaced_not_applied">Ein neuerer Vorschlag hat diesen ersetzt. Nicht übernommen.</string>
     <string name="report_answer">Antwort melden</string>
     <string name="report_needs_a_connection">Zum Melden brauchst du eine Verbindung.</string>
+    <string name="report_not_sent">Deine Meldung ließ sich nicht senden. Versuch es noch einmal.</string>
+    <string name="report_taken">Danke. Windmill hat deine Meldung bekommen.</string>
     <string name="report_this_answer">Diese Antwort melden</string>
     <string name="reps">Wdh.</string>
     <string name="reps_at_load">%1$s: %2$s mit %3$s kg</string>

@@ -75,6 +75,21 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
 
     fun deleteNote(note: String) = ask(Act.DeleteNote(note)) { act -> Answer.OfNote(act, store.deleteNote(act.id)) }
 
+    var isReporting by mutableStateOf(false)
+        private set
+
+    // It waits for the network, and nothing else waits for it.
+    fun report(report: AnswerReport, sent: suspend (AnswerReport) -> ReportTrouble?) {
+        if (isReporting) return
+
+        isReporting = true
+        scope.launch {
+            val trouble = sent(report)
+            isReporting = false
+            tell(Answer.Reported(report, trouble))
+        }
+    }
+
     fun length(note: String): NoteLength = store.length(note)
 
     // Opens a new note once it has an id. Without one nothing new can begin, and the answer says so.
@@ -135,6 +150,9 @@ class CoachWork(private val store: TalkStore, private val scope: CoroutineScope)
         data class OfNote(val act: Act.OfNote, val outcome: Ended<NoteRefusal>) : Answer
 
         data object NoNoteBegun : Answer
+
+        // None where it came through.
+        data class Reported(val report: AnswerReport, val trouble: ReportTrouble?) : Answer
 
         // The conversation that a question from a new chat began.
         data class Begun(val conversation: String) : Answer

@@ -40,7 +40,13 @@ data class OpenCoach(
 
     // The conversation that is asked about before it is deleted.
     val deleting: String? = null,
+
+    // The answer that is reported, and why it did not come through the last time.
+    val report: OpenReport? = null,
 )
+
+@Serializable
+data class OpenReport(val answer: String, val trouble: ReportTrouble? = null)
 
 @Stable
 class CoachPages(kept: OpenCoach = OpenCoach()) {
@@ -67,6 +73,7 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
             steps = null,
             selecting = null,
             photo = null,
+            report = null,
             deleting = open.deleting?.takeIf { it != open.conversation },
         )
     }
@@ -130,6 +137,19 @@ class CoachPages(kept: OpenCoach = OpenCoach()) {
 
     fun ask(conversation: String?) {
         open = open.copy(deleting = conversation)
+    }
+
+    fun openReport(answer: String) {
+        open = open.copy(report = OpenReport(answer))
+    }
+
+    // It came through, or it did not. Whoever closed it, or reports another answer by now, is left alone.
+    fun endReport(answer: String, trouble: ReportTrouble?) {
+        if (open.report?.answer == answer) open = open.copy(report = trouble?.let { OpenReport(answer, it) })
+    }
+
+    fun closeReport() {
+        open = open.copy(report = null)
     }
 
     // One page of Coach's at a time, from the top.

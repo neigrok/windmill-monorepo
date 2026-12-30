@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import java.time.Instant
+import works.windmill.core.AccountDoorCall
 import works.windmill.core.BegunCoach
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
@@ -41,6 +42,7 @@ import works.windmill.core.TypedNote
 import works.windmill.core.maxQuestionBytes
 import works.windmill.core.noteLength
 import works.windmill.gym.coach.Ability
+import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Change
@@ -89,6 +91,13 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
         phone.tell(read.turn)
 
         return read.conversations?.let { held -> lane.ask { ReadConversations(held) } }
+    }
+
+    override suspend fun report(report: AnswerReport): AccountDoorCall? {
+        val read = lane.ask { it.gymConversation(report.conversation) }
+        phone.tell(read.turn)
+
+        return read.conversation?.let { held -> lane.ask { held.report(report.answer, wellFormed(report.words)) } }
     }
 
     override suspend fun question(conversation: String?): QuestionMoment? {

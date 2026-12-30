@@ -2,6 +2,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use device_account::account_call::{
     AccountAnswer, AccountCall, CallFault, CallMethod, OpenedSession, ProviderRefusal, Secret,
+    hear_report,
 };
 use device_account::google_door::{self, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
@@ -52,6 +53,7 @@ impl AccountDoorCall {
             AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,
             AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
             AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
+            AccountCall::ReportAnswer(_) => ApiOperation::ReportAnswer,
         }
     }
 }
@@ -163,6 +165,14 @@ pub fn hear_method_removal(status: Option<u16>) -> HeardRemovalOut {
             failure: Some(fault.into()),
         },
     }
+}
+
+// Why a report of an answer was not taken, by its answer's status or by no status where none came. None where it was.
+#[uniffi::export]
+pub fn hear_answer_report(status: Option<u16>) -> Option<ApiFailure> {
+    let answer = AccountAnswer::new(status.map(|status| (status, [].as_slice())));
+
+    hear_report(answer).err().map(ApiFailure::from)
 }
 
 #[derive(uniffi::Enum)]

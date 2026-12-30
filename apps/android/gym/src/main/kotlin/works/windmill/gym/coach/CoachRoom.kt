@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -177,7 +178,6 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
             place.talks,
             place.dates,
             scroll,
-            // Whoever answers a report comes with the account.
             TranscriptActs(
                 onOlder = { if (open.messages < conversation.count) pages.showOlder() },
                 onLink = openLink,
@@ -196,6 +196,7 @@ private fun Talk(conversation: Conversation, place: CoachPlace) {
                 ),
                 onRoutine = place.onRoutine,
                 onNote = { pages.write(NoteDraft.over(it)) },
+                onReport = calls.onReport?.let { { answer -> pages.openReport(answer.id) } },
                 onSignIn = calls.onSignIn,
                 onKeep = calls.onKeepRoutines,
             ),
@@ -377,6 +378,7 @@ internal fun OverCoach(place: CoachPlace) {
     }
 
     DeleteNoteQuestion(place)
+    ReportQuestion(place)
 
     val answer = work.answer
     val told = when (answer) {
@@ -384,6 +386,7 @@ internal fun OverCoach(place: CoachPlace) {
         is CoachWork.Answer.Decided -> answer.told(isReviewed = place.open.review == answer.act.proposal.id)
         is CoachWork.Answer.OfNote -> answer.told()
         CoachWork.Answer.NoNoteBegun -> stringResource(R.string.gym_not_saved)
+        is CoachWork.Answer.Reported -> answer.told(isOpen = place.open.report?.answer == answer.report.answer)
         is CoachWork.Answer.Begun, null -> null
     }
 
@@ -396,6 +399,7 @@ internal fun OverCoach(place: CoachPlace) {
                 if (answer.outcome == Ended.Done && place.open.review == answer.act.proposal.id) pages.closeReview()
             is CoachWork.Answer.OfNote -> if (answer.outcome == Ended.Done && place.open.note?.id == answer.act.id) pages.closeNote()
             is CoachWork.Answer.Begun -> pages.beginConversation(answer.conversation)
+            is CoachWork.Answer.Reported -> pages.endReport(answer.report.answer, answer.trouble)
             is CoachWork.Answer.Deleted, CoachWork.Answer.NoNoteBegun -> Unit
         }
 
@@ -405,6 +409,33 @@ internal fun OverCoach(place: CoachPlace) {
         told?.let { words -> scope.launch { place.snacks.showSnackbar(words, duration = SnackbarDuration.Long) } }
         work.take(answer)
     }
+}
+
+// What a person adds to a report stays with it for as long as it is open, through a turn of the phone too.
+@Composable
+private fun ReportQuestion(place: CoachPlace) {
+    val report = place.open.report ?: return
+    val conversation = place.open.conversation ?: return
+    val onReport = place.coach.calls.onReport ?: return
+
+    key(report.answer) {
+        val words = rememberTextFieldState()
+
+        ReportDialog(
+            words,
+            report.trouble,
+            place.coach.work.isReporting,
+            onSend = { place.coach.work.report(AnswerReport(conversation, report.answer, words.text.toString()), onReport) },
+            onNo = place.pages::closeReport,
+        )
+    }
+}
+
+// Where its question still stands, that says itself what went wrong.
+@Composable
+private fun CoachWork.Answer.Reported.told(isOpen: Boolean): String? = when (trouble) {
+    null -> stringResource(R.string.report_taken)
+    ReportTrouble.NoConnection, ReportTrouble.NotTaken -> stringResource(trouble.words).takeIf { !isOpen }
 }
 
 // What a person must be told of a decision. In a conversation the card says itself that it is done.

@@ -419,6 +419,8 @@
     <string name="replaced_not_applied">Une suggestion plus récente a remplacé celle-ci. Non appliquée.</string>
     <string name="report_answer">Signaler la réponse</string>
     <string name="report_needs_a_connection">Il faut une connexion pour signaler.</string>
+    <string name="report_not_sent">Impossible d’envoyer ton signalement. Réessaie.</string>
+    <string name="report_taken">Merci. Windmill a bien reçu ton signalement.</string>
     <string name="report_this_answer">Signaler cette réponse</string>
     <string name="reps">Rép.</string>
     <string name="reps_at_load">%1$s %2$s à %3$s kg</string>
