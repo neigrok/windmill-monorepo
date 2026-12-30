@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">Pilihanmu tidak bisa disimpan. Coba lagi.</string>
-    <string name="cancel">Batal</string>
-    <string name="cannot_be_undone">Ini tidak bisa diurungkan.</string>
     <string name="copy">Salin</string>
     <string name="date_line">%1$s, %2$s %3$s</string>
     <string name="delete_page">Hapus halaman</string>

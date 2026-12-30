@@ -1,16 +1,8 @@
 package works.windmill.gym.coach
 
 import android.content.pm.PackageManager
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.text.input.TextFieldState
-import androidx.compose.material3.Surface
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
@@ -27,7 +19,6 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import java.time.Instant
-import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
@@ -35,15 +26,28 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
+import works.windmill.coach.ComesTo
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.FieldFake
+import works.windmill.coach.KeptPicture
+import works.windmill.coach.Message
+import works.windmill.coach.Read
+import works.windmill.coach.Standing
+import works.windmill.coach.TalkFake
+import works.windmill.coach.TalkWork
+import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.question
+import works.windmill.coach.read
+import works.windmill.coach.told
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
-import works.windmill.gym.coach.proposal.ProposalActs
-import works.windmill.gym.coach.proposal.ProposalReader
-import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.PlanLine
@@ -51,7 +55,6 @@ import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
-import works.windmill.gym.routines.numbers
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
@@ -99,14 +102,14 @@ class CoachPicturesTest {
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
 
     private val steps = listOf(
-        ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
-        ReadStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, planned.at.minusSeconds(28L * 86_400)..planned.at)),
-        ReadStep(Ability.ListNotes, StepDetail.Notes(2)),
-        ReadStep(Ability.MakeRoutine, StepDetail.OfMade(listOf(Made.OfRoutine(legs)))),
+        GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
+        GymStep(Ability.ListWorkouts, StepDetail.Workouts(12, 4, planned.at.minusSeconds(28L * 86_400)..planned.at)),
+        GymStep(Ability.ListNotes, StepDetail.Notes(2)),
+        GymStep(Ability.MakeRoutine, StepDetail.OfMade(listOf(Made.OfRoutine(legs)))),
     )
 
     private val rows = listOf(
-        ConversationRow("big", "How do I plan my week?", planned.at, ComesTo.Routines(2)),
+        ConversationRow("big", "How do I plan my week?", planned.at, ComesTo.Made(CameTo.Routines(2))),
         ConversationRow("answering", "What should I lift today?", planned.at.minusSeconds(3600), ComesTo.Answering),
         ConversationRow("draft", "A long question that does not fit into one line of a phone", planned.at.minusSeconds(86_400), ComesTo.Draft),
         ConversationRow("stopped", "", planned.at.minusSeconds(5L * 86_400), ComesTo.Stopped),
@@ -141,11 +144,6 @@ class CoachPicturesTest {
         talk("made-routines", day, listOf(again, late("Two routines are ready.", made = listOf(Made.OfRoutine(legs), Made.OfRoutine(arms)))), sameEverywhere = false),
         talk("made-others", night, listOf(again, late("Done.", made = others())), sameEverywhere = false),
         talk("no-photo", day, listOf(question("q3", "What is this?", "2030-06-15T10:00:00", "other-photo"), late("I cannot tell.")), sameEverywhere = false),
-        alone("needs-account", day) {
-            val conversation = TalkFake("Big talk", listOf(again, late("Your account has more.", needsAccount = true)))
-            Alone(conversation, canSignIn = true, onSignIn = {})
-        },
-
         talk("held-question", day, folder = "coach-over", sameEverywhere = false) { hold("How do I plan my week?") },
         talk("held-answer", day, folder = "coach-over", sameEverywhere = false) { hold("Big plan") },
         talk("selecting", day, folder = "coach-over", sameEverywhere = false) {
@@ -160,23 +158,6 @@ class CoachPicturesTest {
             act(photo)
             waitFor(photo and hasNoClickAction())
         },
-        alone("report", day) {
-            ReportDialog(TextFieldState(), trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
-        },
-        alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, reportNumbers(), onSend = {}, onNo = {})
-        },
-        alone("report-sending", night) {
-            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, reportNumbers(), onSend = {}, onNo = {})
-        },
-        alone("report-not-sent", german) {
-            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, reportNumbers(), onSend = {}, onNo = {})
-        },
-        alone("report-german-text-200", germanLargeText) {
-            val words = remember { TextFieldState("Das stimmt nicht. ".repeat(130)) }
-            ReportDialog(words, trouble = null, isSending = false, reportNumbers(), onSend = {}, onNo = {})
-        },
-
         history("night", night),
         history("day", day),
         history("german", german),
@@ -224,13 +205,13 @@ class CoachPicturesTest {
         Made.OfMovement(Movement("split-squat", "Split Squat", Equipment.Dumbbell)),
     )
 
-    private fun told(messages: List<Message>) = TalksFake(rows, mapOf("big" to TalkFake("Big talk", messages, steps = mapOf("a1" to steps))))
+    private fun told(messages: List<Message<GymPart>>) = TalksFake(rows, mapOf("big" to TalkFake("Big talk", messages, steps = mapOf("a1" to steps))))
         .also { it.pictures["big-photo"] = pictureBytes() }
 
     private fun talk(
         name: String,
         phone: Phone,
-        messages: List<Message> = listOf(asked, planned),
+        messages: List<Message<GymPart>> = listOf(asked, planned),
         folder: String = "coach",
         sameEverywhere: Boolean = true,
         showsPhoto: Boolean = asked in messages,
@@ -288,7 +269,7 @@ class CoachPicturesTest {
         talks: TalksFake,
         sameEverywhere: Boolean = true,
         begins: Boolean = false,
-        calls: CoachCalls = CoachCalls(onSend = { null }, onStop = {}, onKeepRoutines = {}),
+        calls: CoachCalls = CoachCalls(onSend = { null }, onStop = {}),
         loaded: SemanticsMatcher? = null,
         lead: ComposeUiTest.() -> Unit,
     ): Picture {
@@ -301,7 +282,8 @@ class CoachPicturesTest {
             remember { if (begins) runBlocking { rack.start("legs") } }
             val work = remember { ProgramWork(program, scope) }
             val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-            val coach = Coach(talks.talks, remember { CoachWork(talks, scope) }, calls)
+            val asks = remember { TalkWork(talks, scope) }
+            val coach = Coach(talks.talks, asks, remember { CoachWork(talks, scope) }, calls, onKeep = {})
 
             WindmillTheme(Palette.Gym) {
                 GymRoom(
@@ -310,37 +292,6 @@ class CoachPicturesTest {
                 )
             }
         }
-    }
-
-    // What the room does not ask for yet, for want of an account.
-    private fun alone(name: String, phone: Phone, content: @Composable () -> Unit) =
-        Picture("coach-over", name, phone, sameEverywhere = false) {
-            WindmillTheme(Palette.Gym) {
-                Surface(Modifier.fillMaxSize()) { Box(Modifier.systemBarsPadding()) { content() } }
-            }
-        }
-
-    @Composable
-    private fun reportNumbers() = numbers(ProgramFake(emptyList()).limits)
-
-    @Composable
-    private fun Alone(conversation: Conversation, canSignIn: Boolean, onSignIn: () -> Unit) {
-        val items = remember { checkNotNull(Transcript().items(conversation, conversation.count, selecting = null, canSignIn)) }
-        val limits = ProgramFake(emptyList()).limits
-        val dates = logDates(LocalDate.parse("2030-06-15"))
-        val reader = ProposalReader(ProgramFake(emptyList()).program, numbers(limits), dates)
-        val proposals = ProposalPlace(reader, isWorkoutOpen = false, ProposalActs(isBusy = false, onReview = {}, onReject = {}))
-        val acts = TranscriptActs({}, {}, {}, {}, {}, {}, proposals, onSignIn = onSignIn)
-
-        TranscriptList(
-            conversation,
-            items,
-            selecting = null,
-            TalksFake().talks,
-            dates,
-            rememberLazyListState(),
-            acts,
-        )
     }
 
     private fun ComposeUiTest.act(

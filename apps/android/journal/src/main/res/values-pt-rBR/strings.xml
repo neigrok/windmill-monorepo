@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">Não foi possível salvar sua escolha. Tente de novo.</string>
-    <string name="cancel">Cancelar</string>
-    <string name="cannot_be_undone">Não dá para desfazer.</string>
     <string name="copy">Copiar</string>
     <string name="date_line">%1$s, %2$s %3$s</string>
     <string name="delete_page">Excluir página</string>

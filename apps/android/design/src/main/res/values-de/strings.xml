@@ -1,10 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="back">Zurück</string>
+    <string name="cancel">Abbrechen</string>
+    <string name="cannot_undo_this">Das lässt sich nicht rückgängig machen.</string>
     <string name="clear">Löschen</string>
     <string name="close">Schließen</string>
     <string name="dismiss">Ausblenden</string>
     <string name="keep_it">Behalten</string>
     <string name="only_here">Nur auf diesem Smartphone</string>
+    <string name="today">Heute</string>
     <string name="try_again">Erneut versuchen</string>
+    <string name="yesterday">Gestern</string>
 </resources>

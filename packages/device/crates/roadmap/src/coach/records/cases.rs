@@ -1,8 +1,8 @@
 use device_ai::ids::CallId;
 use device_coach::asked::{ChatDraft, SentPicture};
+use device_coach::picture::PictureRow;
 use device_coach::product::RoundMark;
 use device_kit::draft::Draft;
-use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{
     CoachMessage, CoachThread, CoachWriteFate, MessageState, ProposalState, WriteFateKind,
 };

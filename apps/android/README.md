@@ -82,6 +82,7 @@ three pictures have it, and stripes stand for it in the others.
 `gym/pictures` holds the routines, one of them, its editor, the movements to choose from and a movement's form; and of a
 workout the rack, the sets it plans, its two sheets, the movement that comes next, the receipt, and what the room shows
 of it while it is hidden; and of Coach a conversation in each of its states, what lies over it, and every conversation.
+`coach/pictures` holds what no room shows by itself: a report in its states, and an answer that needs an account.
 `roadmap/pictures` holds the Board, the Graph, several steps chosen, a search, all roadmaps, a new roadmap, a new step, copied steps,
 a step's page, one that opens a roadmap, the roadmaps it may open, its details and the questions before a deletion, and a roadmap's details, its guide, its kinds and one of
 them: by day, by night, at the largest text, on a phone 320 dp wide, on its side and in German. The menus stand in a
@@ -93,7 +94,7 @@ round edges of the way in. They are marked, and there any pixel may be a step of
 take them all anew, and look at each that changed before it is committed:
 
 ```sh
-./gradlew :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
+./gradlew :coach:testDebugUnitTest :gallery:testDebugUnitTest :gym:testDebugUnitTest :journal:testDebugUnitTest :roadmap:testDebugUnitTest :shell:testDebugUnitTest :app:testProbeUnitTest -Pwindmill.pictures=record
 ```
 
 Where a test fails, `build/outputs/roborazzi` of the module shows the picture, what is drawn now and what lies between.

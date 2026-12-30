@@ -1,12 +1,16 @@
 use std::sync::Arc;
 
+use device_app::turn::Turn;
 use device_roadmap::list::ListedFolder;
+use device_roadmap::losses::FolderLosses;
+use device_roadmap::step::draft::Typed;
 use product_roadmap::folders::Folder;
 use product_roadmap::ids::{FolderId, TreeId};
 
 use crate::device::Device;
-use crate::roadmap::{HeldRoadmap, HeldRoadmaps, RoadmapAnswerOut};
-use crate::turn::FailureOut;
+use crate::roadmap::{HeldRoadmap, HeldRoadmaps, RoadmapAnswerOut, RoadmapLossesOut};
+use crate::roadmap_step::TypedWordsIo;
+use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
 impl HeldRoadmaps {
@@ -26,6 +30,16 @@ impl HeldRoadmaps {
         FailureOut::or_read("roadmap.standing_folder", || {
             let seen = FolderId::new(&id).ok()?;
             self.held().shown().standing_folder(seen, &seen_name).map(ListedFolderOut::from)
+        })
+    }
+
+    // What its roadmaps are for, which is empty where nobody wrote it. None once the folder is deleted.
+    pub fn folder_guide(&self, id: String) -> Result<Option<String>, FailureOut> {
+        FailureOut::or_read("roadmap.folder_guide", || {
+            let folder = FolderId::new(&id).ok()?;
+            let mut listed = self.held().shown().folders().iter();
+            let listed = listed.find(|listed| listed.id() == folder);
+            listed.map(|listed| listed.guide().to_owned())
         })
     }
 
@@ -101,6 +115,78 @@ impl Device {
             Some(self.0.rename_folder(roadmaps.held(), folder, &name))
         })
     }
+
+    // An empty guide is none. What was written elsewhere since it was typed over is joined to it.
+    pub fn write_folder_guide(
+        &self,
+        roadmaps: Arc<HeldRoadmaps>,
+        id: String,
+        typed: TypedWordsIo,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.write_folder_guide", || {
+            let folder = FolderId::new(&id).ok()?;
+
+            Some(self.0.write_folder_guide(roadmaps.held(), folder, Typed::from(typed)))
+        })
+    }
+
+    // What goes with a folder of `folders`, for the person to be asked about.
+    pub fn folder_losses(&self, roadmaps: Arc<HeldRoadmaps>, id: String) -> FolderLossesReadOut {
+        let Ok(folder) = FolderId::new(&id) else {
+            return FolderLossesReadOut {
+                losses: None,
+                turn: TurnOut::from(&Turn::default()),
+            };
+        };
+        let (losses, turn) = self.0.folder_losses(roadmaps.held(), folder);
+
+        FolderLossesReadOut {
+            losses: losses.as_ref().map(FolderLossesOut::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    // With those of its roadmaps that the person let go too, of the ones they were asked about. The others are in no folder.
+    pub fn delete_folder(
+        &self,
+        roadmaps: Arc<HeldRoadmaps>,
+        id: String,
+        taken: Vec<String>,
+    ) -> RoadmapAnswerOut {
+        RoadmapAnswerOut::or_mistaken("roadmap.delete_folder", || {
+            let folder = FolderId::new(&id).ok()?;
+            let taken = taken.iter().map(|tree| TreeId::new(tree)).collect::<Result<_, _>>();
+
+            Some(self.0.delete_folder(roadmaps.held(), folder, taken.ok()?))
+        })
+    }
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "FolderLossesRead")]
+pub struct FolderLossesReadOut {
+    // None where they could not be read.
+    pub losses: Option<FolderLossesOut>,
+    pub turn: TurnOut,
+}
+
+#[derive(Debug, PartialEq, uniffi::Record)]
+#[uniffi(name = "FolderLosses")]
+pub struct FolderLossesOut {
+    pub has_guide: bool,
+    // Those that are listed in it, and what goes with them where they go too.
+    pub roadmaps: Vec<String>,
+    pub with_roadmaps: RoadmapLossesOut,
+}
+
+impl From<&FolderLosses> for FolderLossesOut {
+    fn from(losses: &FolderLosses) -> Self {
+        FolderLossesOut {
+            has_guide: losses.has_guide(),
+            roadmaps: losses.roadmaps().iter().map(|tree| tree.text()).collect(),
+            with_roadmaps: RoadmapLossesOut::from(losses.with_roadmaps()),
+        }
+    }
 }
 
 // A folder that a roadmap can be moved to.
@@ -134,7 +220,7 @@ impl From<&ListedFolder> for ListedFolderOut {
         ListedFolderOut {
             id: folder.id().text(),
             name: folder.name().to_owned(),
-            roadmaps: folder.roadmaps() as u32,
+            roadmaps: folder.roadmaps().len() as u32,
         }
     }
 }

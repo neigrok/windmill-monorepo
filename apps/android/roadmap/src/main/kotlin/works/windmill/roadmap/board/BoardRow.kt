@@ -50,7 +50,6 @@ import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.round
-import java.time.Clock
 import works.windmill.design.R as Design
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuDivider
@@ -63,16 +62,16 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.Swipe
 import works.windmill.design.rows.SwipedRow
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
-import works.windmill.roadmap.day
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.StepRow
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kindName
-import works.windmill.roadmap.number
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.stepTitle
 
@@ -90,7 +89,7 @@ internal class RowMenu(val main: RowAct?, others: List<RowAct>, val deletion: Ro
 // A step on the Board, or on the page of its group. A tap opens it, its ring ticks it off, a swipe to the right does the good
 // deed, one to the left asks to delete it, and a held finger opens the menu of them all.
 @Composable
-internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: StepActs, clock: Clock, modifier: Modifier = Modifier) {
+internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: StepActs, dates: Dates, modifier: Modifier = Modifier) {
     val ticked = acts.work.mark(row.id)
     val menu = rowMenu(row, state, ticked, acts)
     val main = menu.main
@@ -113,7 +112,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
                 RowWords(
                     stepTitle(row.title),
                     second = secondLine(row, state),
-                    meta = row.meta(state, clock),
+                    meta = row.meta(state, dates),
                     shortened = true,
                     marked = row.found?.found,
                 ),
@@ -215,11 +214,11 @@ internal fun ChoiceRow(
     place: RowPlace,
     isChosen: Boolean,
     onToggle: () -> Unit,
-    clock: Clock,
+    dates: Dates,
     modifier: Modifier = Modifier,
 ) {
     ListRow(
-        RowWords(stepTitle(row.title), secondLine(row, state), row.meta(state, clock), marked = row.found?.found),
+        RowWords(stepTitle(row.title), secondLine(row, state), row.meta(state, dates), marked = row.found?.found),
         modifier = modifier.semantics {
             role = Role.Checkbox
             toggleableState = ToggleableState(isChosen)
@@ -318,10 +317,10 @@ internal fun openedLine(opened: OpenedRoadmap): String = when (opened.state) {
 }
 
 @Composable
-private fun StepRow.meta(state: StepState, clock: Clock): String? = when (state) {
+private fun StepRow.meta(state: StepState, dates: Dates): String? = when (state) {
     StepState.UpNext -> null
     StepState.Locked -> toGo?.let { counted(R.plurals.to_go, it) }
-    StepState.Done -> doneAt?.let { day(it, clock) }
+    StepState.Done -> doneAt?.let { dates.spoken(dates.day(it)) }
 }
 
 // A light comes on at once and goes out slowly. A row that stands on the page has the page's colour, and not none, since a

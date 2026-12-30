@@ -21,6 +21,7 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.StepList
 import works.windmill.roadmap.board.openedLine
@@ -34,7 +35,6 @@ import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kindName
-import works.windmill.roadmap.number
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 

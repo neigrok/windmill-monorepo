@@ -21,8 +21,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.unit.dp
 import java.time.Instant
 import java.time.LocalDate
@@ -37,6 +37,7 @@ import works.windmill.design.bars.CloseButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
@@ -52,7 +53,6 @@ import works.windmill.gym.log.SetCard
 import works.windmill.gym.log.SetLine
 import works.windmill.gym.log.logDates
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.asksBeforeLeaving
 import works.windmill.gym.workout.LoggedSet

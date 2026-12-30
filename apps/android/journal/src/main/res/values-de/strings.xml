@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">Deine Auswahl ließ sich nicht speichern. Versuch es noch einmal.</string>
-    <string name="cancel">Abbrechen</string>
-    <string name="cannot_be_undone">Das lässt sich nicht rückgängig machen.</string>
     <string name="copy">Kopieren</string>
     <string name="date_line">%1$s, %2$s. %3$s</string>
     <string name="delete_page">Seite löschen</string>

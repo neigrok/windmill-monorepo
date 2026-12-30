@@ -62,8 +62,8 @@ fun KeptGym(
 
 // The question about the AI service rises over the room, and what was typed for Coach waits under it.
 @Composable
-fun KeptCoachAsk(coach: GymCoachKeeper, aiAnswers: AiAnswersKeeper) {
-    val asked = remember { mutableStateOf<GymCoachKeeper.Consent?>(null) }
+fun KeptCoachAsk(coach: CoachCallsKeeper, aiAnswers: AiAnswersKeeper) {
+    val asked = remember { mutableStateOf<CoachCallsKeeper.Consent?>(null) }
     val now = coach.consent
     LaunchedEffect(now) { if (now != null) asked.value = now }
 

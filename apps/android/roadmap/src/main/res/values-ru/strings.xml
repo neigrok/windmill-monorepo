@@ -117,8 +117,6 @@
     <string name="ask_coach">Спросить Coach</string>
     <string name="branches">Ветки</string>
     <string name="brick">Кирпичный</string>
-    <string name="leave_it">Отмена</string>
-    <string name="deletion_is_final">Это нельзя отменить.</string>
     <string name="clear_plan">Очистить</string>
     <string name="complete">Завершить</string>
     <string name="copy_on_device_unread">Не удалось прочитать копию на этом устройстве.</string>
@@ -363,7 +361,6 @@
         <item quantity="many">осталось %1$s</item>
         <item quantity="other">осталось %1$s</item>
     </plurals>
-    <string name="today">Сегодня</string>
     <string name="unlocks">Откроет «%1$s»</string>
     <string name="unlocks_and_more">Откроет «%1$s» +%2$s</string>
     <string name="unsaved_words_go">Несохранённый текст тоже удалится.</string>
@@ -376,7 +373,6 @@
         <item quantity="many">На очереди: %1$s</item>
         <item quantity="other">На очереди: %1$s</item>
     </plurals>
-    <string name="yesterday">Вчера</string>
     <string name="your_roadmaps">Твои карты</string>
     <string name="your_first_step">Твой первый шаг</string>
     <string name="added">Добавлено</string>
@@ -518,7 +514,7 @@
     <string name="opens_this_roadmap">Открывает эту карту</string>
     <string name="stays_and_is_ordinary">Карта «%1$s» остаётся. Этот шаг станет обычным.</string>
     <string name="access_ended">Доступ к редактированию закрыт.</string>
-    <string name="copy_change">Копировать</string>
+    <string name="copy_words">Копировать</string>
     <string name="deleted_elsewhere">Карту удалили в другом месте.</string>
     <string name="discard_change">Удалить</string>
     <string name="discard_all">Удалить всё</string>
@@ -561,4 +557,27 @@
     <string name="no_folder">Без папки</string>
     <string name="no_roadmaps_here_yet">Здесь пока нет карт</string>
     <string name="rename_folder">Переименовать папку</string>
+    <plurals name="also_removes_steps_elsewhere">
+        <item quantity="one">Тогда исчезнет и %1$s шаг в других картах, который ведёт туда.</item>
+        <item quantity="few">Тогда исчезнут и %1$s шага в других картах, которые ведут туда.</item>
+        <item quantity="many">Тогда исчезнут и %1$s шагов в других картах, которые ведут туда.</item>
+        <item quantity="other">Тогда исчезнут и %1$s шага в других картах, которые ведут туда.</item>
+    </plurals>
+    <string name="delete_folder">Удалить папку</string>
+    <string name="delete_folder_only">Удалить только папку</string>
+    <plurals name="delete_roadmaps_too">
+        <item quantity="one">Удалить и %1$s карту</item>
+        <item quantity="few">Удалить и %1$s карты</item>
+        <item quantity="many">Удалить и %1$s карт</item>
+        <item quantity="other">Удалить и %1$s карты</item>
+    </plurals>
+    <string name="folder_gone_copy_words">Папку удалили в другом месте. Скопируй текст, чтобы он не пропал.</string>
+    <string name="folder_guide_readers">В каждой карте здесь её читают первой. Она видна только тебе и твоим агентам.</string>
+    <string name="its_guide_goes">Вместе с ней удалится инструкция.</string>
+    <plurals name="keep_roadmaps_or_not">
+        <item quantity="one">Оставь %1$s карту или удали вместе с папкой.</item>
+        <item quantity="few">Оставь %1$s карты или удали вместе с папкой.</item>
+        <item quantity="many">Оставь %1$s карт или удали вместе с папкой.</item>
+        <item quantity="other">Оставь %1$s карты или удали вместе с папкой.</item>
+    </plurals>
 </resources>

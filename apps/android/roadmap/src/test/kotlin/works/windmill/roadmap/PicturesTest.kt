@@ -210,10 +210,10 @@ class PicturesTest {
     private val many = List(12) { at -> FakeRoadmap("$at", "Roadmap $at", List(at) { FakeStep("$at, $it") }) }
 
     private val folders = listOf(
-        FakeFolder("empty", "Autumn"),
+        FakeFolder("empty", "Autumn", guide = "Only what can be done outside."),
         FakeFolder("home", "Home and garden"),
         FakeFolder("long", "Everything that I want to learn before the summer after next"),
-        FakeFolder("work", "Work"),
+        FakeFolder("work", "Work", guide = "Weekdays only, and never more than two of these at once.\n\nThe mornings are for the hard ones."),
     )
 
     // One folder is empty, one holds 200 roadmaps, and one has a long name.
@@ -261,7 +261,9 @@ class PicturesTest {
         "Delete step" to "Schritt löschen",
         "Edit" to "Bearbeiten",
         "Roadmap details" to "Roadmap-Details",
+        "Guide" to "Leitfaden",
         "Guides" to "Leitfäden",
+        "Delete folder" to "Ordner löschen",
         "Kinds" to "Kategorien",
         "Discard all" to "Alle verwerfen",
         "Opens" to "Schaltet frei",
@@ -272,6 +274,8 @@ class PicturesTest {
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Opens" to "খোলে",
+        "Guide" to "গাইড",
+        "Delete folder" to "ফোল্ডার মুছুন",
     )
 
     private val night = Phone(412, 839, night = true)
@@ -504,7 +508,20 @@ class PicturesTest {
 
             overlaidEverywhere("deletion") { askToDeleteGarden() } +
             overlaid("deletion", "steps", day) { choose(); tap("Delete 2 steps") } +
-            overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") },
+            overlaid("deletion", "roadmap", night) { openList(); hold(garden.title); tap("Delete roadmap") } +
+            overlaid("deletion", "folder", day, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-night", night, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-bengali", bengali, filed) { askToDeleteFolder("Work") } +
+            overlaid("deletion", "folder-german-text-200", germanAndLarge, filed) { askToDeleteFolder("Everything") } +
+            overlaid("deletion", "folder-with-a-guide-alone", day, filed) { askToDeleteFolder("Autumn") } +
+
+            picture("folder-guide", "day", day, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "bengali", bengali, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "german-text-200", germanAndLarge, filed) { openGuideOfFolder() } +
+            picture("folder-guide", "written", night, filed) { writeGuideOfFolder() } +
+            picture("folder-guide", "gone", day, filed) { writeGuideOfFolder(); loseFolders() } +
+            picture("folder-guide", "gone-night", night, filed) { writeGuideOfFolder(); loseFolders() } +
+            picture("folder-guide", "gone-german-text-200", germanAndLarge, filed) { writeGuideOfFolder(); loseFolders() },
     )
 
     private fun ComposeUiTest.goInside() {
@@ -678,6 +695,30 @@ class PicturesTest {
         // The search under it is a field too.
         type("home and garden", field = 1)
         tap("Create")
+    }
+
+    private fun ComposeUiTest.askToDeleteFolder(name: String) {
+        store.openersElsewhere = 2
+        openList()
+        holdFolder(name)
+        tap("Delete folder")
+    }
+
+    private fun ComposeUiTest.openGuideOfFolder() {
+        openList()
+        holdFolder("Work")
+        tap("Guide")
+    }
+
+    private fun ComposeUiTest.writeGuideOfFolder() {
+        openGuideOfFolder()
+        act(hasContentDescription("Edit") or hasContentDescription("Bearbeiten"), SemanticsActions.OnClick)
+        type("Weekdays only, and never more than three of these at once.")
+    }
+
+    private fun ComposeUiTest.loseFolders() {
+        store.changeFolders { emptyList() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.openSetAside() {
@@ -872,6 +913,9 @@ class PicturesTest {
     fun `the name of a folder`() = pictures.assertUnchanged("folder-name")
 
     @Test
+    fun `the guide of a folder`() = pictures.assertUnchanged("folder-guide")
+
+    @Test
     fun `a new roadmap`() = pictures.assertUnchanged("new-roadmap")
 
     @Test
@@ -911,5 +955,5 @@ class PicturesTest {
     fun `the questions before a deletion`() = pictures.assertUnchanged("deletion")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_200_000)
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 8_500_000)
 }

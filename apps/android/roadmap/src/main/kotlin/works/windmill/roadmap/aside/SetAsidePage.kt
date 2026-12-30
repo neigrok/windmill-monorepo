@@ -53,8 +53,8 @@ import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
-import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.roadmapTitle
 
 // Changes that a person is asked about, as the list showed them then. What comes to one of them meanwhile is not discarded.
@@ -106,7 +106,7 @@ internal fun SetAsidePage(roadmaps: Roadmaps, work: RoadmapWork, onClose: () -> 
             },
             onNo = { asked = null },
             text = stringResource(leaves),
-            no = stringResource(R.string.leave_it),
+            no = stringResource(Design.string.cancel),
         )
     }
 }
@@ -146,7 +146,7 @@ private fun ChangeMenu(change: AsideChange, onDiscard: () -> Unit) {
 
         Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
             MenuItem(
-                stringResource(R.string.copy_change),
+                stringResource(R.string.copy_words),
                 onClick = {
                     isOpen = false
                     scope.launch { clipboard.setClipEntry(ClipEntry(ClipData.newPlainText("", change.words))) }

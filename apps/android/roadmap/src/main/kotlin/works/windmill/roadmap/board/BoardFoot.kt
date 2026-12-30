@@ -46,6 +46,7 @@ import works.windmill.design.over.MenuHead
 import works.windmill.design.over.MenuItem
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.widest
+import works.windmill.design.words.number
 import works.windmill.roadmap.Finding
 import works.windmill.roadmap.R
 import works.windmill.roadmap.colour
@@ -54,7 +55,6 @@ import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kindName
-import works.windmill.roadmap.number
 
 // What stands at the foot of a Board that is only read: Coach, a search where there is much to search, and the plus.
 @Composable

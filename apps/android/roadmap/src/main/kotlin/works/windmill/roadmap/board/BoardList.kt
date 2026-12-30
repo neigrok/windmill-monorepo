@@ -1,5 +1,6 @@
 package works.windmill.roadmap.board
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,7 +11,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,7 +23,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import java.time.Clock
 import works.windmill.design.R as Design
 import works.windmill.design.bars.fade
 import works.windmill.design.rows.HeadVoice
@@ -34,16 +33,17 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.Space
+import works.windmill.design.words.Dates
+import works.windmill.design.words.number
 import works.windmill.roadmap.BoardGroup
 import works.windmill.roadmap.R
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.StepRow
 import works.windmill.roadmap.kept.StepState
-import works.windmill.roadmap.number
 
 // What a list of steps is drawn for: to act on each of them, or to choose several.
-class BoardUse(val acts: StepActs, val clock: Clock, val choice: Choice?, val onChoose: (Choice) -> Unit)
+class BoardUse(val acts: StepActs, val dates: Dates, val choice: Choice?, val onChoose: (Choice) -> Unit)
 
 // The steps in their groups. Rows come in windows as they near the screen, however many there are.
 @Composable
@@ -149,11 +149,11 @@ private fun LazyItemScope.Step(row: StepRow, state: StepState, place: RowPlace, 
     val choice = use.choice
 
     if (choice == null) {
-        BoardRow(row, state, place, use.acts, use.clock, modifier)
+        BoardRow(row, state, place, use.acts, use.dates, modifier)
         return
     }
 
-    ChoiceRow(row, state, place, choice.holds(row.id), onToggle = { use.onChoose(choice.toggled(row.id)) }, use.clock, modifier)
+    ChoiceRow(row, state, place, choice.holds(row.id), onToggle = { use.onChoose(choice.toggled(row.id)) }, use.dates, modifier)
 }
 
 // The way to steps that the Board does not show. It stands where the names do, or where the heads do.

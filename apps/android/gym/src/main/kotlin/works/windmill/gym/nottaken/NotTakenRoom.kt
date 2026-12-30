@@ -16,6 +16,7 @@ import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import java.time.ZoneId
 import works.windmill.design.R as Design
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
@@ -34,7 +35,6 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramRules
 import works.windmill.gym.routines.numbers
-import works.windmill.gym.whileOpen
 import works.windmill.gym.workout.ClosedPage
 import works.windmill.gym.workout.FixSet
 import works.windmill.gym.workout.RackRules

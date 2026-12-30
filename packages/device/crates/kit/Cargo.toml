@@ -5,7 +5,6 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-base64 = "0.23.1"
 # The zone tables are the phone's own, so none are bundled, and the host names the zone and where its tables lie.
 jiff = { version = "1.1.1", default-features = false, features = ["std", "tz-fat", "tzdb-concatenated", "tzdb-zoneinfo"] }
 # The clock that counts sleep, which the standard library does not give.

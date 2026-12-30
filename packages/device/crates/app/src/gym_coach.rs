@@ -2,6 +2,7 @@ use std::convert::Infallible;
 
 use device_account::phone_file::PhoneFile;
 use device_coach::asked::ChatDraft;
+use device_coach::picture::{PictureBytes, TypedPicture};
 use device_gym::acts::GymAct;
 use device_gym::coach::records::act::CoachAct;
 use device_gym::coach::records::bring_forward::BringForward;
@@ -10,14 +11,13 @@ use device_gym::coach::records::delete_conversation::DeleteConversation;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::room::conversation::RoomConversation;
 use device_gym::coach::room::conversation_list::ConversationList;
-use device_gym::coach::room::typed::{ChatField, ChosenPicture};
+use device_gym::coach::room::typed::ChatField;
 use device_gym::errors::{Refused, Unreadable};
 use device_gym::gym::Gym;
 use device_gym::proposals::board::ProposalBoard;
 use device_gym::proposals::decision::ProposalName;
 use device_kit::acts::{Acted, Held};
 use device_kit::errors::StoreError;
-use device_kit::picture_row::PictureBytes;
 use product_gym::ids::ThreadId;
 use product_gym::proposal::Verdict;
 use sync_replica_sqlite::function::WritePlan;
@@ -44,13 +44,6 @@ where
     ) -> Result<Acted<Infallible, Unreadable, A::Made>, StoreError> {
         self.coach_act(plan, act.0)
     }
-}
-
-// The picture beside the words of a question that is typed.
-pub enum TypedPicture {
-    // The one that the field was opened with, or that was kept since, by its id.
-    Kept(String),
-    Chosen(ChosenPicture),
 }
 
 // Coach's room in the gym. What sends a question stands beside it.
@@ -120,19 +113,13 @@ impl Device {
             CallName::new("gym.keep_question"),
             self.gym_plan(field),
             || {
-                let (picture, files) = match picture {
-                    Some(TypedPicture::Kept(id)) => (Some(id), None),
-                    Some(TypedPicture::Chosen(chosen)) => {
-                        (Some(chosen.id().to_owned()), Some(chosen.into_files()))
-                    }
-                    None => (None, None),
-                };
+                let (picture, files) = picture.map(TypedPicture::into_parts).unzip();
 
                 let draft = ChatDraft::new(text, picture);
                 Ok(OnRecords(KeepChatDraft::new(
                     field.shown().chat().clone(),
                     draft,
-                    files,
+                    files.flatten(),
                 )))
             },
         )
@@ -213,6 +200,7 @@ mod tests {
     use std::path::{Path, PathBuf};
     use std::{env, fs, process};
 
+    use device_coach::picture::ChosenPicture;
     use device_gym::coach::records::act::{Changes, Decision};
     use device_gym::coach::room::conversation::{AnswerStanding, RoomMessage};
     use device_gym::coach::room::conversation_list::ComesTo;

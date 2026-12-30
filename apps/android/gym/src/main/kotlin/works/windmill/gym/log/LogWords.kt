@@ -1,23 +1,19 @@
 package works.windmill.gym.log
 
-import android.content.Context
 import android.icu.text.DateIntervalFormat
 import android.icu.util.DateInterval
 import android.icu.util.TimeZone
 import android.icu.util.ULocale
-import android.text.format.DateFormat
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
 import works.windmill.design.theme.isTablet
+import works.windmill.design.words.Dates
+import works.windmill.design.words.rememberDates
 import works.windmill.gym.R
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.SetTarget
@@ -25,77 +21,58 @@ import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.words
 
-// The days and times of the log in the order that the phone's language writes them, a year only where it is not this one,
-// and every digit Latin, as it is everywhere in the app.
-internal class LogDates(private val language: Locale, private val hasWholeDay: Boolean, private val today: LocalDate, private val zone: ZoneId) {
-    private val hour = if (hasWholeDay) "Hm" else "hm"
-
+// The days and times of the log, which say more of a day than the rest of the app does.
+internal class LogDates(private val dates: Dates) {
     // Fri, Oct 23
-    fun full(day: LocalDate): String = headed(written(day, "EEEMMMd"))
+    fun full(day: LocalDate): String = headed(dates.written(day, "EEEMMMd"))
 
-    // Oct 23
-    fun short(day: LocalDate): String = written(day, "MMMd")
-
-    // November 1
-    fun wholeMonth(day: LocalDate): String = written(day, "MMMMd")
+    fun short(day: LocalDate): String = dates.short(day)
 
     // September
-    fun month(first: LocalDate): String = written(first, "LLLL")
+    fun month(first: LocalDate): String = dates.written(first, "LLLL")
 
     // Sep
-    fun shortMonth(first: LocalDate): String = headed(written(first, "LLL"))
+    fun shortMonth(first: LocalDate): String = headed(dates.written(first, "LLL"))
 
-    fun time(at: Instant): String = at.atZone(zone).format(pattern(hour))
+    fun time(at: Instant): String = dates.time(at)
+
+    @Composable
+    fun spoken(day: LocalDate): String = dates.spoken(day)
 
     // Oct 23, where it is known by its instant alone.
-    fun day(at: Instant): String = short(at.atZone(zone).toLocalDate())
+    fun day(at: Instant): String = short(dates.day(at))
 
     // 6:42 PM today, and Oct 23 before that.
-    fun moment(at: Instant): String = if (at.atZone(zone).toLocalDate() == today) time(at) else day(at)
+    fun moment(at: Instant): String = if (dates.day(at) == dates.today) time(at) else day(at)
 
     // Fri, Oct 23 · 8:45–9:41 PM. One that went past midnight keeps the day it began on.
     fun span(from: Instant, to: Instant): String {
-        val start = from.atZone(zone)
-        val end = to.atZone(zone)
+        val start = from.atZone(dates.zone)
+        val end = to.atZone(dates.zone)
         val day = full(start.toLocalDate())
         val isWithin = start.toLocalDate() == end.toLocalDate() && start.offset == end.offset
         if (!isWithin) return "$day · ${time(from)} – ${time(to)}"
 
-        val latin = Locale.Builder().setLocale(language).setUnicodeLocaleKeyword("nu", "latn").build()
-        val format = DateIntervalFormat.getInstance(hour, ULocale.forLocale(latin))
-        format.timeZone = TimeZone.getTimeZone(zone.id)
+        val latin = Locale.Builder().setLocale(dates.language).setUnicodeLocaleKeyword("nu", "latn").build()
+        val format = DateIntervalFormat.getInstance(dates.hour, ULocale.forLocale(latin))
+        format.timeZone = TimeZone.getTimeZone(dates.zone.id)
 
         return "$day · ${format.format(DateInterval(from.toEpochMilli(), to.toEpochMilli())).replace(SpacedDash, "–")}"
     }
 
-    private fun written(day: LocalDate, parts: String) = day.format(pattern(if (day.year == today.year) parts else "y$parts"))
-
-    private fun pattern(parts: String) = DateTimeFormatter.ofPattern(DateFormat.getBestDateTimePattern(language, parts), language)
-
     // What begins a line has a capital, in the languages too that write a day small.
-    private fun headed(words: String) = words.replaceFirstChar { it.titlecase(language) }
+    private fun headed(words: String) = words.replaceFirstChar { it.titlecase(dates.language) }
 
-    companion object {
-        private val SpacedDash = Regex("[\\s\\u2009\\u202F]–[\\s\\u2009\\u202F]")
-
-        fun hasWholeDay(context: Context) = DateFormat.is24HourFormat(context)
+    private companion object {
+        val SpacedDash = Regex("[\\s\\u2009\\u202F]–[\\s\\u2009\\u202F]")
     }
 }
 
 @Composable
 internal fun logDates(today: LocalDate): LogDates {
-    val language = LocalConfiguration.current.locales[0]
-    val context = LocalContext.current
+    val dates = rememberDates(today)
 
-    return remember(language, today) { LogDates(language, LogDates.hasWholeDay(context), today, ZoneId.systemDefault()) }
-}
-
-// Today, Yesterday, or Oct 23.
-@Composable
-internal fun LogDates.spokenDay(day: LocalDate, today: LocalDate): String = when (day) {
-    today -> stringResource(R.string.log_today)
-    today.minusDays(1) -> stringResource(R.string.log_yesterday)
-    else -> short(day)
+    return remember(dates) { LogDates(dates) }
 }
 
 // 56m, and 1h 03m past the hour.

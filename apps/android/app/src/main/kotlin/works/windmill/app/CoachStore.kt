@@ -1,35 +1,30 @@
 package works.windmill.app
 
+import works.windmill.coach.AnswerReport
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.Conversation
+import works.windmill.coach.Conversations
+import works.windmill.coach.KeptPicture
+import works.windmill.coach.SentPicture
 import works.windmill.core.AccountDoorCall
 import works.windmill.core.CoachTurn
 import works.windmill.core.Device
-import works.windmill.gym.coach.AnswerReport
-import works.windmill.gym.coach.AskedPicture
-import works.windmill.gym.coach.Conversation
-import works.windmill.gym.coach.Conversations
 import works.windmill.gym.coach.DecisionRefusal
-import works.windmill.gym.coach.KeptPicture
+import works.windmill.gym.coach.GymPart
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
 import works.windmill.gym.coach.Notes
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.Proposals
-import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Verdict
 
 // Where Coach's room in the gym is kept. Each reading is none where it could
 // not be read, and what is done over one goes to the person it was read as, and to nobody else.
-interface CoachStore {
+interface CoachStore : CoachQuestions {
     // One that is gone is read, and has no title.
-    suspend fun conversation(id: String): Conversation?
+    suspend fun conversation(id: String): Conversation<GymPart>?
 
     suspend fun conversations(): ConversationsMoment?
-
-    // The call that reports an answer with its question and what the person adds. None where it is not here.
-    suspend fun report(report: AnswerReport): AccountDoorCall?
-
-    // The field of a conversation, or of the one that its question will begin, where none is named.
-    suspend fun question(conversation: String?): QuestionMoment?
 
     // A picture of a message.
     suspend fun sentPicture(id: String): SentPicture
@@ -45,6 +40,15 @@ interface CoachStore {
 
     // The most bytes a question may have.
     val questionBytes: Int
+}
+
+// What a person has to say to a product's Coach, or about it.
+interface CoachQuestions {
+    // The field of a conversation, or of the one that its question will begin, where none is named.
+    suspend fun question(conversation: String?): QuestionMoment?
+
+    // The call that reports an answer with its question and what the person adds. None where it is not here.
+    suspend fun report(report: AnswerReport): AccountDoorCall?
 }
 
 interface ConversationsMoment : Conversations {

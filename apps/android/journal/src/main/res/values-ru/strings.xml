@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">Не удалось сохранить твой выбор. Попробуй ещё раз.</string>
-    <string name="cancel">Отмена</string>
-    <string name="cannot_be_undone">Это нельзя отменить.</string>
     <string name="copy">Копировать</string>
     <string name="date_line">%1$s, %2$s %3$s</string>
     <string name="delete_page">Удалить страницу</string>

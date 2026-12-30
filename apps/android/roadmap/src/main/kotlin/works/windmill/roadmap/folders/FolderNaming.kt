@@ -13,6 +13,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import kotlinx.serialization.Serializable
+import works.windmill.design.R as Design
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
@@ -75,7 +76,7 @@ internal fun FolderNameDialog(naming: FolderNaming, work: RoadmapWork, pages: Ro
             act = save,
         ),
         onNo = pages::closeFolderNaming,
-        no = stringResource(R.string.leave_it),
+        no = stringResource(Design.string.cancel),
         field = {
             Field(
                 name,

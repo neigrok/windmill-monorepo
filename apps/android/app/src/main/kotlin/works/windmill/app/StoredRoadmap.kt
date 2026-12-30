@@ -56,8 +56,8 @@ import works.windmill.roadmap.kept.AsideChange
 import works.windmill.roadmap.kept.AsideDeed
 import works.windmill.roadmap.kept.AsideGroup
 import works.windmill.roadmap.kept.AsideReason
-import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Awaits
+import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardOrder
 import works.windmill.roadmap.kept.BoardQuery
@@ -102,6 +102,7 @@ import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
 import works.windmill.roadmap.kept.Subtree
+import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.TypedAddress
 import works.windmill.roadmap.kept.Unlocks
 
@@ -190,6 +191,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override fun standing(seen: Folder) = held.standingFolder(seen.id, seen.name)?.let(::shownFolder)?.folder
 
+        override fun guide(folder: String) = held.folderGuide(folder)
+
         override suspend fun isOutdated() = isOutdated { it.areRoadmapsOutdated(held) }
 
         override suspend fun newRoadmapId() = minted { it.mintRoadmapId(held) }
@@ -216,6 +219,21 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override suspend fun createFolder(name: String, roadmap: String?) = done { it.createFolder(held, wellFormed(name), roadmap) }
 
         override suspend fun renameFolder(folder: String, name: String) = done { it.renameFolder(held, folder, wellFormed(name)) }
+
+        override suspend fun writeGuide(folder: String, words: Typed) = done { it.writeFolderGuide(held, folder, storedTyped(words)) }
+
+        override suspend fun deletionOfFolder(folder: String): Ended<Deletion.OfFolder> {
+            val listed = folders.find { it.folder.id == folder } ?: return Ended.Refused(Refusal.FolderGone)
+            val read = lane.ask { it.folderLosses(held, folder) }
+            phone.tell(read.turn)
+            val losses = read.losses ?: return Ended.NotWritten
+
+            val openers = losses.withRoadmaps.openers?.steps?.toInt()
+            val deletion = Deletion.OfFolder(listed.folder, losses.roadmaps, losses.hasGuide, openers, losses.withRoadmaps.losesWords)
+            return Ended.Made(deletion)
+        }
+
+        override suspend fun deleteFolder(folder: String, roadmaps: List<String>) = done { it.deleteFolder(held, folder, roadmaps) }
 
         override suspend fun settleFolders() = done { it.settleFolders(held) }
 

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use device_account::account_call::{AccountCall, Secret};
-use device_app::gym_coach::TypedPicture;
 use device_app::turn::Turn;
+use device_coach::picture::{ChosenPicture, PictureBytes, TypedPicture};
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::coach_message::CoachMessage;
@@ -12,9 +12,8 @@ use device_gym::coach::room::conversation::{
 };
 use device_gym::coach::room::conversation_list::{ComesTo, ConversationList, ConversationRow};
 use device_gym::coach::room::room_records::Made;
-use device_gym::coach::room::typed::{ChatField, ChosenPicture};
+use device_gym::coach::room::typed::ChatField;
 use device_kit::acts::Held;
-use device_kit::picture_row::PictureBytes;
 use product_gym::coach::Message;
 use product_gym::ids::{MessageId, ThreadId};
 

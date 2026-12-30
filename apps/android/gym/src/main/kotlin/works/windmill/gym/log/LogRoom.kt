@@ -23,6 +23,7 @@ import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.FloatingButton
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
@@ -34,7 +35,6 @@ import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.Program
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.numbers
-import works.windmill.gym.whileOpen
 import works.windmill.gym.workout.ClosedPage
 import works.windmill.gym.workout.DiscardQuestion
 import works.windmill.gym.workout.FixSet
@@ -362,7 +362,7 @@ private fun AskToDelete(title: String, what: String, which: String, words: Strin
         yes = Answer(words, destroys = true, act = onYes),
         onNo = onNo,
         text = stringResource(R.string.cannot_undo, what, which),
-        no = stringResource(R.string.cancel_deletion),
+        no = stringResource(Design.string.cancel),
     )
 }
 

@@ -1,8 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="answer_not_sent">Ton choix n’a pas pu être enregistré. Réessaie.</string>
-    <string name="cancel">Annuler</string>
-    <string name="cannot_be_undone">C’est irréversible.</string>
     <string name="copy">Copier</string>
     <string name="date_line">%1$s %2$s %3$s</string>
     <string name="delete_page">Supprimer la page</string>

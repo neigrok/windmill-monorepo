@@ -21,6 +21,7 @@ import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Steps
+import works.windmill.roadmap.kept.Typed
 
 // A store that opens or not, and ends a write as it is told, whether it wrote or not.
 internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
@@ -36,7 +37,7 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
 
     override suspend fun list(): ListMoment? {
         lists++
-        return if (opens) shelf.list()?.let(::List) else null
+        return if (opens) shelf.list()?.let(::ReadList) else null
     }
 
     override suspend fun open(roadmap: String): Asked {
@@ -48,7 +49,7 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
         }
     }
 
-    private inner class List(private val list: ListMoment) : ListMoment by list {
+    private inner class ReadList(private val list: ListMoment) : ListMoment by list {
         override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
 
         override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
@@ -69,6 +70,10 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
         }
 
         override suspend fun renameFolder(folder: String, name: String) = ended { list.renameFolder(folder, name) }
+
+        override suspend fun writeGuide(folder: String, words: Typed) = ended { list.writeGuide(folder, words) }
+
+        override suspend fun deleteFolder(folder: String, roadmaps: List<String>) = ended { list.deleteFolder(folder, roadmaps) }
 
         override suspend fun discard(changes: Set<String>) = ended { list.discard(changes) }
     }
