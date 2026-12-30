@@ -1,24 +1,33 @@
 use std::sync::Arc;
 
 use actions::action::Workbench;
+use domain::account::Owners;
+use domain::membership::PaidLine;
 use domain::sign_in::Reviewer;
 use domain::tool_scope::{McpResource, ToolScope};
 use service_web::service_name::ServiceName;
 use sync_http::head::AddressSource;
 use vendors::apple::Apple;
 use vendors::google::Google;
+use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
 
+use crate::ai_access::AiAccess;
 use crate::cookies::Cookies;
-use crate::limits::SignInLimits;
+use crate::event_teller::EventTeller;
+use crate::limits::DoorLimits;
+use crate::owed_calls::OwedCalls;
 use crate::page_policy::PagePolicy;
+use crate::windmill_one::WindmillOne;
 
 // What the routes share.
 pub struct App {
     pub workbench: Workbench,
     pub postman: Arc<Resend>,
+    pub doors: Arc<ProductClient>,
+    pub owed_calls: OwedCalls,
     pub reviewer: Option<Reviewer>,
-    pub apple: Option<Apple>,
+    pub apple: Option<Arc<Apple>>,
     // Whether an app's own identity token opens the door too.
     pub serves_apple_tokens: bool,
     pub google: Option<Google>,
@@ -28,8 +37,15 @@ pub struct App {
     pub api_origin: String,
     pub mcp: Arc<McpResource>,
     pub cookies: Cookies,
-    pub limits: SignInLimits,
+    pub limits: DoorLimits,
     pub addresses: AddressSource,
+    pub owners: Arc<Owners>,
+    pub ai: Arc<AiAccess>,
+    // None where no product analytics are told.
+    pub event_teller: Option<Arc<EventTeller>>,
+    pub paid_line: PaidLine,
+    // None where no ledger of subscriptions is followed.
+    pub windmill_one: Option<Arc<WindmillOne>>,
 }
 
 impl App {

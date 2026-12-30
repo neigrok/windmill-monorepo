@@ -66,6 +66,7 @@ pub enum Decision {
 pub struct Decided {
     writes: Vec<StoreWrite>,
     change: StoreChange,
+    arrived: Vec<ScopeRef>,
     answer: Option<DecidedAnswer>,
     instance: Option<Instance>,
     next: Next,
@@ -79,6 +80,7 @@ impl Decided {
         Self {
             writes: Vec::new(),
             change: StoreChange::new(),
+            arrived: Vec::new(),
             answer: None,
             instance: None,
             next: Next::new(),
@@ -93,6 +95,10 @@ impl Decided {
 
     pub(crate) fn with_change(self, change: StoreChange) -> Self {
         Self { change, ..self }
+    }
+
+    pub(crate) fn with_arrived(self, arrived: Vec<ScopeRef>) -> Self {
+        Self { arrived, ..self }
     }
 
     pub(crate) fn with_answer(self, answer: DecidedAnswer) -> Self {
@@ -138,6 +144,11 @@ impl Decided {
     // What the writes move in the active replica, which its host tells its observers and its other tabs once they are in; none where they move nothing a view shows.
     pub fn change(&self) -> Option<&StoreChange> {
         Some(&self.change).filter(|change| !change.is_empty())
+    }
+
+    // The scopes whose first pull ended with it, so that all of each is here. The last of it may have brought no record, and then no change says so. It is for a host of this library: the corpus lists none, and the door leaves it out.
+    pub fn arrived(&self) -> &[ScopeRef] {
+        &self.arrived
     }
 
     // What its request answers whoever asked; none where the request answers nothing.

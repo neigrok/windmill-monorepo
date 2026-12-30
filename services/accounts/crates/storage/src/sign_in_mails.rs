@@ -48,6 +48,18 @@ impl SignInMailRepository {
         ))
     }
 
+    pub async fn drop_expired(&self, now: EpochMillis, most: i64) -> Result<u64, StoreFault> {
+        let dropped = sqlx::query(
+            "delete from magic_links where token_hash in (select token_hash from magic_links where expires_ms <= $1 limit $2)",
+        )
+        .bind(now.get())
+        .bind(most)
+        .execute(&self.pool)
+        .await?;
+
+        Ok(dropped.rows_affected())
+    }
+
     pub async fn save(connection: &mut PgConnection, mail: &SignInMail) -> Result<(), SaveError> {
         let statement = if mail.version().is_new() {
             "insert into magic_links (token_hash, code_hash, email, ordinal, fork_source, created_ms, expires_ms,

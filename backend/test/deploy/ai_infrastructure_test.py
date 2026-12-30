@@ -112,6 +112,10 @@ class AiInfrastructureTest(unittest.TestCase):
                           "one": usd("kWindmillOneAiAllowanceNanos")},
                          {row["tier"]: Decimal(row["amount"]) for row in tiers["rows"]})
 
+        sold = (root / "services/accounts/crates/domain/src/membership.rs").read_text()
+        self.assertEqual(Decimal(re.search(r'pub const AI_ALLOWANCE_USD: &str = "([0-9.]+)";', sold)[1]),
+                         usd("kWindmillOneAiAllowanceNanos"))
+
     def test_container_grace_covers_service_drain_and_provider_timeout(self):
         root = Path(__file__).resolve().parents[3]
         compose = re.split(r"\n  (?! )",

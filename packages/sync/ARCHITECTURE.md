@@ -671,7 +671,9 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     made the store's own, which its host keeps a copy of, `keyed_through`, where a start that keys its store again goes on, and of the sender `ask`, what it asks of the server and when (`ServerAsk`), `again`, that an answer has turns left, and `pull`, from when on the next pull is due. It holds a `StoreChange` too, where its writes moved
     anything the active replica shows: the records by their scopes, the device rows, the entries that stand, the
     entries that ended with how, and the scopes whose notices moved, by names alone, which is what a host tells
-    its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. A
+    its observers and its other tabs. What moves in another replica is not in it, and neither is the binding. Beside
+    it stands `arrived`, the scopes whose first pull ended, which a host of the crate tells likewise: the last of a
+    pull may bring no record. The door leaves it out, since the corpus lists none. A
     `Prepared` holds the instance and a `Next`. Only the library makes a `Decided`, a `Lacks` or a `Prepared`.
   - `given` holds `Given`, what a host gives a call beside its arguments: the instance of its tab, the clocks read
     once for the call, the gesture ids it minted for it, random bytes, and for a start the replica ids, the actor

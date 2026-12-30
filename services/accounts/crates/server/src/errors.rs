@@ -9,6 +9,7 @@ use axum::http::StatusCode;
 use axum::http::header::{HeaderValue, RETRY_AFTER};
 use axum::response::{IntoResponse, Response};
 use domain::door::Provider;
+use domain::ledger::ClaimRefusal;
 use domain::mail::Undelivered;
 use serde::Serialize;
 use service_process::environment::ListenAddress;
@@ -17,6 +18,7 @@ use sqlx::migrate::MigrateError;
 use storage::errors::StoreFault;
 
 use crate::app::App;
+use crate::windmill_one::ClaimError;
 
 // Why a request is answered no: what its sender reads, and what its line tells.
 #[derive(Debug)]
@@ -28,7 +30,8 @@ pub struct ApiError {
 
 #[derive(Debug, Serialize)]
 pub struct ErrorOut {
-    error: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     error_description: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -42,7 +45,7 @@ impl ApiError {
     pub fn uncoded(status: StatusCode, sentence: &'static str) -> Self {
         Self {
             body: ErrorOut {
-                error: sentence.to_owned(),
+                error: Some(sentence.to_owned()),
                 error_description: None,
                 detail: None,
                 code: None,
@@ -55,7 +58,7 @@ impl ApiError {
     pub fn refused(status: StatusCode, code: &'static str, sentence: &'static str) -> Self {
         Self {
             body: ErrorOut {
-                error: sentence.to_owned(),
+                error: Some(sentence.to_owned()),
                 error_description: None,
                 detail: None,
                 code: Some(code),
@@ -101,6 +104,36 @@ impl ApiError {
         )
     }
 
+    pub fn too_long(most_bytes: usize) -> Self {
+        let sentence = format!("message must be 1-{most_bytes} characters");
+        Self {
+            failure: Arc::new(Failure::refused(
+                StatusCode::BAD_REQUEST,
+                "refused",
+                &sentence,
+            )),
+            body: ErrorOut {
+                error: Some(sentence),
+                error_description: None,
+                detail: None,
+                code: None,
+            },
+            is_retried: false,
+        }
+    }
+
+    pub fn ai_unavailable(sentence: &'static str) -> Self {
+        Self::refused(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "anonymous_ai_unavailable",
+            sentence,
+        )
+    }
+
+    pub fn no_passes() -> Self {
+        Self::uncoded(StatusCode::NOT_FOUND, "AI passes are not configured")
+    }
+
     pub fn no_apple() -> Self {
         Self::uncoded(StatusCode::NOT_FOUND, "apple sign-in is not configured")
     }
@@ -144,6 +177,11 @@ impl ApiError {
         Self::refused(StatusCode::GONE, "google-nonce-expired", sentence)
     }
 
+    pub fn apple_return_expired() -> Self {
+        let sentence = "Continue with Apple again";
+        Self::refused(StatusCode::GONE, "apple-return-expired", sentence)
+    }
+
     pub fn apple_ticket_expired() -> Self {
         let sentence = "Continue with Apple again";
         Self::refused(StatusCode::GONE, "apple-ticket-expired", sentence).with_detail(
@@ -155,7 +193,7 @@ impl ApiError {
     pub fn oauth(status: StatusCode, code: &'static str, sentence: &str) -> Self {
         Self {
             body: ErrorOut {
-                error: code.to_owned(),
+                error: Some(code.to_owned()),
                 error_description: Some(sentence.to_owned()).filter(|told| !told.is_empty()),
                 detail: None,
                 code: None,
@@ -185,13 +223,58 @@ impl ApiError {
         let code = "unreachable";
         Self {
             body: ErrorOut {
-                error: "Can't reach windmill.works".to_owned(),
+                error: Some("Can't reach windmill.works".to_owned()),
                 error_description: None,
                 detail: Some("Nothing you've written is lost."),
                 code: Some(code),
             },
             failure: Arc::new(Failure::failed(StatusCode::BAD_GATEWAY, code, cause)),
             is_retried: false,
+        }
+    }
+}
+
+// The phone says it in its own words, so it is told the code alone.
+impl From<ClaimRefusal> for ApiError {
+    fn from(refusal: ClaimRefusal) -> Self {
+        let refused = |status, code| Failure::refused(status, code, &"the claim is refused");
+        let away = "subscriptions_unavailable";
+        let (code, failure) = match refusal {
+            ClaimRefusal::AccountErased => return Self::unauthorized("sign in first"),
+            ClaimRefusal::Invalid => {
+                let code = "invalid_transaction";
+                (code, refused(StatusCode::BAD_REQUEST, code))
+            }
+            ClaimRefusal::AnothersPurchase => {
+                let code = "bound_to_another_account";
+                (code, refused(StatusCode::CONFLICT, code))
+            }
+            ClaimRefusal::Away(cause) => (away, Failure::busy(&cause)),
+            ClaimRefusal::Unanswered(cause) => (
+                away,
+                Failure::failed(StatusCode::SERVICE_UNAVAILABLE, away, &cause),
+            ),
+        };
+
+        Self {
+            body: ErrorOut {
+                error: None,
+                error_description: None,
+                detail: None,
+                code: Some(code),
+            },
+            failure: Arc::new(failure),
+            is_retried: false,
+        }
+    }
+}
+
+impl From<ClaimError> for ApiError {
+    fn from(error: ClaimError) -> Self {
+        match error {
+            ClaimError::Refused(refusal) => Self::from(refusal),
+            ClaimError::Crowded => Self::from(ClaimRefusal::Away("the account's line is full")),
+            ClaimError::Action(error) => Self::from(error),
         }
     }
 }
@@ -209,7 +292,7 @@ impl From<ActionError> for ApiError {
 
         Self {
             body: ErrorOut {
-                error: failure.sentence(App::NAME, Sender::App),
+                error: Some(failure.sentence(App::NAME, Sender::App)),
                 error_description: None,
                 detail: None,
                 code: Some(failure.code()),
@@ -229,6 +312,45 @@ impl IntoResponse for ApiError {
         }
         response.extensions_mut().insert(self.failure);
         response
+    }
+}
+
+// Why no pass is given. The apps know its codes by name, so whatever fails of ours is `unavailable` to them.
+#[derive(Debug)]
+pub struct PassError(ApiError);
+
+impl From<ApiError> for PassError {
+    fn from(error: ApiError) -> Self {
+        let code = "unavailable";
+        let failure = match &*error.failure {
+            Failure::Refused { .. } | Failure::Failed { .. } => return Self(error),
+            Failure::Busy { .. } => error.failure,
+            Failure::Fault { cause } | Failure::Reported { cause } => {
+                let status = StatusCode::SERVICE_UNAVAILABLE;
+                Arc::new(Failure::failed(status, code, cause))
+            }
+        };
+
+        Self(ApiError {
+            body: ErrorOut {
+                code: Some(code),
+                ..error.body
+            },
+            failure,
+            is_retried: false,
+        })
+    }
+}
+
+impl From<ActionError> for PassError {
+    fn from(error: ActionError) -> Self {
+        Self::from(ApiError::from(error))
+    }
+}
+
+impl IntoResponse for PassError {
+    fn into_response(self) -> Response {
+        self.0.into_response()
     }
 }
 

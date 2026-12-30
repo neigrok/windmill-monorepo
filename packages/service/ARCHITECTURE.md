@@ -92,7 +92,9 @@ error enum of its own with a `From` into it.
   its file says: cargo keeps every crate it fetches under `Telemetry::FETCHED`, and no line of one is kept, nor one that
   names no file. So a product lists no crate and none of its lines can be lost for want of a name. One filter over
   the whole subscriber decides whose lines are kept, and no layer has a filter of its own: a layer's filter remembers a
-  question asked with no line after it, as sqlx asks after a slow statement, and drops the next `ERROR` for it. The feature
+  question asked with no line after it, as sqlx asks after a slow statement, and drops the next `ERROR` for it. A report
+  is tagged by its line's `operation` and `outcome`, which Sentry's alerts match, and is titled by them where the line has
+  no message. The feature
   `testing` opens `CapturedLines` to a product's own tests.
 - **The limit on an address** (`rate_limit.rs`): `RateLimit`, 25 requests a second in bursts of 50 for each of the
   library's `ClientAddress`es, and `RateLimited`, the `429` past it.
