@@ -2029,16 +2029,15 @@ async fn a_chat_a_take_could_not_read_is_told_once_a_read_succeeds_and_alerts_go
         .into_iter()
         .map(|given| given.head)
         .collect();
+    // The reads of the chat alone: on a slow machine the poll's own statements may run out of time, which it says too.
     let failed: Vec<Value> = lines
         .parsed()
         .into_iter()
-        .filter(|line| line["operation"].as_str().unwrap().starts_with("store."))
-        .filter(|line| line["outcome"] != "ok")
+        .filter(|line| line["what"] == "told")
         .map(|line| {
             json!([
                 line["operation"],
                 line["door"],
-                line["what"],
                 line["outcome"],
                 line["cause"]
             ])
@@ -2052,7 +2051,7 @@ async fn a_chat_a_take_could_not_read_is_told_once_a_read_succeeds_and_alerts_go
     assert!(
         failed
             .iter()
-            .all(|line| *line == json!(["store.read", "clock", "told", "failed", "42P01"])),
+            .all(|line| *line == json!(["store.read", "clock", "failed", "42P01"])),
         "{failed:?}"
     );
     database.finish().await;

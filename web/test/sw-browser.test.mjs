@@ -3,6 +3,7 @@ import { after, test } from 'node:test';
 import { createServer } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { chromium, webkit } from 'playwright';
+import { receivedText } from './receivedText.mjs';
 
 const worker = readFileSync(new URL('../public/sw.js', import.meta.url), 'utf8');
 let server, browser, origin, deployed = 'old', failure = '', requests = [];
@@ -114,9 +115,9 @@ for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
     const site = createServer(async (request, response) => {
       response.setHeader('Cache-Control', 'no-store');
       if (request.url === '/v1/events' || /^\/(roadmap|gym|journal)\/v1\/sync\/push$/.test(request.url)) {
-        const chunks = [];
-        for await (const chunk of request) chunks.push(chunk);
-        delivered.push(...JSON.parse(Buffer.concat(chunks).toString()).events.map((event) => event.name));
+        const text = await receivedText(request);
+        if (text === null) return;
+        delivered.push(...JSON.parse(text).events.map((event) => event.name));
         response.writeHead(202, { 'Content-Type': 'application/json' });
         response.end('{}');
         return;

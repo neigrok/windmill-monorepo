@@ -34,6 +34,7 @@ import { signIn } from '../../platform/sync/signIn.js';
 import { roadmapRegistry } from './domain/vectors.js';
 import { beacon } from './browserFixture.js';
 import { BUILD_TARGET, catalogImports } from '../../../scripts/catalogs.js';
+import { receivedText } from '../../receivedText.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -425,8 +426,8 @@ export function startRoadmapHost({ browserTypes = { chromium }, realScene = fals
     server = createServer(async (request, response) => {
       const url = new URL(request.url, 'http://localhost');
       if (url.pathname.startsWith('/roadmap/v1/sync/')) {
-        let text = '';
-        for await (const chunk of request) text += chunk;
+        const text = await receivedText(request);
+        if (text === null) return;
         const held = servers.get(request.headers['x-fixture-page']);
         if (!held) {
           response.statusCode = 404;

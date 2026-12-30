@@ -7,6 +7,7 @@ import vm from 'node:vm';
 import { chromium } from 'playwright';
 import { HttpTransport } from '../../../src/platform/sync/transport.js';
 import { evalJson, httpOrigin, installReadOnlyGuard, installRoadmapObserver, settleVisuals, waitForConfirmed } from '../../../scripts/roadmap-rig/browser-proof.mjs';
+import { receivedText } from '../../receivedText.mjs';
 
 test('engine fixtures follow roadmap\'s pull and live routes', { timeout: 2000 }, async () => {
   const sent = [];
@@ -84,10 +85,10 @@ async function fixture(t) {
   const script = 'window.analyticsScriptExecuted = true;';
   const pull = { answer: { as: null, pages: [] } };
   const handler = async (request, response) => {
-    const chunks = [];
-    for await (const chunk of request) chunks.push(chunk);
+    const text = await receivedText(request);
+    if (text === null) return;
     received.push({ method: request.method, host: request.headers.host, path: request.url });
-    if (chunks.length) bodies.push({ host: request.headers.host, path: request.url, body: Buffer.concat(chunks).toString() });
+    if (text) bodies.push({ host: request.headers.host, path: request.url, body: text });
     response.setHeader('Access-Control-Allow-Origin', '*');
     if (request.url === '/redirect-307' || request.url === '/redirect-308') {
       response.writeHead(Number(request.url.slice(-3)), { Location: 'http://site.proof.test:5317/redirect-write' }).end();

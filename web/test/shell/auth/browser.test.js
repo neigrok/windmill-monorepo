@@ -237,7 +237,7 @@ test('Chromium: signing this browser out waits for Keep/Discard; Cancel and stor
       assert.equal(await page.evaluate(() => engine.device.activeReplica.id), replica);
       await page.evaluate(() => { window.refuseStorage = false; });
       await dialog.getByRole('button', { name: choice, exact: true }).click();
-      await page.waitForFunction(() => document.getElementById('auth-state').textContent === 'ghost');
+      await page.waitForFunction(() => document.getElementById('auth-state')?.textContent === 'ghost');
       assert.equal(page.url(), `${origin}/auth-test#/settings`);
       assert.equal(state.signedIn, false);
       assert.deepEqual(state.requests.filter((request) => !request.startsWith('GET')), ['DELETE /v1/sessions/this', 'DELETE /v1/sessions/this', 'DELETE /v1/sessions/this']);
@@ -656,7 +656,7 @@ test('Chromium: closure survives reload after failed local discard or a lost res
       await page.waitForFunction(() => typeof mountAuth === 'function');
       await page.evaluate(() => mountAuth({ upgrade: false }));
       // Whoever the browser holds once the closure is finished: no one, or the account that signed in since.
-      await page.waitForFunction((status) => document.getElementById('auth-state').textContent === status, failure === 'storage' ? 'ghost' : 'signed-in');
+      await page.waitForFunction((status) => document.getElementById('auth-state')?.textContent === status, failure === 'storage' ? 'ghost' : 'signed-in');
       assert.equal(await page.getByRole('dialog').count(), 0);
       assert.equal(await page.evaluate((replica) => engine.device.replicas.some((each) => each.id === replica), replica), false);
       assert.equal(await page.evaluate(() => engine.device.meta.closingAccount), undefined);
@@ -767,7 +767,7 @@ test('Chromium: a persisted restore refreshes the account; focus and delayed aut
     assert.equal(refreshes, 1);
     assert.deepEqual(await page.evaluate(() => syncFailures), []);
     await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
-    await page.waitForFunction(() => !engine.closed && document.getElementById('auth-state').textContent === 'ghost');
+    await page.waitForFunction(() => !engine.closed && document.getElementById('auth-state')?.textContent === 'ghost');
     // The restored page's read finds the session gone, and the one under the cookie lock finds it still so: the seat lapses,
     // its replica paused with the work it holds.
     assert.equal(refreshes, 3);

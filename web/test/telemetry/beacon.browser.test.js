@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { chromium, webkit } from 'playwright';
+import { receivedText } from '../receivedText.mjs';
 
 for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
   test(`${engine}: an event reaches the intake when the page navigates, reloads or closes right after it`, { timeout: 90_000 }, async (t) => {
@@ -15,11 +16,11 @@ for (const [engine, launcher] of [['Chromium', chromium], ['WebKit', webkit]]) {
     const delivered = [];
     const server = createServer(async (request, response) => {
       if (request.url === '/v1/events') {
-        const chunks = [];
-        for await (const chunk of request) chunks.push(chunk);
+        const text = await receivedText(request);
+        if (text === null) return;
         setTimeout(() => {
           if (response.destroyed) return;
-          delivered.push(...JSON.parse(Buffer.concat(chunks).toString()).events.map((event) => event.name));
+          delivered.push(...JSON.parse(text).events.map((event) => event.name));
           response.writeHead(202, { 'Content-Type': 'application/json' });
           response.end('{"accepted":1}');
         }, answerMs);

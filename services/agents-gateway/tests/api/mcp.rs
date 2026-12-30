@@ -11,6 +11,7 @@ use http_body_util::StreamBody;
 use hyper::body::Frame;
 use serde_json::{Value, json};
 use service_process::telemetry::CapturedLines;
+use tokio::net::TcpListener;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::support::{BreakingService, ProductService, ServedGateway, garden, orchard, told};
@@ -147,16 +148,18 @@ async fn a_call_goes_to_its_product_as_it_came_and_the_answer_comes_back_as_it_w
 
 #[tokio::test]
 async fn a_service_that_restarts_or_is_busy_is_waited_for_and_its_call_is_sent_once() {
-    let garden = ProductService::start_at("127.0.0.1:0".parse().unwrap(), 2, garden).await;
-    let restarting = ProductService::no_one().await;
-    let gateway = ServedGateway::start(garden.address(), restarting, Waits::new()).await;
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let garden = ProductService::start_on(listener, 2, garden);
+    let restarting = ProductService::no_one();
+    let restarts_at = restarting.local_addr().unwrap();
+    let gateway = ServedGateway::start(garden.address(), restarts_at, Waits::new()).await;
 
     let list = json!({"id": 1, "method": "tools/list"});
     let call = json!({"id": 2, "method": "tools/call", "params": {"name": "orchard_pick"}});
     let (tools, picked, orchard) =
         tokio::join!(gateway.answer(&list), gateway.answer(&call), async {
             sleep(Duration::from_millis(600)).await;
-            ProductService::start_at(restarting, 0, orchard).await
+            ProductService::start_on(restarting.listen(1_024).unwrap(), 0, orchard)
         });
 
     assert_eq!(
@@ -182,7 +185,8 @@ async fn a_service_that_restarts_or_is_busy_is_waited_for_and_its_call_is_sent_o
 #[tokio::test]
 async fn a_service_that_stays_down_leaves_the_other_and_a_lost_answer_is_not_asked_for_again() {
     let garden_service = ProductService::start(garden).await;
-    let nobody = ProductService::no_one().await;
+    let kept = ProductService::no_one();
+    let nobody = kept.local_addr().unwrap();
     let reach = Duration::from_secs(1);
     let waits = Waits::new().with_introduction(Duration::from_millis(100)).with_reach(reach);
     let gateway = ServedGateway::start(garden_service.address(), nobody, waits).await;
@@ -360,7 +364,8 @@ async fn an_address_has_fifty_small_calls_at_once_and_a_quarter_of_the_room_unti
         Body::from_stream(stream::repeat(Ok::<_, Infallible>(seeds))).into_response()
     }
     let garden = ProductService::start(endless).await;
-    let nobody = ProductService::no_one().await;
+    let kept = ProductService::no_one();
+    let nobody = kept.local_addr().unwrap();
     let gateway = ServedGateway::start(garden.address(), nobody, Waits::new()).await;
     let call = |address: &str, note: &str| {
         let params = json!({"name": "garden_dig", "arguments": {"note": note}});

@@ -72,6 +72,8 @@ async function openPage(engine = 'chromium') {
   await page.goto(`${origin}/room-menu-test`);
   await page.waitForFunction(() => window.entryReady);
   await page.getByRole('button', { name: 'Display' }).waitFor();
+  // The font that comes late makes the opener a pixel taller, and an open menu that has measured its room moves with it.
+  await page.evaluate(() => document.fonts.ready);
   return page;
 }
 

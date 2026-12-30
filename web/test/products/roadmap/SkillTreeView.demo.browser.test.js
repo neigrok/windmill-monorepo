@@ -21,6 +21,7 @@ import { DEMO_TREE_ID } from '../../../src/products/roadmap/demo/demoStage.js';
 import { beacon, boardColumns } from './browserFixture.js';
 import { scene } from './skillTreeViewHost.js';
 import { catalogImports } from '../../../scripts/catalogs.js';
+import { receivedText } from '../../receivedText.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 
@@ -162,8 +163,8 @@ function serve(files) {
     if (url.pathname.startsWith('/roadmap/v1/sync/')) {
       const account = request.headers['x-fixture-account'] || null;
       const endpoint = url.pathname.slice('/roadmap/v1/sync/'.length);
-      let text = '';
-      for await (const chunk of request) text += chunk;
+      const text = await receivedText(request);
+      if (text === null) return;
       const serverNow = Date.now();
       if (endpoint === 'hello') {
         const answer = hello({ state, registry, account, serverTime: serverNow });

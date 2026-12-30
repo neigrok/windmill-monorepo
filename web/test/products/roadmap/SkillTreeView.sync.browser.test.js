@@ -68,8 +68,9 @@ for (const width of [320, 390, 744, 1440]) {
       assert.equal(await page.evaluate(() => window.roomStatus()), null);
       // The server holds the rename's push until the room has said Saving.
       let answer;
+      let pushed = false;
       const answered = new Promise((resolve) => { answer = resolve; });
-      await page.route('**/roadmap/v1/sync/push', async (route) => { await answered; await route.continue(); });
+      await page.route('**/roadmap/v1/sync/push', async (route) => { pushed = true; await answered; await route.continue(); });
       await page.evaluate(() => window.session.dispatch({ kind: 'RenameNode', id: 'wind', label: 'Read gusts' }));
       // The rename stands on the device's copy, waiting for the server, before the clock moves.
       await page.waitForFunction(() => window.engine.device.activeReplica.outbox.some((entry) => entry.state !== 'acked'));
@@ -78,6 +79,9 @@ for (const width of [320, 390, 744, 1440]) {
       assert.equal(await page.evaluate(() => window.roomStatus()), null);
       await page.clock.runFor(1);
       await page.getByRole('status').filter({ hasText: SYNC_STATUS.saving }).waitFor();
+      // The push leaves on a timer that the page sets once the rename is stored: a slow page sets it at a clock that stands.
+      for (let turn = 0; !pushed && turn < 1000; turn += 1) await page.clock.runFor(1);
+      assert.ok(pushed, 'the rename was never pushed');
       answer();
       await page.getByRole('status').filter({ hasText: SYNC_STATUS.saved }).waitFor();
       await page.clock.runFor(1999);
