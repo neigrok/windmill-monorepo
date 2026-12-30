@@ -4,9 +4,13 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -17,12 +21,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.app.syncing.Sessions
 import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.Cause
 import works.windmill.core.Device
+import works.windmill.core.Heard
 import works.windmill.core.HeldRoadmaps
 import works.windmill.core.LeadsBack
 import works.windmill.core.NewStep as StoredNewStep
@@ -47,8 +56,8 @@ import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
-import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Excerpt
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Landing
@@ -69,6 +78,8 @@ import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.Unlocks
+import works.windmill.system.Credential
+import works.windmill.system.Holding
 
 // Over the library and a store of its own, as in the app.
 class RoadmapKeeperTest {
@@ -652,6 +663,35 @@ class RoadmapKeeperTest {
         shelf.writes = true
         readTwins()
         assertEquals(listOf(3, true), listOf(shelf.settlings, shelf.hasTwins))
+    }
+
+    @Test
+    fun `a folder that two phones made under one name becomes one on both by itself`() = runBlocking {
+        val folders = listOf("first", "second").map(phone::newFolder)
+        ServicesOnLoopback(folders).use { services ->
+            val devices = folders.map { phoneDevice(it) }
+            val keepers = devices.map { keeper(StoredRoadmap(it)) }
+            for (keeper in keepers) assertEquals(done, keeper.createFolder("Work", roadmap = null))
+
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
+            val drivers = devices.map { Driver(it, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this) }
+            drivers.forEach { it.start() }
+
+            withTimeout(30_000) {
+                while (true) {
+                    for (driver in drivers) driver.hear(Heard.InFront)
+                    for (keeper in keepers) {
+                        keeper.readAgain()
+                        keeper.refreshList()
+                    }
+
+                    val (first, second) = keepers.map { it.roadmaps.folders }
+                    if (first.size == 1 && first == second) break
+                    delay(200)
+                }
+            }
+        }
+        coroutineContext.job.cancelChildren()
     }
 
     @Test
