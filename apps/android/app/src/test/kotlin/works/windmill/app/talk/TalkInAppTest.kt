@@ -3,6 +3,10 @@ package works.windmill.app.talk
 import android.app.job.JobScheduler
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isEnabled
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import kotlinx.coroutines.async
 import org.junit.Assert.assertEquals
@@ -21,7 +25,10 @@ import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
+import works.windmill.pictures.press
+import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
+import works.windmill.shell.Room
 import works.windmill.system.Seal
 import works.windmill.system.ServiceStream
 import works.windmill.system.StreamedRequest
@@ -33,7 +40,7 @@ import works.windmill.system.StreamingNetwork
 @OptIn(ExperimentalTestApi::class)
 class TalkInAppTest {
     private val app = RuntimeEnvironment.getApplication() as TalkingApplication
-    private val talk = checkNotNull(app.talk)
+    private val talk = checkNotNull(app.journalTalk)
     private val service get() = app.service
 
     private fun isAskedForBehind() = app.getSystemService(JobScheduler::class.java).getPendingJob(WorkBehind.NUMBER) != null
@@ -61,6 +68,7 @@ class TalkInAppTest {
 
         app.journal.look()
         waitUntilSo { app.journal.open != null }
+        app.journal.open?.writing?.typed("Small task", composing = false)
 
         listen(takes = 1)
         val first = service.doors.last()
@@ -73,7 +81,7 @@ class TalkInAppTest {
         first.completes("Big task")
         waitUntilSo { !isAskedForBehind() }
         phone.restart().start().resume()
-        waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
+        waitUntilSo { app.journal.open?.writing?.given?.words == "Small task\n\nBig task" }
         waitUntilSo { "journal_talk_ended" in phoneFile() }
         val printed = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" } + phoneFile()
         assertEquals(false, printed.any { "Big task" in it })
@@ -84,6 +92,33 @@ class TalkInAppTest {
         app.account.answer(LeaveAnswer.DISCARD)
         waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
         waitUntilSo { !app.heard.isOpen.value && service.doors.last().isClosed.value }
+        phone.close()
+    }
+
+    @Test
+    fun `a press with nobody signed in asks them in, and goes on by itself once they are`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+        app.remembered.entered(Room.Journal)
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitFor(hasText("Leave off"))
+        press(hasText("Leave off"))
+
+        val key = hasContentDescription("Talk. Writes what you say on today’s page.") and isEnabled()
+        waitFor(key)
+        onNode(key).performClick()
+        waitFor(hasText("Talk is part of Windmill One."))
+        assertEquals(0, service.doors.size)
+
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { service.doors.size == 1 }
+        service.doors.last().starts()
+        waitUntilSo { app.heard.isOpen.value }
+        waitFor(hasContentDescription("Stop"))
+
+        onNode(hasContentDescription("Stop")).performClick()
+        waitUntilSo { !app.heard.isOpen.value && service.doors.last().given.last() == "end" }
+        service.doors.last().completes("Big task")
+        waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
         phone.close()
     }
 }

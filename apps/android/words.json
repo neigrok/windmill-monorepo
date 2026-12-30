@@ -77,6 +77,12 @@
     "why": "The iPhone's catalog keeps the question under a name."
   },
   {
+    "android": "%@ left",
+    "name": "time_left",
+    "iphone": "%@ left",
+    "why": "The iPhone counts what is left by the same words."
+  },
+  {
     "android": "Delete page",
     "iphone": "Delete Page",
     "why": "Android writes what a menu does like a sentence."

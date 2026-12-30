@@ -219,6 +219,8 @@
     <string name="store_shut">Couldn’t open your work</string>
     <string name="syncing_paused">Syncing paused</string>
     <string name="system">System</string>
+    <string name="talk_signed_out">Talk is part of Windmill One.</string>
+    <string name="talk_signed_out_words">Sign in to use it on an account that has it.</string>
     <string name="three_ways">Three ways to grow.</string>
     <string name="three_ways_words">A skill tree, a journal and a workout log under one roof. You can start without an account.</string>
     <string name="try_another_email">Try another email</string>

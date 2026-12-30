@@ -15,6 +15,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.talk.JournalTalk
 import works.windmill.core.AiAsk
 import works.windmill.core.AiUse
 import works.windmill.design.theme.Palette
@@ -36,6 +37,7 @@ fun KeptJournal(
     aiAnswers: AiAnswersKeeper? = null,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
+    talk: JournalTalk? = null,
     menu: @Composable () -> Unit,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { journal.look() }
@@ -65,9 +67,11 @@ fun KeptJournal(
                 isWaiting = ask != null,
                 asksToWrite = asksToWrite && isAskKnown,
                 onAsked,
+                talk,
                 menu,
             )
             if (aiAnswers != null) KeptJournalAsk(aiAnswers, ask, onAnswered = { ask = null })
+            if (aiAnswers != null && talk != null) KeptTalk(talk, aiAnswers)
         }
         journal.isShut -> WindmillTheme(Palette.Shell) { StoreShut(onTryAgain = journal::look, menu) }
         else -> JournalRoom(menu)

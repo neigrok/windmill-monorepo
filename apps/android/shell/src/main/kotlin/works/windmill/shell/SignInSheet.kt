@@ -35,6 +35,7 @@ enum class SignInOffer(@DrawableRes internal val symbol: Int?, @StringRes intern
     KeepPages(Design.drawable.cloud_upload, R.string.keep_your_pages, R.string.keep_your_pages_words),
     KeepLog(Design.drawable.cloud_upload, R.string.keep_your_log, R.string.keep_your_log_words),
     PickUp(Design.drawable.person_check, R.string.pick_up, R.string.pick_up_words),
+    Talk(symbol = null, R.string.talk_signed_out, R.string.talk_signed_out_words),
     Again(symbol = null, R.string.sign_in_again, words = null),
 }
 

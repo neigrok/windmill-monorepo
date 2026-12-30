@@ -218,6 +218,8 @@
     <string name="store_shut">আপনার কাজ খোলা যায়নি</string>
     <string name="syncing_paused">সিঙ্ক থেমে আছে</string>
     <string name="system">সিস্টেম</string>
+    <string name="talk_signed_out">Talk হলো Windmill One-এর অংশ।</string>
+    <string name="talk_signed_out_words">যে অ্যাকাউন্টে এটি আছে, সেটিতে সাইন ইন করে ব্যবহার করুন।</string>
     <string name="three_ways">বেড়ে ওঠার তিনটি পথ।</string>
     <string name="three_ways_words">স্কিল ট্রি, জার্নাল আর ওয়ার্কআউট লগ, এক ছাদের নিচে। অ্যাকাউন্ট ছাড়াও শুরু করতে পারেন।</string>
     <string name="try_another_email">অন্য ইমেইল চেষ্টা করুন</string>

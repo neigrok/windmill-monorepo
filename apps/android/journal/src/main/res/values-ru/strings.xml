@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="added_to_today">Добавлено на сегодня</string>
     <string name="answer_not_sent">Не удалось сохранить твой выбор. Попробуй ещё раз.</string>
     <string name="back_to_tonight">Назад к этому вечеру</string>
     <string name="copy">Копировать</string>
@@ -12,16 +13,21 @@
     <string name="from_your_voice_note">из голосовой заметки</string>
     <string name="just_start_typing">Просто начни печатать</string>
     <string name="just_start_typing_on_two_lines">Просто начни\nпечатать</string>
-    <string name="not_useful">Не пригодилось</string>
+    <string name="microphone_gone">Микрофон отключился, поэтому Talk остановлен.</string>
+    <string name="microphone_lost">Микрофон отключился, и Talk остановлен.</string>
+    <string name="microphone_off">Доступ к микрофону для Windmill выключен.</string>
+    <string name="microphone_taken">Микрофон занят другим приложением, поэтому Talk остановлен.</string>
     <plurals name="months_before">
         <item quantity="one">%1$s МЕС</item>
         <item quantity="few">%1$s МЕС</item>
         <item quantity="many">%1$s МЕС</item>
         <item quantity="other">%1$s МЕС</item>
     </plurals>
+    <string name="not_useful">Не пригодилось</string>
     <string name="older_lines">Старые строки, в которых отзывается написанное сегодня.</string>
     <string name="open_days">Открыть меню</string>
     <string name="open_page">Открыть</string>
+    <string name="open_settings">Открыть настройки</string>
     <string name="page_full">Эта страница заполнена. Сократи её, чтобы сохранить написанное.</string>
     <string name="page_not_backed_up">Твой текст всё ещё на этом телефоне. Эта страница не сохранена в резервной копии.</string>
     <string name="page_not_backed_up_on_device">Твой текст всё ещё на этом устройстве. Эта страница не сохранена в резервной копии.</string>
@@ -37,8 +43,34 @@
     <string name="show_passages">Показать</string>
     <string name="something_copied">что-то выписанное тобой</string>
     <string name="start_anywhere">Начни с чего угодно.</string>
+    <string name="stop">Стоп</string>
+    <string name="talk">Talk</string>
+    <string name="talk_after_midnight">Talk снова заработает после полуночи.</string>
+    <string name="talk_allowance_used">Твой лимит ИИ исчерпан.</string>
+    <string name="talk_allowance_used_until">Твой лимит ИИ исчерпан. Talk вернётся %1$s.</string>
+    <string name="talk_before_midnight">Talk останавливается незадолго до полуночи.</string>
+    <string name="talk_busy">Talk сейчас занят. Попробуй чуть позже.</string>
+    <string name="talk_connection_lost">Связь прервалась. Последних слов может не хватать.</string>
+    <string name="talk_connects">Подключаемся…</string>
+    <string name="talk_did_not_fit">Сегодняшняя страница заполнена. Последние слова не поместились.</string>
+    <string name="talk_finishes">Завершение…</string>
+    <string name="talk_heard_no_words">Слов какое-то время не было, поэтому Talk остановлен.</string>
+    <string name="talk_is_part">Talk входит в Windmill One.</string>
+    <string name="talk_left_windmill">Talk остановлен при выходе из Windmill.</string>
+    <string name="talk_listens">Слушаю</string>
+    <string name="talk_needs_connection">Для Talk нужна связь. Печатать можно и офлайн.</string>
+    <string name="talk_needs_update">Обнови Windmill, чтобы пользоваться Talk.</string>
+    <string name="talk_not_available">Talk сейчас недоступен.</string>
+    <string name="talk_other_request">Другой запрос к ИИ ещё выполняется. Ничего не записано.</string>
+    <string name="talk_page_is_full">Сегодняшняя страница заполнена.</string>
+    <string name="talk_period_unpaid">Talk вернётся, когда период Windmill One будет оплачен.</string>
+    <string name="talk_stopped">Talk остановлен. Твои слова на странице.</string>
+    <string name="talk_ten_minutes">Talk останавливается через десять минут. Нажми «Talk», чтобы продолжить.</string>
+    <string name="talk_writes">Записывает сказанное на сегодняшнюю страницу.</string>
+    <string name="time_left">Осталось %1$s</string>
     <string name="tonight">Сегодня вечером</string>
     <string name="too_long_for_a_page">Это слишком длинно для одной страницы, поэтому ничего не добавилось.</string>
+    <string name="update">Обновить</string>
     <string name="useful">Пригодилось</string>
     <plurals name="weeks_before">
         <item quantity="one">%1$s НЕД</item>

@@ -1240,7 +1240,8 @@ raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
-and constants. That is a lot of small rules, each there once.
+and constants. That is a lot of small rules, each there once. Its room, which is nearly all Kotlin, took 3 more, and its
+microphone is Kotlin alone.
 
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
 growth that nobody planned still stops the work. The parts, each by what a like step took:
@@ -1248,12 +1249,11 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 | Still to come | KB | Like |
 |---|---|---|
 | The rest of sharing and links (step 23) | 89 | the folders, 98 |
-| The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
 | Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
 | The rest of the plan, seen (step 31) | 17 | the same |
 | The sale (step 33) | 30 | the same |
 
-That is 171 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 166 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.25 MB.
 
 ## §12 The build order
@@ -1321,7 +1321,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). **Left:** the room and the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. Its call: the check at a press, the live connection, the saves and the last words of a take that was cut off (`device_app::talk`, `app/talk/TalkKeeper`). Its room: the button, the line, the words and all that Talk says (`journal/talk`, `app/talk/JournalTalk`). **Left:** the microphone, so nobody meets it yet. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
@@ -1470,8 +1470,27 @@ own buffer of the connection holds cannot be taken back.
 **The last words come while the app is behind.** At the lock, Home or a call the microphone closes and nothing more is sent
 but the end, and the job of D-12 keeps the process for the fifteen seconds in which the service may still answer.
 
+**The room draws what Rust shows.** `journal/talk` has the interface `Talk` and knows neither the call nor the microphone. While
+a take runs the page is `SpokenPage`, the typed words and the spoken ones together, and nobody types: the field keeps what was
+typed, so a take that comes to nothing changes nothing. A word that may still change is dim, and TalkBack is not given it. What
+a take left is lit until it is touched.
+
+**A press comes after what was typed.** `JournalTalk` hands on what a finger does in its order, and a press only once the typed
+words are in the store and the page is today's. Where they cannot be kept the page says so, and no take opens over them.
+
+**A finger that holds keeps its button.** `TalkFinger` says whether it taps, holds or has locked, and while it is down the
+button stays under it: Stop comes in its place only as it lifts, and a question waits for that too. In large text a press is a
+tap for everybody.
+
+**A press that had to ask goes on, but for one.** After a sign-in it goes on by itself, once the account rests and its answers
+about AI are read. The page makes that press as a finger would, and only once nothing stands over it, so the microphone is
+never open with Stop out of sight. After *Turn on* the next press takes, since nobody is to be recorded by the answer to a
+question.
+
 What is otherwise than on the iPhone, and stands:
 
+- **A press that is owed after a sign-in is lost** where Android ends the app on the way, or where Apple asks whose account it
+  is. The next one takes.
 - **On Android 11 earbuds do not record,** though journal-talk.md has them record where they are worn (R-9): the phone's own
   microphone does. Android 11 opens theirs only to an app with a second permission, `MODIFY_AUDIO_SETTINGS`, which one old
   version is not worth.

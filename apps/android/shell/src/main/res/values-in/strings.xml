@@ -207,6 +207,8 @@
     <string name="store_shut">Pekerjaanmu tidak bisa dibuka</string>
     <string name="syncing_paused">Sinkronisasi dijeda</string>
     <string name="system">Sistem</string>
+    <string name="talk_signed_out">Talk adalah bagian dari Windmill One.</string>
+    <string name="talk_signed_out_words">Masuk untuk memakainya di akun yang memilikinya.</string>
     <string name="three_ways">Tiga cara untuk bertumbuh.</string>
     <string name="three_ways_words">Pohon keterampilan, jurnal, dan log latihan di bawah satu atap. Kamu bisa mulai tanpa akun.</string>
     <string name="try_another_email">Coba email lain</string>

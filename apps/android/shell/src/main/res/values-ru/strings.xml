@@ -240,6 +240,8 @@
     <string name="store_shut">Не удалось открыть твои данные</string>
     <string name="syncing_paused">Синхронизация на паузе</string>
     <string name="system">Системное</string>
+    <string name="talk_signed_out">Talk входит в Windmill One.</string>
+    <string name="talk_signed_out_words">Войди в аккаунт, где это доступно, чтобы этим пользоваться.</string>
     <string name="three_ways">Три способа расти.</string>
     <string name="three_ways_words">Дерево навыков, дневник и журнал тренировок под одной крышей. Начать можно и без аккаунта.</string>
     <string name="try_another_email">Попробовать другую почту</string>

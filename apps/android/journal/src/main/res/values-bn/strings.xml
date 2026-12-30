@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="added_to_today">আজকের পাতায় যোগ হয়েছে</string>
     <string name="answer_not_sent">আপনার বাছাই সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="back_to_tonight">আজ রাতের পাতায় ফিরুন</string>
     <string name="copy">কপি করুন</string>
@@ -12,14 +13,19 @@
     <string name="from_your_voice_note">আপনার ভয়েস নোট থেকে</string>
     <string name="just_start_typing">শুধু লিখতে শুরু করুন</string>
     <string name="just_start_typing_on_two_lines">শুধু লিখতে\nশুরু করুন</string>
-    <string name="not_useful">কাজের নয়</string>
+    <string name="microphone_gone">মাইক্রোফোন বিচ্ছিন্ন হয়ে গেছে, তাই Talk থেমে গেছে।</string>
+    <string name="microphone_lost">Talk মাইক্রোফোন হারিয়ে থেমে গেছে।</string>
+    <string name="microphone_off">Windmill-এর জন্য মাইক্রোফোন বন্ধ আছে।</string>
+    <string name="microphone_taken">অন্য কিছু মাইক্রোফোন নিয়ে নিয়েছে, তাই Talk থেমে গেছে।</string>
     <plurals name="months_before">
         <item quantity="one">%1$s মাস</item>
         <item quantity="other">%1$s মাস</item>
     </plurals>
+    <string name="not_useful">কাজের নয়</string>
     <string name="older_lines">আজ যা লিখেছেন, তার প্রতিধ্বনি তোলা আগের লাইনগুলো।</string>
     <string name="open_days">মেনু খুলুন</string>
     <string name="open_page">খুলুন</string>
+    <string name="open_settings">সেটিংস খুলুন</string>
     <string name="page_full">এই পাতা ভরে গেছে। যা লিখেছেন তা সেভ করতে পাতাটি ছোট করুন।</string>
     <string name="page_not_backed_up">আপনার লেখা এখনো এই ফোনে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
     <string name="page_not_backed_up_on_device">আপনার লেখা এখনো এই ডিভাইসে আছে। এই পাতার ব্যাকআপ হয়নি।</string>
@@ -33,8 +39,34 @@
     <string name="show_passages">দেখান</string>
     <string name="something_copied">যা আপনি টুকে রেখেছিলেন</string>
     <string name="start_anywhere">যেকোনো জায়গা থেকে শুরু করুন।</string>
+    <string name="stop">থামান</string>
+    <string name="talk">Talk</string>
+    <string name="talk_after_midnight">মাঝরাতের পর Talk আবার চালু হবে।</string>
+    <string name="talk_allowance_used">আপনার AI বরাদ্দ ব্যবহার হয়ে গেছে।</string>
+    <string name="talk_allowance_used_until">আপনার AI বরাদ্দ ব্যবহার হয়ে গেছে। %1$s তারিখে Talk ফিরে আসবে।</string>
+    <string name="talk_before_midnight">মাঝরাতের ঠিক আগে Talk থেমে যায়।</string>
+    <string name="talk_busy">Talk এখন ব্যস্ত। একটু পরে আবার চেষ্টা করুন।</string>
+    <string name="talk_connection_lost">Talk-এর সংযোগ হারিয়ে গেছে। শেষের কিছু কথা বাদ পড়ে থাকতে পারে।</string>
+    <string name="talk_connects">যুক্ত হচ্ছে…</string>
+    <string name="talk_did_not_fit">আজকের পাতা ভরে গেছে। শেষের কথাগুলো আঁটেনি।</string>
+    <string name="talk_finishes">শেষ করা হচ্ছে…</string>
+    <string name="talk_heard_no_words">কিছুক্ষণ কোনো কথা শোনা যায়নি, তাই Talk থেমে গেছে।</string>
+    <string name="talk_is_part">Talk হলো Windmill One-এর অংশ।</string>
+    <string name="talk_left_windmill">আপনি Windmill ছেড়ে যাওয়ায় Talk থেমে গেছে।</string>
+    <string name="talk_listens">শোনা হচ্ছে</string>
+    <string name="talk_needs_connection">Talk-এর জন্য ইন্টারনেট সংযোগ লাগে। টাইপ করা অফলাইনেও চলে।</string>
+    <string name="talk_needs_update">Talk ব্যবহার করতে Windmill আপডেট করুন।</string>
+    <string name="talk_not_available">Talk এখন পাওয়া যাচ্ছে না।</string>
+    <string name="talk_other_request">আরেকটি AI অনুরোধ এখনো চলছে। কিছুই রেকর্ড হয়নি।</string>
+    <string name="talk_page_is_full">আজকের পাতা ভরে গেছে।</string>
+    <string name="talk_period_unpaid">আপনার Windmill One-এর মেয়াদের টাকা পরিশোধ হলে Talk ফিরে আসবে।</string>
+    <string name="talk_stopped">Talk থেমেছে। আপনার কথাগুলো পাতায় আছে।</string>
+    <string name="talk_ten_minutes">Talk দশ মিনিটে থেমে যায়। চালিয়ে যেতে Talk-এ ট্যাপ করুন।</string>
+    <string name="talk_writes">আপনি যা বলেন, তা আজকের পাতায় লিখে দেয়।</string>
+    <string name="time_left">%1$s বাকি</string>
     <string name="tonight">আজ রাত</string>
     <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>
+    <string name="update">আপডেট করুন</string>
     <string name="useful">কাজের</string>
     <plurals name="weeks_before">
         <item quantity="one">%1$s সপ্তাহ</item>

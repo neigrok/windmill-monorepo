@@ -229,6 +229,8 @@
     <string name="store_shut">Impossible d’ouvrir ton travail</string>
     <string name="syncing_paused">Synchronisation en pause</string>
     <string name="system">Système</string>
+    <string name="talk_signed_out">Talk fait partie de Windmill One.</string>
+    <string name="talk_signed_out_words">Connecte-toi à un compte qui en dispose pour l’utiliser.</string>
     <string name="three_ways">Trois façons de grandir.</string>
     <string name="three_ways_words">Un arbre de compétences, un journal et un carnet d’entraînement sous un même toit. Tu peux commencer sans compte.</string>
     <string name="try_another_email">Essayer un autre e-mail</string>

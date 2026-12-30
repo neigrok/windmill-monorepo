@@ -79,7 +79,10 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         signIn.follow()
     }
 
-    val offered = if (signIn.offer == SignInOffer.Again) AccountScreen.ROOM_SIGN_IN else AccountScreen.KEEP
+    val offered = when (signIn.offer) {
+        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
+        SignInOffer.Talk, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
+    }
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
         signIn.offer,

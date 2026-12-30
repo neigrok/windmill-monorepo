@@ -61,6 +61,9 @@ class SignInKeeper(
     private var counting: Job? = null
     private var onDeclined: () -> Unit = {}
 
+    // For what the offer was made for, until its person goes elsewhere.
+    private var onSignedIn: () -> Unit = {}
+
     // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
     // of it that the server was asked about.
     private var standing: Page? = null
@@ -140,9 +143,10 @@ class SignInKeeper(
         apple?.hearNetwork()
     }
 
-    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}) {
+    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}, onSignedIn: () -> Unit = {}) {
         offer = offered
         this.onDeclined = onDeclined
+        this.onSignedIn = onSignedIn
         isOffering = true
     }
 
@@ -153,6 +157,7 @@ class SignInKeeper(
     fun declineOffer() {
         leaveDoors()
         lowerOffer()
+        onSignedIn = {}
         onDeclined()
     }
 
@@ -197,6 +202,7 @@ class SignInKeeper(
         typed = ""
         asked = null
         if (page is Page.EmailCode) receipt = null
+        if (page !is Page.EmailAddress && page !is Page.EmailCode) onSignedIn = {}
     }
 
     fun send(address: String) {
@@ -333,6 +339,8 @@ class SignInKeeper(
 
         if (receipt != null) delay(RECEIPT_STANDS)
         lowerOffer()
+        onSignedIn()
+        onSignedIn = {}
         reached = Reached.End
         return null
     }
@@ -401,6 +409,7 @@ val SignInOffer.wish: AppleWish
         SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
+        SignInOffer.Talk -> AppleWish.TALK
         SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
     }
 
@@ -410,6 +419,7 @@ val AppleWish.offer: SignInOffer?
         AppleWish.KEEP_PAGES -> SignInOffer.KeepPages
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
         AppleWish.PICK_UP -> SignInOffer.PickUp
+        AppleWish.TALK -> SignInOffer.Talk
         AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
         AppleWish.ADD -> null
     }

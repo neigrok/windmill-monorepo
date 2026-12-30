@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="added_to_today">Ajouté à aujourd’hui</string>
     <string name="answer_not_sent">Ton choix n’a pas pu être enregistré. Réessaie.</string>
     <string name="back_to_tonight">Retour à ce soir</string>
     <string name="copy">Copier</string>
@@ -12,15 +13,20 @@
     <string name="from_your_voice_note">tiré de ta note vocale</string>
     <string name="just_start_typing">Commence à écrire</string>
     <string name="just_start_typing_on_two_lines">Commence\nà écrire</string>
-    <string name="not_useful">Pas utile</string>
+    <string name="microphone_gone">Le micro s’est déconnecté, Talk s’est donc arrêté.</string>
+    <string name="microphone_lost">Talk a perdu le micro et s’est arrêté.</string>
+    <string name="microphone_off">Le micro est désactivé pour Windmill.</string>
+    <string name="microphone_taken">Une autre application a pris le micro, Talk s’est donc arrêté.</string>
     <plurals name="months_before">
         <item quantity="one">%1$s MOIS</item>
         <item quantity="many">%1$s MOIS</item>
         <item quantity="other">%1$s MOIS</item>
     </plurals>
+    <string name="not_useful">Pas utile</string>
     <string name="older_lines">Des lignes plus anciennes qui font écho à ce que tu as écrit aujourd’hui.</string>
     <string name="open_days">Ouvrir le menu</string>
     <string name="open_page">Ouvrir</string>
+    <string name="open_settings">Ouvrir Réglages</string>
     <string name="page_full">Cette page est pleine. Raccourcis-la pour enregistrer ce que tu as écrit.</string>
     <string name="page_not_backed_up">Ton texte est toujours sur ce téléphone. Cette page n’a pas été sauvegardée.</string>
     <string name="page_not_backed_up_on_device">Ton texte est toujours sur cet appareil. Cette page n’a pas été sauvegardée.</string>
@@ -35,8 +41,34 @@
     <string name="show_passages">Afficher</string>
     <string name="something_copied">quelque chose que tu as recopié</string>
     <string name="start_anywhere">Commence où tu veux.</string>
+    <string name="stop">Arrêter</string>
+    <string name="talk">Talk</string>
+    <string name="talk_after_midnight">Talk reprend après minuit.</string>
+    <string name="talk_allowance_used">Ton quota d’IA est épuisé.</string>
+    <string name="talk_allowance_used_until">Ton quota d’IA est épuisé. Retour de Talk : %1$s</string>
+    <string name="talk_before_midnight">Talk s’arrête juste avant minuit.</string>
+    <string name="talk_busy">Talk est occupé. Réessaie dans un instant.</string>
+    <string name="talk_connection_lost">Talk a perdu la connexion. Les derniers mots manquent peut-être.</string>
+    <string name="talk_connects">Connexion…</string>
+    <string name="talk_did_not_fit">La page du jour est pleine. Les derniers mots n’ont pas tenu.</string>
+    <string name="talk_finishes">Fin en cours…</string>
+    <string name="talk_heard_no_words">Talk n’a entendu aucun mot pendant un moment, il s’est donc arrêté.</string>
+    <string name="talk_is_part">Talk fait partie de Windmill One.</string>
+    <string name="talk_left_windmill">Talk s’est arrêté quand tu as quitté Windmill.</string>
+    <string name="talk_listens">À l’écoute</string>
+    <string name="talk_needs_connection">Talk nécessite une connexion. La saisie au clavier fonctionne hors ligne.</string>
+    <string name="talk_needs_update">Mets à jour Windmill pour utiliser Talk.</string>
+    <string name="talk_not_available">Talk n’est pas disponible pour l’instant.</string>
+    <string name="talk_other_request">Une autre requête IA est encore en cours. Rien n’a été enregistré.</string>
+    <string name="talk_page_is_full">La page du jour est pleine.</string>
+    <string name="talk_period_unpaid">Talk revient quand ta période Windmill One est payée.</string>
+    <string name="talk_stopped">Talk s’est arrêté. Tes mots sont sur la page.</string>
+    <string name="talk_ten_minutes">Talk s’arrête au bout de dix minutes. Touche Talk pour continuer.</string>
+    <string name="talk_writes">Écrit ce que tu dis sur la page du jour.</string>
+    <string name="time_left">encore %1$s</string>
     <string name="tonight">Ce soir</string>
     <string name="too_long_for_a_page">C’est trop long pour une page, donc rien n’a été ajouté.</string>
+    <string name="update">Mettre à jour</string>
     <string name="useful">Utile</string>
     <plurals name="weeks_before">
         <item quantity="one">%1$s SEM.</item>
