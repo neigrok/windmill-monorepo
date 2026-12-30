@@ -48,6 +48,11 @@ sealed interface Page {
     @SerialName("account")
     data object Account : Page
 
+    // What the account holds of Windmill One.
+    @Serializable
+    @SerialName("plan")
+    data object Plan : Page
+
     @Serializable
     @SerialName("ai-services")
     data object AiServices : Page
@@ -66,6 +71,24 @@ sealed interface Page {
     @SerialName("email-code")
     data class EmailCode(val address: String) : Page
 }
+
+// Whether an address is typed there and proved, on the way into an account.
+val Page.isOfSignIn: Boolean
+    get() = when (this) {
+        Page.EmailAddress, is Page.EmailCode -> true
+        Page.Introduction,
+        Page.WhereToStart,
+        Page.BringingBack,
+        is Page.InRoom,
+        Page.You,
+        Page.AboutWindmill,
+        Page.Account,
+        Page.Plan,
+        Page.AiServices,
+        Page.DeleteAccount,
+        Page.AccountDeleted,
+        -> false
+    }
 
 // The pages one on another. At the foot stands a room, or the way in before one is chosen, and Back from it leaves the
 // app.
@@ -97,22 +120,7 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
 
     // The pages of the way in are done with, and what a person came from stands there again.
     fun leaveSignIn() {
-        stack.removeAll { page ->
-            when (page) {
-                Page.EmailAddress, is Page.EmailCode -> true
-                Page.Introduction,
-                Page.WhereToStart,
-                Page.BringingBack,
-                is Page.InRoom,
-                Page.You,
-                Page.AboutWindmill,
-                Page.Account,
-                Page.AiServices,
-                Page.DeleteAccount,
-                Page.AccountDeleted,
-                -> false
-            }
-        }
+        stack.removeAll(Page::isOfSignIn)
     }
 
     companion object {

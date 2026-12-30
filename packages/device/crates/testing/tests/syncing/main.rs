@@ -24,6 +24,7 @@ mod renaming;
 mod reopened;
 mod roadmap_folders;
 mod set_aside;
+mod sharing;
 mod signing_in;
 mod signing_in_kills;
 mod signing_out;

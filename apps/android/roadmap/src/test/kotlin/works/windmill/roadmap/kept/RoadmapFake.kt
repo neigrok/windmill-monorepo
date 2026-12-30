@@ -39,6 +39,7 @@ data class FakeRoadmap(
     val under: String? = null,
     // The id of the folder that it is in.
     val folder: String? = null,
+    val sharing: Sharing = Sharing(),
 )
 
 data class FakeFolder(val id: String, val name: String, val guide: String = "")
@@ -384,6 +385,7 @@ class RoadmapFake(
     private fun FakeRoadmap.changed(change: RoadmapChange): FakeRoadmap = when (change) {
         is RoadmapChange.Rename -> copy(title = change.title)
         is RoadmapChange.File -> copy(folder = change.folder)
+        is RoadmapChange.Share -> copy(sharing = sharing.copy(link = "https://windmill.works/t/$id".takeIf { change.isPublic }))
         is RoadmapChange.WriteGuide -> copy(about = about.copy(guide = change.words.text))
         is RoadmapChange.MakeKind -> copy(about = about.of(about.kinds + LegendKind("kind ${++made}", Kind(change.hue, null), isRemovable = true)))
         is RoadmapChange.NameKind -> changed(change.kind) { it.copy(kind = it.kind.copy(name = change.name.ifBlank { null })) }
@@ -478,6 +480,7 @@ class RoadmapFake(
         override val kinds = Hue.entries.map(::kind)
         override val kindsInUse = kinds.filter { kind -> roadmap.steps.any { it.hue == kind.hue } }
         override val takesSteps = roadmap.steps.size < 5_000
+        override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
 
         fun step(id: String) = byId.getValue(id)
 
@@ -541,6 +544,7 @@ class RoadmapFake(
                 relocks = if (step.doneAt == null) 0 else followers[id].orEmpty().count { it.doneAt == null && toGo.getValue(it.id) == 0 },
                 setAside = step.setAside,
                 beside = step.beside,
+                link = roadmap.sharing.link?.let { "$it#?step=$id" },
                 unsaved = drafts[id] ?: StepWords(),
             )
         }

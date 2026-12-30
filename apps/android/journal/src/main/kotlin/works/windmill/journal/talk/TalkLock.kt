@@ -21,7 +21,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.inset
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Constraints
@@ -49,10 +48,11 @@ internal fun TalkLock(finger: TalkFinger, modifier: Modifier = Modifier) {
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 val lamp = colours.primary
+                val line = 2.dp
                 Box(
-                    Modifier.size(32.dp).drawBehind {
-                        val line = 2.dp.toPx()
-                        inset(line / 2) { drawArc(lamp, -90f, 360 * finger.risen, useCenter = false, style = Stroke(line)) }
+                    // The ring's line lies half outside of what it is drawn on. A window may have no width for a moment, and room that is laid out is never less than nothing.
+                    Modifier.size(32.dp).padding(line / 2).drawBehind {
+                        drawArc(lamp, -90f, 360 * finger.risen, useCenter = false, style = Stroke(line.toPx()))
                     },
                     contentAlignment = Alignment.Center,
                 ) {

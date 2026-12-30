@@ -4,14 +4,17 @@ use std::time::{Duration, Instant};
 use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::device::Device;
+use device_app::gym::{MadeMovement, TypedMovement};
 use device_app::turn::{Answer, End, Lane};
 use device_gym::errors::Refused;
 use device_gym::not_taken::fix::{FixedSet, WorkoutFix};
 use device_gym::not_taken::workouts::{NotTakenWorkout, Remedy, WhyNotTaken};
 use device_gym::picture::GymPicture;
+use device_gym::workout::rack_set::RackSet;
 use device_gym::workout::sets::{NewSet, SetValues};
 use device_kit::acts::Held;
 use product_gym::ids::{MovementId, SetId, WorkoutId};
+use product_gym::movement::{Equipment, Loading, Pattern};
 use product_gym::time::EpochMillis;
 use product_gym::values::HeldLoad;
 use product_gym::workout::NotedSet;
@@ -434,6 +437,73 @@ fn a_workout_with_too_many_sets_lands_once_some_are_given_up() {
     assert_eq!(told(&second), []);
     first.comes_to_the_front();
     assert_eq!(logged(&first)[1].1.len(), 200);
+}
+
+// An id is one for everybody: a movement made without a network under one that is taken is not on the account, nor are the sets of it.
+#[test]
+fn a_workout_whose_movement_the_account_does_not_have_lands_with_another_one_in_its_place() {
+    let services = Services::new();
+    let folders = folders("movement_gone");
+    let own = MovementId::new("own-press").unwrap();
+    let makes_press = |phone: &mut WholePhone<'_>| {
+        let press = Loading::new(Equipment::Barbell, 1).unwrap();
+        let made = MadeMovement::new(own.clone(), "Own press".to_owned(), Pattern::Press, press);
+        does(phone, |device, gym| {
+            device.save_movement(gym, TypedMovement::New(made))
+        });
+    };
+    let mut other = WholePhone::new(&Folder::new("not_taken_movement_taken"), &services);
+    other.signs_in("Jane Doe");
+    makes_press(&mut other);
+
+    let [mut first, mut second] = two_phones(&services, &folders);
+    makes_press(&mut second);
+    trains(&mut second, 1);
+    let lifted = RackSet::typed(own.clone(), 1, HeldLoad::new(60.0).unwrap(), 5).unwrap();
+    let id = open(&second).unwrap();
+    does(&mut second, |device, gym| {
+        device.log_set(gym, id, Ok(NewSet::new(lifted)))
+    });
+    second.finishes_workout();
+    comes_back(&mut second);
+
+    // The set goes down with its movement at first, and is refused for itself once it is sent alone.
+    let gone = [(WhyNotTaken::MovementGone, Some(Remedy::Fix), 1)];
+    let refused = |phone: &WholePhone<'_>| {
+        let set = not_taken(phone)[0].clone();
+        set.parts()[0].refusal().code().to_owned()
+    };
+    assert_eq!(told(&second), gone);
+    assert_eq!(refused(&second), "id-taken");
+    retries(&mut second);
+    assert_eq!(told(&second), gone);
+    assert_eq!(refused(&second), "unknown-exercise");
+
+    let held = not_taken(&second)[0].clone();
+    let sets = held.held().sets();
+    let swapped = sets.iter().map(|noted| {
+        FixedSet::new(
+            noted.set().id().clone(),
+            MovementId::new("bench-press").unwrap(),
+            SetValues::from(noted),
+            noted.set().completed_at(),
+        )
+    });
+    let swapped = swapped.collect::<Result<Vec<FixedSet>, Refused>>().unwrap();
+    let workout = held.held().workout();
+    let finished_at = workout.finish().unwrap().at();
+    let fix = WorkoutFix::new(workout.started_at(), finished_at, swapped);
+    does(&mut second, |device, gym| {
+        device.fix_workout(gym, held.id().clone(), Ok(fix))
+    });
+    assert_eq!(told(&second), []);
+
+    first.comes_to_the_front();
+    assert_eq!(logged(&first), logged(&second));
+    let gym = first.gym();
+    let landed = gym.shown().logbook().unwrap().workouts()[0].sets().to_vec();
+    let movements = landed.iter().map(|noted| noted.set().movement().as_str());
+    assert_eq!(movements.collect::<Vec<_>>(), ["back-squat", "bench-press"]);
 }
 
 #[test]

@@ -68,6 +68,6 @@ fun TwoChoices(
 
 // One thing that holds or does not. The row around it says what, and takes the tap.
 @Composable
-fun OnOff(on: Boolean) {
-    Switch(checked = on, onCheckedChange = null)
+fun OnOff(on: Boolean, enabled: Boolean = true) {
+    Switch(checked = on, onCheckedChange = null, enabled = enabled)
 }

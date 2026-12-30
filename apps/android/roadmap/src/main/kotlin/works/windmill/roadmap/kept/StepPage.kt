@@ -21,6 +21,8 @@ data class StepPage(
     // no such mark.
     val setAside: Int? = null,
     val beside: Beside = Beside(),
+    // Where everybody can open it. None while only its owner can see its roadmap.
+    val link: String? = null,
     // What was typed here and not saved.
     val unsaved: StepWords = StepWords(),
 ) {

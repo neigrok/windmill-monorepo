@@ -9,6 +9,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import works.windmill.app.JournalKeeper
+import works.windmill.app.account.OfferTurn
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
@@ -107,7 +108,7 @@ class JournalTalk(
                     is Whose.Persons -> SignInOffer.Again
                     Whose.Phones, null -> SignInOffer.Talk
                 }
-                signIn.offer(offer, onSignedIn = { isOwed = true })
+                signIn.offer(offer) { isOwed = it == OfferTurn.SignedIn }
             }
             TalkDoor.TurnOn -> scope.launch { ask = aiAnswers.ask(AiUse.PRESS_TALK) }
             TalkDoor.Update -> {

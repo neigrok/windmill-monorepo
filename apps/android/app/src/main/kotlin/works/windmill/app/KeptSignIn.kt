@@ -17,6 +17,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.Person
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.Reached
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
@@ -47,6 +48,7 @@ import works.windmill.shell.JoinQuestion
 import works.windmill.shell.Leaving
 import works.windmill.shell.Owner
 import works.windmill.shell.Paused
+import works.windmill.shell.PlanDoor
 import works.windmill.shell.ProviderInUse
 import works.windmill.shell.RemoveQuestion
 import works.windmill.shell.SignInDoors
@@ -80,8 +82,8 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     }
 
     val offered = when (signIn.offer) {
+        SignInOffer.Talk, SignInOffer.ShareRoadmap, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
         SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
-        SignInOffer.Talk, SignInOffer.Again -> AccountScreen.ROOM_SIGN_IN
     }
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
@@ -91,6 +93,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         signIn.isOffline,
         signIn.doors(signIn.offer) {
             signIn.choose(offered, AccountAction.EMAIL)
+            signIn.standOn(Page.EmailAddress)
             signIn.lowerOffer()
             pages.open(Page.EmailAddress)
         },
@@ -118,22 +121,8 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
     val offer = signIn.apple?.wish?.offer
     LaunchedEffect(offer) { if (offer != null && !signIn.isOffering && !pages.showsDoors(signIn)) signIn.offer(offer) }
 
-    val isProving = when (pages.all.last()) {
-        Page.EmailAddress, is Page.EmailCode -> true
-        Page.Introduction,
-        Page.WhereToStart,
-        Page.BringingBack,
-        is Page.InRoom,
-        Page.You,
-        Page.AboutWindmill,
-        Page.Account,
-        Page.AiServices,
-        Page.DeleteAccount,
-        Page.AccountDeleted,
-        -> false
-    }
     val question = signIn.appleQuestion
-    val isOpen = question != null && !isProving && !signIn.update.stands
+    val isOpen = question != null && !pages.all.last().isOfSignIn && !signIn.update.stands
     // The sheet still says it while it goes down.
     val last = remember { arrayOfNulls<AppleQuestion>(1) }
     if (isOpen) last[0] = question
@@ -162,6 +151,7 @@ private fun KeptAppleQuestion(signIn: SignInKeeper, pages: Pages) {
             onApple = { signIn.continueWithApple(signIn.apple?.ended?.wish?.offer ?: signIn.offer) },
             onEmail = {
                 signIn.choose(screen, AccountAction.EMAIL)
+                signIn.standOn(Page.EmailAddress)
                 signIn.leaveDoors()
                 signIn.lowerOffer()
                 pages.open(Page.EmailAddress)
@@ -207,6 +197,10 @@ val SignInKeeper.asks: Boolean
         null,
         -> false
     }
+
+// Whether something of the way in lies over the page that it was offered on, or is about to.
+val SignInKeeper.coversPage: Boolean
+    get() = asks || update.stands || account.isJoining || standing?.isOfSignIn == true
 
 // A discard that was not said twice is forgotten with the question.
 @Composable
@@ -291,6 +285,18 @@ fun KeptCodePage(address: String, signIn: SignInKeeper, pages: Pages) {
     )
 }
 
+// The stores go on sending while a person looks, and may hear that their session has ended.
+@Composable
+internal fun LookAgain(account: AccountKeeper) = LifecycleStartEffect(account) {
+    val looking = lifecycleScope.launch {
+        while (true) {
+            account.look()
+            delay(1.seconds)
+        }
+    }
+    onStopOrDispose { looking.cancel() }
+}
+
 @Composable
 fun KeptYou(
     signIn: SignInKeeper,
@@ -298,22 +304,21 @@ fun KeptYou(
     appearance: Appearance,
     onAppearance: (Appearance) -> Unit,
     aiAnswers: AiAnswersKeeper? = null,
+    plans: PlanKeeper? = null,
 ) {
     val account = signIn.account
+    val payer = account.person?.takeUnless { it.isPaused }
     val stand = account.standsBeforeItsEnd
     val context = LocalContext.current
     Viewed(signIn, AccountScreen.YOU)
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
-    // The stores go on sending while a person looks.
-    LifecycleStartEffect(account) {
-        val looking = lifecycleScope.launch {
-            while (true) {
-                account.look()
-                delay(1.seconds)
-            }
+    LookAgain(account)
+    if (plans != null && payer != null) {
+        LifecycleStartEffect(plans, payer) {
+            val reading = lifecycleScope.launch { plans.read(payer) }
+            onStopOrDispose { reading.cancel() }
         }
-        onStopOrDispose { looking.cancel() }
     }
 
     YouPage(
@@ -361,6 +366,7 @@ fun KeptYou(
             )
         },
         aiServices = aiAnswers?.let { AiServicesDoor(it.answers) { pages.open(Page.AiServices) } },
+        plan = if (plans != null && payer != null) PlanDoor(plans.known(payer)) { pages.open(Page.Plan) } else null,
     )
 }
 

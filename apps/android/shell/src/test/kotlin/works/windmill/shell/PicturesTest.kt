@@ -19,16 +19,24 @@ import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextReplacement
 import java.time.LocalDate
+import java.time.ZoneOffset
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import works.windmill.core.AiAllowance
 import works.windmill.core.AiAnswers
 import works.windmill.core.AiFeature
 import works.windmill.core.AppleMethod
 import works.windmill.core.CountedWork
 import works.windmill.core.LaneName
+import works.windmill.core.Money
+import works.windmill.core.PlanCharge
+import works.windmill.core.PlanStanding
 import works.windmill.core.Provider
+import works.windmill.core.PurchaseEnd
+import works.windmill.core.SeenPlan
+import works.windmill.core.Shop
 import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -128,7 +136,8 @@ class PicturesTest {
             chargedTwice("day", Phone(412, 839)) +
             chargedTwice("night", Phone(412, 839, night = true)) +
             chargedTwice("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
-            chargedTwice("bn", Phone(360, 724, language = "bn")),
+            chargedTwice("bn", Phone(360, 724, language = "bn")) +
+            plans(),
     )
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
@@ -231,15 +240,15 @@ class PicturesTest {
             shown("sent") { Deletion(nothing) },
             page("set-aside", GoesToo(unsent = 1, hasSetAside = true)),
             page("deleting", nothing, isUnderWay = true),
-            shown("plan-loads") { Deletion(nothing, plan = PlanCharge.Loading) },
-            shown("plan-unknown") { Deletion(nothing, plan = PlanCharge.Unknown) },
-            shown("plan-runs-out") { Deletion(nothing, plan = PlanCharge.RunsOut(Shop.GooglePlay)) },
-            shown("charged-on-the-web") { Deletion(nothing, plan = PlanCharge.GoesOn(listOf(Shop.Web))) },
+            shown("plan-loads") { Deletion(nothing, plan = KnownPlan.Loading) },
+            shown("plan-unknown") { Deletion(nothing, plan = KnownPlan.Unread) },
+            shown("plan-runs-out") { Deletion(nothing, plan = charged(PlanCharge.RunsOut(Shop.GOOGLE_PLAY))) },
+            shown("charged-on-the-web") { Deletion(nothing, plan = charged(PlanCharge.GoesOn(listOf(Shop.WEB)))) },
         ) + (DeletionRefusal.entries - DeletionRefusal.Unconfirmed).map { page(it.name.lowercase(), nothing, it) }
     }
 
     private fun chargedTwice(folder: String, phone: Phone) = Picture("delete-account-$folder", "charged-twice", phone) {
-        Shell { Deletion(GoesToo(unsent = 0, hasSetAside = false), plan = PlanCharge.GoesOn(listOf(Shop.GooglePlay, Shop.Apple))) }
+        Shell { Deletion(GoesToo(unsent = 0, hasSetAside = false), plan = charged(PlanCharge.GoesOn(listOf(Shop.GOOGLE_PLAY, Shop.APP_STORE)))) }
     }
 
     // Its person has typed their address.
@@ -259,7 +268,7 @@ class PicturesTest {
         goes: GoesToo?,
         refusal: DeletionRefusal? = null,
         isUnderWay: Boolean = false,
-        plan: PlanCharge = PlanCharge.Nothing,
+        plan: KnownPlan = charged(PlanCharge.Nothing),
     ) = DeleteAccountPage(
         "john@example.com",
         plan,
@@ -274,6 +283,50 @@ class PicturesTest {
     @Composable
     private fun Deleted(isStillHere: Boolean) =
         AccountDeletedPage(LocalDate.of(2027, 1, 24), isStillHere, isUnderWay = false, onTryAgain = {}, onDone = {})
+
+    private fun charged(charge: PlanCharge) = plan(PlanStanding.Free, charge = charge)
+
+    // As it is read on November 28, 2030.
+    private fun plan(
+        standing: PlanStanding,
+        others: List<PlanStanding> = emptyList(),
+        isTest: Boolean = false,
+        runsFree: Boolean = false,
+        left: AiAllowance? = null,
+        charge: PlanCharge? = null,
+    ) = KnownPlan.Read(SeenPlan(standing, others, isPaidTwice = others.isNotEmpty(), isOn = true, isTest, runsFree), charge, left, LocalDate.of(2030, 11, 28))
+
+    // The round picture stands in the four that cut it or light it differently.
+    private fun plans(): List<Picture> {
+        val day = LocalDate.of(2030, 12, 12).atTime(12, 0).toInstant(ZoneOffset.UTC).toEpochMilli()
+        val twelve = Money("12", "USD")
+        val left = AiAllowance(isWindmillOnes = true, remaining = Money("5.2", "USD"), limit = Money("7", "USD"))
+        val renews = plan(PlanStanding.Renews(day, twelve, Shop.GOOGLE_PLAY), left = left)
+        val failed = plan(PlanStanding.PaymentFails(Shop.GOOGLE_PLAY), runsFree = true)
+        val twice = listOf(PlanStanding.Renews(day, twelve, Shop.WEB))
+
+        fun page(name: String, phone: Phone, plan: KnownPlan) = picture("plan", name, phone) { InStripes { PlanPage(plan, {}, {}) } }
+        fun glass(name: String, phone: Phone, plan: KnownPlan) = picture("plan", name, phone) { Shell { PlanPage(plan, {}, {}) } }
+        fun you(name: String, phone: Phone, plan: KnownPlan) = picture("you", name, phone) {
+            val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
+            InStripes { YouPage(Appearance.System, {}, {}, {}, john, plan = PlanDoor(plan) {}) }
+        }
+
+        return listOf(
+            glass("renews-day", Phone(412, 839), renews),
+            glass("renews-night", Phone(412, 839, night = true), renews),
+            glass("renewing-text-200", Phone(360, 724, language = "de", textScale = 2f), plan(PlanStanding.Renewing(twelve, Shop.APP_STORE), runsFree = true)),
+            glass("payment-failed-on-its-side", Phone(712, 320), failed),
+            page("paid-twice", Phone(412, 839), plan(PlanStanding.Renews(day, twelve, Shop.GOOGLE_PLAY), twice, left = left)),
+            page("ended-night", Phone(412, 839, night = true), plan(PlanStanding.Ended(day, PurchaseEnd.UNPAID, Shop.GOOGLE_PLAY))),
+            page("unread", Phone(412, 839), KnownPlan.Unread),
+            page("free-bn", Phone(360, 724, language = "bn"), plan(PlanStanding.Free, left = left)),
+            page("test-purchase-wide", wide, plan(PlanStanding.Ends(day, Shop.GOOGLE_PLAY), isTest = true)),
+            you("plan", Phone(412, 839), renews),
+            you("plan-not-paid-night", Phone(412, 839, night = true), failed),
+            you("plan-not-paid-text-200", Phone(360, 724, language = "de", textScale = 2f), failed),
+        )
+    }
 
     // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
     // Coach's question is the longest, so it stands for the others where the words are long.
@@ -532,6 +585,9 @@ class PicturesTest {
     fun `deleting the account looks as in its pictures in a wide window`() = pictures.assertUnchanged("delete-account-wide")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 5500 KB`() =
-        pictures.assertComplete(heaviest = 5_500_000)
+    fun `the plan looks as in its pictures`() = pictures.assertUnchanged("plan")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 6 MB`() =
+        pictures.assertComplete(heaviest = 6_000_000)
 }

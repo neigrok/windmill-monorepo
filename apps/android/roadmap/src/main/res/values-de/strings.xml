@@ -633,4 +633,20 @@
     <string name="words_before">Vorher</string>
     <string name="words_now">Jetzt</string>
     <string name="would_read">Die Roadmap stünde dann bei %1$s von %2$s erledigt.</string>
+    <string name="share">Teilen</string>
+    <string name="public_link">Öffentlicher Link</string>
+    <string name="share_link">Link teilen</string>
+    <string name="copy_link">Link kopieren</string>
+    <string name="share_sign_in">Anmelden</string>
+    <string name="sign_in_to_share">Melde dich an, um eine Roadmap zu teilen.</string>
+    <string name="sharing_needs_connection">Zum Teilen braucht es eine Verbindung.</string>
+    <string name="only_you_can_view">Nur du kannst diese Roadmap sehen.</string>
+    <string name="anyone_can_view">Alle mit diesem Link können diese Roadmap ansehen und kopieren, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="anyone_can_view_with_subtrees">Alle mit diesem Link können diese Roadmap ansehen und kopieren, Unterbäume eingeschlossen, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="link_opens_soon">Dieser Link funktioniert, sobald die Änderung Windmill erreicht. Dann können alle mit dem Link diese Roadmap ansehen und kopieren, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="link_opens_soon_with_subtrees">Dieser Link funktioniert, sobald die Änderung Windmill erreicht. Dann können alle mit dem Link diese Roadmap ansehen und kopieren, Unterbäume eingeschlossen, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="link_opens_online">Dieser Link funktioniert, sobald die Änderung Windmill erreicht — wenn du wieder online bist. Dann können alle mit dem Link diese Roadmap ansehen und kopieren, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="link_opens_online_with_subtrees">Dieser Link funktioniert, sobald die Änderung Windmill erreicht — wenn du wieder online bist. Dann können alle mit dem Link diese Roadmap ansehen und kopieren, Unterbäume eingeschlossen, und sie kann in der öffentlichen Galerie erscheinen.</string>
+    <string name="link_opens_until_heard">Der Link funktioniert weiter, bis die Änderung Windmill erreicht.</string>
+    <string name="link_opens_until_online">Der Link funktioniert weiter, bis die Änderung Windmill erreicht — sobald du wieder online bist.</string>
 </resources>

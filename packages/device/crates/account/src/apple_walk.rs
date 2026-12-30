@@ -19,6 +19,7 @@ pub enum AppleWish {
     PickUp,
     // What a press of Talk needs.
     Talk,
+    ShareRoadmap,
     // The account is paused, and asks for its person again.
     SignInAgain,
     // A second door to the account that is signed in.
@@ -350,6 +351,7 @@ impl AppleWalk {
                 | AppleWish::KeepLog
                 | AppleWish::PickUp
                 | AppleWish::Talk
+                | AppleWish::ShareRoadmap
                 | AppleWish::SignInAgain => {
                     let ticket = opened.get("appleTicket").and_then(Json::as_str);
                     if let Some(ticket) = ticket.filter(|ticket| !ticket.is_empty()) {
@@ -376,6 +378,7 @@ impl AppleWalk {
                 | AppleWish::KeepLog
                 | AppleWish::PickUp
                 | AppleWish::Talk
+                | AppleWish::ShareRoadmap
                 | AppleWish::SignInAgain => self.await_another(),
             }
             return Some(answer.fault());
@@ -494,11 +497,12 @@ impl AppleWalk {
 }
 
 impl AppleWish {
-    const ALL: [AppleWish; 6] = [
+    const ALL: [AppleWish; 7] = [
         AppleWish::KeepPages,
         AppleWish::KeepLog,
         AppleWish::PickUp,
         AppleWish::Talk,
+        AppleWish::ShareRoadmap,
         AppleWish::SignInAgain,
         AppleWish::Add,
     ];
@@ -509,6 +513,7 @@ impl AppleWish {
             AppleWish::KeepLog => "keep-log",
             AppleWish::PickUp => "pick-up",
             AppleWish::Talk => "talk",
+            AppleWish::ShareRoadmap => "share-roadmap",
             AppleWish::SignInAgain => "sign-in-again",
             AppleWish::Add => "add",
         }

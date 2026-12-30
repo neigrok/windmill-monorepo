@@ -14,6 +14,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.ArrivalKeeper
 import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
+import works.windmill.app.isOfSignIn
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
@@ -40,6 +41,9 @@ sealed interface Reached {
     data object End : Reached
 }
 
+// What comes of an offer, for whoever made it. One that is declined, or whose person comes out on another page, is over.
+enum class OfferTurn { SignedIn, Declined, Strayed }
+
 // The account that Apple opens from now on, and the code that proved it.
 data class AppleReceipt(val address: String, val code: String)
 
@@ -59,14 +63,15 @@ class SignInKeeper(
     val google: GoogleSignInKeeper? = null,
 ) {
     private var counting: Job? = null
-    private var onDeclined: () -> Unit = {}
 
-    // For what the offer was made for, until its person goes elsewhere.
-    private var onSignedIn: () -> Unit = {}
+    // The page that the offer was made on, and whoever made it, who hears what comes of it.
+    private var offeredOn: Page? = null
+    private var onTurn: (OfferTurn) -> Unit = {}
 
     // The page the person is on and how many they came to before it, the code as it stands in its field, and the last one
     // of it that the server was asked about.
-    private var standing: Page? = null
+    var standing by mutableStateOf<Page?>(null)
+        private set
     private var visits = 0
     private var typed = ""
     private var asked: String? = null
@@ -143,10 +148,10 @@ class SignInKeeper(
         apple?.hearNetwork()
     }
 
-    fun offer(offered: SignInOffer, onDeclined: () -> Unit = {}, onSignedIn: () -> Unit = {}) {
+    fun offer(offered: SignInOffer, onTurn: (OfferTurn) -> Unit = {}) {
         offer = offered
-        this.onDeclined = onDeclined
-        this.onSignedIn = onSignedIn
+        offeredOn = standing
+        this.onTurn = onTurn
         isOffering = true
     }
 
@@ -157,8 +162,14 @@ class SignInKeeper(
     fun declineOffer() {
         leaveDoors()
         lowerOffer()
-        onSignedIn = {}
-        onDeclined()
+        endOffer(OfferTurn.Declined)
+    }
+
+    // Nothing more comes of it.
+    private fun endOffer(turn: OfferTurn) {
+        val tell = onTurn
+        onTurn = {}
+        tell(turn)
     }
 
     fun continueWithApple(offered: SignInOffer) {
@@ -202,7 +213,7 @@ class SignInKeeper(
         typed = ""
         asked = null
         if (page is Page.EmailCode) receipt = null
-        if (page !is Page.EmailAddress && page !is Page.EmailCode) onSignedIn = {}
+        if (page != offeredOn && !page.isOfSignIn) endOffer(OfferTurn.Strayed)
     }
 
     fun send(address: String) {
@@ -339,8 +350,7 @@ class SignInKeeper(
 
         if (receipt != null) delay(RECEIPT_STANDS)
         lowerOffer()
-        onSignedIn()
-        onSignedIn = {}
+        onTurn(OfferTurn.SignedIn)
         reached = Reached.End
         return null
     }
@@ -410,6 +420,7 @@ val SignInOffer.wish: AppleWish
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
         SignInOffer.Talk -> AppleWish.TALK
+        SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP
         SignInOffer.Again -> AppleWish.SIGN_IN_AGAIN
     }
 
@@ -420,6 +431,7 @@ val AppleWish.offer: SignInOffer?
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
         AppleWish.PICK_UP -> SignInOffer.PickUp
         AppleWish.TALK -> SignInOffer.Talk
+        AppleWish.SHARE_ROADMAP -> SignInOffer.ShareRoadmap
         AppleWish.SIGN_IN_AGAIN -> SignInOffer.Again
         AppleWish.ADD -> null
     }

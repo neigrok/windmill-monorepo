@@ -80,9 +80,6 @@ impl CoachProduct for GymTurn {
 
 // Coach's turns in the gym.
 impl Device {
-    // Where the links that Coach is told of lead.
-    const APP_ORIGIN: &'static str = "https://windmill.works";
-
     // Sends what stands in a field that was opened, for the person it was opened as. None where nothing is sent, which `ask_coach` says when.
     pub fn ask_gym_coach(
         &self,

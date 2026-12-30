@@ -1,8 +1,8 @@
 // Grows a roadmap on a phone as a person does, in the app itself, and says where it stands otherwise than it should: a
 // room that nobody has used yet leads to a first roadmap; a step is added to it and looked at on the Graph, which opens its
 // page; a note is written there, which the end of the app does not take, and is saved; the step is ticked off; after
-// another end of the app the roadmap opens again with all of it, and its activity tells of the step; and a step of a second
-// roadmap opens it, and Back leads out again after Android has ended the app inside.
+// another end of the app the roadmap opens again with all of it, and its activity tells of the step; to share it leads to an
+// account; and a step of a second roadmap opens it, and Back leads out again after Android has ended the app inside.
 //
 //   node drive/roadmap.mjs [--abi arm64-v8a] [--built]
 //
@@ -176,6 +176,22 @@ async function lookBack() {
   say(await holds('1 of 2 done'), 'from where Back leads to the Board');
 }
 
+// Nobody is signed in on this phone.
+async function askToShare() {
+  console.log('\nSharing');
+  tapTitle();
+  await tap('Share');
+  say((await shows('Public link')) && (await shows('Sign in to share a roadmap.')), 'sharing says that it takes an account');
+  await keepPicture('share');
+
+  await tap('Sign in');
+  say(await shows('Sign in to share this roadmap.'), 'and leads to one');
+  phone('input keyevent BACK');
+  say(await shows('Public link'), 'from where Back leads to the sheet again');
+  phone('input keyevent BACK');
+  say(await holds('1 of 2 done'), 'and then to the Board');
+}
+
 // The roadmap that is opened knows nothing of it. The step that opens it is done once it is, and says how far it has come.
 async function goInside() {
   console.log('\nA roadmap inside another');
@@ -236,6 +252,7 @@ try {
   await completeStep();
   await openAgain();
   await lookBack();
+  await askToShare();
   await goInside();
 } catch (error) {
   say(false, error.message);

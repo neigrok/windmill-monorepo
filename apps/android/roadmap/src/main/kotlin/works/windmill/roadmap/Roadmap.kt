@@ -14,6 +14,16 @@ class Roadmap(
     // Where there is none, nothing on the screen leads to Coach.
     val coach: Coach? = null,
     val clock: Clock = Clock.systemDefaultZone(),
+    val sharing: SharingSeat = SharingSeat(),
+)
+
+// What only an account and the network can give sharing.
+class SharingSeat(
+    val isSignedIn: Boolean = false,
+    val isOffline: Boolean = false,
+    // A sign-in lies over the room, or a question that it ends with.
+    val isCovered: Boolean = false,
+    val onSignIn: () -> Unit = {},
 )
 
 // Stands on each page that shows the list or goes by it, which is read anew there after every change to the roadmaps. No other

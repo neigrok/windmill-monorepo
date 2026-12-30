@@ -13,12 +13,15 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
+import works.windmill.app.account.OfferTurn
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.AllowanceReader
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.ai.RunningTurn
@@ -45,6 +48,7 @@ import works.windmill.core.TalkHeard
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
 import works.windmill.journal.LookingBack
+import works.windmill.roadmap.SharingSeat
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -138,7 +142,8 @@ open class WindmillApplication(
     )
     val journalTalk = talk?.let { JournalTalk(it, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope) }
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
-    val deletion = DeletionKeeper(phone, account, doors, vault, events::tell)
+    val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
+    val deletion = DeletionKeeper(phone, account, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     private val roadmapTalks: RoadmapCoachKeeper = RoadmapCoachKeeper(
         storedRoadmapCoach,
@@ -148,7 +153,7 @@ open class WindmillApplication(
         phone::now,
         scope,
     )
-    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks)
+    val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks, ::sharingSeat)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
     private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
@@ -203,10 +208,11 @@ open class WindmillApplication(
     fun followLeaving() {
         gym.forgetQuestions()
         roadmapTalks.work.forgetQuestions()
+        plans.forget()
     }
 
     // Whoever closes this offer is not made it again.
-    fun keepPages() = signIn.offer(SignInOffer.KeepPages, onDeclined = journal::declineKeep)
+    fun keepPages() = signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) journal.declineKeep() }
 
     // Whoever is signed in keeps it already.
     private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
@@ -228,6 +234,19 @@ open class WindmillApplication(
             account.isJoining,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
+        )
+    }
+
+    // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
+    private fun sharingSeat(): SharingSeat {
+        val person = account.person
+        val offer = if (person == null) SignInOffer.ShareRoadmap else SignInOffer.Again
+
+        return SharingSeat(
+            isSignedIn = person?.isPaused == false,
+            signIn.isOffline,
+            signIn.coversPage,
+            onSignIn = { signIn.offer(offer) { if (it == OfferTurn.Strayed) roadmap.roadmap?.work?.endSharing() } },
         )
     }
 
