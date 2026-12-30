@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">Pilih hari ini atau hari sebelumnya.</string>
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.</string>
+    <string name="coach_answers_in_roadmap">Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.</string>
     <string name="coach_builds">%1$s — program dari tangkapan layar atau kata-katamu sendiri.</string>
     <string name="coach_capacity_used">Jatah AI untuk Coach sedang tidak tersedia.</string>
     <string name="coach_comes_back_on">%1$s Coach kembali pada %2$s.</string>

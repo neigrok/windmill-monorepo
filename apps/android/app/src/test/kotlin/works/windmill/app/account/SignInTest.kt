@@ -643,7 +643,7 @@ class SignInTest {
 
     private fun ComposeUiTest.question(app: App): Pair<String, Boolean> {
         waitUntilSo { onAllNodes(hasSetTextAction()).fetchSemanticsNodes().isNotEmpty() }
-        val question = checkNotNull(app.gym.gym?.coach).work.begunQuestion(null)
+        val question = checkNotNull(app.gym.gym?.coach).talk.begunQuestion(null)
         waitUntilSo { question?.stands == TypedQuestion.Stands.Here && question.photo !is TypedPhoto.Preparing }
 
         return checkNotNull(question).words.text.toString() to (question.photo is TypedPhoto.Here)

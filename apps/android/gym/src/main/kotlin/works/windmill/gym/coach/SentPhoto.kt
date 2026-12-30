@@ -31,6 +31,7 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import works.windmill.design.bars.BackButton
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -47,7 +48,7 @@ internal sealed interface Shown {
 
 // A picture that was sent stays on the phone that sent it, and another one says that it has none.
 @Composable
-private fun shown(id: String, talks: Talks, side: Int): Shown {
+private fun shown(id: String, talks: Talks<*>, side: Int): Shown {
     val shown by produceState<Shown>(Shown.Waiting, id, side) {
         value = when (val sent = talks.sentPicture(id)) {
             is SentPicture.Here -> decoded(sent.bytes, side)
@@ -71,7 +72,7 @@ internal suspend fun decoded(bytes: ByteArray, side: Int): Shown = withContext(D
 }
 
 @Composable
-internal fun SentPhoto(id: String, talks: Talks, onOpen: () -> Unit) {
+internal fun SentPhoto(id: String, talks: Talks<*>, onOpen: () -> Unit) {
     val side = with(LocalDensity.current) { Side.roundToPx() }
     val place = Modifier.size(Side).clip(MaterialTheme.shapes.medium)
 
@@ -101,17 +102,18 @@ private fun NoPhoto() {
 
 // The whole of it, as large as the window lets it be.
 @Composable
-internal fun PhotoPage(id: String, talks: Talks, onBack: () -> Unit) {
+fun PhotoPage(place: TalkPlace<*>) {
+    val id = whileOpen(place.open.photo) ?: return
     val window = LocalWindowInfo.current.containerSize
 
     Surface(Modifier.fillMaxSize()) {
         Box(Modifier.systemBarsPadding()) {
-            when (val shown = shown(id, talks, minOf(window.width, window.height))) {
+            when (val shown = shown(id, place.talks, minOf(window.width, window.height))) {
                 is Shown.Here -> Image(shown.picture, stringResource(R.string.photo), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
                 Shown.Waiting -> LoadingPage()
                 Shown.Absent -> Box(Modifier.fillMaxSize(), Alignment.Center) { NoPhoto() }
             }
-            Box(Modifier.padding(Space.hair)) { BackButton(onBack) }
+            Box(Modifier.padding(Space.hair)) { BackButton { place.pages.turn(OpenTalk::back) } }
         }
     }
 }

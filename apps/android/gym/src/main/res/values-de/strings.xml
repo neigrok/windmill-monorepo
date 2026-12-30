@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">Wähle heute oder einen früheren Tag.</string>
     <string name="closed_after_four_hours">Nach vier Stunden ohne Satz beendet</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">Coach antwortet noch in Training. Schick das hier ab, wenn die Antwort da ist.</string>
+    <string name="coach_answers_in_roadmap">Coach antwortet noch in Roadmap. Schick das hier ab, wenn die Antwort da ist.</string>
     <string name="coach_builds">%1$s — ein Programm aus einem Screenshot oder deinen eigenen Worten.</string>
     <string name="coach_capacity_used">Das KI-Kontingent von Coach ist gerade nicht verfügbar.</string>
     <string name="coach_comes_back_on">%1$s Ab %2$s ist Coach wieder da.</string>

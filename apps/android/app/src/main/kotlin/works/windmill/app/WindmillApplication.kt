@@ -79,7 +79,7 @@ open class WindmillApplication(
         CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
     private val storedCoach = StoredCoach(phone)
     private val doors = AccountDoors(network, events::tell)
-    val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
@@ -155,7 +155,6 @@ open class WindmillApplication(
             person,
             account.isJoining,
             onSignIn = { signIn.offer(offer) },
-            onKeepRoutines = wayToKeep(),
             onUpdate = { signIn.update.getUpdate(this::openStore) },
         )
 

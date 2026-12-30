@@ -33,40 +33,34 @@ import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SwipedRow
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
+import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.isTablet
 import works.windmill.design.words.Dates
 import works.windmill.gym.R
-import works.windmill.gym.routines.QuietLine
-import works.windmill.gym.workout.NotRead
 
 // Rows are read from the moment so many at a time, as they are scrolled to.
 private const val CHUNK = 32
 
-internal class HistoryActs(
-    val onOpen: (String) -> Unit,
-    val onNew: () -> Unit,
-    val onDelete: (String) -> Unit,
-    val onReadAgain: () -> Unit,
-    val onBack: () -> Unit,
-)
-
 // Every conversation, the one last spoken in first.
 @Composable
-internal fun HistoryPage(read: Read<Conversations>, dates: Dates, acts: HistoryActs, snackbar: @Composable () -> Unit) {
+fun HistoryPage(place: TalkPlace<*>) {
+    val pages = place.pages
+    val read = read(place.talks, "history", place.open.isHistory) { conversations() }
+
     PageColumn(
         bar = {
-            TopBar(stringResource(R.string.conversation_history), lead = { BackButton(acts.onBack) }) {
-                IconButton(Design.drawable.edit_square, stringResource(R.string.new_chat), acts.onNew)
+            TopBar(stringResource(R.string.conversation_history), lead = { BackButton { pages.turn(OpenTalk::back) } }) {
+                IconButton(Design.drawable.edit_square, stringResource(R.string.new_chat), { pages.turn { OpenTalk() } })
             }
         },
-        snackbar = snackbar,
+        snackbar = place.snackbar,
     ) { inside ->
         Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
             when (read) {
                 Read.Waiting -> LoadingPage()
-                Read.Unread -> NotRead(acts.onReadAgain)
-                is Read.Told -> if (read.value.count == 0 && read.value.isWhole) NoConversations() else Rows(read.value, dates, acts)
+                Read.Unread -> UnreadPage(stringResource(place.words.notRead), place.work::readAgain)
+                is Read.Told -> if (read.value.count == 0 && read.value.isWhole) NoConversations() else Rows(read.value, place)
             }
         }
     }
@@ -82,7 +76,8 @@ private fun NoConversations() {
 }
 
 @Composable
-private fun Rows(conversations: Conversations, dates: Dates, acts: HistoryActs) {
+private fun Rows(conversations: Conversations, place: TalkPlace<*>) {
+    val dates = place.dates
     val scroll = rememberLazyListState()
     val chunks = remember(conversations) { mutableMapOf<Int, List<ConversationRow>?>() }
 
@@ -95,10 +90,10 @@ private fun Rows(conversations: Conversations, dates: Dates, acts: HistoryActs) 
         contentPadding = PaddingValues(start = Space.side, top = Space.close, end = Space.side, bottom = Space.group),
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
-        if (!conversations.isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
+        if (!conversations.isWhole) item("still syncing") { NotAllHere() }
         items(conversations.count, key = { row(it)?.id ?: it }) { at ->
             row(at)?.let {
-                Box(Modifier.animateItem()) { Row(it, RowPlace.at(at, conversations.count), dates, acts) }
+                Box(Modifier.animateItem()) { Row(it, RowPlace.at(at, conversations.count), dates, place.pages) }
             }
         }
     }
@@ -106,9 +101,10 @@ private fun Rows(conversations: Conversations, dates: Dates, acts: HistoryActs) 
 
 // One that is being answered cannot be deleted.
 @Composable
-private fun Row(row: ConversationRow, place: RowPlace, dates: Dates, acts: HistoryActs) {
+private fun Row(row: ConversationRow, place: RowPlace, dates: Dates, pages: TalkPages) {
     var isHeld by rememberSaveable { mutableStateOf(false) }
     val mayGo = row.comesTo != ComesTo.Answering
+    val delete = { pages.turn { copy(deleting = row.id) } }
 
     val shown = @Composable {
         ListRow(
@@ -120,20 +116,27 @@ private fun Row(row: ConversationRow, place: RowPlace, dates: Dates, acts: Histo
             ),
             voice = RowVoice.Body,
             place = place,
-            acts = RowActs(onTap = { acts.onOpen(row.id) }, onHold = if (mayGo) ({ isHeld = true }) else null),
+            acts = RowActs(onTap = { pages.turn { OpenTalk(row.id) } }, onHold = if (mayGo) ({ isHeld = true }) else null),
         )
     }
-    if (mayGo) SwipedRow(place, onAway = { acts.onDelete(row.id) }, comesBack = true, row = shown) else shown()
+    if (mayGo) SwipedRow(place, onAway = delete, comesBack = true, row = shown) else shown()
 
     Menu(isHeld, onDismiss = { isHeld = false }, atEnd = true) {
         MenuItem(
             stringResource(R.string.delete_conversation),
             onClick = {
                 isHeld = false
-                acts.onDelete(row.id)
+                delete()
             },
             symbol = Design.drawable.delete,
             destroys = true,
         )
     }
 }
+
+// Nobody can say yet that there is no more.
+@Composable
+internal fun NotAllHere(modifier: Modifier = Modifier) = QuietWords(
+    stringResource(R.string.history_needs_a_connection),
+    modifier.padding(start = Space.side, top = Space.close, end = Space.side),
+)

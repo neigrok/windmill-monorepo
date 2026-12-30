@@ -1,13 +1,28 @@
 package works.windmill.gym.coach
 
+import androidx.compose.runtime.Composable
 import java.time.Instant
-import works.windmill.gym.routines.Movement
-import works.windmill.gym.routines.Routine
+import works.windmill.design.words.Dates
+
+// Words that a product has for itself, in the person's language.
+interface Worded {
+    @Composable
+    fun words(): String
+}
+
+// What stands under an answer and only its product has: a proposal, or something that was made.
+interface AnswerPart {
+    // No other part of the same answer has it.
+    val key: String
+
+    // One card stands further from another than the rest does.
+    val isCard: Boolean
+}
 
 // A conversation with Coach as it stood when it was read, the first message first. It never changes, and a window of it is
 // asked for while a frame is drawn, so it comes from memory.
-interface Conversation {
-    // Whether all of the gym is here. Until it is, nobody can say that the conversation, or a proposal made in it, is gone.
+interface Conversation<out P : AnswerPart> {
+    // Whether all that the product keeps is here. Until it is, nobody can say that the conversation, or a proposal made in it, is gone.
     val isWhole: Boolean
 
     // None where the conversation is not here, and then nothing is said in it.
@@ -15,7 +30,7 @@ interface Conversation {
     val count: Int
 
     // Fewer than `size` where it ends, and none where one of them cannot be read.
-    fun window(first: Int, size: Int): List<Message>?
+    fun window(first: Int, size: Int): List<Message<P>>?
 
     // Where a message stands, or none where it does not.
     fun place(message: String): Int?
@@ -24,7 +39,7 @@ interface Conversation {
     suspend fun steps(answer: String): List<ReadStep>?
 }
 
-sealed interface Message {
+sealed interface Message<out P : AnswerPart> {
     val id: String
     val text: String
     val at: Instant
@@ -35,20 +50,20 @@ sealed interface Message {
         override val text: String,
         override val at: Instant,
         val pictures: List<String>,
-    ) : Message
+    ) : Message<Nothing>
 
-    data class Answer(
+    data class Answer<out P : AnswerPart>(
         override val id: String,
         override val text: String,
         override val at: Instant,
         val standing: Standing,
-        // None while it is being written, and where it neither read nor made anything.
-        val read: ReadLine?,
-        // The proposals first, for they wait on the person.
-        val made: List<Made>,
+        // What it rests on, in one line. None while it is being written, and where it neither read nor made anything.
+        val read: Worded?,
+        // In the order in which they stand, what waits on the person first.
+        val parts: List<P>,
         // Coach was refused something that only a person who is signed in may have.
         val needsAccount: Boolean,
-    ) : Message
+    ) : Message<P>
 }
 
 // Where an answer stands with the person who waits for it.
@@ -60,7 +75,7 @@ sealed interface Standing {
         }
 
     // This phone's turn is not over. What it did last is none until it did something.
-    data class Working(val latest: Ability?) : Standing
+    data class Working(val latest: Worded?) : Standing
 
     data object WorkingElsewhere : Standing
 
@@ -78,64 +93,13 @@ sealed interface Standing {
     data object Interrupted : Standing
 }
 
-// What Coach may read and do in the gym.
-enum class Ability {
-    ListRoutines,
-    ListMovements,
-    ListWorkouts,
-    ReadWorkout,
-    ReadWorkouts,
-    LastTime,
-    LastTimes,
-    ReadRecords,
-    ListNotes,
-    ListWeighIns,
-    MakeRoutine,
-    MakeMovement,
-    SaveNote,
-    EditNote,
-    DeleteNote,
-    ProposeRoutineChange,
-    ProposeRoutineRemoval,
-    ProposeWorkoutChange,
-}
+// One thing that Coach did for an answer, and what came of it where there is something to say.
+interface ReadStep {
+    @Composable
+    fun title(): String
 
-// What an answer rests on, in one line.
-sealed interface ReadLine {
-    data class Workouts(val count: Int, val weeks: Int) : ReadLine
-
-    data object MovementHistory : ReadLine
-
-    // It made something and looked at nothing first.
-    data object Nothing : ReadLine
-}
-
-// Something Coach made that still stands, as it stands now.
-sealed interface Made {
-    data class OfRoutine(val routine: Routine) : Made
-
-    data class OfMovement(val movement: Movement) : Made
-
-    data class OfNote(val note: Note) : Made
-
-    data class OfProposal(val proposal: Proposal) : Made
-
-    data object GoneProposal : Made
-}
-
-data class ReadStep(val ability: Ability, val detail: StepDetail)
-
-sealed interface StepDetail {
-    // When the first and the last of them that are still there began, none where all are gone.
-    data class Workouts(val count: Int, val weeks: Int, val began: ClosedRange<Instant>?) : StepDetail
-
-    data class Notes(val count: Int) : StepDetail
-
-    data class Routines(val names: List<String>) : StepDetail
-
-    data class OfMade(val made: List<Made>) : StepDetail
-
-    data object Nothing : StepDetail
+    @Composable
+    fun detail(dates: Dates): String?
 }
 
 // Every conversation as they stood when they were read, the one last spoken in first. They never change, and a window of
@@ -169,9 +133,8 @@ sealed interface ComesTo {
     // Something is typed there and not sent.
     data object Draft : ComesTo
 
-    data class OfProposal(val proposal: Proposal) : ComesTo
-
-    data class Routines(val count: Int) : ComesTo
+    // What the last answer made, or what became of it.
+    data class Made(val what: Worded) : ComesTo
 
     data object Words : ComesTo
 }

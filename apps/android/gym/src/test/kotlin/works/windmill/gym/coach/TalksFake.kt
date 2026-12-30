@@ -1,53 +1,17 @@
 package works.windmill.gym.coach
 
-import android.graphics.Bitmap
-import android.graphics.Color
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import java.io.ByteArrayOutputStream
 import java.time.Instant
 import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.ZoneId
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import works.windmill.gym.coach.field.QuestionField
 
-class TalkFake(
-    override val title: String?,
-    private val messages: List<Message>,
-    override val isWhole: Boolean = true,
-    private val steps: Map<String, List<ReadStep>> = emptyMap(),
-) : Conversation {
-    override val count = messages.size
-
-    override fun window(first: Int, size: Int) = messages.drop(first).take(size)
-
-    override fun place(message: String) = messages.indexOfFirst { it.id == message }.takeIf { it >= 0 }
-
-    override suspend fun steps(answer: String) = steps[answer]
-
-    fun with(proposal: Proposal) = TalkFake(
-        title,
-        messages.map { message ->
-            when (message) {
-                is Message.Question -> message
-                is Message.Answer -> message.copy(made = message.made.map { made -> made.with(proposal) })
-            }
-        },
-        isWhole,
-        steps,
-    )
-
-    private fun Made.with(proposal: Proposal): Made =
-        if (this is Made.OfProposal && this.proposal.id == proposal.id) Made.OfProposal(proposal) else this
-
-    fun with(message: Message) = TalkFake(title, messages.filter { it.id != message.id } + message, isWhole, steps)
-}
-
 // Conversations in memory, the one last spoken in first.
-class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, TalkFake> = emptyMap(), isWhole: Boolean = true) : TalkStore {
+class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, TalkFake<GymPart>> = emptyMap(), isWhole: Boolean = true) :
+    TalkStore, CoachRecords {
     private var rows = rows
     private var kept = talks
     var isWhole = isWhole
@@ -85,7 +49,7 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
     val pictures = mutableMapOf<String, ByteArray>()
 
-    var talks by mutableStateOf<Talks>(Shown(rows, kept, isWhole))
+    var talks by mutableStateOf<GymTalks>(Shown(rows, kept, isWhole))
         private set
 
     private fun show() {
@@ -93,18 +57,18 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
         talks = Shown(rows, kept, isWhole)
     }
 
-    fun tell(conversation: String, message: Message) {
-        val before = kept[conversation] ?: TalkFake("Big talk", emptyList())
+    fun tell(conversation: String, message: Message<GymPart>) {
+        val before = kept[conversation] ?: TalkFake("Big talk", emptyList<Message<GymPart>>())
         kept = kept + (conversation to before.with(message))
         show()
     }
 
     // What was read, in turn.
     val readings = mutableListOf<String>()
-    private var grown = emptyMap<String, TalkFake>()
+    private var grown = emptyMap<String, TalkFake<GymPart>>()
 
     // The words of an answer are written, which makes no newer moment.
-    fun grow(conversation: String, message: Message) {
+    fun grow(conversation: String, message: Message<GymPart>) {
         grown = grown + (conversation to checkNotNull(grown[conversation] ?: kept[conversation]).with(message))
     }
 
@@ -136,7 +100,9 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
     // The answer that made it shows it as it stands now.
     fun change(proposal: Proposal) {
         proposals = proposals.map { if (it.id == proposal.id) proposal else it }
-        kept = kept.mapValues { (_, talk) -> talk.with(proposal) }
+        kept = kept.mapValues { (_, talk) ->
+            talk.withParts { if (it is GymPart.Proposed && it.proposal.id == proposal.id) GymPart.Proposed(proposal) else it }
+        }
         show()
     }
 
@@ -193,12 +159,12 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
     private inner class Shown(
         private val rows: List<ConversationRow>,
-        private val kept: Map<String, TalkFake>,
+        private val kept: Map<String, TalkFake<GymPart>>,
         private val isWhole: Boolean,
-    ) : Talks {
+    ) : GymTalks {
         override val today: LocalDate = LocalDate.parse("2030-06-15")
 
-        override suspend fun conversation(id: String): Conversation? {
+        override suspend fun conversation(id: String): Conversation<GymPart>? {
             readings += id
             if (!reads) return null
             return grown[id] ?: kept[id] ?: TalkFake(title = null, emptyList(), isWhole)
@@ -222,26 +188,6 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
     }
 }
 
-class FieldFake(override var text: String = "", override var picture: KeptPicture? = null) : QuestionField {
-    var writes = true
-    val slowly = Mutex()
-    val writings = mutableListOf<String>()
-
-    override suspend fun keep(text: String, picture: AskedPicture?): Boolean {
-        slowly.withLock {}
-        if (!writes) return false
-
-        this.text = text
-        this.picture = when (picture) {
-            null -> null
-            is AskedPicture.Kept -> this.picture?.also { check(it.id == picture.id) }
-            is AskedPicture.Chosen -> KeptPicture(picture.id, picture.original)
-        }
-        writings += listOfNotNull(text, picture?.let { "${it::class.simpleName} ${it.id}" }).joinToString(" + ")
-        return true
-    }
-}
-
 private class ProposalsFake(private val all: List<Proposal>, override val isWhole: Boolean) : Proposals {
     override val count = all.size
 
@@ -260,21 +206,6 @@ private class NotesFake(override val all: List<Note>, override val isWhole: Bool
 // The first line names it, as in the app.
 fun note(id: String, text: String) = Note(id, text.lineSequence().first(), text.substringAfter("\n", ""), text)
 
-private class RowsFake(private val rows: List<ConversationRow>, override val isWhole: Boolean) : Conversations {
-    override val count = rows.size
-    override val hasUnsent = false
-
-    override fun window(first: Int, size: Int) = rows.drop(first).take(size)
-
-    override fun place(conversation: String) = rows.indexOfFirst { it.id == conversation }.takeIf { it >= 0 }
-}
-
-// By the clock on the wall, wherever this runs.
-fun moment(at: String) = LocalDateTime.parse(at).atZone(ZoneId.systemDefault()).toInstant()
-
-fun question(id: String, text: String, at: String, vararg pictures: String) =
-    Message.Question(id, text, moment(at), pictures.toList())
-
 fun answer(
     id: String,
     text: String,
@@ -283,7 +214,7 @@ fun answer(
     read: ReadLine? = null,
     made: List<Made> = emptyList(),
     needsAccount: Boolean = false,
-) = Message.Answer(id, text, moment(at), standing, read, made, needsAccount)
+) = answered(id, text, at, standing, read, GymPart.all(made), needsAccount)
 
 fun proposal(
     id: String,
@@ -322,13 +253,3 @@ fun heavier(movement: String) = Change(
         ChangedValue.Load(Sides.Changed(100.0, 102.5)),
     ),
 )
-
-// A plain picture, wider than it is high, with a lighter lower half.
-fun pictureBytes(): ByteArray {
-    val picture = Bitmap.createBitmap(400, 300, Bitmap.Config.ARGB_8888)
-    for (y in 0 until 300) {
-        for (x in 0 until 400) picture.setPixel(x, y, if (y < 150) Color.rgb(60, 90, 120) else Color.rgb(180, 200, 210))
-    }
-
-    return ByteArrayOutputStream().also { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }.toByteArray()
-}

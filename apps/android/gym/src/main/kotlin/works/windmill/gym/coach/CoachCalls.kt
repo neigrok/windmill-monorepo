@@ -13,7 +13,7 @@ class CoachCalls(
     // The answer that this phone waits for, in whichever conversation.
     val awaited: AwaitedAnswer? = null,
 
-    // Why the last question was not taken.
+    // Why the last question was not taken, for as long as that is so.
     val refusal: CoachRefusal? = null,
 
     // Asks what is kept in the field of a conversation, or begins one with it where none is named. It answers with the
@@ -22,7 +22,6 @@ class CoachCalls(
     val onStop: (() -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
     val onWindmillOne: (() -> Unit)? = null,
-    val onKeepRoutines: (() -> Unit)? = null,
     val onUpdate: (() -> Unit)? = null,
 
     // Tells Windmill about an answer, and says why that did not come through, or nothing where it did.
@@ -38,7 +37,23 @@ class AwaitedAnswer(val conversation: String?, val isStopping: Boolean, val text
 
 // Why a question was not taken, and the day on which that is over, where it is known.
 data class CoachRefusal(val why: Why, val until: LocalDate? = null) {
-    enum class Why { AllowanceUsed, AllowanceLacksRoom, CapacityUsed, Busy, SignIn, Update, Offline, LogArriving, DidNotAnswer }
+    enum class Why {
+        AllowanceUsed,
+        AllowanceLacksRoom,
+        CapacityUsed,
+        Busy,
+        SignIn,
+        Update,
+        Offline,
+
+        // What Coach would read has not all come to this phone.
+        StillArriving,
+
+        // The phone has one line to Coach, and an answer in that product holds it.
+        AnsweringInGym,
+        AnsweringInRoadmap,
+        DidNotAnswer,
+    }
 }
 
 // An answer that a person reports, and what they add.

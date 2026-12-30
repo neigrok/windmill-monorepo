@@ -66,6 +66,16 @@ class RunningTurn(val lane: LaneName) {
         internal set
 }
 
+// What came of a question that asked for the line.
+sealed interface AskedTurn {
+    data class Runs(val turn: RunningTurn) : AskedTurn
+
+    // It was not sent, for another turn waits for the service.
+    data class HeldUp(val by: RunningTurn) : AskedTurn
+
+    data object NotSent : AskedTurn
+}
+
 // Carries the one turn of a Coach that this phone has under way: it does what the library says is next and tells it what came of that. The turn goes on with nobody looking, and whoever waits for it and goes stops nothing. Its scope runs on one thread.
 class CoachTurns(
     private val phone: PhoneDevice,
@@ -81,25 +91,32 @@ class CoachTurns(
     private class Carried(val turn: CoachTurn, val job: Job)
 
     // One turn at a time: nobody holds the line, somebody has only begun, or a turn waits for the service.
-    private enum class Line { Free, Begun, Answers }
+    private sealed interface Line {
+        data object Free : Line
 
-    private val line = MutableStateFlow(Line.Free)
+        data object Begun : Line
+
+        data class Answers(val turn: RunningTurn) : Line
+    }
+
+    private val line = MutableStateFlow<Line>(Line.Free)
     private val stops = Channel<Unit>(Channel.CONFLATED)
     private var carried: Carried? = null
 
     var running by mutableStateOf<RunningTurn?>(null)
         private set
 
-    // The turn of a question, or none where it was not sent. It is not while another one is answered, and whatever an earlier process left is ended first. Whoever has only begun, as the app does at each start to see what was left, is through in a moment, and a question waits for that.
-    suspend fun ask(begin: (Device, String?) -> CoachTurn?): RunningTurn? = scope.async {
+    // The turn of a question. It is not sent while another one is answered, and whatever an earlier process left is ended first. Whoever has only begun, as the app does at each start to see what was left, is through in a moment, and a question waits for that.
+    suspend fun ask(begin: (Device, String?) -> CoachTurn?): AskedTurn = scope.async {
         while (!line.compareAndSet(Line.Free, Line.Begun)) {
-            if (line.first { it != Line.Begun } == Line.Answers) return@async null
+            val held = line.first { it != Line.Begun }
+            if (held is Line.Answers) return@async AskedTurn.HeldUp(held.turn)
         }
 
         var isCarried = false
         try {
             takeUp()
-            val turn = begun(begin) ?: return@async null
+            val turn = begun(begin) ?: return@async AskedTurn.NotSent
 
             val shown = RunningTurn(turn.lane())
             scope.launch {
@@ -110,7 +127,7 @@ class CoachTurns(
                 }
             }
             isCarried = true
-            shown
+            AskedTurn.Runs(shown)
         } finally {
             if (!isCarried) line.value = Line.Free
         }
@@ -175,6 +192,7 @@ class CoachTurns(
         } finally {
             carried = null
             running = null
+            line.value = Line.Begun
             shown.placed.complete(Unit)
             shown.ended.complete(TurnOver.Gone)
         }
@@ -210,7 +228,7 @@ class CoachTurns(
                 val waitsForService = next !is TurnNext.Steps && next !is TurnNext.Over
                 if (waitsForService && !isStaying) {
                     isStaying = true
-                    line.value = Line.Answers
+                    line.value = Line.Answers(shown)
                     staying.begin()
 
                     // Not before it waits: a question that cannot go is back in its field by then.

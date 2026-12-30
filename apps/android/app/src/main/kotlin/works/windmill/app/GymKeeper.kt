@@ -11,6 +11,7 @@ import works.windmill.gym.Gym
 import works.windmill.gym.coach.Coach
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachWork
+import works.windmill.gym.coach.TalkWork
 import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.WeightLimits
@@ -49,6 +50,7 @@ class GymKeeper(
     private val logWork = LogWork(LogKeeper(newest, weightLimits), scope)
     private val notTakenWork = NotTakenWork(NotTakenKeeper(newest), scope)
     private val coach = CoachKeeper(coachStore, newest, workoutRules::now)
+    private val talkWork = TalkWork(coach, scope)
     private val coachWork = CoachWork(coach, scope)
 
     // None until the gym is read for the first time. `onKeep` leads to an account for as long as nobody is signed in.
@@ -60,7 +62,7 @@ class GymKeeper(
                 work,
                 workouts,
                 Logs(newest.log, logWork),
-                coach.talks?.let { Coach(it, coachWork, coachCalls()) },
+                coach.talks?.let { Coach(it, talkWork, coachWork, coachCalls(), onKeep()) },
                 NotTaken(now.notTaken.workouts, now.notTaken::trouble, notTakenWork),
                 now.refused,
                 closeRefused = { closeRefused(now) },
@@ -94,10 +96,10 @@ class GymKeeper(
         return newest.moment != null
     }
 
-    fun followSignIn() = coachWork.followSignIn()
+    fun followSignIn() = talkWork.followSignIn()
 
     // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
-    fun forgetQuestions() = coachWork.forgetQuestions()
+    fun forgetQuestions() = talkWork.forgetQuestions()
 
     // For what stands outside the app, which may be the first to ask in this process.
     override suspend fun readOnce() {

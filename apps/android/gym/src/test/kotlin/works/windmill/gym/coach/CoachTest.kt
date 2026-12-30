@@ -87,16 +87,17 @@ class CoachTest {
         ),
         steps = mapOf(
             "a1" to listOf(
-                ReadStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
-                ReadStep(Ability.ListNotes, StepDetail.Notes(2)),
+                GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
+                GymStep(Ability.ListNotes, StepDetail.Notes(2)),
             ),
         ),
     )
-    private val bigRow = ConversationRow("big", "Big talk", bigTalk.window(3, 1).single().at, ComesTo.Routines(1))
+    private val bigRow = ConversationRow("big", "Big talk", bigTalk.window(3, 1).single().at, ComesTo.Made(CameTo.Routines(1)))
     private val smallRow = ConversationRow("small", "Small talk", bigTalk.window(0, 1).single().at, ComesTo.Answering)
 
     private var talks = TalksFake(listOf(bigRow, smallRow), mapOf("big" to bigTalk))
-    private val work by lazy { CoachWork(talks, scope) }
+    private val work by lazy { TalkWork(talks, scope) }
+    private val coachWork by lazy { CoachWork(talks, scope) }
     private var calls by mutableStateOf(CoachCalls())
 
     @Before
@@ -112,7 +113,7 @@ class CoachTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, calls)))
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, coach = Coach(talks.talks, work, coachWork, calls)))
                 }
             }
             waitForIdle()

@@ -25,24 +25,27 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.coach.Ability
-import works.windmill.gym.coach.Coach
 import works.windmill.gym.coach.AskedPicture
+import works.windmill.gym.coach.Coach
+import works.windmill.gym.coach.CoachRecords
 import works.windmill.gym.coach.CoachWork
 import works.windmill.gym.coach.ComesTo
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.Conversations
+import works.windmill.gym.coach.Ended
+import works.windmill.gym.coach.GymPart
+import works.windmill.gym.coach.GymTalks
 import works.windmill.gym.coach.Message
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteLength
-import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ReadLine
 import works.windmill.gym.coach.ReadStep
 import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.TalkStore
-import works.windmill.gym.coach.Talks
+import works.windmill.gym.coach.TalkWork
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.field.QuestionField
 
@@ -69,23 +72,24 @@ class CoachActivity : ComponentActivity() {
     class Held(application: Application) : AndroidViewModel(application), TalkStore {
         private val kept = (application as WindmillApplication).gym
         private val began = Instant.now().minus(Duration.ofDays(1))
-        private val work = CoachWork(this, viewModelScope)
+        private val work = TalkWork(this, viewModelScope)
+        private val coachWork = CoachWork(NothingElse, viewModelScope)
         private var talk by mutableStateOf(Long(earlier()))
         private var isAnswering = false
 
-        val gym: Gym? get() = kept.gym?.let { Gym(it.program, it.work, coach = Coach(OneTalk(talk), work)) }
+        val gym: Gym? get() = kept.gym?.let { Gym(it.program, it.work, coach = Coach(OneTalk(talk), work, coachWork)) }
 
         init {
             kept.look()
         }
 
-        private fun earlier() = (0 until MESSAGES).map { at ->
+        private fun earlier(): List<Message<GymPart>> = (0 until MESSAGES).map { at ->
             val said = began.plus(Duration.ofMinutes(at.toLong()))
 
             if (at % 2 == 0) {
                 Message.Question("big question $at", "Big question $at", said, pictures = emptyList())
             } else {
-                Message.Answer("big answer $at", WORDS, said, Standing.Whole, ReadLine.MovementHistory, made = emptyList(), needsAccount = false)
+                Message.Answer("big answer $at", WORDS, said, Standing.Whole, ReadLine.MovementHistory, parts = emptyList(), needsAccount = false)
             }
         }
 
@@ -101,16 +105,30 @@ class CoachActivity : ComponentActivity() {
 
                 for (end in WORDS.indices.filter { WORDS[it] == ' ' }) {
                     val standing = Standing.Working(Ability.ListNotes)
-                    talk = Long(before + Message.Answer(id, WORDS.take(end + 1), said, standing, read = null, made = emptyList(), needsAccount = false))
+                    talk = Long(before + Message.Answer(id, WORDS.take(end + 1), said, standing, read = null, parts = emptyList(), needsAccount = false))
                     delay(BETWEEN_WORDS)
                 }
-                talk = Long(before + Message.Answer(id, WORDS, said, Standing.Whole, ReadLine.MovementHistory, made = emptyList(), needsAccount = false))
+                talk = Long(before + Message.Answer(id, WORDS, said, Standing.Whole, ReadLine.MovementHistory, parts = emptyList(), needsAccount = false))
                 isAnswering = false
             }
         }
 
         override suspend fun delete(conversation: String) = false
 
+        override suspend fun question(conversation: String?) = object : QuestionField {
+            override val text = ""
+            override val picture = null
+
+            override suspend fun keep(text: String, picture: AskedPicture?) = true
+        }
+
+        override val questionBytes = 8_000
+
+        override suspend fun readAgain() = Unit
+    }
+
+    // Coach proposes nothing here, and there are no notes.
+    private object NothingElse : CoachRecords {
         override suspend fun decide(proposal: ProposalId, verdict: Verdict) = Ended.NotWritten
 
         override suspend fun newNoteId() = null
@@ -123,23 +141,12 @@ class CoachActivity : ComponentActivity() {
 
         override fun length(note: String) = NoteLength(note.length, most = 500, fits = true)
 
-        override suspend fun question(conversation: String?) = object : QuestionField {
-            override val text = ""
-            override val picture = null
-
-            override suspend fun keep(text: String, picture: AskedPicture?) = true
-        }
-
-        override val questionBytes = 8_000
-
         override suspend fun offersSetup() = false
 
         override suspend fun keepSetupAnswered() = Unit
-
-        override suspend fun readAgain() = Unit
     }
 
-    private class Long(val messages: List<Message>) : Conversation {
+    private class Long(val messages: List<Message<GymPart>>) : Conversation<GymPart> {
         override val isWhole = true
         override val title = "Long talk"
         override val count = messages.size
@@ -151,7 +158,7 @@ class CoachActivity : ComponentActivity() {
         override suspend fun steps(answer: String) = emptyList<ReadStep>()
     }
 
-    private class OneTalk(private val talk: Long) : Talks {
+    private class OneTalk(private val talk: Long) : GymTalks {
         override val today: LocalDate = LocalDate.now()
 
         override suspend fun conversation(id: String) = talk

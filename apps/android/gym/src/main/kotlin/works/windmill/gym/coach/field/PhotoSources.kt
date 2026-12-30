@@ -27,12 +27,12 @@ enum class PhotoSource(@param:StringRes internal val words: Int, @param:Drawable
 }
 
 // The ways to a photo that this phone has, and the one that asks for it.
-internal class PhotoSources(val all: List<PhotoSource>, val open: (PhotoSource, conversation: String?) -> Unit)
+class PhotoSources(val all: List<PhotoSource>, val open: (PhotoSource, conversation: String?) -> Unit)
 
 // The phone's own picker, camera and files, none of which needs a right. It stands with the room and not with the field:
 // Android may end the app under one of them, and what comes back then still goes to the conversation that asked for it.
 @Composable
-internal fun rememberPhotoSources(toQuestion: (conversation: String?, act: TypedQuestion.() -> Unit) -> Unit): PhotoSources {
+fun rememberPhotoSources(toQuestion: (conversation: String?, act: TypedQuestion.() -> Unit) -> Unit): PhotoSources {
     val context = LocalContext.current
     val photos = remember(context) { TakenPhotos(context) }
     var conversation by rememberSaveable { mutableStateOf<String?>(null) }

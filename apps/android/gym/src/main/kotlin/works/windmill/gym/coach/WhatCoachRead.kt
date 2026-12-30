@@ -18,23 +18,24 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
+import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.Space
-import works.windmill.design.words.Dates
 import works.windmill.gym.R
-import works.windmill.gym.workout.NotRead
 
 // What an answer rests on, step by step, over the conversation.
 @Composable
-internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, dates: Dates, onReadAgain: () -> Unit, onClose: () -> Unit) {
+internal fun WhatCoachRead(isOpen: Boolean, steps: Read<List<ReadStep>>, place: TalkPlace<*>, onClose: () -> Unit) {
+    val dates = place.dates
+
     BottomSheet(isOpen, onClose) {
         SheetHead(stringResource(R.string.what_coach_read))
 
         when (steps) {
             Read.Waiting -> Unit
-            Read.Unread -> NotRead(onReadAgain)
+            Read.Unread -> UnreadPage(stringResource(place.words.notRead), place.work::readAgain)
             is Read.Told -> LazyColumn(Modifier.navigationBarsPadding(), contentPadding = PaddingValues(horizontal = Space.close)) {
                 item { SectionHead(stringResource(R.string.used_in_order), voice = HeadVoice.Quiet) }
-                items(steps.value) { ListRow(RowWords(it.title(), it.detail.words(dates)), voice = RowVoice.Body, place = RowPlace.Bare) }
+                items(steps.value) { ListRow(RowWords(it.title(), it.detail(dates)), voice = RowVoice.Body, place = RowPlace.Bare) }
                 item {
                     Text(
                         stringResource(R.string.read_twice_counts_once),

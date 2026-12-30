@@ -44,6 +44,7 @@ import works.windmill.gym.coach.Ability
 import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.CameTo
 import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
@@ -51,6 +52,8 @@ import works.windmill.gym.coach.ComesTo
 import works.windmill.gym.coach.Conversation
 import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.GymPart
+import works.windmill.gym.coach.GymStep
 import works.windmill.gym.coach.KeptPicture
 import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.Message
@@ -64,7 +67,6 @@ import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.ReadLine
-import works.windmill.gym.coach.ReadStep
 import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Standing
@@ -78,7 +80,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     private val lane = phone.lane(LaneName.GYM)
     private val writes = GymWrites(phone, lane)
 
-    override suspend fun conversation(id: String): Conversation? {
+    override suspend fun conversation(id: String): Conversation<GymPart>? {
         val read = lane.ask { it.gymConversation(id) }
         phone.tell(read.turn)
 
@@ -228,7 +230,7 @@ class StoredCoach(private val phone: PhoneDevice) : CoachStore {
     }
 }
 
-internal class StoredConversation(private val held: HeldGymConversation, private val lane: PhoneDevice.Lane) : Conversation {
+internal class StoredConversation(private val held: HeldGymConversation, private val lane: PhoneDevice.Lane) : Conversation<GymPart> {
     override val isWhole = held.isWhole()
     override val title = held.title()
     override val count = held.count().toInt()
@@ -242,7 +244,7 @@ internal class StoredConversation(private val held: HeldGymConversation, private
 
 private fun neverRefused(refusal: GymRefusal): Nothing = error("no rule refuses this, and ${refusal::class.simpleName} did")
 
-internal fun shownMessage(held: GymMessage): Message = when (held) {
+internal fun shownMessage(held: GymMessage): Message<GymPart> = when (held) {
     is GymMessage.Question -> Message.Question(held.id, held.text, Instant.ofEpochMilli(held.atMs), held.pictures)
     is GymMessage.Answer -> Message.Answer(
         held.id,
@@ -250,7 +252,7 @@ internal fun shownMessage(held: GymMessage): Message = when (held) {
         Instant.ofEpochMilli(held.atMs),
         shownStanding(held.standing),
         held.read?.let(::shownLine),
-        held.made.map(::shownMade),
+        GymPart.all(held.made.map(::shownMade)),
         held.needsAccount,
     )
 }
@@ -301,7 +303,7 @@ private fun shownMade(held: GymMade): Made = when (held) {
     GymMade.GoneProposal -> Made.GoneProposal
 }
 
-internal fun shownStep(held: GymReadStep) = ReadStep(shownAbility(held.ability), shownDetail(held.detail))
+internal fun shownStep(held: GymReadStep) = GymStep(shownAbility(held.ability), shownDetail(held.detail))
 
 private fun shownDetail(held: GymStepDetail): StepDetail = when (held) {
     is GymStepDetail.Workouts -> {
@@ -323,8 +325,8 @@ private fun shownComesTo(held: GymComesTo): ComesTo = when (held) {
     GymComesTo.Interrupted -> ComesTo.Interrupted
     GymComesTo.Stopped -> ComesTo.Stopped
     GymComesTo.Draft -> ComesTo.Draft
-    is GymComesTo.Proposal -> ComesTo.OfProposal(shownProposal(held.proposal))
-    is GymComesTo.Routines -> ComesTo.Routines(held.count.toInt())
+    is GymComesTo.Proposal -> ComesTo.Made(CameTo.OfProposal(shownProposal(held.proposal)))
+    is GymComesTo.Routines -> ComesTo.Made(CameTo.Routines(held.count.toInt()))
     GymComesTo.Words -> ComesTo.Words
 }
 

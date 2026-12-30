@@ -26,10 +26,10 @@ internal fun CoachNotesPage(place: CoachPlace) {
             onNew = { hint -> work.begin(hint, pages::write) },
             onMove = work::move,
             onDelete = pages::askDeleteNote,
-            onReadAgain = work::readAgain,
+            onReadAgain = place.talk.work::readAgain,
             onBack = pages::goBack,
         ),
-        place.snackbar,
+        place.talk.snackbar,
     )
 }
 
@@ -49,7 +49,7 @@ internal fun CoachNotePage(place: CoachPlace) {
             onDelete = { pages.askDeleteNote(draft.id) },
             onClose = pages::closeNote,
         ),
-        place.snackbar,
+        place.talk.snackbar,
     )
 }
 
@@ -72,10 +72,10 @@ internal fun DeleteNoteQuestion(place: CoachPlace) {
 
 // What a person must be told of a note that is not kept, moved or deleted.
 @Composable
-internal fun CoachWork.Answer.OfNote.told(): String? = when (outcome) {
+internal fun CoachWork.Outcome.OfNote.told(): String? = when (end) {
     Ended.Done -> null
     Ended.NotWritten -> stringResource(R.string.gym_not_saved)
-    is Ended.Refused -> when (outcome.why) {
+    is Ended.Refused -> when (end.why) {
         NoteRefusal.TooLong -> stringResource(R.string.note_too_long)
         NoteRefusal.Full -> stringResource(R.string.ten_notes_of_ten)
         NoteRefusal.ChangedElsewhere -> stringResource(R.string.changed_elsewhere)

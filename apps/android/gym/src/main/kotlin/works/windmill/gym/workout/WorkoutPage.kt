@@ -1,5 +1,6 @@
 package works.windmill.gym.workout
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -65,6 +66,7 @@ import works.windmill.design.over.MenuDivider
 import works.windmill.design.over.MenuItem
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
+import works.windmill.design.state.UnreadPage
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.isTablet
@@ -134,11 +136,11 @@ internal fun WorkoutPage(
 }
 
 @Composable
-internal fun NotRead(onAgain: () -> Unit) {
-    StatePage(StateSymbol.Unread, stringResource(if (isTablet) R.string.gym_not_read_on_device else R.string.gym_not_read)) {
-        Button(stringResource(Design.string.try_again), onAgain, size = ButtonSize.Small)
-    }
-}
+internal fun NotRead(onAgain: () -> Unit) = UnreadPage(stringResource(gymNotRead), onAgain)
+
+@get:StringRes
+internal val gymNotRead: Int
+    @Composable get() = if (isTablet) R.string.gym_not_read_on_device else R.string.gym_not_read
 
 // A page that has nothing of the workout to show.
 @Composable

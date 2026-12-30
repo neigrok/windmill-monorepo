@@ -4,8 +4,8 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class TranscriptTest {
-    private fun keys(talk: TalkFake, size: Int, canSignIn: Boolean = false): List<String> =
-        Transcript().items(talk, size, selecting = null, canSignIn).orEmpty().map(TalkItem::key)
+    private fun keys(talk: TalkFake<*>, size: Int, canSignIn: Boolean = false): List<String> =
+        Transcript().items(talk, size, selecting = null, canSignIn).orEmpty().map { it.key }
 
     @Test
     fun `a question says when it was asked only after a long silence, also where what came before is out of sight`() {
@@ -13,11 +13,11 @@ class TranscriptTest {
             "Big talk",
             listOf(
                 question("q1", "One", "2030-06-15T10:00:00"),
-                answer("a1", "First", "2030-06-15T10:00:10"),
+                answered<Nothing>("a1", "First", "2030-06-15T10:00:10"),
                 question("q2", "Two", "2030-06-15T10:59:59"),
-                answer("a2", "Second", "2030-06-15T11:00:10"),
+                answered<Nothing>("a2", "Second", "2030-06-15T11:00:10"),
                 question("q3", "Three", "2030-06-15T11:59:59"),
-                answer("a3", "Third", "2030-06-15T12:00:10"),
+                answered<Nothing>("a3", "Third", "2030-06-15T12:00:10"),
             ),
         )
 
@@ -33,9 +33,9 @@ class TranscriptTest {
             "Big talk",
             listOf(
                 question("q1", "One", "2030-06-15T10:00:00"),
-                answer("a1", "First", "2030-06-15T10:00:10", needsAccount = true),
+                answered<Nothing>("a1", "First", "2030-06-15T10:00:10", needsAccount = true),
                 question("q2", "Two", "2030-06-15T10:20:00"),
-                answer("a2", "Second", "2030-06-15T10:20:10", needsAccount = true),
+                answered<Nothing>("a2", "Second", "2030-06-15T10:20:10", needsAccount = true),
             ),
         )
 

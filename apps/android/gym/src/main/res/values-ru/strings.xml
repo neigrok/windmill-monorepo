@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">Выбери сегодня или более ранний день.</string>
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">Coach ещё отвечает в «Тренировках». Отправь, когда закончит.</string>
+    <string name="coach_answers_in_roadmap">Coach ещё отвечает в «Карте». Отправь, когда закончит.</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
     <string name="coach_capacity_used">Лимит ИИ для Coach сейчас недоступен.</string>
     <string name="coach_comes_back_on">%1$s Снова заработает %2$s.</string>

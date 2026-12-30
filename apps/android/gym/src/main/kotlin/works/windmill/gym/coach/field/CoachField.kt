@@ -70,6 +70,7 @@ internal class FieldActs(
 @Composable
 internal fun CoachField(
     question: TypedQuestion,
+    hint: String,
     sources: List<PhotoSource>,
     acts: FieldActs,
     interactions: MutableInteractionSource,
@@ -88,7 +89,7 @@ internal fun CoachField(
 
             Row(verticalAlignment = Alignment.Bottom) {
                 PhotoMenu(sources, acts.onPhoto.takeIf { isOpen && question.photo !is TypedPhoto.Preparing })
-                Words(question, isOpen, interactions, Modifier.weight(1f))
+                Words(question, hint, isOpen, interactions, Modifier.weight(1f))
 
                 if (acts.isAnsweringHere) {
                     acts.onStop?.let { IconButton(Design.drawable.stop_filled, stringResource(R.string.stop_response), it, enabled = !acts.isStopping) }
@@ -104,8 +105,7 @@ internal fun CoachField(
 }
 
 @Composable
-private fun Words(question: TypedQuestion, isOpen: Boolean, interactions: MutableInteractionSource, modifier: Modifier) {
-    val hint = stringResource(R.string.ask_about_training)
+private fun Words(question: TypedQuestion, hint: String, isOpen: Boolean, interactions: MutableInteractionSource, modifier: Modifier) {
     val style = MaterialTheme.typography.bodyLarge
 
     BasicTextField(

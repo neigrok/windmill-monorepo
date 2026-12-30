@@ -23,6 +23,7 @@ import works.windmill.design.words.number
 import works.windmill.gym.R
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachRefusal
+import works.windmill.gym.coach.CoachWords
 
 // What stands in the way of a question, and the one thing that helps, where something does.
 internal class FieldNotice(val words: String, val help: Help? = null) {
@@ -40,6 +41,7 @@ internal fun fieldNotice(
     mostBytes: Int,
     calls: CoachCalls,
     acts: NoticeActs,
+    words: CoachWords,
     dates: Dates,
 ): FieldNotice? {
     if (question.stands == TypedQuestion.Stands.Unread) {
@@ -62,11 +64,11 @@ internal fun fieldNotice(
     if (acts.onChat != null) {
         return FieldNotice(stringResource(R.string.answer_in_progress), FieldNotice.Help(stringResource(R.string.view_chat), acts.onChat))
     }
-    return calls.refusal?.notice(calls, acts.onSend, dates)
+    return calls.refusal?.notice(calls, acts.onSend, words, dates)
 }
 
 @Composable
-private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, dates: Dates): FieldNotice {
+private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, words: CoachWords, dates: Dates): FieldNotice {
     val signIn = calls.onSignIn?.let { FieldNotice.Help(stringResource(R.string.coach_sign_in), it) }
     val more = signIn ?: calls.onWindmillOne?.let { FieldNotice.Help(stringResource(R.string.get_windmill_one), it) }
 
@@ -81,16 +83,18 @@ private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, dates:
         )
         CoachRefusal.Why.AllowanceLacksRoom -> FieldNotice(stringResource(R.string.allowance_lacks_room), more)
         CoachRefusal.Why.CapacityUsed -> {
-            val words = stringResource(R.string.coach_capacity_used)
-            FieldNotice(until?.let { stringResource(R.string.coach_comes_back_on, words, dates.wholeMonth(it)) } ?: words)
+            val used = stringResource(R.string.coach_capacity_used)
+            FieldNotice(until?.let { stringResource(R.string.coach_comes_back_on, used, dates.wholeMonth(it)) } ?: used)
         }
         CoachRefusal.Why.Busy -> FieldNotice(stringResource(R.string.ask_again_later))
-        CoachRefusal.Why.SignIn -> FieldNotice(stringResource(R.string.coach_needs_sign_in), signIn)
+        CoachRefusal.Why.SignIn -> FieldNotice(stringResource(words.needsSignIn), signIn)
         CoachRefusal.Why.Update ->
             FieldNotice(stringResource(R.string.update_to_ask), calls.onUpdate?.let { FieldNotice.Help(stringResource(R.string.get_coach_update), it) })
         CoachRefusal.Why.Offline ->
             FieldNotice(stringResource(R.string.no_connection_question_kept), onSend?.let { FieldNotice.Help(stringResource(Design.string.try_again), it) })
-        CoachRefusal.Why.LogArriving -> FieldNotice(stringResource(R.string.log_still_arriving))
+        CoachRefusal.Why.StillArriving -> FieldNotice(stringResource(words.stillArriving))
+        CoachRefusal.Why.AnsweringInGym -> FieldNotice(stringResource(R.string.coach_answers_in_gym))
+        CoachRefusal.Why.AnsweringInRoadmap -> FieldNotice(stringResource(R.string.coach_answers_in_roadmap))
         CoachRefusal.Why.DidNotAnswer -> FieldNotice(stringResource(R.string.coach_did_not_answer))
     }
 }

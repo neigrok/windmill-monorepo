@@ -51,8 +51,6 @@ import works.windmill.design.words.Dates
 import works.windmill.gym.R
 import works.windmill.gym.coach.answer.AnswerBlock
 import works.windmill.gym.coach.answer.AnswerBlockView
-import works.windmill.gym.coach.proposal.ProposalActs
-import works.windmill.gym.coach.proposal.ProposalReader
 
 // A reader who is this near the oldest part has more of them read, so that nobody waits for them.
 private const val AHEAD = 12
@@ -67,8 +65,6 @@ private val ReturnsAt = 44.dp
 // A held answer has its ground so far around it.
 private val AroundAnswer = Space.close
 
-internal class ProposalPlace(val reader: ProposalReader, val isWorkoutOpen: Boolean, val acts: ProposalActs)
-
 internal class TranscriptActs(
     val onOlder: () -> Unit,
     val onLink: (String) -> Unit,
@@ -77,29 +73,24 @@ internal class TranscriptActs(
     val onSteps: (String) -> Unit,
     val onPhoto: (String) -> Unit,
 
-    // What a proposal is read with, and what one can do with it.
-    val proposals: ProposalPlace,
-
-    // One that is none has no button. What was made opens where the room has a page for it.
-    val onRoutine: ((String) -> Unit)? = null,
-    val onNote: ((Note) -> Unit)? = null,
-    val onReport: ((Message.Answer) -> Unit)? = null,
+    // One that is none has no button.
+    val onReport: ((String) -> Unit)? = null,
     val onSignIn: (() -> Unit)? = null,
-    val onKeep: (() -> Unit)? = null,
 )
 
 // A conversation from its oldest part in sight to its newest. It opens at its end and stays there as an answer arrives,
 // until one drags away from it to read.
 @Composable
-internal fun TranscriptList(
-    conversation: Conversation,
-    items: List<TalkItem>,
+internal fun <P : AnswerPart> TranscriptList(
+    conversation: Conversation<P>,
+    items: List<TalkItem<P>>,
     selecting: String?,
-    talks: Talks,
+    talks: Talks<P>,
     dates: Dates,
     scroll: LazyListState,
     acts: TranscriptActs,
     modifier: Modifier = Modifier,
+    part: @Composable (P) -> Unit,
 ) {
     var isFollowing by rememberSaveable { mutableStateOf(true) }
     var held by remember { mutableStateOf<String?>(null) }
@@ -169,13 +160,8 @@ internal fun TranscriptList(
                     is TalkItem.Stands,
                     is TalkItem.Foot,
                     is TalkItem.NeedsAccount,
-                    is TalkItem.Routines,
-                    is TalkItem.OnlyHere,
-                    is TalkItem.SavedNote,
-                    is TalkItem.MadeMovement,
-                    is TalkItem.Proposed,
-                    is TalkItem.GoneProposals,
-                    -> Box(Modifier.fillMaxWidth().padding(top = gap)) { TalkPart(item, talks, dates, acts) }
+                    is TalkItem.Part,
+                    -> Box(Modifier.fillMaxWidth().padding(top = gap)) { TalkPart(item, talks, dates, acts, part) }
                 }
             }
         }
@@ -205,14 +191,14 @@ private val LazyListState.leftToTheEnd: Float
     }
 
 @Composable
-private fun answerActs(answer: Message.Answer, acts: TranscriptActs, onSelect: () -> Unit): List<HeldAct> = listOfNotNull(
+private fun answerActs(answer: Message.Answer<*>, acts: TranscriptActs, onSelect: () -> Unit): List<HeldAct> = listOfNotNull(
     HeldAct(stringResource(R.string.copy_answer), Design.drawable.content_copy) { acts.onCopy(answer.text) },
     // Its words stand still first.
     HeldAct(stringResource(R.string.select_text), Design.drawable.match_case) {
         onSelect()
         acts.onSelect(answer.id)
     }.takeIf { !answer.standing.isUnderWay },
-    acts.onReport?.let { report -> HeldAct(stringResource(R.string.report_answer), Design.drawable.flag) { report(answer) } },
+    acts.onReport?.let { report -> HeldAct(stringResource(R.string.report_answer), Design.drawable.flag) { report(answer.id) } },
 )
 
 // The ground of one answer, in as many parts as it has blocks.
@@ -254,7 +240,7 @@ private fun SelectableAnswer(blocks: List<AnswerBlock>, gap: Dp, at: Int, place:
 private class SelectingPlace(private val scroll: LazyListState) {
     private class Anchor(val block: Int, val offset: Int)
 
-    var items: List<TalkItem> = emptyList()
+    var items: List<TalkItem<*>> = emptyList()
     private var anchor: Anchor? = null
     private val tops = mutableMapOf<Int, Float>()
 

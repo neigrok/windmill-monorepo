@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">আজকের বা আগের কোনো দিন বেছে নিন।</string>
     <string name="closed_after_four_hours">সেট ছাড়া চার ঘণ্টা পর বন্ধ হয়ে গেছে</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
+    <string name="coach_answers_in_roadmap">Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
     <string name="coach_builds">%1$s — স্ক্রিনশট বা আপনার নিজের কথা থেকে একটি প্রোগ্রাম।</string>
     <string name="coach_capacity_used">Coach-এর AI বরাদ্দ এখন পাওয়া যাচ্ছে না।</string>
     <string name="coach_comes_back_on">%1$s %2$s তারিখে আবার চালু হবে।</string>

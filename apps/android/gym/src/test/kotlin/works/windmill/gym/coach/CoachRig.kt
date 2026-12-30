@@ -44,6 +44,7 @@ class CoachRig(
 
     // What an account and the network give.
     var calls by mutableStateOf(CoachCalls())
+    var onKeep by mutableStateOf<(() -> Unit)?>(null)
 
     // What the room asks with, once it is drawn.
     lateinit var asks: CoachWork
@@ -53,14 +54,15 @@ class CoachRig(
     fun Room() {
         val scope = rememberCoroutineScope()
         remember { if (isTraining) runBlocking { rack.start("legs") } }
-        val work = remember { ProgramWork(program, scope) }
+        val programWork = remember { ProgramWork(program, scope) }
         val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-        val coach = Coach(talks.talks, remember { CoachWork(talks, scope).also { asks = it } }, calls)
+        val work = remember { CoachWork(talks, scope).also { asks = it } }
+        val coach = Coach(talks.talks, remember { TalkWork(talks, scope) }, work, calls, onKeep)
 
         WindmillTheme(Palette.Gym) {
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
-                Gym(program.program, work, workouts, coach = coach, refused = refused),
+                Gym(program.program, programWork, workouts, coach = coach, refused = refused),
             )
         }
     }

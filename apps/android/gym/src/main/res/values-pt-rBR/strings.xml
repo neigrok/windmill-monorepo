@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">Escolha hoje ou um dia anterior.</string>
     <string name="closed_after_four_hours">Encerrado após quatro horas sem série</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">O Coach ainda está respondendo no Treino. Mande isso quando ele terminar.</string>
+    <string name="coach_answers_in_roadmap">O Coach ainda está respondendo no Roteiro. Mande isso quando ele terminar.</string>
     <string name="coach_builds">%1$s — um programa a partir de uma captura de tela ou das suas palavras.</string>
     <string name="coach_capacity_used">A cota de IA do Coach não está disponível agora.</string>
     <string name="coach_comes_back_on">%1$s Ele volta em %2$s.</string>

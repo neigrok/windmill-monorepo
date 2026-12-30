@@ -60,6 +60,8 @@
     <string name="choose_today_or_earlier">Choose today or an earlier day.</string>
     <string name="closed_after_four_hours">Closed after four hours without a set</string>
     <string name="coach">Coach</string>
+    <string name="coach_answers_in_gym">Coach is still answering in Gym. Send this once it’s done.</string>
+    <string name="coach_answers_in_roadmap">Coach is still answering in Roadmap. Send this once it’s done.</string>
     <string name="coach_builds">%1$s — a program from a screenshot or your own words.</string>
     <string name="coach_capacity_used">Coach’s AI allowance is unavailable right now.</string>
     <string name="coach_comes_back_on">%1$s It comes back on %2$s.</string>
