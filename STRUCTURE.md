@@ -172,7 +172,7 @@ contents. Native acceptance and a same-key update check precede publication. See
   [The gym service](docs/foundation/gym-service.md), gym's backend, serves gym's sync, share links and MCP; its
   [ARCHITECTURE.md](services/gym/ARCHITECTURE.md) says how it is built.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
-  is designed and not built.
+  is designed. The runner, in a repository of its own, is built; the service's part is not.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
   [The accounts service](docs/foundation/accounts-service.md) keeps the accounts every product shares; its
