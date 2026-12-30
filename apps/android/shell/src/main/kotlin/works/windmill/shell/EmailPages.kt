@@ -2,18 +2,23 @@ package works.windmill.shell
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -29,14 +34,18 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -102,7 +111,23 @@ fun AddressPage(
     val mayBeOne = '@' in typed
     val send = { if (mayBeOne && !isSending) onSend(typed) }
 
-    OverKeyboard(use.title, onBack) {
+    OverKeyboard(
+        use.title,
+        onBack,
+        act = {
+            Button(
+                stringResource(R.string.send_code),
+                send,
+                Modifier.fillMaxWidth(),
+                style = ButtonStyle.Filled,
+                state = when {
+                    isSending -> ButtonState.Working
+                    mayBeOne -> ButtonState.Enabled
+                    else -> ButtonState.Disabled
+                },
+            )
+        },
+    ) {
         Text(
             stringResource(use.words),
             Modifier.padding(top = Space.hair, bottom = Space.side),
@@ -111,31 +136,21 @@ fun AddressPage(
         )
 
         val unfinished = refusal == SignInRefusal.UnfinishedAddress
-        Field(
-            address,
-            stringResource(R.string.email_address),
-            Modifier.focusedAtFirst().semantics { contentType = ContentType.EmailAddress },
-            error = if (unfinished) stringResource(refusal.words) else null,
-            keyboardOptions = KeyboardOptions(
-                autoCorrectEnabled = false,
-                keyboardType = KeyboardType.Email,
-                imeAction = ImeAction.Send,
-            ),
-            onKeyboardAction = { send() },
-        )
-        if (!unfinished) UnderField(refusal, otherwise = use.note)
-
-        Button(
-            stringResource(R.string.send_code),
-            send,
-            Modifier.fillMaxWidth().padding(top = Space.side),
-            style = ButtonStyle.Filled,
-            state = when {
-                isSending -> ButtonState.Working
-                mayBeOne -> ButtonState.Enabled
-                else -> ButtonState.Disabled
-            },
-        )
+        InSightTogether(refusal) {
+            Field(
+                address,
+                stringResource(R.string.email_address),
+                Modifier.focusedAtFirst().semantics { contentType = ContentType.EmailAddress },
+                error = if (unfinished) stringResource(refusal.words) else null,
+                keyboardOptions = KeyboardOptions(
+                    autoCorrectEnabled = false,
+                    keyboardType = KeyboardType.Email,
+                    imeAction = ImeAction.Send,
+                ),
+                onKeyboardAction = { send() },
+            )
+            if (!unfinished) UnderField(refusal, otherwise = use.note)
+        }
     }
 }
 
@@ -170,20 +185,22 @@ fun CodePage(
         }
 
         val isWrong = refusal == SignInRefusal.WrongCode
-        Field(
-            code,
-            stringResource(R.string.six_digit_code),
-            Modifier.focusedAtFirst().padding(top = Space.hair).semantics { contentType = ContentType.SmsOtpCode },
-            error = if (isWrong) stringResource(refusal.words) else null,
-            isWorking = isChecking,
-            inputTransformation = DigitsAlone,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            onKeyboardAction = { hideKeyboard ->
-                onDone()
-                hideKeyboard()
-            },
-        )
-        if (!isWrong) UnderField(refusal, otherwise = R.string.code_lasts)
+        InSightTogether(refusal) {
+            Field(
+                code,
+                stringResource(R.string.six_digit_code),
+                Modifier.focusedAtFirst().padding(top = Space.hair).semantics { contentType = ContentType.SmsOtpCode },
+                error = if (isWrong) stringResource(refusal.words) else null,
+                isWorking = isChecking,
+                inputTransformation = DigitsAlone,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                onKeyboardAction = { hideKeyboard ->
+                    onDone()
+                    hideKeyboard()
+                },
+            )
+            if (!isWrong) UnderField(refusal, otherwise = R.string.code_lasts)
+        }
 
         ResendCode(resendsIn, isFree = !isChecking) {
             code.clearText()
@@ -243,26 +260,30 @@ private object DigitsAlone : InputTransformation {
     }
 }
 
-// A form of one field stands on the keyboard, in the thumb's reach.
+// A form of one field stands on the keyboard, in the thumb's reach. With too little room it scrolls, and its button stays whole.
 @Composable
 private fun OverKeyboard(
     @StringRes title: Int,
     onBack: (() -> Unit)?,
     @StringRes bar: Int = R.string.sign_in,
     @DrawableRes symbol: Int = Design.drawable.mail,
+    act: (@Composable () -> Unit)? = null,
     form: @Composable ColumnScope.() -> Unit,
 ) {
     Scaffold(topBar = { TopBar(stringResource(bar), lead = onBack?.let { back -> { BackButton(back) } }) }) { bars ->
-        Box(
+        Column(
             Modifier.fillMaxSize().padding(bars).consumeWindowInsets(bars).imePadding(),
-            Alignment.BottomCenter,
+            Arrangement.Bottom,
+            Alignment.CenterHorizontally,
         ) {
+            val inColumn = Modifier.widthIn(max = ColumnWidth).fillMaxWidth()
+
             Column(
                 Modifier
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
-                    .widthIn(max = ColumnWidth)
-                    .fillMaxWidth()
-                    .padding(Space.side),
+                    .then(inColumn)
+                    .padding(start = Space.side, top = Space.side, end = Space.side),
             ) {
                 Icon(
                     painterResource(symbol),
@@ -277,7 +298,10 @@ private fun OverKeyboard(
                     style = MaterialTheme.typography.headlineLarge,
                 )
                 form()
+                if (act == null) Spacer(Modifier.height(Space.side))
             }
+
+            if (act != null) Box(inColumn.padding(Space.side)) { act() }
         }
     }
 }
@@ -295,6 +319,19 @@ private fun UnderField(refusal: SignInRefusal?, @StringRes otherwise: Int?) {
         color = if (refusal == null) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
         style = MaterialTheme.typography.bodySmall,
     )
+}
+
+// Typing keeps only the field in sight, so the words under it are brought along. With no room for both, their end is shown.
+@Composable
+private fun InSightTogether(refusal: SignInRefusal?, field: @Composable ColumnScope.() -> Unit) {
+    val place = remember { BringIntoViewRequester() }
+    var height by remember { mutableIntStateOf(0) }
+    LaunchedEffect(refusal, height) {
+        place.bringIntoView()
+        place.bringIntoView(Rect(left = 0f, top = height - 1f, right = 1f, bottom = height.toFloat()))
+    }
+
+    Column(Modifier.bringIntoViewRequester(place).onSizeChanged { height = it.height }, content = field)
 }
 
 @Composable
