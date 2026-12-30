@@ -1249,11 +1249,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 |---|---|---|
 | The rest of sharing and links (step 23) | 78 | the folders, 98 |
 | The rest of Talk (step 30), its room and its microphone, which are nearly all Kotlin: a guess | 5 | nothing yet |
-| Workouts the account has not taken (step 24) | 30 | the end of an account below its page, 31 |
-| The sale (step 33) | 30 | the same |
+| The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 143 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.25 MB.
+That is 113 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 8.2 MB.
 
 ## §12 The build order
 
@@ -1309,7 +1308,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
-| 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
+| 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
 
