@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -136,7 +137,8 @@ class AiLineTest {
     @Test
     fun `a phone whose answers are lost asks no door`() = runBlocking {
         val server = PlayedAiService()
-        App(folder.root, server, this).answers.turn(AiFeature.COACH, isOn = true)
+        // Whatever it still does beside that is over before its file goes.
+        coroutineScope { App(folder.root, server, this).answers.turn(AiFeature.COACH, isOn = true) }
         folder.root.walk().filter { it.name.startsWith("phone") && it.isFile }.forEach { it.writeText("no database") }
 
         assertEquals(CallOver.TurnedOff, App(folder.root, server, this).asks())
