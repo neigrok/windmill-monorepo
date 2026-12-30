@@ -148,6 +148,12 @@
   },
   {
     "android": "Open",
+    "name": "echoes_open",
+    "iphone": "echo-day.open",
+    "why": "The sheet of a day's echoes is open. The catalog's own Open is what a button does."
+  },
+  {
+    "android": "Open",
     "name": "open_sets",
     "iphone": "planned-sets.open",
     "why": "A plan without a number of sets. The catalog’s own Open is what a button does."
@@ -1850,6 +1856,210 @@
       "id": "Perbarui Windmill agar tetap tersinkron. Pekerjaanmu tersimpan di perangkat ini.",
       "pt-BR": "Atualize o Windmill para continuar sincronizando. O que você fez está salvo neste dispositivo.",
       "ru": "Обнови Windmill, чтобы синхронизация продолжилась. Твои данные сохранены на этом устройстве."
+    }
+  },
+  {
+    "android": "Delete your account now?",
+    "iphone": "Delete your account?",
+    "why": "Android asks once more before the account goes.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট এখনই মুছে ফেলবেন?",
+      "de": "Dein Konto jetzt löschen?",
+      "es": "¿Eliminar tu cuenta ahora?",
+      "fr": "Supprimer ton compte maintenant ?",
+      "id": "Hapus akunmu sekarang?",
+      "pt-BR": "Excluir sua conta agora?",
+      "ru": "Удалить аккаунт сейчас?"
+    }
+  },
+  {
+    "android": "You’re signed out everywhere, and everything of yours leaves this phone.",
+    "iphone": "This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.",
+    "why": "Android asks once more before the account goes.",
+    "words": {
+      "bn": "সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ফোন থেকে সরে যাবে।",
+      "de": "Du wirst überall abgemeldet, und alles von dir verschwindet von diesem Smartphone.",
+      "es": "Se cierra tu sesión en todas partes, y todo lo tuyo desaparece de este teléfono.",
+      "fr": "Tes sessions se ferment partout, et tout ce qui est à toi quitte ce téléphone.",
+      "id": "Kamu keluar di semua perangkat, dan semua milikmu hilang dari ponsel ini.",
+      "pt-BR": "Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste celular.",
+      "ru": "Ты выйдешь из аккаунта везде, и всё твоё исчезнет с этого телефона."
+    }
+  },
+  {
+    "android": "You’re signed out everywhere, and everything of yours leaves this device.",
+    "iphone": "This deletes your account and its copy in the cloud, and signs out every device and connected tool right away.",
+    "why": "Android asks once more before the account goes. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "সব জায়গা থেকে আপনি সাইন আউট হয়ে যাবেন, আর আপনার সবকিছু এই ডিভাইস থেকে সরে যাবে।",
+      "de": "Du wirst überall abgemeldet, und alles von dir verschwindet von diesem Gerät.",
+      "es": "Se cierra tu sesión en todas partes, y todo lo tuyo desaparece de este dispositivo.",
+      "fr": "Tes sessions se ferment partout, et tout ce qui est à toi quitte cet appareil.",
+      "id": "Kamu keluar di semua perangkat, dan semua milikmu hilang dari perangkat ini.",
+      "pt-BR": "Sua sessão é encerrada em todo lugar, e tudo o que é seu sai deste dispositivo.",
+      "ru": "Ты выйдешь из аккаунта везде, и всё твоё исчезнет с этого устройства."
+    }
+  },
+  {
+    "android": "Couldn’t delete your account. Try again.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The phone itself could not begin, so the connection has no part in it.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট মুছে ফেলা যায়নি। আবার চেষ্টা করুন।",
+      "de": "Dein Konto ließ sich nicht löschen. Versuch es noch einmal.",
+      "es": "No se pudo eliminar tu cuenta. Vuelve a intentarlo.",
+      "fr": "Impossible de supprimer ton compte. Réessaie.",
+      "id": "Akunmu tidak bisa dihapus. Coba lagi.",
+      "pt-BR": "Não foi possível excluir sua conta. Tente de novo.",
+      "ru": "Не удалось удалить аккаунт. Попробуй ещё раз."
+    }
+  },
+  {
+    "android": "Couldn’t delete your account right now. Try again in a moment.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The server was reached and cannot do it now, so the connection has no part in it.",
+    "words": {
+      "bn": "এই মুহূর্তে আপনার অ্যাকাউন্ট মুছে ফেলা যাচ্ছে না। একটু পরে আবার চেষ্টা করুন।",
+      "de": "Dein Konto lässt sich gerade nicht löschen. Versuch es gleich noch einmal.",
+      "es": "No se puede eliminar tu cuenta ahora. Vuelve a intentarlo en un momento.",
+      "fr": "Impossible de supprimer ton compte pour l’instant. Réessaie dans un instant.",
+      "id": "Akunmu tidak bisa dihapus sekarang. Coba lagi sebentar lagi.",
+      "pt-BR": "Não foi possível excluir sua conta agora. Tente de novo daqui a pouco.",
+      "ru": "Сейчас не удаётся удалить аккаунт. Попробуй чуть позже."
+    }
+  },
+  {
+    "android": "Update Windmill to delete your account.",
+    "iphone": "Update Windmill to sign in. Your work is saved on this phone.",
+    "why": "The iPhone never says that its app is too old to delete an account.",
+    "words": {
+      "bn": "অ্যাকাউন্ট মুছে ফেলতে Windmill আপডেট করুন।",
+      "de": "Aktualisiere Windmill, um dein Konto zu löschen.",
+      "es": "Actualiza Windmill para eliminar tu cuenta.",
+      "fr": "Mets à jour Windmill pour supprimer ton compte.",
+      "id": "Perbarui Windmill untuk menghapus akunmu.",
+      "pt-BR": "Atualize o Windmill para excluir sua conta.",
+      "ru": "Обнови Windmill, чтобы удалить аккаунт."
+    }
+  },
+  {
+    "android": "It’s not clear whether your account was deleted. Sign in again to check. If it was, that brings it back.",
+    "iphone": "Sign in again to delete your account.",
+    "why": "Android says so where the session ended and the answer to the deletion was lost.",
+    "words": {
+      "bn": "আপনার অ্যাকাউন্ট মুছে গেছে কি না, তা বোঝা যাচ্ছে না। দেখতে আবার সাইন ইন করুন। মুছে গিয়ে থাকলে তাতেই সেটা ফিরে আসবে।",
+      "de": "Es ist nicht klar, ob dein Konto gelöscht wurde. Melde dich erneut an, um das zu prüfen. Falls ja, holst du es damit zurück.",
+      "es": "No está claro si se eliminó tu cuenta. Vuelve a iniciar sesión para comprobarlo. Si se eliminó, así la recuperas.",
+      "fr": "On ne sait pas si ton compte a été supprimé. Reconnecte-toi pour vérifier. Si c’est le cas, cela le fait revenir.",
+      "id": "Belum jelas apakah akunmu sudah dihapus. Masuk lagi untuk memeriksanya. Kalau sudah, akunmu akan kembali.",
+      "pt-BR": "Não dá para saber se sua conta foi excluída. Entre de novo para conferir. Se foi, isso traz a conta de volta.",
+      "ru": "Непонятно, удалён ли аккаунт. Войди снова, чтобы проверить. Если да, он вернётся."
+    }
+  },
+  {
+    "android": "Its data is still on this phone.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The iPhone never says that the account is gone while its files are still here.",
+    "words": {
+      "bn": "এর ডেটা এখনো এই ফোনে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Smartphone.",
+      "es": "Sus datos siguen en este teléfono.",
+      "fr": "Ses données sont encore sur ce téléphone.",
+      "id": "Datanya masih ada di ponsel ini.",
+      "pt-BR": "Os dados dela ainda estão neste celular.",
+      "ru": "Его данные всё ещё на этом телефоне."
+    }
+  },
+  {
+    "android": "Its data is still on this device.",
+    "iphone": "Couldn’t delete your account. Check your connection and try again.",
+    "why": "The iPhone never says that the account is gone while its files are still here. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এর ডেটা এখনো এই ডিভাইসে রয়ে গেছে।",
+      "de": "Die Daten sind noch auf diesem Gerät.",
+      "es": "Sus datos siguen en este dispositivo.",
+      "fr": "Ses données sont encore sur cet appareil.",
+      "id": "Datanya masih ada di perangkat ini.",
+      "pt-BR": "Os dados dela ainda estão neste dispositivo.",
+      "ru": "Его данные всё ещё на этом устройстве."
+    }
+  },
+  {
+    "android": "This phone also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged.",
+    "words": {
+      "bn": "এই ফোনে সরিয়ে রাখা একটা নষ্ট ফাইলও আছে। সেটাও মুছে যাবে, আর তাতে এখানে অন্য কারও না পাঠানো কাজ থাকতে পারে।",
+      "de": "Auf diesem Smartphone liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.",
+      "es": "En este teléfono también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.",
+      "fr": "Il reste aussi sur ce téléphone un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.",
+      "id": "Di ponsel ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.",
+      "pt-BR": "Ainda há neste celular um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.",
+      "ru": "На этом телефоне есть и повреждённый файл, который убрали в сторону. Он тоже будет удалён, а в нём может быть чья-то ещё работа, которую отсюда не отправили."
+    }
+  },
+  {
+    "android": "This device also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.",
+    "iphone": "Couldn't open the journal on this phone. %@",
+    "why": "The iPhone has no way out of a file that is damaged. The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে সরিয়ে রাখা একটা নষ্ট ফাইলও আছে। সেটাও মুছে যাবে, আর তাতে এখানে অন্য কারও না পাঠানো কাজ থাকতে পারে।",
+      "de": "Auf diesem Gerät liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.",
+      "es": "En este dispositivo también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.",
+      "fr": "Il reste aussi sur cet appareil un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.",
+      "id": "Di perangkat ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.",
+      "pt-BR": "Ainda há neste dispositivo um arquivo danificado que foi deixado de lado. Ele também é excluído, e pode ter algo que outra pessoa ainda não enviou daqui.",
+      "ru": "На этом устройстве есть и повреждённый файл, который убрали в сторону. Он тоже будет удалён, а в нём может быть чья-то ещё работа, которую отсюда не отправили."
+    }
+  },
+  {
+    "android": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "iphone": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": {
+        "one": "%lld Änderung auf diesem Smartphone wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.",
+        "other": "%lld Änderungen auf diesem Smartphone wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht."
+      }
+    }
+  },
+  {
+    "android": "%lld changes on this device haven’t been confirmed by your account. They are deleted too.",
+    "iphone": "%lld changes on this phone haven’t been confirmed by your account. They are deleted too.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": {
+        "one": "এই ডিভাইসের %lldটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এটিও মুছে যাবে।",
+        "other": "এই ডিভাইসের %lldটি পরিবর্তন আপনার অ্যাকাউন্টে নিশ্চিত হয়নি। এগুলোও মুছে যাবে।"
+      },
+      "de": {
+        "one": "%lld Änderung auf diesem Gerät wurde von deinem Konto noch nicht bestätigt. Sie wird ebenfalls gelöscht.",
+        "other": "%lld Änderungen auf diesem Gerät wurden von deinem Konto noch nicht bestätigt. Sie werden ebenfalls gelöscht."
+      },
+      "es": {
+        "one": "Tu cuenta no ha confirmado %lld cambio de este dispositivo. También se elimina.",
+        "many": "Tu cuenta no ha confirmado %lld de cambios de este dispositivo. También se eliminan.",
+        "other": "Tu cuenta no ha confirmado %lld cambios de este dispositivo. También se eliminan."
+      },
+      "fr": {
+        "one": "%lld modification sur cet appareil n’a pas été confirmée par ton compte. Elle est supprimée aussi.",
+        "many": "%lld de modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi.",
+        "other": "%lld modifications sur cet appareil n’ont pas été confirmées par ton compte. Elles sont supprimées aussi."
+      },
+      "id": {
+        "other": "%lld perubahan di perangkat ini belum dikonfirmasi oleh akunmu. Perubahan itu ikut dihapus."
+      },
+      "pt-BR": {
+        "one": "%lld alteração neste dispositivo ainda não foi confirmada pela sua conta. Ela também é excluída.",
+        "many": "%lld de alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas.",
+        "other": "%lld alterações neste dispositivo ainda não foram confirmadas pela sua conta. Elas também são excluídas."
+      },
+      "ru": {
+        "one": "%lld изменение на этом устройстве не подтверждено аккаунтом. Оно тоже будет удалено.",
+        "few": "%lld изменения на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены.",
+        "many": "%lld изменений на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены.",
+        "other": "%lld изменения на этом устройстве не подтверждены аккаунтом. Они тоже будут удалены."
+      }
     }
   },
   {

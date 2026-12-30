@@ -130,7 +130,9 @@ class AppLifeTest {
             AppleWalkKeeper(phone, doors, vault, BrowserWalk { true }, account, { throw AssertionError("nobody signs in by Apple here") }, { }, { }, scope)
         val signIn =
             SignInKeeper(doors, account, UpdateKeeper(phone, NoTraining(), { }, scope), ArrivalKeeper(StoredArrival(phone), { }, scope), { }, scope, apple)
-        val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, events, scope)
+        private val journal = JournalKeeper(StoredJournal(phone), scope, onWords = { }) { 100 }
+        private val echoes = EchoKeeper(phone, phone.Lane(), journal, aiAnswers, server, vault, { })
+        val life = AppLife(stores, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
     }
 
     // A session of somebody who has left, which its server is still to end.

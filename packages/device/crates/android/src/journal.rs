@@ -33,6 +33,16 @@ impl Device {
         TurnOut::from(&self.0.decline_keep(&room.0))
     }
 
+    // Whether the phone shows its first echoes now, which is so once.
+    pub fn introduce_echoes(&self) -> FirstEchoesOut {
+        let (are_first, turn) = self.0.introduce_echoes();
+
+        FirstEchoesOut {
+            are_first,
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // The words as they were typed, over those the field held before them.
     pub fn save_page(
         &self,
@@ -65,6 +75,13 @@ pub struct JournalReadOut {
     pub room: Option<Arc<HeldJournal>>,
     // Whether to offer an account that keeps its pages.
     pub offers_keep: bool,
+    pub turn: TurnOut,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "FirstEchoes")]
+pub struct FirstEchoesOut {
+    pub are_first: bool,
     pub turn: TurnOut,
 }
 

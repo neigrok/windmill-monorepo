@@ -52,6 +52,15 @@ fun LocalDate.inYear(year: Int): String {
     return written(parts, LocalConfiguration.current.locales[0])
 }
 
+// 29 MAY, with its year where the one around it is another.
+@Composable
+fun LocalDate.stamp(namedYear: Int): String {
+    val language = LocalConfiguration.current.locales[0]
+    val day = "$dayOfMonth ${written(DateFormat.ABBR_MONTH, language).uppercase(language)}"
+
+    return if (year == namedYear) day else "$day $year"
+}
+
 // A number is written in Latin digits, as everywhere in the app.
 private fun LocalDate.written(parts: String, language: Locale): String {
     val latin = Locale.Builder().setLocale(language).setUnicodeLocaleKeyword("nu", "latn").build()

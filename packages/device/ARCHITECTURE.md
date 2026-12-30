@@ -293,7 +293,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     into it. *Closed*: the service said so, and the account leaves every store whole, whoever goes on with it and whatever
     else is wished. The files that were set aside go once every store is done, then the logs, and the note last.
 - **Closing** (`closing.rs`): a deletion until its service answered, a call at a time, and what each answer proves. It
-  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`).
+  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`). Whoever's session
+  has ended on the way counts as one whom a service refused (`AccountDesk::signed_in`), and signs in again.
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
@@ -301,6 +302,9 @@ turn of Coach's asks anew at each of its writes, and a test winds.
 - **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
   joins either way, and that of a sign-out. The first counts records by type, the second changes that wait and changes that
   were refused. Both count typed texts one by one, each text that waits among them, by `ProductStore::drafts`.
+  **DeletionQuestion** is what goes from this phone with an account that is deleted, by the same count, and whether a file
+  was set aside here. Nothing is held still for it, so whoever shows it asks again. It also says whether what was typed is
+  the account's address.
 - **Welcome** (`welcome.rs`): what one service's hello says of an account that is not signed in here yet.
 
 ## `device_ai`

@@ -3,6 +3,7 @@ use std::fs;
 use device_account::account_desk::Standstill;
 use device_account::closing::{KeptClosing, NotClosed};
 use device_account::phone_file::PhoneFile;
+use device_account::phone_stores::SignedIn;
 use device_app::account::Progress;
 use device_app::report::Cause;
 use device_app::turn::Lane;
@@ -13,6 +14,10 @@ use sync_replica::account_change::change::SignOutAnswer;
 
 use crate::pages::Folder;
 use crate::whole_phone::{Reach, Services, WholePhone};
+
+fn john() -> AccountId {
+    AccountId::new("John Doe").unwrap()
+}
 
 fn rests() -> Progress {
     Progress::Stands(Standstill::Rests)
@@ -68,6 +73,40 @@ fn a_deleted_account_leaves_nothing_a_person_sees_and_says_until_when_it_comes_b
     );
 }
 
+// By each product how many of its changes are on this phone alone, and whether a store was set aside here.
+fn goes_with_the_account(phone: &WholePhone<'_>) -> (Vec<(String, u64)>, bool) {
+    let question = phone.device.deletion_question().0.unwrap();
+    let unsent = question.unsent().iter();
+    let unsent = unsent.map(|unsent| (unsent.product().as_str().to_owned(), unsent.changes()));
+
+    (unsent.collect(), question.has_set_aside())
+}
+
+#[test]
+fn what_goes_with_the_account_is_counted_while_the_services_go_on_taking_it() {
+    let services = Services::new();
+    let folder = Folder::new("deletion_question");
+    let mut phone = johns_phone(&folder, &services);
+    phone.down = Some(Lane::Gym);
+    phone.makes_routine("Small day");
+    let counted = |gym: u64| {
+        let counts = [("roadmap", 0), ("journal", 0), ("gym", gym)];
+        counts.map(|(product, changes)| (product.to_owned(), changes)).to_vec()
+    };
+    assert_eq!(goes_with_the_account(&phone), (counted(1), false));
+
+    phone.down = None;
+    phone.comes_to_the_front();
+    assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
+    assert_eq!(goes_with_the_account(&phone), (counted(0), false));
+
+    // The settings that were set aside hold nobody's work, and a room's file may.
+    fs::create_dir_all(folder.path().join("set_aside/phone-1")).unwrap();
+    assert!(!goes_with_the_account(&phone).1);
+    fs::create_dir_all(folder.path().join("set_aside/journal-1")).unwrap();
+    assert_eq!(goes_with_the_account(&phone), (counted(0), true));
+}
+
 // The page of who signs in next does not say that an account was deleted: it may be the one that is back.
 #[test]
 fn a_sign_in_ends_the_word_of_the_deleted_account() {
@@ -87,7 +126,7 @@ fn a_sign_in_ends_the_word_of_the_deleted_account() {
     let folder = Folder::new("told_until_a_stray_one");
     let mut phone = johns_phone(&folder, &services);
     phone.deletes("John Doe");
-    phone.credentials.push(AccountId::new("John Doe").unwrap());
+    phone.credentials.push(john());
     assert_eq!(phone.resumes(), rests());
     assert_eq!(phone.credentials, []);
     assert_eq!(phone.device.closed_until().0, None);
@@ -154,12 +193,16 @@ fn whoever_signs_in_or_out_is_done_with_a_deletion_that_nobody_confirmed() {
         let mut phone = johns_phone(&folder, &services);
         phone.reach = Reach::AnswerLost;
         phone.deletes("John Doe");
+        assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
         phone.reach = Reach::Answers;
-        assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
-        assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
+        for _ in 0..2 {
+            assert_eq!(phone.resumes(), not_closed(NotClosed::Unconfirmed));
+            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
+        }
 
         if signs_in {
             assert_eq!(phone.signs_in("John Doe"), rests());
+            assert_eq!(phone.device.signed_in().0, Some(SignedIn::Account(john())));
             assert!(!services.accounts.is_closed("John Doe"));
             phone.makes_routine("Small day");
             assert_eq!(services.counts(Lane::Gym), ["routine 1"]);
@@ -202,13 +245,13 @@ fn an_ended_session_deletes_nothing_and_confirms_nothing() {
         not_closed(NotClosed::Unconfirmed)
     );
     assert_eq!(*services.accounts.asked.borrow(), [""; 0]);
+    assert_eq!(phone.device.signed_in().0, Some(SignedIn::Paused(john())));
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
 }
 
 // A note of John's deletion is of nobody where Jane is signed in, or no one is: no service is asked of him or of her, and nothing here is touched.
 #[test]
 fn a_deletion_of_an_account_that_is_not_signed_in_now_is_let_go_of() {
-    let john = AccountId::new("John Doe").unwrap();
     for is_jane_there in [true, false] {
         let services = Services::new();
         let folder = Folder::new(&format!("asked_of_another_{is_jane_there}"));
@@ -218,7 +261,7 @@ fn a_deletion_of_an_account_that_is_not_signed_in_now_is_let_go_of() {
             phone.signs_in("Jane Doe");
         }
         phone.writes_page("2026-01-01");
-        phone_file(&folder).keep_asked_closing(&john).unwrap();
+        phone_file(&folder).keep_asked_closing(&john()).unwrap();
 
         assert_eq!(phone.resumes(), rests());
         assert_eq!(phone_file(&folder).closing(), Ok(KeptClosing::Nothing));
@@ -233,7 +276,7 @@ fn a_deletion_of_an_account_that_is_not_signed_in_now_is_let_go_of() {
     let folder = Folder::new("asked_of_two");
     let mut phone = WholePhone::new(&folder, &services);
     phone.signs_in("Jane Doe");
-    phone_file(&folder).keep_asked_closing(&john).unwrap();
+    phone_file(&folder).keep_asked_closing(&john()).unwrap();
     assert_eq!(phone.deletes("Jane Doe"), rests());
     assert!(services.accounts.is_closed("Jane Doe"));
     assert!(!services.accounts.is_closed("John Doe"));
@@ -271,8 +314,7 @@ fn a_deletion_that_cannot_be_read_deletes_nothing() {
     let services = Services::new();
     let folder = Folder::new("unreadable_closing");
     let mut phone = johns_phone(&folder, &services);
-    let john = AccountId::new("John Doe").unwrap();
-    phone_file(&folder).keep_closed(&john, EpochMillis::new(0)).unwrap();
+    phone_file(&folder).keep_closed(&john(), EpochMillis::new(0)).unwrap();
     let file = Connection::open(folder.path().join("stores/phone/phone.db")).unwrap();
     let torn = "UPDATE entry SET value = CAST('Dear diary' AS BLOB)
         WHERE key = CAST('account/closing' AS BLOB)";

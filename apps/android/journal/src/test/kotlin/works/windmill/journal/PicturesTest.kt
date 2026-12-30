@@ -20,9 +20,11 @@ import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipe
+import androidx.compose.ui.test.swipeUp
 import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -55,6 +57,18 @@ class PicturesTest {
 
     // The same words above and in the field, where a line of one that is higher than the other's would show.
     private val bengaliNight = tonight.copy(words = "আজ বৃষ্টি থেমে গেছে।\nঅনেকক্ষণ হাঁটলাম, তারপর বইটা শেষ করলাম।\nShort walk.\n")
+
+    private val passages = listOf(
+        Echo(LocalDate.of(2026, 5, 29), "The long walk home helped me notice the evening.", EchoOrigin.Spoken, isUseful = false),
+        Echo(
+            LocalDate.of(2026, 3, 14),
+            "If I’m honest, the best part of the last project was the fortnight I spent writing the parser by hand.",
+            EchoOrigin.Typed,
+            isUseful = false,
+        ),
+        Echo(LocalDate.of(2026, 1, 29), "Pay attention to the walk, not the destination.", EchoOrigin.Copied, isUseful = false),
+        Echo(LocalDate.of(2025, 8, 22), "a short walk", EchoOrigin.Typed, isUseful = false),
+    )
 
     private val pictures = Pictures(
         listOf(
@@ -115,6 +129,23 @@ class PicturesTest {
 
             readingBack("up", Phone(412, 839), distance = 0f),
             readingBack("down-again", Phone(412, 839), distance = -300f),
+
+            echoCount("night", Phone(412, 839, night = true)),
+            echoCount("day", Phone(412, 839)),
+            echoCount("new", Phone(412, 839, night = true), isNew = true),
+
+            echoes("night", Phone(412, 839, night = true)),
+            echoes("day", Phone(412, 839)),
+            echoes("full", Phone(412, 839, night = true), isFull = true),
+            echoes("first", Phone(412, 839, night = true), areFirst = true),
+            echoes("german-useful", Phone(360, 724, language = "de"), areUseful = true),
+            echoes("bengali", Phone(360, 724, language = "bn", night = true)),
+            echoes("text-200", Phone(412, 839, textScale = 2f)),
+            echoes("wide", Phone(840, 852)),
+            echoes("on-its-side", Phone(839, 412)),
+
+            notAnswered("night", Phone(412, 839, night = true)),
+            notAnswered("german", Phone(360, 724, language = "de")),
         ),
     )
 
@@ -187,6 +218,45 @@ class PicturesTest {
         },
     ) { AtRest(longNight, List(10) { nights[it % 2].copy(day = nights[0].day.minusDays(10L - it)) }) }
 
+    private fun echoCount(name: String, phone: Phone, isNew: Boolean = false) = Picture("echo-count", name, phone) {
+        AtRest(tonight, nights, service = PlayedEchoes(tonight.day to passages).apply { if (isNew) arrivedOn = tonight.day })
+    }
+
+    private fun echoes(
+        name: String,
+        phone: Phone,
+        isFull: Boolean = false,
+        areFirst: Boolean = false,
+        areUseful: Boolean = false,
+    ) = Picture(
+        "echoes",
+        name,
+        phone,
+        sameEverywhere = false,
+        lead = {
+            openEchoes()
+            if (isFull) onRoot().performTouchInput { swipeUp(startY = centerY + 20, endY = 100f) }
+        },
+    ) {
+        val found = passages.map { it.copy(isUseful = areUseful) }
+        AtRest(tonight, nights, service = PlayedEchoes(tonight.day to found).apply { this.areFirst = areFirst })
+    }
+
+    private fun notAnswered(name: String, phone: Phone) = Picture(
+        "not-answered",
+        name,
+        phone,
+        lead = {
+            openEchoes()
+            onAllNodes(hasRole(Role.Button)).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        },
+    ) { AtRest(tonight, nights, service = PlayedEchoes(tonight.day to passages).apply { isTaken.complete(false) }) }
+
+    private fun ComposeUiTest.openEchoes() {
+        onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+    }
+
     private fun ComposeUiTest.openMenu() = onAllNodes(hasRole(Role.Button) and isHeading())
         .onFirst()
         .performSemanticsAction(SemanticsActions.OnClick)
@@ -229,6 +299,7 @@ class PicturesTest {
         typed: String = page.words,
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
+        service: Echoes = PlayedEchoes(),
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
@@ -238,7 +309,7 @@ class PicturesTest {
             }
         }
 
-        Page(writing, earlier, refusedDays, onKeep)
+        Page(writing, earlier, refusedDays, onKeep, service)
     }
 
     @Composable
@@ -247,12 +318,14 @@ class PicturesTest {
         earlier: List<DayPage>,
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
+        service: Echoes = PlayedEchoes(),
     ) {
         val scope = rememberCoroutineScope()
         val deletion = remember { Deletion(NoPages(), scope) }
+        val lookingBack = remember { LookingBack(service, scope) }
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), checkNotNull(LocalActivity.current).window, refusedDays, onKeep) {
+            JournalPage(writing, deletion, Given(earlier), lookingBack, checkNotNull(LocalActivity.current).window, refusedDays, onKeep) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -289,5 +362,14 @@ class PicturesTest {
     fun `reading back`() = pictures.assertUnchanged("reading-back")
 
     @Test
-    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_100_000)
+    fun `how many echoes a page has`() = pictures.assertUnchanged("echo-count")
+
+    @Test
+    fun `the echoes of a page`() = pictures.assertUnchanged("echoes")
+
+    @Test
+    fun `an answer that did not reach the service`() = pictures.assertUnchanged("not-answered")
+
+    @Test
+    fun `every picture is taken and none is left over`() = pictures.assertComplete(heaviest = 1_500_000)
 }
