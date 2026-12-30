@@ -301,23 +301,23 @@ words: read it there, and copy no part of it into a ticket, a chat or a log.
    may have changed it, close each that is no better, and list the copies of that one too. A private copy is not listed and
    may be shared later, so list them again after a week. The owner's own copies stand in the list as anybody's do.
 
-6. **Tell its owner**, as the terms promise. `owner` in the same answer is his account, and his address is
+6. **Tell its owner**, as the terms promise. `owner` in the same answer is their account, and their address is
 
    ```sh
    docker compose exec -T db psql -U windmill windmill -XAtc "select email from users where id = '<owner>'"
    ```
 
-   Write to him by hand which roadmap it is, what rule it breaks, and that he may answer if we are wrong. He keeps the
-   roadmap, reads and edits it, and may still press *Share*, which shows nobody anything: his app does not say so yet, so
-   the letter does. Never tell him who reported it. The person who reported hears nothing, unless the row has an `email`.
+   Write to them by hand which roadmap it is, what rule it breaks, and that they may answer if we are wrong. They keep the
+   roadmap, read and edit it, and may still press *Share*, which shows nobody anything: their app does not say so yet, so
+   the letter does. Never tell them who reported it. The person who reported hears nothing, unless the row has an `email`.
 
-7. **Open it again** if we were wrong, or once he has mended it and you have read what stands there now:
+7. **Open it again** if we were wrong, or once the owner has mended it and you have read what stands there now:
 
    ```sh
    closing DELETE "<tree>"
    ```
 
-   It is then as public as he shares it at that moment. Each copy closed with it is opened by its own id.
+   It is then as public as its owner shares it at that moment. Each copy closed with it is opened by its own id.
 
 Every closing and its end leave a `roadmap.internal.close_roadmap` or `roadmap.internal.reopen_roadmap` line, which names
 no roadmap. What is closed now, with its date:

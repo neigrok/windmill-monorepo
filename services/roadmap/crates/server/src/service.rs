@@ -117,7 +117,7 @@ impl Service {
         let describe = DescribeFork::new(Arc::clone(&store), Arc::clone(&codec));
         let forks = ActionForks::new(describe, fork());
 
-        // A closing or its end is one of the owner's calls, on his turns, and few run at once.
+        // A closing or its end is one of the owner's calls, on their turns, and few run at once.
         let closing_ceiling = host.ceiling();
         let closing_calls = || {
             EngineCalls::new(

@@ -19,7 +19,7 @@ use crate::calls::ServerCalls;
 use crate::errors::ClosingFailure;
 use crate::transactions::write_batch;
 
-// Closes the roadmap a report named, whole from its root: its owner's alone, whatever he shares, until it is opened again.
+// Closes the roadmap a report named, whole from its root: its owner's alone, whatever they share, until it is opened again.
 pub struct CloseRoadmap<S, C, W> {
     store: Arc<S>,
     calls: C,

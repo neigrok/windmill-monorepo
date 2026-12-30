@@ -337,8 +337,8 @@ accounts, in id order, so no erasure of either leaves one behind; and `UnblockOw
 live sockets through the library's `LiveHub::change_access`, whatever the commit answered, and its devices pull again.
 
 A reported roadmap has three, each by any tree of its branch: `CloseRoadmap` (`close_roadmap.rs`) commits the closing's
-row under its owner and then makes the `ReachCall` in his name, so a call cut short leaves a closing that already
-overrules what he shares next, and closing again ends it; `ReopenRoadmap` deletes the row and makes the same call; and
+row under its owner and then makes the `ReachCall` in the owner's name, so a call cut short leaves a closing that already
+overrules what they share next, and closing again ends it; `ReopenRoadmap` deletes the row and makes the same call; and
 `ReadReportedRoadmap` tells how it stands with its public copies, by the source each fork names, also once its owner
 deleted it. The two that write take their place under a `CallCeiling` of their own.
 
@@ -577,7 +577,7 @@ ceiling's two places, the first held at its mark and running on without its call
 third account's is busy while a hello is answered; and a revocation that closes a live socket before its `204` and has
 the token resolved again after it; and a public roadmap closed under a follower's open socket, which its owner shares
 again, renames, branches and opens from another public one while it is gone from pull, share page, progress, fork,
-gallery and an agent's read, until it is opened again as far as she shares it, its public copy listed and closed beside it.
+gallery and an agent's read, until it is opened again as far as its owner shares it, its public copy listed and closed beside it.
 
 ## What is to come
 

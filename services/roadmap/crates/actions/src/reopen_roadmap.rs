@@ -17,7 +17,7 @@ use crate::calls::ServerCalls;
 use crate::errors::ClosingFailure;
 use crate::transactions::write_batch;
 
-// Opens a closed roadmap again: it is shown as far as its owner's visibility says now, and he decides from here on.
+// Opens a closed roadmap again: it is shown as far as its owner's visibility says now, and the owner decides from here on.
 pub struct ReopenRoadmap<S, C, W> {
     store: Arc<S>,
     calls: C,

@@ -737,7 +737,7 @@ door acts on its root:
 
 | Door | Does |
 |---|---|
-| `PUT /internal/closed-roadmaps/{tree}` | closes it: from then on it is its owner's alone with all under it, whatever he shares, until it is opened again; `204`, closed already as well; `404` `no-such-tree` |
+| `PUT /internal/closed-roadmaps/{tree}` | closes it: from then on it is its owner's alone with all under it, whatever they share, until it is opened again; `204`, closed already as well; `404` `no-such-tree` |
 | `DELETE /internal/closed-roadmaps/{tree}` | opens it again, as far as its owner's `visibility` says at that moment; `204`, not closed as well; `404` `no-such-tree` |
 | `GET /internal/closed-roadmaps/{tree}?offset&limit` | how it stands: `{tree, owner, public, closedAt, copies, count}`, the root's id, its owner's, and the public roadmaps copied from it as `{tree, owner, copiedAt}`, newest first, `limit ≤ 100`, with their count; no title; `owner` is `null` where nobody holds it |
 
