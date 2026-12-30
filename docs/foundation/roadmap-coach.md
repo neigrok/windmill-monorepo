@@ -810,7 +810,7 @@ the model to keep the last reply for the person and to say what it has not read.
 out ends `failed` with `model-call-limit` ([Coach engine](coach-engine.md) §5), and the field stays open
 under a sentence that says so: *Coach couldn’t finish. Ask again.* on the web, and on the iPhone *Coach
 didn’t answer. Try again in a moment.*, then the web's sentence once that notice has gone. A call asks
-for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
+for at most 8,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
 bounds.
 
 **The words.** The prompt, the words of the first content and the sentence the model reads beside

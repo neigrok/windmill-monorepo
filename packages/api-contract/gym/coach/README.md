@@ -9,7 +9,7 @@ carries it under `gym/coach` (`apps/ios/App/project.yml`).
 | File | What it holds |
 |---|---|
 | `prompt.md` | The system prompt of a turn, byte for byte. It says what the model reads before what. |
-| `first-content.json` | The words of the turn's first content: `earlierConversation`, the line that marks the earlier conversation and the name each speaker goes by in it; `openWorkout`, the setting of a question asked during a workout, `{sessionId}` the workout's id; `pictureOnlyQuestion`, the question that stands for a picture sent with none; and `contextLeads`, for Android alone: the sentence that leads each read it still sends, keyed by ability name. |
+| `first-content.json` | The words of the turn's first content: `earlierConversation`, the line that marks the earlier conversation, the name each speaker goes by in it and the words that say an answer broke off; `openWorkout`, the setting of a question asked during a workout, `{sessionId}` the workout's id; `pictureOnlyQuestion`, the question that stands for a picture sent with none; and `contextLeads`, for Android alone: the sentence that leads each read it still sends, keyed by ability name. |
 | `refusals.json` | The sentence the model reads beside each refusal code of the gate. |
 
 ## How the first content is put together
@@ -18,6 +18,8 @@ One user message, in this order:
 
 1. When the conversation has history, one text block: `earlierConversation.marker`, then for each
    line, oldest first, `"\n\n"`, the speaker's name (`lifter` or `coach`), `": "` and the line's text.
+   An answer that stopped before Coach was done (cut short, failed, stopped or interrupted) is followed by `"\n"` and
+   `unfinished`; where it holds no text, `unfinished` stands alone. So Coach knows what it was asked and how far it got.
 2. When a workout is open, `openWorkout` as one text block. It is a fact and holds no instruction: rules live in the prompt.
 3. The pictures.
 4. The question as one text block, or `pictureOnlyQuestion` when the question is blank.

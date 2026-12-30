@@ -52,7 +52,7 @@ export class RoadmapProfile {
       groups: [],
       model: 'large',
       effort: seat === 'bound' ? 'medium' : 'low',
-      output: { maxTokens: 2_000, minTokens: 1_024 },
+      output: { maxTokens: 8_000, minTokens: 1_024 },
       label: RoadmapProfile.label,
       limits: { modelCalls: 12, abilityCalls: 20, writes: 6 },
     };

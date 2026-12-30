@@ -45,6 +45,15 @@ public enum MessageState: String, Sendable, CaseIterable, Equatable {
 
   public var isTerminal: Bool { self != .running }
   public var isWritersTerminal: Bool { rank == 2 }
+
+  // A turn that ended so is told to the model with the next question, whether or not Coach finished it. A declined one is
+  // not: the provider declines a conversation that still holds it.
+  public var isRemembered: Bool {
+    switch self {
+    case .completed, .failed, .stopped, .interrupted: true
+    case .running, .declined: false
+    }
+  }
 }
 
 // A picture on a message: its id in the store, or on the phone that sent it when `localOnly` (Coach §9.3).
@@ -108,6 +117,9 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   // Its calls or its receipt did not decode, as another device's push can land them: it holds neither, and is drawn with
   // its text alone.
   public private(set) var malformed = false
+
+  // An answer that stopped before Coach was done.
+  public var isUnfinished: Bool { role == .coach && (truncated || state != .completed) }
 
   public init(id: ID<CoachMessage>, threadId: ID<CoachThread>, role: Role, replica: String? = nil, text: String = "",
               state: MessageState = .running, truncated: Bool = false, receipt: Receipt? = nil, calls: [AbilityCall] = [],

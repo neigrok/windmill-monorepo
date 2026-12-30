@@ -52,17 +52,24 @@ struct GymProfile {
       }),
       "groups": .array(groups),
       "model": "large", "effort": seat == .bound ? "medium" : "low",
-      "output": ["maxTokens": 2_000, "minTokens": 1_024],
+      "output": ["maxTokens": 8_000, "minTokens": 1_024],
       "limits": ["modelCalls": 8, "abilityCalls": 12, "writes": 6],
     ])
   }
 
-  // The earlier conversation as one block, oldest first, each line under its speaker's name; nothing when there is none.
+  // The earlier conversation as one block, oldest first, each line under its speaker's name, an answer that broke off saying
+  // so; nothing when there is none.
   func history(_ lines: [CoachMessage]) throws -> String {
     guard !lines.isEmpty else { return "" }
     let earlier = try firstContent.member("earlierConversation")
-    return try earlier.member("marker").asString()
-      + lines.map { "\n\n" + (try earlier.member($0.role.rawValue).asString()) + ": " + $0.text }.joined()
+    let unfinished = try earlier.member("unfinished").asString()
+
+    let told = try lines.map { line in
+      let speaker = try earlier.member(line.role.rawValue).asString()
+      let said = [line.text, line.isUnfinished ? unfinished : ""].filter { !$0.isEmpty }
+      return "\n\n" + speaker + ": " + said.joined(separator: "\n")
+    }
+    return try earlier.member("marker").asString() + told.joined()
   }
 
   // The setting of a question: which workout is open, since the model would not know to look; nothing when none is.

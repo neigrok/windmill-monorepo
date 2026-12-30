@@ -169,6 +169,50 @@ impl ToolFault {
     }
 }
 
+// Where a text answer's stream stopped reading as the provider's: at one of its events, or once it was read to its end.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StreamFault {
+    Frame,
+    MessageStart,
+    BlockStart,
+    BlockDelta,
+    BlockStop,
+    MessageDelta,
+    MessageStop,
+    StopReason,
+    UnfinishedCall,
+    CutOff,
+}
+
+impl StreamFault {
+    pub(crate) fn reading(event: &serde_json::Value) -> Self {
+        match event["type"].as_str() {
+            Some("message_start") => Self::MessageStart,
+            Some("content_block_start") => Self::BlockStart,
+            Some("content_block_delta") => Self::BlockDelta,
+            Some("content_block_stop") => Self::BlockStop,
+            Some("message_delta") => Self::MessageDelta,
+            Some("message_stop") => Self::MessageStop,
+            Some(_) | None => Self::Frame,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Frame => "frame",
+            Self::MessageStart => "message_start",
+            Self::BlockStart => "content_block_start",
+            Self::BlockDelta => "content_block_delta",
+            Self::BlockStop => "content_block_stop",
+            Self::MessageDelta => "message_delta",
+            Self::MessageStop => "message_stop",
+            Self::StopReason => "stop_reason",
+            Self::UnfinishedCall => "unfinished_call",
+            Self::CutOff => "cut_off",
+        }
+    }
+}
+
 #[derive(Clone)]
 pub struct ProviderFailure {
     pub code: FailureCode,
@@ -179,6 +223,7 @@ pub struct ProviderFailure {
     pub key_account_fault: bool,
     pub refusal: Option<RefusalReason>,
     pub tool: Option<ToolFault>,
+    pub stream: Option<StreamFault>,
 }
 
 impl ProviderFailure {
@@ -192,6 +237,7 @@ impl ProviderFailure {
             key_account_fault: false,
             refusal: None,
             tool: None,
+            stream: None,
         }
     }
 
@@ -207,6 +253,15 @@ impl ProviderFailure {
         Self {
             tool: Some(fault),
             ..Self::protocol()
+        }
+    }
+
+    // Names where the stream broke, which only a fault of the provider's protocol has.
+    pub(crate) fn at(self, fault: StreamFault) -> Self {
+        let is_stream_fault = self.kind == FailureKind::Protocol && self.tool.is_none();
+        Self {
+            stream: is_stream_fault.then_some(fault),
+            ..self
         }
     }
 
@@ -255,6 +310,7 @@ impl ProviderFailure {
             key_account_fault,
             refusal: rejected.then(|| RefusalReason::classify(status, body)),
             tool: None,
+            stream: None,
         }
     }
 }
@@ -269,6 +325,7 @@ impl std::fmt::Debug for ProviderFailure {
             .field("key_account_fault", &self.key_account_fault)
             .field("refusal", &self.refusal.map(RefusalReason::as_str))
             .field("tool", &self.tool.map(ToolFault::as_str))
+            .field("stream", &self.stream.map(StreamFault::as_str))
             .finish()
     }
 }
@@ -280,6 +337,16 @@ pub enum Stop {
     ToolCalls,
     Truncated,
     Declined,
+}
+
+impl Stop {
+    // The answer stopped before the model was done, so its last tool call can be unfinished.
+    pub fn is_early(self) -> bool {
+        match self {
+            Self::Truncated | Self::Declined => true,
+            Self::Completed | Self::ToolCalls => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize)]

@@ -116,6 +116,32 @@ test('a conversation a phone wrote reads back in the browser, in the order it wa
   assert.deepEqual(conversation.history(new Id('coach000000002', CoachMessage)).map((message) => message.id.record), ['lifter00000001', 'coach000000001']);
 });
 
+test('a question is told the turns before it however they ended, but one the provider declined or one still running', () => {
+  const thread = new Id('thread00000001', CoachThread);
+  /** @param {number} number @param {string} question @param {string} answer @param {import('../../../../../src/products/gym/domain/coach/conversation.js').MessageState} state */
+  const turn = (number, question, answer, state) => {
+    const at = new Instant(DEFAULT_NOW + number);
+    return [
+      new CoachMessageValue({ id: new Id(`lifter0000000${number}`, CoachMessage), threadId: thread, role: 'lifter', text: question, at }),
+      new CoachMessageValue({ id: new Id(`coach00000000${number}`, CoachMessage), threadId: thread, role: 'coach', text: answer, state, at }),
+    ];
+  };
+  const conversation = new Conversation([
+    ...turn(1, 'Big task?', 'Do it.', 'completed'),
+    ...turn(2, 'Failed task?', 'Half', 'failed'),
+    ...turn(3, 'Stopped task?', '', 'stopped'),
+    ...turn(4, 'Interrupted task?', 'Lost', 'interrupted'),
+    ...turn(5, 'Declined task?', 'No.', 'declined'),
+    ...turn(6, 'Running task?', 'So far', 'running'),
+    ...turn(7, 'Next task?', '', 'running'),
+  ]);
+
+  const told = conversation.history(new Id('coach000000007', CoachMessage));
+
+  assert.deepEqual(told.map((message) => [message.text, message.isUnfinished]), [['Big task?', false], ['Do it.', false], ['Failed task?', false], ['Half', true],
+    ['Stopped task?', false], ['', true], ['Interrupted task?', false], ['Lost', true]]);
+});
+
 test('a turn opens with its mark, its rounds name it, and its end clears the turn and the round in one write', async (t) => {
   const { a, b } = await phones(t);
   await committed(a, new KeepPicture(picture));
