@@ -36,6 +36,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
@@ -44,6 +45,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.RoomPage
@@ -55,8 +57,6 @@ import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.filed
 import works.windmill.roadmap.lists.RoadmapRow
-import works.windmill.roadmap.number
-import works.windmill.roadmap.whileOpen
 
 // What is open of folders goes on with the folders as they stand now, and closes with one that was deleted elsewhere. Only
 // whoever was typing its name is told of that.
