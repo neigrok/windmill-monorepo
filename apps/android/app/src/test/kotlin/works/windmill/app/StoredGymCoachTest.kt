@@ -67,13 +67,13 @@ import works.windmill.gym.routines.SetTarget
 
 // Over the library and a store of its own, as in the app. Nothing here can begin a conversation, so what one is made of is
 // given as the library would give it.
-class StoredCoachTest {
+class StoredGymCoachTest {
     @get:Rule
     val phone = TemporaryFolder()
 
-    private fun opened(): CoachStore = StoredCoach(phoneDevice(phone.root))
+    private fun opened(): GymCoachStore = StoredGymCoach(phoneDevice(phone.root))
 
-    private suspend fun CoachStore.field() = checkNotNull(question(FieldKey()))
+    private suspend fun GymCoachStore.field() = checkNotNull(question(FieldKey()))
 
     @Test
     fun `a question is there when the app is opened again, with its picture, until it is emptied`() = runBlocking {

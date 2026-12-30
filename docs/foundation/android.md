@@ -1419,7 +1419,7 @@ search finds it, and its record in German and in the largest text.
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
-`CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
+`GymCoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
 An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
 files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more

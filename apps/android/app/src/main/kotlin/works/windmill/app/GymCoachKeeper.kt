@@ -21,7 +21,7 @@ import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Verdict
 
 // What was said with Coach, beside the newest moment of the gym: whatever changes one is read again with it.
-class CoachKeeper(private val store: CoachStore, private val newest: NewestGym, private val now: () -> Instant) :
+class GymCoachKeeper(private val store: GymCoachStore, private val newest: NewestGym, private val now: () -> Instant) :
     TalkStore, CoachRecords {
     // None until the gym is read for the first time.
     val talks: GymTalks? by derivedStateOf { newest.moment?.let { ReadTalks() } }
