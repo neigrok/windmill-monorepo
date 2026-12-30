@@ -564,18 +564,19 @@ class SignInTest {
         }
 
     @Test
-    fun `whoever closes Google's sheet is told nothing, and a phone that cannot show it says what the door needs`() =
+    fun `whoever closes Google's sheet is told nothing, not even of the last failure, and a phone that cannot show it says what the door needs`() =
         played(Page.WhereToStart) { app, pages ->
-            app.sheet.answer = { GoogleAnswer.Closed }
+            app.sheet.answer = { GoogleAnswer.Failed }
             tap("Sign in")
             tap("Continue with Google")
-            waitUntilSo { app.signIns().size == 2 }
+            waitUntilSo { count("Couldn’t continue with Google. Try again, or use email instead.") == 1 }
+
+            app.sheet.answer = { GoogleAnswer.Closed }
+            tap("Continue with Google")
+            waitUntilSo { app.signIns().size == 4 }
             waitForIdle()
             assertEquals(null, app.signIn.doorRefusal)
 
-            app.sheet.answer = { GoogleAnswer.Failed }
-            tap("Continue with Google")
-            waitUntilSo { count("Couldn’t continue with Google. Try again, or use email instead.") == 1 }
             app.sheet.answer = { GoogleAnswer.NotOnPhone }
             tap("Continue with Google")
             waitUntilSo { count("Continuing with Google needs a Google account on this phone. Use email instead.") == 1 }
@@ -589,7 +590,7 @@ class SignInTest {
             assertEquals(Page.EmailAddress, pages.all.last())
             assertEquals(null, app.signIn.doorRefusal)
             val outcomes = app.signIns().filterIsInstance<AppEvent.AuthSignedIn>().map { it.outcome }
-            assertEquals(listOf(SignInOutcome.CANCELLED) + List(3) { SignInOutcome.FAILED }, outcomes)
+            assertEquals(listOf(SignInOutcome.FAILED, SignInOutcome.CANCELLED, SignInOutcome.FAILED, SignInOutcome.FAILED), outcomes)
         }
 
     @Test
