@@ -2485,5 +2485,124 @@
       "pt-BR": "O Windmill One não vai renovar, então windmill.works não vai cobrar de novo.",
       "ru": "Windmill One не продлится, поэтому windmill.works больше не будет списывать деньги."
     }
+  },
+  {
+    "android": "Waiting for %@ to confirm the renewal. Until then, AI runs on the free allowance.",
+    "iphone": "Waiting for Apple to confirm the renewal. Until then, AI runs on the free allowance.",
+    "why": "The iPhone says it of Apple alone, and this one of whichever shop charges.",
+    "words": {
+      "bn": "%@ কখন নবায়ন নিশ্চিত করে, তার অপেক্ষা চলছে। ততদিন AI বিনামূল্যের বরাদ্দে চলবে।",
+      "de": "Wartet darauf, dass %@ die Verlängerung bestätigt. Bis dahin läuft die KI über das kostenlose Kontingent.",
+      "es": "Esperando a que %@ confirme la renovación. Hasta entonces, la IA funciona con el cupo gratuito.",
+      "fr": "En attente de la confirmation du renouvellement par %@. D’ici là, l’IA fonctionne avec le quota gratuit.",
+      "id": "Menunggu %@ mengonfirmasi perpanjangan. Sampai saat itu, AI berjalan dengan jatah gratis.",
+      "pt-BR": "Esperando %@ confirmar a renovação. Até lá, a IA usa a cota gratuita.",
+      "ru": "Ждём, пока %@ подтвердит продление. До тех пор ИИ работает в пределах бесплатного лимита."
+    }
+  },
+  {
+    "android": "Renewal is off, so %@ won’t charge again.",
+    "iphone": "Renewal is off, so Apple won’t charge again.",
+    "why": "The iPhone says it of Apple alone, and this one of whichever shop charges.",
+    "words": {
+      "bn": "নবায়ন বন্ধ, তাই %@ আর চার্জ করবে না।",
+      "de": "Die Verlängerung ist aus, daher bucht %@ nichts mehr ab.",
+      "es": "La renovación está desactivada, así que %@ no volverá a cobrar.",
+      "fr": "Le renouvellement est désactivé, %@ ne prélèvera donc plus rien.",
+      "id": "Perpanjangan nonaktif, jadi %@ tidak akan menagih lagi.",
+      "pt-BR": "A renovação está desligada, então %@ não vai cobrar de novo.",
+      "ru": "Продление выключено, поэтому %@ больше не будет списывать деньги."
+    }
+  },
+  {
+    "android": "%@ is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits.",
+    "iphone": "Apple is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits.",
+    "why": "The iPhone says it of Apple alone, and this one of whichever shop charges.",
+    "words": {
+      "bn": "%@ আবার পেমেন্ট নেওয়ার চেষ্টা করছে। পেমেন্ট না হওয়া পর্যন্ত AI বিনামূল্যের বরাদ্দে চলবে, আর Talk অপেক্ষায় থাকবে।",
+      "de": "%@ versucht die Zahlung erneut. Bis sie durchgeht, läuft die KI über das kostenlose Kontingent, und Talk wartet.",
+      "es": "%@ está reintentando el pago. Hasta que se complete, la IA funciona con el cupo gratuito y Talk espera.",
+      "fr": "%@ retente le paiement. Tant qu’il n’a pas abouti, l’IA fonctionne avec le quota gratuit et Talk attend.",
+      "id": "%@ sedang mencoba ulang pembayaran. Sampai pembayaran berhasil, AI berjalan dengan jatah gratis dan Talk menunggu.",
+      "pt-BR": "%@ está tentando o pagamento de novo. Até ele ser concluído, a IA usa a cota gratuita e o Talk espera.",
+      "ru": "%@ повторяет платёж. Пока он не пройдёт, ИИ работает в пределах бесплатного лимита, а Talk ждёт."
+    }
+  },
+  {
+    "android": "%@ couldn’t charge your payment method.",
+    "iphone": "Apple couldn’t charge your payment method.",
+    "why": "The iPhone says it of Apple alone, and this one of whichever shop charges.",
+    "words": {
+      "bn": "%@ আপনার পেমেন্ট পদ্ধতি থেকে টাকা নিতে পারেনি।",
+      "de": "%@ konnte deine Zahlungsmethode nicht belasten.",
+      "es": "%@ no pudo hacer el cargo a tu método de pago.",
+      "fr": "%@ n’a pas pu débiter ton mode de paiement.",
+      "id": "%@ tidak bisa menagih metode pembayaranmu.",
+      "pt-BR": "%@ não conseguiu cobrar no seu método de pagamento.",
+      "ru": "%@ не удалось списать деньги с твоего способа оплаты."
+    }
+  },
+  {
+    "android": "%@ couldn’t charge your payment method. Windmill One comes back when a charge goes through.",
+    "iphone": "Apple couldn’t charge your payment method. Windmill One comes back when a charge goes through.",
+    "why": "The iPhone says it of Apple alone, and this one of whichever shop charges.",
+    "words": {
+      "bn": "%@ আপনার পেমেন্ট পদ্ধতি থেকে টাকা নিতে পারেনি। চার্জ সফল হলে Windmill One ফিরে আসবে।",
+      "de": "%@ konnte deine Zahlungsmethode nicht belasten. Windmill One ist wieder da, sobald eine Abbuchung gelingt.",
+      "es": "%@ no pudo hacer el cargo a tu método de pago. Windmill One vuelve cuando se complete un cargo.",
+      "fr": "%@ n’a pas pu débiter ton mode de paiement. Windmill One revient dès qu’un prélèvement aboutit.",
+      "id": "%@ tidak bisa menagih metode pembayaranmu. Windmill One kembali saat penagihan berhasil.",
+      "pt-BR": "%@ não conseguiu cobrar no seu método de pagamento. O Windmill One volta quando uma cobrança for concluída.",
+      "ru": "%@ не удалось списать деньги с твоего способа оплаты. Windmill One вернётся, когда списание пройдёт."
+    }
+  },
+  {
+    "android": "Bought in the App Store. Change or cancel it there, on your iPhone.",
+    "iphone": "Manage subscription",
+    "why": "An iPhone opens Apple's own page here, and nothing on an Android phone does.",
+    "meansIphone": true,
+    "words": {
+      "bn": "App Store থেকে কেনা। বদলাতে বা বাতিল করতে হলে সেখানেই করুন, আপনার iPhone-এ।",
+      "de": "Im App Store gekauft. Ändern oder kündigen kannst du es dort, auf deinem iPhone.",
+      "es": "Comprado en el App Store. Cámbialo o cancélalo allí, desde tu iPhone.",
+      "fr": "Acheté dans l’App Store. C’est là que tu peux le modifier ou le résilier, sur ton iPhone.",
+      "id": "Dibeli di App Store. Ubah atau batalkan di sana, lewat iPhone-mu.",
+      "pt-BR": "Comprado na App Store. Mude ou cancele por lá, no seu iPhone.",
+      "ru": "Подписка куплена в App Store. Изменить или отменить её можно там, на твоём iPhone."
+    }
+  },
+  {
+    "android": "Bought on the web. Change or cancel it where you bought it.",
+    "iphone": "Manage subscription",
+    "why": "A plan from the web is changed where it was bought, and Google Play's rules keep the way there out of the app.",
+    "words": {
+      "bn": "ওয়েব থেকে কেনা। যেখানে কিনেছেন, সেখানেই বদলান বা বাতিল করুন।",
+      "de": "Im Web gekauft. Ändern oder kündigen kannst du es dort, wo du es gekauft hast.",
+      "es": "Comprado en la web. Cámbialo o cancélalo donde lo compraste.",
+      "fr": "Acheté sur le web. Tu peux le modifier ou le résilier là où tu l’as acheté.",
+      "id": "Dibeli di web. Ubah atau batalkan di tempat kamu membelinya.",
+      "pt-BR": "Comprado na web. Mude ou cancele onde você comprou.",
+      "ru": "Подписка куплена в вебе. Изменить или отменить её можно там, где она куплена."
+    }
+  },
+  {
+    "android": "Update Windmill to see your plan.",
+    "iphone": "Couldn’t load your plan",
+    "why": "The iPhone says the same of a plan that no answer came about and of one that only a newer app can read.",
+    "words": {
+      "bn": "আপনার প্ল্যান দেখতে Windmill আপডেট করুন।",
+      "de": "Aktualisiere Windmill, um deinen Tarif zu sehen.",
+      "es": "Actualiza Windmill para ver tu plan.",
+      "fr": "Mets à jour Windmill pour voir ton offre.",
+      "id": "Perbarui Windmill untuk melihat paketmu.",
+      "pt-BR": "Atualize o Windmill para ver seu plano.",
+      "ru": "Обнови Windmill, чтобы увидеть свой тариф."
+    }
+  },
+  {
+    "android": "%@ of %@",
+    "name": "left_of_all",
+    "iphone": "%@ of %@",
+    "why": "It is two sums of money. The other sentence of these words counts things, and Bengali says that otherwise."
   }
 ]

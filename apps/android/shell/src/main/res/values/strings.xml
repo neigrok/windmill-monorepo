@@ -6,9 +6,11 @@
     <string name="account">Account</string>
     <string name="account_deleted">Your account is deleted</string>
     <string name="account_unread">Couldn’t read the account. Your work stays on this phone. Try again.</string>
+    <string name="active">Active</string>
     <string name="add_to_your_account">Add to your account?</string>
     <string name="add_work">Add</string>
     <string name="address_unfinished">That address looks unfinished. Check the ending.</string>
+    <string name="ai_allowance">AI allowance</string>
     <string name="ai_choice_not_saved">Your choice couldn’t be saved. Try again.</string>
     <string name="ai_choice_only_here">Your account couldn’t save your choice for %1$s. It counts only on this phone.</string>
     <string name="ai_coach">Coach</string>
@@ -18,6 +20,7 @@
     <string name="ai_echoes_off_refused">Your account couldn’t save your choice for echoes. They may still be on there. Try again later.</string>
     <string name="ai_echoes_on_refused">Your account couldn’t save your choice for echoes. They may still be off there. Try again later.</string>
     <string name="ai_echoes_shares">Journal pages, after you save</string>
+    <string name="ai_left">AI left</string>
     <string name="ai_not_now">Not now</string>
     <string name="ai_off">Off</string>
     <string name="ai_services">AI services</string>
@@ -26,6 +29,7 @@
     <string name="all_stays_in_account">Your work stays in your account and leaves this phone.</string>
     <string name="already_on_windmill">Already on Windmill?</string>
     <string name="already_on_windmill_words">This Apple ID doesn’t open a Windmill account yet. If you have one, confirm its email and Apple will open it too.</string>
+    <string name="app_store" translatable="false">App Store</string>
     <string name="appearance">Appearance</string>
     <string name="apple">Apple</string>
     <string name="apple_added">Apple added</string>
@@ -40,6 +44,9 @@
     <string name="apple_ran_out">Apple’s sign-in lasts 15 minutes, and this one ran out. Nothing was created.</string>
     <string name="back_until">Sign in before %1$s to bring it back.</string>
     <string name="backed_up">Backed up</string>
+    <string name="billed_by">Billed by</string>
+    <string name="bought_in_app_store">Bought in the App Store. Change or cancel it there, on your iPhone.</string>
+    <string name="bought_on_the_web">Bought on the web. Change or cancel it where you bought it.</string>
     <string name="bringing_it_back">Bringing it back</string>
     <string name="broken_pages">Couldn’t open your pages</string>
     <string name="broken_roadmaps">Couldn’t open your roadmaps</string>
@@ -49,6 +56,7 @@
     <string name="broken_training">Couldn’t open your training</string>
     <string name="cancel_deleting">Cancel</string>
     <string name="cancel_discarding">Cancel</string>
+    <string name="cancel_one_of_two">Two subscriptions pay for Windmill One. Keep one and cancel the other where it’s billed.</string>
     <string name="cancel_removing">Cancel</string>
     <string name="cancel_sign_in">Cancel sign-in</string>
     <string name="cancel_signing_out">Cancel</string>
@@ -62,6 +70,10 @@
     <string name="continue_with_apple_again">Continue with Apple again</string>
     <string name="continue_with_email">Continue with email</string>
     <string name="continue_with_google">Continue with Google</string>
+    <string name="could_not_charge">%1$s couldn’t charge your payment method.</string>
+    <string name="could_not_charge_yet">%1$s couldn’t charge your payment method. Windmill One comes back when a charge goes through.</string>
+    <string name="could_not_load">Couldn’t load</string>
+    <string name="could_not_load_plan">Couldn’t load your plan</string>
     <string name="could_not_sign_out">Couldn’t sign out. Try again.</string>
     <string name="create_account">Create account</string>
     <string name="dark">Dark</string>
@@ -90,7 +102,12 @@
     <string name="either_way_joins">Either way, %1$s will join your account.</string>
     <string name="email">Email</string>
     <string name="email_address">Email address</string>
+    <string name="ended">Ended %1$s</string>
+    <string name="ends">Ends %1$s</string>
     <string name="finish_signing_in">Finish signing in</string>
+    <string name="free">Free</string>
+    <string name="free_until_paid">Free until paid</string>
+    <string name="free_until_renewed">Free until renewed</string>
     <string name="get_started">Get started</string>
     <string name="get_update">Get the update</string>
     <string name="golden_hour">A traveller walks a winding path toward a windmill at sunset.</string>
@@ -100,6 +117,7 @@
     <string name="google_needs_account">Continuing with Google needs a Google account on this phone. Use email instead.</string>
     <string name="google_not_finished">Couldn’t continue with Google. Try again, or use email instead.</string>
     <string name="google_opens_this_account">Google will open this same account.</string>
+    <string name="google_play" translatable="false">Google Play</string>
     <string name="google_play_charges">Google Play keeps charging until you cancel.</string>
     <string name="google_play_charges_no_more">Windmill One won’t renew, so Google Play won’t charge again.</string>
     <string name="gym">Gym</string>
@@ -160,6 +178,7 @@
     <string name="known_training">training</string>
     <string name="leave_broken">Not now</string>
     <string name="leave_off">Leave off</string>
+    <string name="left_of_all">%1$s of %2$s</string>
     <string name="light">Light</string>
     <string name="list_of_last">%1$s and %2$s</string>
     <string name="list_so_far">%1$s, %2$s</string>
@@ -168,34 +187,55 @@
     <string name="log_the_set_words">Two taps a set, and next time your numbers are already there.</string>
     <string name="map_what_you_learn">Map what you’re learning.</string>
     <string name="map_what_you_learn_words">Plant a goal as a tree of steps. Each one you finish opens the next, and you watch it grow.</string>
+    <string name="more_answers">More answers from Coach</string>
+    <string name="more_answers_words">They come from your own roadmaps and workouts, and what changes is up to you.</string>
     <string name="new_here">New here? This also creates your account.</string>
     <string name="next">Next</string>
+    <string name="next_charge">Next charge</string>
     <string name="no_account_at_email">No account at this email</string>
     <string name="no_account_at_email_words">%1$s doesn’t open a Windmill account. Try the address you signed up with, or create one with Apple.</string>
     <string name="not_backed_up_yet">Not backed up yet</string>
     <string name="not_signed_in">Not signed in</string>
+    <string name="nothing_is_charged">This account has Windmill One without a subscription. Nothing is charged.</string>
     <string name="nothing_opens_policy">No app here opens this link.</string>
     <string name="ok">OK</string>
+    <string name="on_all_devices">On all your devices</string>
+    <string name="on_all_devices_words">Sign in anywhere, and Windmill One is on.</string>
+    <string name="on_hold">On hold</string>
     <string name="only_on_this_phone">Only on this phone</string>
     <string name="opening_once_ready">Opening %1$s as soon as it’s ready.</string>
+    <string name="other_subscriptions">Other subscriptions</string>
+    <string name="paddle" translatable="false">Paddle</string>
     <string name="page_of_four">Page %1$s of 4</string>
     <plurals name="pages_back">
         <item quantity="one">%1$s of %2$s page</item>
         <item quantity="other">%1$s of %2$s pages</item>
     </plurals>
+    <string name="paused">Paused</string>
+    <string name="payment_did_not_go_through">Payment didn’t go through</string>
+    <string name="payment_problem">Payment problem</string>
     <string name="pick_up">Pick up where you left off</string>
     <string name="pick_up_words">Your pages and log come back to this phone.</string>
+    <string name="plan">Plan</string>
     <string name="privacy_policy">Privacy policy</string>
+    <string name="refund_ended_it">Windmill One and the AI that was left ended then.</string>
+    <string name="refunded">Refunded %1$s</string>
     <string name="remove_apple">Remove Apple</string>
     <string name="remove_apple_question">Remove Apple?</string>
     <string name="remove_apple_words">You’ll sign in with %1$s instead. Apple won’t open this account.</string>
     <string name="remove_google">Remove Google</string>
     <string name="remove_google_question">Remove Google?</string>
     <string name="remove_google_words">You’ll sign in with %1$s instead. Google won’t open this account.</string>
+    <string name="renewal_is_off">Renewal is off, so %1$s won’t charge again.</string>
+    <string name="renewal_was_off">Renewal was turned off.</string>
+    <string name="renewing">Renewing</string>
+    <string name="renews">Renews</string>
     <string name="resend_code">Resend code</string>
     <string name="resend_code_in">Resend code in %1$s</string>
+    <string name="retries_payment">%1$s is retrying the payment. Until it goes through, AI runs on the free allowance and Talk waits.</string>
     <string name="roadmap">Roadmap</string>
     <string name="same_account_required">Sign in to the same account to resume backup. Your pages stay with this account.</string>
+    <string name="sandbox">Sandbox</string>
     <string name="send_code">Send code</string>
     <string name="set_aside_at_deletion">This phone also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.</string>
     <string name="set_broken_aside">Set it aside</string>
@@ -217,9 +257,13 @@
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">6-digit code</string>
     <string name="skip">Skip</string>
+    <string name="stays_free">By hand or with your own AI, Windmill stays free. Windmill One keeps it independent.</string>
     <string name="store_shut">Couldn’t open your work</string>
     <string name="syncing_paused">Syncing paused</string>
     <string name="system">System</string>
+    <string name="talk_to_your_journal">Talk to your journal</string>
+    <string name="talk_to_your_journal_words">Say how the day went, and your words land on the page as you speak.</string>
+    <string name="test_purchase">Test purchase. No money is taken.</string>
     <string name="three_ways">Three ways to grow.</string>
     <string name="three_ways_words">A skill tree, a journal and a workout log under one roof. You can start without an account.</string>
     <string name="try_another_email">Try another email</string>
@@ -241,21 +285,29 @@
     <string name="update_not_opened">Couldn’t open the update. Try again.</string>
     <string name="update_required">Update required</string>
     <string name="update_to_delete">Update Windmill to delete your account.</string>
+    <string name="update_to_see_plan">Update Windmill to see your plan.</string>
     <string name="update_to_sign_in">Update Windmill to sign in. Your work is saved on this phone.</string>
     <string name="update_to_sync">Update Windmill to keep syncing. Your work is saved on this phone.</string>
     <string name="use_my_account">Use my account</string>
+    <string name="waits_for_renewal">Waiting for %1$s to confirm the renewal. Until then, AI runs on the free allowance.</string>
     <string name="we_send_a_code">We’ll send a six-digit code.</string>
     <string name="we_send_a_code_to_confirm">We’ll send a code to confirm it’s yours.</string>
     <string name="web_charges">windmill.works keeps charging until you cancel.</string>
     <string name="web_charges_no_more">Windmill One won’t renew, so windmill.works won’t charge again.</string>
+    <string name="what_you_made_stays">Everything you made stays, and AI is back on the free allowance.</string>
+    <string name="whats_included">What’s included</string>
     <string name="where_to_start">Where to start?</string>
     <string name="where_to_start_words">Your roadmap, journal and training, no account needed.</string>
     <plurals name="workouts_back">
         <item quantity="one">%1$s of %2$s workout</item>
         <item quantity="other">%1$s of %2$s workouts</item>
     </plurals>
+    <string name="windmill_one" translatable="false">Windmill One</string>
+    <string name="windmill_one_gives">Journal by voice, more from Coach</string>
+    <string name="windmill_one_is_on">Windmill One is on</string>
     <string name="works_with_ai_service">It works with an AI service we use. Everything else works without it.</string>
     <string name="you">You</string>
+    <string name="you_pay_twice">You’re paying twice</string>
     <string name="your_windmill_email">Your Windmill email</string>
     <string name="windmill" translatable="false">Windmill</string>
 </resources>

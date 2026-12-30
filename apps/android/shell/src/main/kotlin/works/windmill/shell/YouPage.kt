@@ -121,6 +121,7 @@ fun YouPage(
     isOffline: Boolean = false,
     unfinished: UnfinishedSignIn? = null,
     aiServices: AiServicesDoor? = null,
+    plan: PlanDoor? = null,
     onUpdate: (() -> Unit)? = null,
 ) {
     Scaffold(topBar = { TopBar(stringResource(R.string.you), lead = { BackButton(onBack) }) }) { bars ->
@@ -141,7 +142,7 @@ fun YouPage(
                     ThisPhone(owner, isOffline)
                     onUpdate?.let { GetUpdate(RowPlace.Alone, it) }
                 }
-                is Owner.Person -> Person(owner, onUpdate)
+                is Owner.Person -> Person(owner, plan, onUpdate)
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
@@ -203,7 +204,7 @@ internal fun ActRow(@StringRes words: Int, ink: Color, place: RowPlace, onTap: (
 // Some have no name at the server, and are known by their address alone. In large text the portrait goes, and the words
 // have the whole width.
 @Composable
-private fun Person(person: Owner.Person, onUpdate: (() -> Unit)?) {
+private fun Person(person: Owner.Person, plan: PlanDoor?, onUpdate: (() -> Unit)?) {
     val name = person.name.ifBlank { person.email }
     val standing = when {
         person.paused != null || onUpdate != null -> R.string.syncing_paused
@@ -212,18 +213,22 @@ private fun Person(person: Owner.Person, onUpdate: (() -> Unit)?) {
         else -> R.string.not_backed_up_yet
     }
 
+    val isAlone = person.paused == null && onUpdate == null && plan == null
+    val abovePlan = if (plan == null) RowPlace.Bottom else RowPlace.Middle
+
     Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
         ListRow(
             RowWords(name, second = standing?.let { stringResource(it) }),
-            place = if (person.paused == null && onUpdate == null) RowPlace.Alone else RowPlace.Top,
+            place = if (isAlone) RowPlace.Alone else RowPlace.Top,
             acts = RowActs(person.onAccount),
             lead = if (largeText) null else ({ Portrait(name) }),
         )
         person.paused?.let {
-            val place = if (onUpdate == null) RowPlace.Bottom else RowPlace.Middle
+            val place = if (onUpdate == null) abovePlan else RowPlace.Middle
             ActRow(R.string.sign_in_again, MaterialTheme.colorScheme.primary, place, it.onSignInAgain)
         }
-        onUpdate?.let { GetUpdate(RowPlace.Bottom, it) }
+        onUpdate?.let { GetUpdate(abovePlan, it) }
+        plan?.let { PlanRow(it, RowPlace.Bottom) }
     }
 }
 

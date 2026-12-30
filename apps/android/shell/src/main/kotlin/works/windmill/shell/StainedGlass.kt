@@ -33,10 +33,13 @@ internal val rim: Color
     @Composable get() = with(MaterialTheme.colorScheme) { if (WindmillTheme.dark) surfaceContainerHigh else onSurface }
 
 @Composable
-internal fun Roundel(scene: Scene, size: Dp, modifier: Modifier = Modifier, told: Boolean = true) {
-    Image(
-        painterResource(scene.round),
-        contentDescription = if (told) stringResource(scene.shows) else null,
-        modifier = modifier.size(size).clip(CircleShape).border(RimWidth, rim, CircleShape),
-    )
-}
+internal fun Roundel(scene: Scene, size: Dp, modifier: Modifier = Modifier, told: Boolean = true) =
+    Roundel(scene.round, size, modifier, says = if (told) stringResource(scene.shows) else null)
+
+// It `says` nothing where the words beside it say enough.
+@Composable
+internal fun Roundel(@DrawableRes picture: Int, size: Dp, modifier: Modifier = Modifier, says: String? = null, rimWidth: Dp = RimWidth) = Image(
+    painterResource(picture),
+    contentDescription = says,
+    modifier = modifier.size(size).clip(CircleShape).border(rimWidth, rim, CircleShape),
+)

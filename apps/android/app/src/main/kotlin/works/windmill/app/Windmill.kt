@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.core.view.WindowCompat
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -48,6 +49,7 @@ fun Windmill(
     aiAnswers: AiAnswersKeeper? = null,
     signInMethods: SignInMethodsKeeper? = null,
     deletion: DeletionKeeper? = null,
+    plans: PlanKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -101,7 +103,7 @@ fun Windmill(
                         )
                         Page.You ->
                             if (signIn != null) {
-                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers)
+                                KeptYou(signIn, pages, appearance, remembered::choose, aiAnswers, plans)
                             } else {
                                 YouPage(
                                     appearance,
@@ -114,7 +116,8 @@ fun Windmill(
                         Page.Account -> signIn?.let { kept ->
                             KeptAccount(kept, pages, signInMethods, onDelete = deletion?.let { { pages.open(Page.DeleteAccount) } })
                         }
-                        Page.DeleteAccount -> if (signIn != null && deletion != null) KeptDeletion(signIn, deletion, pages)
+                        Page.Plan -> if (account != null && plans != null) KeptPlan(plans, account, pages)
+                        Page.DeleteAccount -> if (signIn != null && deletion != null && plans != null) KeptDeletion(signIn, deletion, plans, pages)
                         Page.AccountDeleted -> account?.let { KeptAccountDeleted(it, pages) }
                         Page.AiServices -> if (account != null && aiAnswers != null) KeptAiServices(aiAnswers, account, pages)
                         Page.EmailAddress -> signIn?.let { KeptAddressPage(it, pages) }
@@ -149,6 +152,7 @@ private val Page.palette: Palette
         Page.You,
         Page.AboutWindmill,
         Page.Account,
+        Page.Plan,
         Page.AiServices,
         Page.DeleteAccount,
         Page.AccountDeleted,

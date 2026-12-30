@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.core.AccountProgress
@@ -28,7 +29,7 @@ import works.windmill.shell.SignInOffer
 
 // Whoever is on the way to deleting their account, up to the last word.
 @Composable
-fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
+fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, plans: PlanKeeper, pages: Pages) {
     val account = signIn.account
     val context = LocalContext.current
     // A deletion that another process began ends under a page that Android kept, and nobody's account is shown there.
@@ -49,14 +50,15 @@ fun KeptDeletion(signIn: SignInKeeper, deletion: DeletionKeeper, pages: Pages) {
 
     // Whose the phone is comes last where the phone looks into a deletion that another process asked for.
     val person = deletion.person ?: return LoadingPage()
-    LifecycleStartEffect(deletion, person) {
-        val reading = lifecycleScope.launch { deletion.readPlan(person) }
+    // They may come back from where they cancelled.
+    LifecycleStartEffect(plans, person) {
+        val reading = lifecycleScope.launch { if (!deletion.isUnderWay) plans.read(person) }
         onStopOrDispose { reading.cancel() }
     }
 
     DeleteAccountPage(
         person.email,
-        deletion.plan,
+        plans.known(person),
         deletion.question?.let { GoesToo(it.unsent.inAll(), it.hasSetAside) },
         deletion.isUnderWay,
         deletion.refusal,

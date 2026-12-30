@@ -48,6 +48,11 @@ sealed interface Page {
     @SerialName("account")
     data object Account : Page
 
+    // What the account holds of Windmill One.
+    @Serializable
+    @SerialName("plan")
+    data object Plan : Page
+
     @Serializable
     @SerialName("ai-services")
     data object AiServices : Page
@@ -78,6 +83,7 @@ val Page.isOfSignIn: Boolean
         Page.You,
         Page.AboutWindmill,
         Page.Account,
+        Page.Plan,
         Page.AiServices,
         Page.DeleteAccount,
         Page.AccountDeleted,

@@ -12,12 +12,14 @@ import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
+import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiLine
 import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.AllowanceReader
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.ProductCoach
 import works.windmill.app.ai.RunningTurn
@@ -136,7 +138,8 @@ open class WindmillApplication(
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
-    val deletion = DeletionKeeper(phone, account, doors, vault, events::tell)
+    val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
+    val deletion = DeletionKeeper(phone, account, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     private val roadmapTalks: RoadmapCoachKeeper = RoadmapCoachKeeper(
         storedRoadmapCoach,
@@ -201,6 +204,7 @@ open class WindmillApplication(
     fun followLeaving() {
         gym.forgetQuestions()
         roadmapTalks.work.forgetQuestions()
+        plans.forget()
     }
 
     // Whoever closes this offer is not made it again.
