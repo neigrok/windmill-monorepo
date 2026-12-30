@@ -13,6 +13,7 @@ import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Camera
@@ -41,7 +42,7 @@ class RoadmapGraphTest {
     private suspend fun CoroutineScope.keeper(): RoadmapKeeper {
         val (backedUp, leftOut) = listOf<File>(phone.newFolder("backed_up"), phone.newFolder("left_out"))
         val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
-        val device = PhoneDevice({ start }) { throw AssertionError("${it.call} failed") }
+        val device = PhoneDevice({ Device(start) }) { throw AssertionError("${it.call} failed") }
 
         return RoadmapKeeper(StoredRoadmap(device), this).also { keeper ->
             keeper.look()

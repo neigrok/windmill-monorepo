@@ -28,8 +28,12 @@ interface RoadmapStore {
 
     suspend fun recolour(roadmap: String, chosen: Chosen, hue: Hue): Ended<Unit>
 
-    // Keeps what is typed on a step's page until it is saved, however the app ends. Nothing that is shown changes with it.
-    suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit>
+    // Keeps what is typed on a step's page until it is saved, however the app ends. The words are for whoever the roadmap was
+    // shown to, and it may be gone by now: then they are set aside.
+    suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): Ended<Unit>
+
+    // Sets aside what was typed of a step whose roadmap went elsewhere before it was made.
+    suspend fun keep(roadmap: OpenRoadmap, step: NewStep): Ended<Unit>
 
     // Saves these words, while those that are `left` go on being kept, and answers with the page as it then stands, or with
     // none where that cannot be read. What was not saved is kept.

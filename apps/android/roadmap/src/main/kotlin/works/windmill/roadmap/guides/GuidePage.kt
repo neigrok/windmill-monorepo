@@ -15,6 +15,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -38,7 +39,6 @@ import works.windmill.design.rows.HeadVoice
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
-import works.windmill.roadmap.CopyWords
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
 import works.windmill.roadmap.board.Middle
@@ -56,9 +56,9 @@ private const val TAKEN_TIMES = 4
 // What a person works toward, for whoever reads the roadmap: its own guide, and after it that of its folder and those of the
 // roadmaps above. A folder's stands alone.
 @Composable
-internal fun GuidePage(guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
+internal fun GuidePage(guide: ShownGuide, longest: Int, onCopy: (words: String) -> Unit, snackbar: @Composable () -> Unit) {
     val draft = guide.draft
-    if (draft != null) return GuideEditor(draft, guide, longest, snackbar)
+    if (draft != null) return GuideEditor(draft, guide, longest, onCopy, snackbar)
 
     val write = { guide.write(Typed(guide.text, guide.text)) }
     val title = if (guide.above.isEmpty()) R.string.guide else R.string.guides
@@ -115,15 +115,23 @@ private fun Readers(@StringRes says: Int) {
 
 // The guide is saved whole by the tick. Until then it lies with the pages, which Android keeps for an app that it ends.
 @Composable
-private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar: @Composable () -> Unit) {
+private fun GuideEditor(
+    draft: Typed,
+    guide: ShownGuide,
+    longest: Int,
+    onCopy: (words: String) -> Unit,
+    snackbar: @Composable () -> Unit,
+) {
     val words = remember { EditedText().apply { write(draft) } }
     val focus = remember { FocusRequester() }
     var isSaving by remember { mutableStateOf(false) }
     var asks by rememberSaveable { mutableStateOf(false) }
+    // What the guide is of may go elsewhere while its words are written.
+    val written by rememberUpdatedState(guide)
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(guide.text) { words.follow(guide.text) }
-    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect(guide::write) }
+    LaunchedEffect(Unit) { snapshotFlow { Typed(words.text, words.over) }.collect { written.write(it) } }
 
     val typed = Typed(words.text, words.over)
     val length = typed.text.codePointCount(0, typed.text.length)
@@ -142,7 +150,7 @@ private fun GuideEditor(draft: Typed, guide: ShownGuide, longest: Int, snackbar:
         foot = {
             Foot {
                 val gone = guide.goneSays
-                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords(typed.text, IconButtonStyle.Main) })
+                val copy: (@Composable () -> Unit)? = if (gone == null) null else ({ CopyWords { onCopy(typed.text) } })
 
                 gone?.let { Gone(it) }
                 EndOfWriting(leave, save, isReady = typed.isChange && length <= longest && !isSaving, instead = copy) {
@@ -183,6 +191,11 @@ private fun Gone(@StringRes says: Int) {
         color = MaterialTheme.colorScheme.onSurface,
         style = MaterialTheme.typography.bodyMedium,
     )
+}
+
+@Composable
+private fun CopyWords(onTap: () -> Unit) {
+    IconButton(Design.drawable.content_copy, stringResource(R.string.copy_words), onTap, style = IconButtonStyle.Main)
 }
 
 // What is left, or how much is over, which TalkBack says as soon as it is.

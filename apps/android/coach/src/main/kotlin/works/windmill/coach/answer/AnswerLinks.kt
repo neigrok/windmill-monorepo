@@ -19,12 +19,13 @@ class AnswerNames(names: Map<String, String>) {
 
     // By their first signs, and of those the longest first.
     private val known: Map<String, List<Known>> = names
-        .filterKeys { it.length >= SHORTEST_NAME }
-        .map { (name, leadsTo) -> Known(name, leadsTo) }
+        .map { (name, leadsTo) -> Known(composed(name), leadsTo) }
+        .filter { it.name.length >= SHORTEST_NAME }
         .sortedByDescending { it.name.length }
         .groupBy { it.name.take(SHORTEST_NAME) }
 
-    // One walk over the words: at each place the longest name that stands there, clear of the links that the answer has itself.
+    // One walk over the words: at each place the longest name that stands there by itself, clear of the links that the answer
+    // has already.
     fun marked(text: AnswerText): AnswerText {
         if (known.isEmpty()) return text
 
@@ -35,7 +36,9 @@ class AnswerNames(names: Map<String, String>) {
         while (at + SHORTEST_NAME <= text.words.length) {
             val named = known[text.words.substring(at, at + SHORTEST_NAME)].orEmpty().find { known ->
                 val end = at + known.name.length
-                text.words.startsWith(known.name, at) && taken.none { it.start < end && at < it.end }
+                text.words.startsWith(known.name, at) &&
+                    text.words.isWholeBetween(at, end) &&
+                    taken.none { it.start < end && at < it.end }
             }
 
             if (named != null) found += Mark(MarkStyle.Name(named.leadsTo), at, at + named.name.length)
@@ -43,6 +46,23 @@ class AnswerNames(names: Map<String, String>) {
         }
         return if (found.isEmpty()) text else text.copy(marks = (text.marks + found).sortedBy(Mark::start))
     }
+}
+
+// Whether no word goes on over either end: *Sail* is not named in *Sailing*.
+private fun String.isWholeBetween(start: Int, end: Int): Boolean {
+    val before = if (start > 0) codePointBefore(start) else null
+    val after = if (end < length) codePointAt(end) else null
+
+    return listOfNotNull(before, after).none(::isOfWord)
+}
+
+// A vowel of Bengali stands after its letter as a mark.
+private fun isOfWord(sign: Int): Boolean {
+    val isMark = when (Character.getType(sign).toByte()) {
+        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK -> true
+        else -> false
+    }
+    return isMark || Character.isLetterOrDigit(sign)
 }
 
 // Where the words of an answer lead: an address out of the app, and a name to what goes by it.

@@ -1,8 +1,10 @@
 package works.windmill.app
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
@@ -19,10 +21,15 @@ import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.AskedRoadmap
 import works.windmill.core.Awaits as StoredAwaits
+import works.windmill.core.Cause
+import works.windmill.core.Device
+import works.windmill.core.HeldRoadmaps
 import works.windmill.core.LeadsBack
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
+import works.windmill.core.OutdatedRead
+import works.windmill.core.Report
 import works.windmill.core.RoadmapCounts
 import works.windmill.core.RoadmapHue
 import works.windmill.core.RoadmapPart
@@ -48,6 +55,7 @@ import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.NewLink
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenedRoadmap
@@ -132,31 +140,41 @@ class RoadmapKeeperTest {
 
     // It was typed on its page while the step was deleted elsewhere.
     @Test
-    fun `what was typed on a step that is gone is set aside, and discarded as it was shown`() = runBlocking {
+    fun `what was typed on a step that is not there is set aside at once, and discarded as it was shown`() = runBlocking {
         val shelf = phone.shelf()
-        val keeper = keeper(shelf)
-        val roadmap = keeper.plant("Original roadmap", "")
-        val step = checkNotNull(keeper.newStepId(roadmap))
-        assertEquals(done, keeper.create(NewStep(step, roadmap, "Big task")))
-        keeper.open(roadmap)
+        val earlier = keeper(shelf)
+        val roadmap = earlier.plant("Original roadmap", "")
+        val opened = earlier.open(roadmap)
+        val link = NewLink("https://example.com/one", "First page")
+        val form = NewStep(checkNotNull(earlier.newStepId(roadmap)), roadmap, "New task", "All about it.", links = listOf(link))
+        val step = checkNotNull(earlier.newStepId(roadmap))
+        val lists = shelf.lists
+        assertEquals(done, earlier.keep(opened, step, StepWords(note = Typed("Two", ""))))
+        assertEquals(lists, shelf.lists)
 
-        val elsewhere = keeper(shelf)
-        val gone = (elsewhere.deletionOfStep(roadmap, step) as Ended.Made).value
-        assertEquals(done, elsewhere.delete(gone))
-        assertEquals(done, keeper.keep(roadmap, step, StepWords(note = Typed("Two at a time.", ""))))
-        keeper.readAgain()
-        keeper.refreshList()
+        // The roadmap that they were typed in is none that this one has read, as one that is gone.
+        val keeper = keeper(shelf)
+        assertEquals(done, keeper.keep(opened, step, StepWords(note = Typed("Two at a time.", ""))))
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.keep(opened, form))
+        shelf.writes = true
+        assertEquals(done, keeper.keep(opened, form))
 
         val shown = keeper.roadmaps
-        val change = shown.setAside.single().changes.single()
-        val expected = AsideChange(change.id, "Big task", AsideDeed.StepEdited, "Two at a time.")
-        assertEquals(listOf(AsideGroup("Original roadmap", AsideReason.StepDeleted, listOf(expected))), shown.setAside)
+        val changes = shown.setAside.single().changes.sortedBy { it.title }
+        val (first, second) = changes.map { it.id }
+        val expected = listOf(
+            AsideChange(first, "New task", AsideDeed.NewStep, "New task\n\nAll about it.\n\nFirst page\n\nhttps://example.com/one"),
+            AsideChange(second, "Two at a time.", AsideDeed.StepEdited, "Two at a time."),
+        )
+        val group = AsideGroup("Original roadmap", AsideReason.StepDeleted, expected)
+        assertEquals(listOf(group), shown.setAside.map { it.copy(changes = changes) })
 
         shelf.isKnown = false
         shelf.writes = false
-        assertEquals(Ended.NotWritten, keeper.discard(shown, setOf(change.id)))
+        assertEquals(Ended.NotWritten, keeper.discard(shown, setOf(first, second)))
         shelf.writes = true
-        assertEquals(done, keeper.discard(shown, setOf(change.id)))
+        assertEquals(done, keeper.discard(shown, setOf(first, second)))
         assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
     }
 
@@ -221,6 +239,90 @@ class RoadmapKeeperTest {
         assertEquals(setOf(Counts(0, 1), Counts(0, 2)), keeper.roadmaps.listed.map { it.counts }.toSet())
         listOf(first, second).forEach { keeper.open(it) }
         assertEquals(listOf(lists + 1, reads + 1), listOf(shelf.lists, shelf.reads))
+    }
+
+    @Test
+    fun `a list whose rest is still to come is read again after every change`() = runBlocking {
+        val shelf = phone.shelf()
+        shelf.awaits = Awaits.Network
+        val keeper = keeper(shelf)
+        assertEquals(Awaits.Network, keeper.roadmaps.awaits)
+
+        shelf.awaits = null
+        keeper.readAgain()
+        keeper.refreshList()
+        assertNull(keeper.roadmaps.awaits)
+    }
+
+    @Test
+    fun `two pages that ask for the list at once have it read once`() = runBlocking {
+        val shelf = phone.shelf()
+        val goesOn = CompletableDeferred<Unit>()
+        var lists = 0
+        var waits = false
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? {
+                lists++
+                if (waits) goesOn.await()
+                return shelf.list()
+            }
+        }
+        val keeper = keeper(slow)
+        keeper(shelf).plant("Original roadmap", "")
+        keeper.readAgain()
+
+        // Each goes as far as it comes before the next line is reached.
+        lists = 0
+        waits = true
+        val pages = List(2) { launch(start = CoroutineStart.UNDISPATCHED) { keeper.refreshList() } }
+        goesOn.complete(Unit)
+        pages.joinAll()
+        assertEquals(1, lists)
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    // The first change is still asked about while the second comes, and its answer is of before the second.
+    @Test
+    fun `a change that comes while another is asked about is not lost`() = runBlocking {
+        val shelf = phone.shelf()
+        val goesOn = CompletableDeferred<Unit>()
+        val answers = ArrayDeque<suspend () -> Boolean>()
+        val slow = object : RoadmapShelf by shelf {
+            override suspend fun list(): ListMoment? = shelf.list()?.let { list ->
+                object : ListMoment by list {
+                    override suspend fun isOutdated() = answers.removeFirstOrNull()?.invoke() ?: false
+                }
+            }
+        }
+        val keeper = keeper(slow)
+        keeper(shelf).plant("Original roadmap", "")
+
+        // Each goes as far as it comes before the next line is reached.
+        answers += { goesOn.await().let { false } }
+        answers += { true }
+        val changes = List(2) { launch(start = CoroutineStart.UNDISPATCHED) { keeper.readAgain() } }
+        goesOn.complete(Unit)
+        changes.joinAll()
+        keeper.refreshList()
+        assertEquals(listOf("Original roadmap"), keeper.roadmaps.listed.map { it.title })
+    }
+
+    // What the library could not do is told by its answer, whatever was asked.
+    @Test
+    fun `what fails while it is asked whether a list still stands is reported`() = runBlocking {
+        val start = start(phone.newFolder("backed_up"), phone.newFolder("left_out"))
+        val failure = Report("roadmap.is_outdated", Cause.Panic("watch.rs", 1u))
+        val device = object : Device(start) {
+            override fun areRoadmapsOutdated(roadmaps: HeldRoadmaps): OutdatedRead {
+                val read = super.areRoadmapsOutdated(roadmaps)
+                return read.copy(turn = read.turn.copy(reports = listOf(failure)))
+            }
+        }
+        val told = mutableListOf<Report>()
+        val list = checkNotNull(StoredRoadmap(PhoneDevice({ device }, told::add)).list())
+
+        assertFalse(list.isOutdated())
+        assertEquals(listOf(failure), told)
     }
 
     // The room turns to the first of the others then, so it is not to find the one that is gone.
@@ -498,7 +600,7 @@ class RoadmapKeeperTest {
         val other = keeper.plant("Another roadmap", "")
         assertEquals(done, keeper.change(other, keeper.idOf(other, "Another roadmap"), StepChange.OpenRoadmap(big)))
         val note = StepWords(note = Typed("Big note", over = ""))
-        assertEquals(done, keeper.keep(big, keeper.idOf(big, "Big roadmap"), note))
+        assertEquals(done, keeper.keep(keeper.open(big), keeper.idOf(big, "Big roadmap"), note))
 
         assertEquals(done, keeper.createFolder("Health", roadmap = null))
         assertEquals(done, keeper.createFolder("Work", roadmap = big))

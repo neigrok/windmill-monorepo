@@ -5,7 +5,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.job
 import org.junit.Assert.assertEquals
 import org.junit.rules.TemporaryFolder
+import works.windmill.core.Device
 import works.windmill.core.DeviceStart
+import works.windmill.roadmap.kept.Awaits
 import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Ended
@@ -35,6 +37,9 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
     var lists = 0
     var reads = 0
 
+    // What the rest of the list waits for, where the network comes and goes without a word of any store.
+    var awaits: Awaits? = null
+
     override suspend fun list(): ListMoment? {
         lists++
         return if (opens) shelf.list()?.let(::ReadList) else null
@@ -49,7 +54,13 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
         }
     }
 
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) = ended { shelf.keep(roadmap, step, words) }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) = ended { shelf.keep(roadmap, step) }
+
     private inner class ReadList(private val list: ListMoment) : ListMoment by list {
+        override val awaits = this@Unsteady.awaits
+
         override suspend fun create(roadmap: NewRoadmap) = ended { list.create(roadmap) }
 
         override suspend fun delete(roadmap: String) = ended { list.delete(roadmap) }
@@ -87,8 +98,6 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = ended { moment.recolour(steps, hue) }
 
-        override suspend fun keep(step: String, words: StepWords) = ended { moment.keep(step, words) }
-
         override suspend fun save(step: String, saved: StepWords, left: StepWords) = ended { moment.save(step, saved, left) }
 
         override suspend fun change(step: String, change: StepChange) = ended { moment.change(step, change) }
@@ -106,10 +115,11 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
     }
 }
 
+internal fun start(backedUp: File, leftOut: File) =
+    DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
+
 internal fun device(backedUp: File, leftOut: File) =
-    PhoneDevice({ DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo") }) {
-        throw AssertionError("${it.call} failed")
-    }
+    PhoneDevice({ Device(start(backedUp, leftOut)) }) { throw AssertionError("${it.call} failed") }
 
 internal fun shelf(backedUp: File, leftOut: File) = Unsteady(StoredRoadmap(device(backedUp, leftOut)))
 

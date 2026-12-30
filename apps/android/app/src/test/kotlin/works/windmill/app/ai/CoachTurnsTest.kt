@@ -33,10 +33,13 @@ import works.windmill.app.QuestionMoment
 import works.windmill.app.StoredCoach
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.Person
 import works.windmill.app.phoneDevice
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.AskedPicture
+import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
 import works.windmill.coach.FieldKey
 import works.windmill.core.AccountDoorCall
 import works.windmill.core.AccountProgress
@@ -82,7 +85,7 @@ class CoachTurnsTest {
         private val storedCoach = StoredCoach(phone)
         private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }, ProductCoach(storedCoach::takeUp), third)
         val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
-        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, turns::letGoOfOthers, own)
+        private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, ::rests, own)
         private val doors = AccountDoors(server) { }
         val gym = CoachCallsKeeper(LaneName.GYM, storedCoach, turns, answers, doors, vault, own)
         val roadmap = CoachCallsKeeper(LaneName.ROADMAP, TypedInRoadmap(), turns, answers, doors, vault, own)
@@ -100,6 +103,13 @@ class CoachTurnsTest {
 
         override fun end() {
             stays += "ends"
+        }
+
+        // The account has come to rest.
+        private fun rests() {
+            gym.letGoOfOthers()
+            roadmap.letGoOfOthers()
+            turns.letGoOfOthers()
         }
 
         fun coach(whose: String?) = ProbeCoach(File(root, "chat of ${whose ?: "the phone"}").apply { mkdirs() }.path)
@@ -125,16 +135,20 @@ class CoachTurnsTest {
             return (turns.ask(FieldKey()) { device, account -> device.askGymCoach(field, account).coach } as? AskedTurn.Runs)?.turn
         }
 
-        fun calls(keeper: CoachCallsKeeper) = keeper.calls(CoachSeat(person = null, isChanging = false, onSignIn = { }, onUpdate = { }))
+        fun calls(keeper: CoachCallsKeeper, whose: String? = null): CoachCalls {
+            val person = whose?.let { Person(it, name = "", email = "john@example.com", isPaused = false) }
 
-        suspend fun sends(keeper: CoachCallsKeeper) = checkNotNull(calls(keeper).onSend)(FieldKey(), null)
+            return keeper.calls(CoachSeat(person, isChanging = false, onSignIn = { }, onUpdate = { }))
+        }
+
+        suspend fun sends(keeper: CoachCallsKeeper, whose: String? = null) = checkNotNull(calls(keeper, whose).onSend)(FieldKey(), null)
 
         suspend fun typesInGym(question: String) = checkNotNull(storedCoach.question(FieldKey())).keep(question, picture = null)
 
         // What `types` has kept, as the field of a chat in Roadmap.
         private inner class TypedInRoadmap : CoachQuestions {
             override suspend fun question(field: FieldKey) = object : QuestionMoment {
-                override val text = checkNotNull(coach(null).chat().draft)
+                override val text = coach(null).chat().draft.orEmpty()
                 override val picture = null
 
                 override suspend fun keep(text: String, picture: AskedPicture?) = QuestionEnd.NotWritten
@@ -235,6 +249,70 @@ class CoachTurnsTest {
         // Where the answer is its own, the room shows it on its way, and that says enough.
         assertEquals(null, app.sends(app.gym))
         assertEquals(null to true, app.calls(app.gym).let { it.refusal to (it.awaited != null) })
+        app.dies()
+    }
+
+    @Test
+    fun `why a question was not taken stands until the network is back or the next one goes, and an answer that failed leaves none`() = runBlocking {
+        val rest = CompletableDeferred<String>()
+        val server = PlayedAiService()
+        val app = Process(folder.root, server, this, phoneDevice(folder.root) { })
+        fun why() = app.calls(app.roadmap).refusal?.why
+        app.turnsCoachOn()
+        app.types("Big task")
+
+        app.refusesWrites(true)
+        assertEquals(null, withTimeout(30_000) { app.sends(app.roadmap) })
+        until { why() == CoachRefusal.Why.DidNotAnswer }
+        app.roadmap.hearNetworkBack()
+        assertEquals(CoachRefusal.Why.DidNotAnswer, why())
+
+        app.refusesWrites(false)
+        server.isReached = false
+        assertEquals(null, app.sends(app.roadmap))
+        until { why() == CoachRefusal.Why.Offline }
+        app.roadmap.hearNetworkBack()
+        assertEquals(null, why())
+
+        assertEquals(null, app.sends(app.roadmap))
+        until { why() == CoachRefusal.Why.Offline }
+        server.isReached = true
+        server.says += events(later = listOf(rest)) { started(it) + text(2, "Big ") }
+        app.sends(app.roadmap)
+        assertEquals(null, why())
+
+        rest.complete(failed(3))
+        app.turns.finish()
+        assertEquals(listOf("Big task", "failed", null), listOf(app.chat().first(), app.chat().last(), why()))
+        app.dies()
+    }
+
+    @Test
+    fun `what was said to one person, and what they were asked, is gone once they have left`() = runBlocking {
+        val john = "John Doe"
+        val server = PlayedAiService()
+        val app = Process(folder.root, server, this)
+        app.signsIn(john)
+        app.types("Big task", john)
+
+        val asked = async { app.sends(app.roadmap, john) }
+        until { app.roadmap.consent != null }
+        app.signsOut(john)
+        assertEquals(null, withTimeout(30_000) { asked.await() })
+        assertEquals(null, app.roadmap.consent)
+
+        app.signsIn(john)
+        app.turnsCoachOn()
+        app.turns.finish()
+        server.passRefused = PassRefused(404, "not_found")
+        assertEquals(null, app.sends(app.roadmap, john))
+        until { app.calls(app.roadmap, john).stands == CoachStands.Absent }
+
+        app.signsOut(john)
+        app.signsIn(john)
+        val anew = app.calls(app.roadmap, john)
+        assertEquals(CoachStands.Open to null, anew.stands to anew.refusal)
+        assertEquals(emptyList<String>(), server.bodies)
         app.dies()
     }
 

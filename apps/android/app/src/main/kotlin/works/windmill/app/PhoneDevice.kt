@@ -19,8 +19,8 @@ import works.windmill.core.Turn
 
 // The library over this phone's stores, made as the first call comes. One that does not open is told by the answer of the
 // call that needed it, and the next such call tries again. No call runs on the main thread.
-class PhoneDevice(start: () -> DeviceStart, private val tell: (Report) -> Unit) {
-    private val device by lazy { Device(start()) }
+class PhoneDevice(open: () -> Device, private val tell: (Report) -> Unit) {
+    private val device by lazy(open)
 
     private val stores = LaneName.entries.associateWith { Lane() }
     private val untaken = Channel<Turn>(Channel.UNLIMITED)

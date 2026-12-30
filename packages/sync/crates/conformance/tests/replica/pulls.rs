@@ -23,6 +23,7 @@ use sync_replica::instance::sender::ServerAsk;
 use sync_replica::limits::Limits;
 use sync_replica::model::device_meta::ForkGuard;
 use sync_replica::outcome::Decided;
+use sync_replica::queries::whole::WholeQuery;
 use sync_replica::replica::Replica;
 use sync_replica::views::view::ViewKind;
 
@@ -841,6 +842,45 @@ fn a_scope_is_named_as_arrived_where_its_first_pull_ends_and_never_again() {
     assert_eq!(
         (first, second),
         (vec![(0, true), (0, true)], vec![(1, true)])
+    );
+}
+
+// Whoever shows a scope says that something is not there only where all of it is here: once its first pull ended, where the server has ended it or knows none, and in a store that nobody is signed in to.
+#[test]
+fn a_scope_is_whole_where_no_more_of_it_can_come() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let whole = |host: &MemoryHost<'_>| {
+        ["self/probe", "tree/b_00000001", "tree/b_00000002"].map(|scope| {
+            let scope = ScopeRef::new(scope).unwrap();
+            host.read(&WholeQuery::new(scope)).unwrap()
+        })
+    };
+    let store = |johns: Json| {
+        let mut host = MemoryHost::new(&probe);
+        host.request(&StepCall::seed_device(&johns)).unwrap();
+        host
+    };
+
+    let mut host = store(johns(""));
+    for tree in ["tree/b_00000001", "tree/b_00000002"] {
+        let tree = OpenScope::new(&ScopeRef::new(tree).unwrap()).unwrap();
+        host.request(&StepCall::subscribe(&tree)).unwrap();
+    }
+    pull(&mut host, 1);
+    let asked = whole(&host);
+    let ends = [
+        page("self/probe", &[], 0, &[]),
+        r#"{"scope":"tree/b_00000001","kind":"gone"}"#.to_string(),
+        r#"{"scope":"tree/b_00000002","kind":"not-found"}"#.to_string(),
+    ];
+    hear(&mut host, 200, &answer("ep-1", &ends), 2);
+    let answered = whole(&host);
+
+    let nobodys = Canonical::new(&johns("")).as_str().replace(r#""account":"John Doe","#, "");
+    let signed_out = whole(&store(json(&nobodys.replace("bound", "anon"))));
+    assert_eq!(
+        [asked, answered, signed_out],
+        [[false; 3], [true; 3], [true; 3]]
     );
 }
 

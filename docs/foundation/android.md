@@ -261,9 +261,9 @@ readers, and says what changed.
 
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
-  introduction was seen, the appearance, the last room, the signed-out answers about AI, a sign-out that was answered
-  and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed over. It is a plain keyed table that
-  `sync_replica_sqlite` opens and `account` owns.
+  introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
+  AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
+  over. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -404,7 +404,10 @@ What Android does, and what the design makes of it:
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
-  screens is saved state too, by ids and never by values.
+  screens is saved state too, by ids and never by values. What was typed of a step still to be made goes to *Set aside* once
+  its roadmap is deleted elsewhere, but not where Android had ended the app meanwhile: nobody can say any more whose it is.
+  One line is not kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step
+  once that is deleted elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
@@ -631,11 +634,24 @@ store is touched before the service has said `200` and `phone.db` holds that it 
    else goes out or comes in for the account, so an answer to a write cannot cross the deletion.
 2. `200` means closed, to the first request as to a repeated one. `phone.db` keeps it, with the day until which the
    account can be brought back. Everything after this line needs no service and is done by whatever process comes next.
-3. The credential goes, and then the account leaves the three stores whole, its unsent work, its drafts and its rows in
-   `phone.db` with it. What the phone shows of a product outside the app is taken down, and the photos taken for Coach go.
+3. The account leaves the first store and its credential goes, and then it leaves the other two. It goes whole, its
+   unsent work, its drafts and its rows in `phone.db` with it. What the phone shows of a product outside the app is taken
+   down, and the photos taken for Coach go.
 4. The files that were set aside (§5.1) go last, all of them. One may hold work that somebody else here has not sent, and
    nobody can tell them apart, so the page says so before the person chooses, and only where such a file lies there.
 5. The logs of the files are emptied, and the note goes. What another account keeps in the same stores is not changed.
+
+**The page says what goes before anything goes:** how many changes no service has confirmed, and the file that was set
+aside where there is one. It counts again for as long as it is shown, and nothing can be deleted before the first count.
+The person types the account's address, and one question follows the red button. Nothing takes the request back, so the
+page stays until it is known what came of it. Where nothing came of it, *Try again* asks nothing more, until another
+address is typed or the page is opened anew.
+
+**The page after says until when signing in brings the account back,** and stands until its person has read it. It stands
+from the moment that the phone knows the account is closed, so also where a step after the second fails: it then says that
+the account's data is still here, and *Try again* clears the phone alone. Nobody stands in an account that is closed: Back
+leaves the app there, no tile and no shortcut leads past it, and the next start of the app shows it again. Whatever is
+written meanwhile would go with the rest.
 
 **The answer may be lost on the way.** Nothing is deleted then. The phone looks into it at its next start and, where the
 service said nothing or could not do it, also as the app comes to the front and as the network returns. `GET /v1/me` with
@@ -734,6 +750,14 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     the phone cuts the answer alone, between two letters, and the text says so; a photo is named and not sent. It goes
     with the session where there is one, and signed out as well. `Account doors CI` sends the longest one to the real
     service both ways.
+  - **Echoes are read from the journal's service while the journal is in front**, and held in memory alone. Their whole list
+    is read as the journal comes to the front, as the network is back, as somebody signs in and as they answer the
+    question. After that only the page written last, on this phone or another, is asked for every 15 seconds, and only
+    while something may come of it: the service leaves a page at rest for an hour at most after a save and then takes
+    seconds to look at it ([journal-service.md](journal-service.md) §7.2), so the phone stops 70 minutes after the save. A
+    service that does not answer is asked less and less often, down to every 4 minutes. With nothing written the phone is
+    still. Where Echoes are off the list is still read, since what was found before stays, and nothing new is waited for.
+    Signed out, or before the question is answered, nothing is asked.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
@@ -1183,7 +1207,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the plain request (§7.3), in three: the walk below the screens; the page with its words; what it says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The Account page has no *Delete account* before the second of the three, and the public release at Google Play waits for the third. | 19a | SH-47 to SH-52 |
+| 22 | **Deleting the account,** by the plain request (§7.3). **Built:** the walk below the screens, and the page with its words. **Left:** what the page says of a plan that somebody still pays for (SH-50). | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed. The public release at Google Play waits for what is left. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -1299,7 +1323,7 @@ shared cases (`packages/api-contract/roadmap/coach/receipts.json`), which its te
 line and leads nowhere, and what was taken back on the web reads *Undone*. There is no Undo here, as on the iPhone.
 
 **Names lead to steps.** Where an answer names a step of its roadmap, the name opens that step (`AnswerNames`), also
-while the answer still grows.
+while the answer still grows. A name counts only where it stands by itself: *Sail* is not named in *Sailing*.
 
 **History begins with this roadmap.** Its own conversations stand first and the others under *Other conversations*, and the
 title's menu narrows it to one roadmap. A tag says what a conversation is about and what came of it.

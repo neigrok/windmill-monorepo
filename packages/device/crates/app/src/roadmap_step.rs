@@ -17,6 +17,7 @@ use product_roadmap::records::EdgeKey;
 
 use crate::device::Device;
 use crate::report::CallName;
+use crate::roadmap::TypedStep;
 use crate::turn::{Answer, End};
 
 // What a person does on one step's page.
@@ -32,6 +33,15 @@ impl Device {
             CallName::new("roadmap.keep_draft"),
             self.roadmap_plan(open),
             || Ok(KeepDraft::new(open.shown().tree(), step, draft)),
+        )
+    }
+
+    // What was typed of a step whose roadmap went elsewhere before it was made.
+    pub fn keep_new_step(&self, open: &Held<OpenRoadmap>, typed: TypedStep) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.keep_new_step"),
+            self.roadmap_plan(open),
+            || Ok(typed.keeping(open.shown().tree())),
         )
     }
 

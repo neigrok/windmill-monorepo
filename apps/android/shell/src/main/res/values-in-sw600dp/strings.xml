@@ -3,6 +3,8 @@
     <string name="account_unread">Akun tidak bisa dibaca. Pekerjaanmu tetap di perangkat ini. Coba lagi.</string>
     <string name="ai_choice_only_here">Pilihanmu untuk %1$s tidak bisa disimpan di akunmu. Pilihan ini hanya berlaku di perangkat ini.</string>
     <string name="all_stays_in_account">Semua punyamu tetap ada di akunmu, cuma hilang dari perangkat ini.</string>
+    <string name="deleted_still_here">Datanya masih ada di perangkat ini.</string>
+    <string name="deletion_takes">Kamu keluar di semua perangkat, dan semua milikmu hilang dari perangkat ini.</string>
     <string name="discards_it">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_them">Data itu dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
     <string name="discards_these">%1$s dihapus dari perangkat ini. Ini tidak bisa diurungkan.</string>
@@ -14,9 +16,13 @@
     <string name="keep_your_pages_words">Semuanya hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
     <string name="only_on_this_phone">Hanya di perangkat ini</string>
     <string name="pick_up_words">Halaman dan log kamu kembali ke perangkat ini.</string>
+    <string name="set_aside_at_deletion">Di perangkat ini juga masih ada file rusak yang disisihkan. File itu ikut dihapus, dan mungkin berisi pekerjaan orang lain di sini yang belum terkirim.</string>
     <string name="sign_in_needs_connection_pages">Masuk memerlukan koneksi. Halamanmu tersimpan di perangkat ini.</string>
     <string name="sign_in_needs_connection_work">Masuk memerlukan koneksi. Pekerjaanmu tetap di perangkat ini.</string>
     <string name="sign_in_not_now">Tidak bisa menyelesaikan proses masuk sekarang. Tulisanmu masih ada di perangkat ini.</string>
+    <plurals name="unsent_at_deletion">
+        <item quantity="other">%1$s perubahan di perangkat ini belum dikonfirmasi oleh akunmu. Perubahan itu ikut dihapus.</item>
+    </plurals>
     <plurals name="unsent_at_sign_out">
         <item quantity="other">%1$s perubahan belum dikonfirmasi oleh akunmu. Simpan di perangkat ini sampai kamu masuk lagi, atau buang dari perangkat ini.</item>
     </plurals>

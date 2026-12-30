@@ -31,7 +31,6 @@
     <string name="conversation_not_deleted">This conversation could not be deleted. Try again.</string>
     <string name="conversations_listed_on_device">What you ask Coach on this device is listed here.</string>
     <string name="conversations_listed_on_phone">What you ask Coach on this phone is listed here.</string>
-    <string name="copied">Copied</string>
     <string name="copy_answer">Copy answer</string>
     <string name="copy_question">Copy question</string>
     <plurals name="count_of_changes">

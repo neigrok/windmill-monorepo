@@ -31,7 +31,6 @@
     <string name="conversation_not_deleted">Не получилось удалить этот разговор. Попробуй ещё раз.</string>
     <string name="conversations_listed_on_device">Здесь появится всё, о чём ты спрашиваешь Coach на этом устройстве.</string>
     <string name="conversations_listed_on_phone">Здесь появится всё, о чём ты спрашиваешь Coach на этом телефоне.</string>
-    <string name="copied">Скопировано</string>
     <string name="copy_answer">Копировать ответ</string>
     <string name="copy_question">Копировать вопрос</string>
     <plurals name="count_of_changes">

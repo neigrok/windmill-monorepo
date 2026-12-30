@@ -28,6 +28,7 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.rules.Timeout
 import works.windmill.app.BrokenStores
+import works.windmill.app.Page
 import works.windmill.app.PhoneDevice
 import works.windmill.app.StoredJournal
 import works.windmill.app.WriteEnd
@@ -43,6 +44,7 @@ import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.ClientOperation
 import works.windmill.core.CountedWork
+import works.windmill.core.DeletionStep
 import works.windmill.core.Heard
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
@@ -53,6 +55,7 @@ import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.StoreOnPhone
 import works.windmill.core.UnsentCount
+import works.windmill.shell.DeletionRefusal
 import works.windmill.system.Credential
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -139,7 +142,7 @@ class AccountKeeperTest {
         network: Network,
         private val scope: CoroutineScope,
         seal: Seal = NoSeal,
-        private val phone: PhoneDevice = phoneDevice(folder.root),
+        val phone: PhoneDevice = phoneDevice(folder.root),
     ) {
         val cleared = mutableListOf<LaneName>()
         val told = mutableListOf<AppEvent>()
@@ -639,6 +642,33 @@ class AccountKeeperTest {
         assertEquals(null, app.account.closedUntil)
     }
 
+    @Test
+    fun `until when a deleted account comes back stands over the end of the app, until its person has read it`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+        server.answers = { CLOSED }
+        app.account.delete("John Doe")
+        app.rests()
+
+        val next = App(server, this)
+        next.starts()
+        assertEquals(CLOSES to true, next.account.closedUntil to next.account.hasLeft)
+
+        // Nothing sends them back there once they have gone on.
+        next.account.followLeaving()
+        next.account.goOnAsBefore()
+        next.rests()
+        assertFalse(next.account.hasLeft)
+
+        next.account.forgetClosedUntil()
+        assertEquals(null, next.account.closedUntil)
+        until { next.phone.Lane().ask { it.closedUntil() }.epochMillis == null }
+        val last = App(server, this)
+        last.starts()
+        assertEquals(null to false, last.account.closedUntil to last.account.hasLeft)
+    }
+
     // The pages go back to where nobody is needed only where nobody left them, so a moment between the two would send them there.
     @Test
     fun `nobody is ever seen as gone before it is said that they left`() = played { _, server ->
@@ -691,14 +721,50 @@ class AccountKeeperTest {
         app.account.delete("John Doe")
         assertEquals(AccountProgress.Failed, app.rests())
         assertEquals("Big task", app.words())
-        assertEquals(CLOSES, app.account.closedUntil)
+        assertEquals(CLOSES to true, app.account.closedUntil to app.account.isStillHere)
+
+        // The next process knows it before its first page is drawn.
+        val next = App(server, this, seal)
+        next.account.resume()
+        assertEquals(CLOSES to true, next.account.closedUntil to next.account.isStillHere)
+        assertEquals(AccountProgress.Failed, next.rests())
 
         seal.isInReach = true
-        app.account.lookAgain()
-        assertEquals(AccountProgress.Rests, app.rests())
+        next.account.lookAgain()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals(CLOSES to false, next.account.closedUntil to next.account.isStillHere)
         assertEquals(listOf(DELETION), server.asked)
-        assertEquals("", app.words())
-        assertEquals(emptyList<Session>(), app.vault.sessions())
+        assertEquals("", next.words())
+        assertEquals(emptyList<Session>(), next.vault.sessions())
+    }
+
+    @Test
+    fun `a deletion that the phone could not begin asks nothing, and goes on as its person tries again`() = played { _, server ->
+        val first = App(server, this)
+        first.starts()
+        first.signsIn("John Doe")
+
+        val seal = FailingSeal()
+        seal.isInReach = false
+        val next = App(server, this, seal)
+        next.starts()
+        next.rests()
+        val deletion = DeletionKeeper(next.phone, next.account, next.told::add)
+        deletion.standOn(Page.DeleteAccount)
+        assertEquals(null, deletion.refusal)
+        deletion.delete()
+        assertEquals(AccountProgress.Failed, next.rests())
+        assertEquals(DeletionRefusal.NotBegun, deletion.refusal)
+        assertEquals(emptyList<String>(), server.asked)
+
+        seal.isInReach = true
+        server.answers = { CLOSED }
+        deletion.delete()
+        assertEquals(AccountProgress.Rests, next.rests())
+        assertEquals(listOf(DELETION), server.asked)
+
+        val steps = next.told.filterIsInstance<AppEvent.AccountDelete>().map { it.step }
+        assertEquals(listOf(DeletionStep.SHOWN, DeletionStep.FAILED), steps)
     }
 
     @Test
@@ -712,8 +778,9 @@ class AccountKeeperTest {
 
             app.account.delete("John Doe")
             assertEquals(AccountProgress.NotClosed(NotClosed.NO_ANSWER, isUnanswered = true), app.rests())
-            val failed = app.told.single() as AppEvent.ApiRequestFailed
-            assertEquals(ApiOperation.CLOSE_ACCOUNT to ApiFailure.TRANSPORT, failed.operation to failed.failure)
+            val (failed, ended) = app.told
+            assertEquals(ApiOperation.CLOSE_ACCOUNT to ApiFailure.TRANSPORT, (failed as AppEvent.ApiRequestFailed).let { it.operation to it.failure })
+            assertEquals(AppEvent.AccountDelete(DeletionStep.FAILED), ended)
             assertEquals("Big task", app.words())
 
             // The session has ended, and the server does not say why.
@@ -722,6 +789,9 @@ class AccountKeeperTest {
             val unconfirmed = AccountProgress.NotClosed(NotClosed.UNCONFIRMED, isUnanswered = false)
             assertEquals(unconfirmed, app.rests())
             assertEquals(listOf(DELETION, "GET  by session of John Doe", DELETION), server.asked)
+
+            // What the phone asks by itself is no deletion of a person's, so it is not told as another that failed.
+            assertEquals(1, app.told.count { it is AppEvent.AccountDelete })
 
             app.account.lookAgain()
             assertEquals(unconfirmed, app.account.progress)

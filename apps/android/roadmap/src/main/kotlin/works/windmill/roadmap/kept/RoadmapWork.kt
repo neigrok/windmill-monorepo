@@ -69,6 +69,11 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     fun edit(roadmap: String, step: String): StepEdit =
         edits.getOrPut(roadmap to step) { StepEdit(roadmap, step, store, scope) }
 
+    // The roadmap that it was typed for has gone elsewhere, and its form with it.
+    fun setAside(step: NewStep, roadmap: OpenRoadmap) {
+        scope.launch { store.keep(roadmap, step) }
+    }
+
     // One change to a step after another, however fast they come. The page shows what it comes to.
     fun change(roadmap: String, step: String, change: StepChange) {
         scope.launch { changed(roadmap, step, change)?.let(::refuse) }

@@ -11,12 +11,14 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextReplacement
+import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -117,7 +119,12 @@ class PicturesTest {
             aiServices("text-200", Phone(360, 724, language = "de", textScale = 2f), isWhole = true) +
             signingOut("day", Phone(412, 839)) +
             signingOut("night", Phone(412, 839, night = true)) +
-            signingOut("text-200", Phone(360, 724, language = "de", textScale = 2f)),
+            signingOut("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            deleting("day", Phone(412, 839), isWhole = true) +
+            deleting("night", Phone(412, 839, night = true)) +
+            deleting("text-200", Phone(360, 724, language = "de", textScale = 2f)) +
+            deleting("wide", wide) +
+            deletion("delete-account-bn", "set-aside", Phone(360, 724, language = "bn"), GoesToo(unsent = 3, hasSetAside = true)),
     )
 
     // The second page of the introduction has the most to say, and the first one Windmill's name.
@@ -179,7 +186,8 @@ class PicturesTest {
     private fun signingOut(folder: String, phone: Phone): List<Picture> {
         fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
             Picture("sign-out-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
-        fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) = shown(name) { AccountPage(ways, leaving, {}, {}) }
+        fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) =
+            shown(name) { AccountPage(ways, leaving, {}, onDelete = if (ways == null) null else ({}), onBack = {}) }
         val john = SignInWays("john@example.com")
         val everyWay = SignInWays("john@example.com", google = "john@example.org", apple = AppleMethod("john@example.net", isHidden = true))
         val withoutGoogle = SignInWays("john@example.com", refusal = MethodRefusal.GoogleFailed, onAddGoogle = {})
@@ -197,6 +205,57 @@ class PicturesTest {
             shown("question-unsent", sameEverywhere = false) { SignOutQuestion(unsent = 3, {}, {}, {}) },
         )
     }
+
+    // The page before anything is typed and after, the last question, and the page after it. By day also all that may stand in the way.
+    private fun deleting(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
+        fun page(name: String, goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false) =
+            deletion("delete-account-$folder", name, phone, goes, refusal, isUnderWay)
+        fun shown(name: String, sameEverywhere: Boolean = true, content: @Composable () -> Unit) =
+            Picture("delete-account-$folder", name, phone, sameEverywhere = sameEverywhere) { Shell(content) }
+        val nothing = GoesToo(unsent = 0, hasSetAside = false)
+
+        val everywhere = listOf(
+            page("unsent", GoesToo(unsent = 3, hasSetAside = false)),
+            page("unconfirmed", nothing, DeletionRefusal.Unconfirmed),
+            shown("question", sameEverywhere = false) { DeletionQuestion({}, {}) },
+            shown("deleted") { Deleted(isStillHere = false) },
+            shown("deleted-still-here") { Deleted(isStillHere = true) },
+        )
+        if (!isWhole) return everywhere
+
+        return everywhere + listOf(
+            shown("sent") { Deletion(nothing) },
+            page("set-aside", GoesToo(unsent = 1, hasSetAside = true)),
+            page("deleting", nothing, isUnderWay = true),
+        ) + (DeletionRefusal.entries - DeletionRefusal.Unconfirmed).map { page(it.name.lowercase(), nothing, it) }
+    }
+
+    // Its person has typed their address.
+    private fun deletion(folder: String, name: String, phone: Phone, goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false): Picture {
+        val stands = mutableStateOf(false)
+        val lead: ComposeUiTest.() -> Unit = {
+            onNode(hasSetTextAction()).performTextReplacement("john@example.com")
+            stands.value = isUnderWay
+            waitForIdle()
+        }
+
+        return Picture(folder, name, phone, lead = lead) { Shell { Deletion(goes, refusal, stands.value) } }
+    }
+
+    @Composable
+    private fun Deletion(goes: GoesToo?, refusal: DeletionRefusal? = null, isUnderWay: Boolean = false) = DeleteAccountPage(
+        "john@example.com",
+        goes,
+        isUnderWay,
+        refusal,
+        confirms = { it == "john@example.com" },
+        DeletionActs({}, {}, {}, {}, {}),
+        onBack = {},
+    )
+
+    @Composable
+    private fun Deleted(isStillHere: Boolean) =
+        AccountDeletedPage(LocalDate.of(2027, 1, 24), isStillHere, isUnderWay = false, onTryAgain = {}, onDone = {})
 
     // The row in You, the switches, and the questions. By day also what stands there after an answer that could not be kept.
     // Coach's question is the longest, so it stands for the others where the words are long.
@@ -285,7 +344,7 @@ class PicturesTest {
             offer("finishing", doors(isFinishing = true)),
             offer("needs-account", doors(refusal = SignInRefusal.GoogleNeedsAccount)),
             shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = doors())) },
-            shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}) },
+            shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}, {}) },
         )
     }
 
@@ -440,6 +499,21 @@ class PicturesTest {
     fun `signing out looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("sign-out-text-200")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 4400 KB`() =
-        pictures.assertComplete(heaviest = 4_400_000)
+    fun `deleting the account looks as in its pictures by day`() = pictures.assertUnchanged("delete-account-day")
+
+    @Test
+    fun `deleting the account looks as in its pictures by night`() = pictures.assertUnchanged("delete-account-night")
+
+    @Test
+    fun `deleting the account looks as in its pictures in German at the largest text`() = pictures.assertUnchanged("delete-account-text-200")
+
+    @Test
+    fun `deleting the account looks as in its pictures in Bengali`() = pictures.assertUnchanged("delete-account-bn")
+
+    @Test
+    fun `deleting the account looks as in its pictures in a wide window`() = pictures.assertUnchanged("delete-account-wide")
+
+    @Test
+    fun `there is a picture of each and of nothing else, and together they weigh less than 5200 KB`() =
+        pictures.assertComplete(heaviest = 5_200_000)
 }

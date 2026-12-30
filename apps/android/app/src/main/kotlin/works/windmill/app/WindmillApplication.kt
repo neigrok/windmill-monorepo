@@ -8,6 +8,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleWalkKeeper
+import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
@@ -30,10 +31,12 @@ import works.windmill.coach.field.TakenPhotos
 import works.windmill.core.AppBuild
 import works.windmill.core.Cause
 import works.windmill.core.CoachTurn
+import works.windmill.core.Device
 import works.windmill.core.LaneName
 import works.windmill.core.Report
 import works.windmill.core.TurnOver
 import works.windmill.core.maxPageBytes
+import works.windmill.journal.LookingBack
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
 import works.windmill.system.CredentialManagerSheet
@@ -62,10 +65,10 @@ open class WindmillApplication(
     val failures = FailureReports()
 
     val scope = MainScope()
-    private val phone = PhoneDevice({ PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables) }, failures::send)
+    private val phone = PhoneDevice({ Device(PhoneDevice.start(this, filesDir, noBackupFilesDir, zoneTables)) }, failures::send)
     private val phoneFile = phone.Lane()
     val remembered = Remembered(PhoneMemory(phone, phoneFile), scope)
-    val journal = JournalKeeper(StoredJournal(phone), scope) { maxPageBytes().toInt() }
+    val journal: JournalKeeper = JournalKeeper(StoredJournal(phone), scope, { echoes.hearWords(it) }) { maxPageBytes().toInt() }
     val notice = NoticeKeeper(phone, phoneFile)
     val outside = Outside(this, LibraryRules, notice, phone::now)
 
@@ -78,6 +81,8 @@ open class WindmillApplication(
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
+    private val echoes = EchoKeeper(phone, phoneFile, journal, aiAnswers, network, vault, events::tell)
+    val lookingBack = LookingBack(echoes, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
@@ -114,13 +119,14 @@ open class WindmillApplication(
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
+    val deletion = DeletionKeeper(phone, account, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     private val roadmapTalks: RoadmapCoachKeeper =
         RoadmapCoachKeeper(storedRoadmapCoach, { roadmap.roadmap?.roadmaps }, ::roadmapCoachCalls, phone::now, scope)
     val roadmap: RoadmapKeeper = RoadmapKeeper(StoredRoadmap(phone), scope, roadmapTalks)
 
     private val driver = Driver(phone, network, vault::holding, ::readAgain, scope)
-    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, events, scope)
+    private val life = AppLife(driver, account, signIn, aiAnswers, aiPasses, echoes, events, scope)
     private val watch by lazy { NetworkWatch(this, ::networkIsBack, life::networkIsGone) }
 
     override fun onCreate() {
@@ -210,6 +216,7 @@ open class WindmillApplication(
         roadmapCoach.letGoOfOthers()
         roadmapTalks.forgetEnded()
         aiAnswers.readAgain()
+        scope.launch { if (echoes.letGoOfOthers()) lookingBack.letGo() }
         aiPasses.settle()
         aiLine.letGoOfOthers()
         coachTurns.letGoOfOthers()

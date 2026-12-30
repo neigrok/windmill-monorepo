@@ -19,31 +19,33 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
-import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.R as Design
+import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
-import works.windmill.roadmap.CopyWords
+import works.windmill.roadmap.R
 import works.windmill.roadmap.kept.Counts
 
 // All that a proposal changes, one step or kind after another, and what each of them costs. A record says what has been done,
 // and still has the words that were there before.
 @Composable
-internal fun ProposedChanges(proposal: Proposal) {
+internal fun ProposedChanges(proposal: Proposal, onCopy: (words: String) -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = Space.side, top = Space.close, end = Space.side, bottom = Space.group),
         verticalArrangement = Arrangement.spacedBy(Space.side),
     ) {
-        items(proposal.changes) { change -> WholeChange(change, proposal.isRecord, proposal.after) }
+        items(proposal.changes) { change -> WholeChange(change, proposal.isRecord, proposal.after, onCopy) }
     }
 }
 
 @Composable
-private fun WholeChange(details: ProposedDetails, isRecord: Boolean, after: Counts?) {
+private fun WholeChange(details: ProposedDetails, isRecord: Boolean, after: Counts?, onCopy: (words: String) -> Unit) {
     val colours = MaterialTheme.colorScheme
     val facts = details.facts(isRecord)
     val passages = if (isRecord) details.passages() else emptyList()
@@ -60,7 +62,7 @@ private fun WholeChange(details: ProposedDetails, isRecord: Boolean, after: Coun
 
                 for (passage in passages) {
                     HorizontalDivider()
-                    PassageLine(passage)
+                    PassageLine(passage, onCopy)
                 }
                 if (!isRecord) details.described?.let {
                     HorizontalDivider()
@@ -142,7 +144,7 @@ private fun Description(described: Rewritten) {
 
 // Words that another text took the place of can be copied, for they stand nowhere else.
 @Composable
-private fun PassageLine(passage: Passage) {
+private fun PassageLine(passage: Passage, onCopy: (words: String) -> Unit) {
     val colours = MaterialTheme.colorScheme
 
     Row(Modifier.fillMaxWidth().padding(vertical = Space.close), Arrangement.spacedBy(Space.close), Alignment.CenterVertically) {
@@ -156,6 +158,6 @@ private fun PassageLine(passage: Passage) {
                 )
             }
         }
-        if (passage.isEarlier) CopyWords(passage.text, IconButtonStyle.Plain)
+        if (passage.isEarlier) IconButton(Design.drawable.content_copy, stringResource(R.string.copy_words), { onCopy(passage.text) })
     }
 }

@@ -2,6 +2,7 @@ package works.windmill.roadmap
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Build
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +47,7 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.onAndroid
 import works.windmill.pictures.waitFor
 import works.windmill.roadmap.coach.CoachFake
 import works.windmill.roadmap.coach.CoachPicturesTest
@@ -491,6 +493,23 @@ class PicturesTest {
             picture("guide", "none", day, listOf(house)) { openGuide() } +
             picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
             picture("guide", "over", night, listOf(furnished)) { writeGuide("Build it room by room. ".repeat(44)) } +
+            picture("guide", "gone", day, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-night", night, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-bengali", bengali, listOf(furnished)) { writeGuide("Build it room by room."); loseRoadmaps() } +
+            picture("guide", "gone-german-text-200", germanAndLarge, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+            } +
+            picture("guide", "gone-copied", night, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+                copyOnAndroid12()
+            } +
+            picture("guide", "gone-copied-german-text-200", germanAndLarge, listOf(furnished)) {
+                writeGuide("Build it room by room.")
+                loseRoadmaps()
+                copyOnAndroid12()
+            } +
 
             everywhere("set-aside") { openSetAside() } +
             picture("set-aside", "bengali", bengali) { openSetAside() } +
@@ -499,6 +518,7 @@ class PicturesTest {
             picture("set-aside", "no-roadmap-german-text-200", Phone(360, 724, language = "de", textScale = 2f), emptyList(), setAside) { } +
             overlaid("set-aside", "menu", day) { openSetAside(); tapMore() } +
             overlaid("set-aside", "menu-night", night) { openSetAside(); tapMore() } +
+            picture("set-aside", "copied", day) { openSetAside(); tapMore(); copyOnAndroid12() } +
             overlaid("set-aside", "discard", day) { openSetAside(); tapMore(); tap("Discard") } +
             overlaid("set-aside", "discard-all", night) { openSetAside(); tap("Discard all") } +
             overlaid("set-aside", "discard-all-german", german) { openSetAside(); tap("Discard all") } +
@@ -730,6 +750,11 @@ class PicturesTest {
 
     private fun ComposeUiTest.tapMore() = act(hasContentDescription("More"), SemanticsActions.OnClick)
 
+    // From 13 on Android says by itself that something is copied.
+    private fun ComposeUiTest.copyOnAndroid12() = onAndroid(Build.VERSION_CODES.S_V2) {
+        act(hasText("Copy") or hasContentDescription("Copy") or hasContentDescription("Kopieren"), SemanticsActions.OnClick)
+    }
+
     private fun ComposeUiTest.newRoadmap() = tap("New roadmap")
 
     private fun ComposeUiTest.leaveNewRoadmap() {
@@ -845,8 +870,13 @@ class PicturesTest {
 
     private fun ComposeUiTest.writeGuide(words: String) {
         openGuide()
-        act(hasContentDescription("Edit"), SemanticsActions.OnClick)
+        act(hasContentDescription("Edit") or hasContentDescription("Bearbeiten") or hasContentDescription("এডিট করুন"), SemanticsActions.OnClick)
         type(words)
+    }
+
+    private fun ComposeUiTest.loseRoadmaps() {
+        store.change { emptyList() }
+        waitForIdle()
     }
 
     private fun ComposeUiTest.openRequires() {

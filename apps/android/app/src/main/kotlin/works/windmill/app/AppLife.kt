@@ -25,6 +25,7 @@ class AppLife(
     private val signIn: SignInKeeper,
     private val aiAnswers: AiAnswersKeeper,
     private val aiPasses: AiPasses,
+    private val echoes: EchoKeeper,
     private val events: EventKeeper,
     private val scope: CoroutineScope,
 ) {
@@ -61,6 +62,7 @@ class AppLife(
     fun networkIsBack() {
         hear(Heard.NetworkBack)
         signIn.hearNetwork(isThere = true)
+        echoes.hearNetwork(isThere = true)
         account.lookAgain()
         account.endSessions()
         scope.launch {
@@ -73,6 +75,7 @@ class AppLife(
     fun networkIsGone() {
         hear(Heard.NetworkGone)
         signIn.hearNetwork(isThere = false)
+        echoes.hearNetwork(isThere = false)
     }
 
     private fun hear(heard: Heard) {

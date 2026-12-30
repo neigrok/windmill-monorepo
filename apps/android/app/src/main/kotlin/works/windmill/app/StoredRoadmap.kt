@@ -159,6 +159,12 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         return asked
     }
 
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) =
+        done { it.keepStepDraft((roadmap as Opened).held, step, storedWords(words)) }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) =
+        done { it.keepNewStep((roadmap as Opened).held, typedStep(step)) }
+
     override suspend fun keepLast(roadmap: String) = phone.tell(lane.ask { it.keepLastRoadmap(roadmap) })
 
     override suspend fun readPlan(text: String): Plan? {
@@ -263,13 +269,9 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return end(answer) { unlocked }
         }
 
-        override suspend fun create(step: NewStep) = done { device ->
-            device.createStep(held, TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description)))
-        }
+        override suspend fun create(step: NewStep) = done { it.createStep(held, typedStep(step)) }
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = done { it.recolorSteps(held, steps.toList(), storedHue(hue)) }
-
-        override suspend fun keep(step: String, words: StepWords) = done { it.keepStepDraft(held, step, storedWords(words)) }
 
         override suspend fun save(step: String, saved: StepWords, left: StepWords) =
             done { it.saveStep(held, step, storedWords(saved), storedWords(left)) }
@@ -394,7 +396,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     }
 
     // What the bar and the menus say is read with it, and the rows stay in the library.
-    private inner class Opened(private val held: HeldRoadmap) : OpenRoadmap {
+    private inner class Opened(val held: HeldRoadmap) : OpenRoadmap {
         private val head = held.head()
 
         override val id = head.id
@@ -653,6 +655,8 @@ internal fun shownHue(hue: RoadmapHue): Hue = when (hue) {
     RoadmapHue.SKY -> Hue.Sky
     RoadmapHue.PLUM -> Hue.Plum
 }
+
+private fun typedStep(step: NewStep) = TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description))
 
 private fun storedStep(step: NewStep) = StoredNewStep(
     step.id,

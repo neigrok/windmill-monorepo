@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.read
+import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.whileOpen
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoadmapPages
@@ -39,6 +40,7 @@ internal fun ChatReview(open: OpenCoach, place: ChatPlace) {
             underWay = work.underWay,
             onApply = { work.apply(conversation, it) },
             onReject = { work.reject(conversation, id) },
+            onCopy = rememberCopy(place.snacks),
             onReadAgain = place.coach.work::readAgain,
             onBack = place.pages::leaveChat,
         ),

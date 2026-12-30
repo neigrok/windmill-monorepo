@@ -37,6 +37,7 @@ internal class ReviewActs(
     val underWay: ProposalWork.Act?,
     val onApply: (OpenProposal) -> Unit,
     val onReject: () -> Unit,
+    val onCopy: (words: String) -> Unit,
     val onReadAgain: () -> Unit,
     val onBack: () -> Unit,
 )
@@ -73,7 +74,7 @@ internal fun ReviewPage(
                         onChoose = { chosen = it },
                         Modifier.padding(horizontal = Space.side, vertical = Space.close),
                     )
-                    if (inWords) ProposedChanges(open.read) else ProposalMap(open, onChanges = { chosen = true })
+                    if (inWords) ProposedChanges(open.read, acts.onCopy) else ProposalMap(open, onChanges = { chosen = true })
                 }
                 read.told == FoundProposal.Gone -> StatePage(StateSymbol.Gone, stringResource(OfCoach.string.proposal_gone))
                 read == Read.Unread -> UnreadPage(notRead, acts.onReadAgain)

@@ -119,6 +119,8 @@ data class OpenPages(
     val isSetAsideOpen: Boolean = false,
     val roadmap: RoadmapDraft? = null,
     val about: OpenAbout? = null,
+    // The guide that was being written of a roadmap that has gone elsewhere since, until its words are let go.
+    val lostGuide: Typed? = null,
 ) {
     // From the outermost roadmap to the one that is seen.
     val way: List<OpenPages> get() = generateSequence(this, OpenPages::beneath).toList().reversed()
@@ -149,6 +151,17 @@ data class OpenPages(
 
     // The one beneath as it was left, but for what all of them share.
     fun left(): OpenPages = beneath?.copy(order = order, cameras = cameras, chats = chats) ?: visiting(roadmap = null, beneath = null)
+
+    // Without one that is not there any more. What stands over all of them stays, and so does what it led to.
+    fun without(roadmap: String): OpenPages {
+        if (shown == roadmap) {
+            val lost = about?.guide?.takeIf(Typed::isChange) ?: lostGuide
+            return left().copy(list = list, isSetAsideOpen = isSetAsideOpen, roadmap = this.roadmap, lostGuide = lost)
+        }
+
+        val under = beneath ?: return this
+        return copy(beneath = if (under.shown == roadmap) under.beneath else under.without(roadmap))
+    }
 
     // Android ends an app that asks it to keep too much. A long text stays with the work alone, which outlives a turn.
     fun withoutLongTexts() = copy(
@@ -192,11 +205,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // One that is not there any more is not gone back to either.
     fun forget(roadmap: String) {
-        if (!open.leadsHere(roadmap)) return
-
-        val seen = open
-        goOutTo(roadmap)
-        open = open.left().copy(list = seen.list, isSetAsideOpen = seen.isSetAsideOpen, roadmap = seen.roadmap)
+        open = open.without(roadmap)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.
@@ -414,6 +423,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     fun closeGuideDraft() {
         if (open.about?.page == AboutPage.Guide) openAbout(AboutPage.Guide)
+    }
+
+    fun writeLostGuide(words: Typed) {
+        if (open.lostGuide != null) open = open.copy(lostGuide = words)
+    }
+
+    fun closeLostGuide() {
+        open = open.copy(lostGuide = null)
     }
 
     fun startStep(draft: StepDraft) {

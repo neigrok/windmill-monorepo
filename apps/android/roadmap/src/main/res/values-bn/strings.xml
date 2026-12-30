@@ -457,6 +457,7 @@
         <item quantity="one">%1$sটি রোডম্যাপও মুছুন</item>
         <item quantity="other">%1$sটি রোডম্যাপও মুছুন</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
     <string name="folder_gone_copy_words">ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
     <string name="folder_guide_readers">এখানকার প্রতিটি রোডম্যাপে এটি সবার আগে পড়া হয়। শুধু আপনি আর আপনার এজেন্টরা এটি পড়তে পারেন।</string>
     <string name="its_guide_goes">এর সঙ্গে গাইডও মুছে যাবে।</string>

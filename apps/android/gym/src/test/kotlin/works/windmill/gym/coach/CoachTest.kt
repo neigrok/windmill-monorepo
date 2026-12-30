@@ -367,12 +367,15 @@ class CoachTest {
         tap("Send")
         onNodeWithText("Send").assertIsNotEnabled()
         end(ReportTrouble.NoConnection)
-        assertShows("Reporting needs a connection.")
+        onAllNodesWithText("Reporting needs a connection.").assertCountEquals(1)
         restoration.emulateSaveAndRestore()
         waitForIdle()
         assertShows("It adds up wrong.")
 
-        tap("Send")
+        // Two taps so close that the button could not change between them.
+        val send = onNodeWithText("Send").fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
+        runOnUiThread { repeat(2) { send() } }
+        waitForIdle()
         assertGone("Reporting needs a connection.")
         end(trouble = null)
         assertGone("Report this answer")
@@ -385,8 +388,10 @@ class CoachTest {
         field.performTextInput("Wrong. ".repeat(300))
         assertShows("Too long by 100 characters. The limit is 2,000.")
         onNodeWithText("Send").assertIsNotEnabled()
+        field.performTextReplacement("Wrong. ".repeat(1_200))
+        assertShows("Too long by 6,000 characters. The limit is 2,000.")
         field.performTextReplacement("Wrong. ".repeat(200))
-        assertGone("Too long by 100 characters. The limit is 2,000.")
+        assertGone("Too long by 6,000 characters. The limit is 2,000.")
         tap("Send")
         tap("Cancel")
         end(ReportTrouble.NotTaken)
