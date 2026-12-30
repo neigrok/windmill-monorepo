@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use device_account::event_queue::{Event, EventBatch, EventSeat, EventSource, EventValue};
+use device_ai::wire::allowance::Allowance;
 
 use crate::ai_answers::{AiChoiceIn, AiFeatureIo};
 use crate::coach_turn::CoachTurn;
@@ -293,6 +294,7 @@ pub enum ApiOperation {
     RequestInstallation,
     BindInstallation,
     RequestPass,
+    ReadAllowance,
     ReadSignInMethods,
     RemoveGoogle,
     RemoveApple,
@@ -307,7 +309,7 @@ pub enum ApiOperation {
     ReportAnswer,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum ApiFailure {
     // The request came to no answer.
     Transport,
@@ -571,6 +573,7 @@ impl ApiOperation {
             ApiOperation::RequestInstallation => ("POST", "/v1/ai", "ai_installation"),
             ApiOperation::BindInstallation => ("POST", "/v1/ai", "ai_installation_bind"),
             ApiOperation::RequestPass => ("POST", "/v1/ai", "ai_pass"),
+            ApiOperation::ReadAllowance => ("GET", Allowance::PATH, "ai_allowance"),
             ApiOperation::ReadSignInMethods => ("GET", "/v1/me", "auth_methods"),
             ApiOperation::RemoveGoogle => ("DELETE", "/v1/me", "auth_google_remove"),
             ApiOperation::RemoveApple => ("DELETE", "/v1/me", "auth_apple_remove"),

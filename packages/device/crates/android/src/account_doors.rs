@@ -5,7 +5,6 @@ use device_account::account_call::{
     hear_report,
 };
 use device_account::google_door::{self, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
-use device_account::plan_charge::{PlanCharge, Shop};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
 
 use crate::events::{ApiFailure, ApiOperation};
@@ -171,71 +170,6 @@ pub fn hear_method_removal(status: Option<u16>) -> HeardRemovalOut {
         },
         Err((refusal, fault)) => HeardRemovalOut {
             refusal: Some(refusal.into()),
-            failure: Some(fault.into()),
-        },
-    }
-}
-
-#[derive(uniffi::Enum)]
-#[uniffi(name = "Shop")]
-pub enum ShopOut {
-    GooglePlay,
-    AppStore,
-    Web,
-}
-
-impl From<Shop> for ShopOut {
-    fn from(shop: Shop) -> Self {
-        match shop {
-            Shop::GooglePlay => ShopOut::GooglePlay,
-            Shop::AppStore => ShopOut::AppStore,
-            Shop::Web => ShopOut::Web,
-        }
-    }
-}
-
-// What becomes of a person's payments once their account is deleted, which cancels nothing at a shop.
-#[derive(uniffi::Enum)]
-#[uniffi(name = "PlanCharge")]
-pub enum PlanChargeOut {
-    Nothing,
-    // Each of these shops charges until the person cancels there.
-    GoesOn { shops: Vec<ShopOut> },
-    // The person has cancelled already, and the shop charges no more.
-    RunsOut { shop: ShopOut },
-}
-
-impl From<PlanCharge> for PlanChargeOut {
-    fn from(charge: PlanCharge) -> Self {
-        match charge {
-            PlanCharge::Nothing => PlanChargeOut::Nothing,
-            PlanCharge::GoesOn(shops) => PlanChargeOut::GoesOn {
-                shops: shops.into_iter().map(ShopOut::from).collect(),
-            },
-            PlanCharge::RunsOut(shop) => PlanChargeOut::RunsOut { shop: shop.into() },
-        }
-    }
-}
-
-#[derive(uniffi::Record)]
-#[uniffi(name = "HeardSubscription")]
-pub struct HeardSubscriptionOut {
-    pub charge: Option<PlanChargeOut>,
-    pub failure: Option<ApiFailure>,
-}
-
-// What the account answered about its plan, or neither status nor body where no answer came.
-#[uniffi::export]
-pub fn hear_subscription(status: Option<u16>, body: Vec<u8>) -> HeardSubscriptionOut {
-    let answer = status.map(|status| (status, body.as_slice()));
-
-    match PlanCharge::heard(AccountAnswer::new(answer)) {
-        Ok(charge) => HeardSubscriptionOut {
-            charge: Some(charge.into()),
-            failure: None,
-        },
-        Err(fault) => HeardSubscriptionOut {
-            charge: None,
             failure: Some(fault.into()),
         },
     }

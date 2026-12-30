@@ -808,7 +808,12 @@ class AccountKeeperTest {
         app.starts()
         app.signsIn("John Doe")
         val deletion = DeletionKeeper(app.phone, app.account, AccountDoors(server, app.told::add), app.vault, app.told::add)
-        server.plan = { ServiceAnswer(200, """{"governing":{"store":"paddle","state":"active","autoRenew":true},"others":[]}""".toByteArray()) }
+        val days = """"currentPeriod":{"start":1000,"end":2000},"accessUntil":null,"nextChargeAt":null,"nextCharge":null,"endedAt":null,"endReason":null"""
+        val held = """{"store":"paddle","state":"active","autoRenew":true,$days}"""
+        val plan = { isOn: Boolean, governing: String ->
+            ServiceAnswer(200, """{"windmillOne":$isOn,"environment":"production","governing":$governing,"others":[]}""".toByteArray())
+        }
+        server.plan = { plan(true, held) }
         deletion.readPlan(checkNotNull(app.account.person))
         assertEquals(PlanCharge.GoesOn(listOf(Shop.Web)), deletion.plan)
 
@@ -822,7 +827,7 @@ class AccountKeeperTest {
         val reading = launch { deletion.readPlan(checkNotNull(app.account.person)) }
         until { deletion.plan == PlanCharge.Loading }
 
-        answer.complete(ServiceAnswer(200, """{"governing":null,"others":[]}""".toByteArray()))
+        answer.complete(plan(false, "null"))
         reading.join()
         assertEquals(PlanCharge.Nothing, deletion.plan)
     }
