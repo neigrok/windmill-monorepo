@@ -2,7 +2,13 @@ package works.windmill.journal
 
 import android.view.Window
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
@@ -41,6 +47,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -52,9 +59,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.LocalPinnableContainer
 import androidx.compose.ui.layout.boundsInWindow
@@ -73,6 +85,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import java.time.LocalDate
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import works.windmill.core.SpokenPage
+import works.windmill.core.TalkAnswer
+import works.windmill.core.TalkShown
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.acts.KeepLine
@@ -87,6 +102,12 @@ import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.design.theme.wideWindow
+import works.windmill.journal.talk.Talk
+import works.windmill.journal.talk.TalkAnswers
+import works.windmill.journal.talk.TalkFinger
+import works.windmill.journal.talk.TalkFoot
+import works.windmill.journal.talk.TalkStage
+import works.windmill.journal.talk.stage
 
 private val BetweenDays = 40.dp
 
@@ -99,7 +120,8 @@ private val UnderTheFirstPage = 136.dp
 // The echoes of a page are read under it, on a sheet that leaves the pages in use. A person who follows one stands on the
 // page it came from, with a bar in the sheet's place that leads back to tonight.
 // Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
-// offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes.
+// offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes. Where
+// there is a `talk`, tonight is also spoken, and while a take runs nobody types and the page stands alone with it.
 @Composable
 fun JournalPage(
     writing: Writing,
@@ -112,6 +134,7 @@ fun JournalPage(
     isWaiting: Boolean = false,
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
+    talk: Talk? = null,
     menu: @Composable () -> Unit,
 ) = Box {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
@@ -119,6 +142,7 @@ fun JournalPage(
     val walk = rememberSaveable(saver = Walk.Saver) { Walk() }
     val slidingBar = remember { SlidingBar() }
     val said = remember { SnackbarHostState() }
+    val finger = remember { TalkFinger() }
     val scope = rememberCoroutineScope()
 
     val ime = WindowInsets.ime
@@ -127,6 +151,11 @@ fun JournalPage(
     val tooLong = stringResource(R.string.too_long_for_a_page)
     val notDeleted = stringResource(R.string.page_not_deleted)
     val answerNotSent = stringResource(R.string.answer_not_sent)
+
+    val take = talk?.shown?.stage ?: TalkStage.Rests
+    val isSpoken = take != TalkStage.Rests
+    val spoken = spokenPage(talk)
+    val lit = talk?.shown?.litWords(writing.given.words)
 
     val barAway = { slidingBar.away.coerceAtLeast(ime.getBottom(density).toFloat()) }
     val noteStands = writing.firstOpen == Writing.FirstOpen.NoteStands && earlier.count == 0 && !isWaiting
@@ -203,7 +232,29 @@ fun JournalPage(
         if (field.isWritten) {
             lookingBack.close()
             walk.end()
+            talk?.dismiss()
         }
+    }
+    // As the first letter does, the first thing that is heard ends what the page says to whoever is new.
+    LaunchedEffect(take) {
+        if (take == TalkStage.Listens) {
+            writing.began()
+            writing.ended()
+        }
+    }
+    val isCovered = isWaiting || deletion.asked != null || lookingBack.height != SheetHeight.Down
+    val pressTalk = {
+        if (field.isWritten) endWriting()
+        lookingBack.close()
+        scope.launch { list.animateScrollToFoot(tonight = earlier.count) }
+        talk?.press()
+        Unit
+    }
+    if (talk != null) {
+        TalkOnlyInSight(talk, isCovered)
+        LaunchedEffect(talk.goesOn, isCovered) { if (talk.goesOn && !isCovered) pressTalk() }
+        TalkAnswers(talk, finger, said, writing.given.day)
+        FollowSpoken(list, spoken?.text)
     }
     LaunchedEffect(earlier) { walk.keepTo { earlier.indexOf(it) != null } }
     BackHandler(enabled = walk.isOn, onBack = goBackToTonight)
@@ -211,32 +262,46 @@ fun JournalPage(
     WritingEnds(writing, field, endWriting)
     DeletionQuestion(deletion, tonight = writing.given.day)
 
+    val write = @Composable { enabled: Boolean ->
+        IconButton(
+            works.windmill.design.R.drawable.edit_square,
+            stringResource(R.string.write),
+            onClick = {
+                scope.launch {
+                    list.animateScrollToFoot(tonight = earlier.count)
+                    field.write(window)
+                }
+            },
+            style = IconButtonStyle.Neutral,
+            enabled = enabled,
+        )
+    }
+
     Scaffold(
-        modifier = Modifier.nestedScroll(slidingBar),
+        modifier = Modifier.nestedScroll(slidingBar).then(if (isSpoken) Modifier.keepScreenOn() else Modifier),
         topBar = {
             TopBar(
                 modifier = Modifier
                     .onSizeChanged { slidingBar.height = it.height.toFloat() }
                     .graphicsLayer { translationY = -barAway().coerceAtMost(size.height) },
-                lead = menu,
+                lead = { AnimatedVisibility(!isSpoken, enter = fadeIn(), exit = fadeOut()) { menu() } },
             )
         },
         bottomBar = {
             Box(contentAlignment = Alignment.BottomCenter) {
                 if (!walk.isOn) {
                     Foot(Modifier.padding(top = Space.close)) {
-                        IconButton(
-                            works.windmill.design.R.drawable.edit_square,
-                            stringResource(R.string.write),
-                            onClick = {
-                                scope.launch {
-                                    list.animateScrollToFoot(tonight = earlier.count)
-                                    field.write(window)
-                                }
-                            },
-                            modifier = Modifier.align(Alignment.End),
-                            style = IconButtonStyle.Neutral,
-                        )
+                        if (talk == null) {
+                            Box(Modifier.align(Alignment.End)) { write(true) }
+                        } else {
+                            TalkFoot(
+                                talk,
+                                finger,
+                                canPress = take == TalkStage.Rests && !isWaiting,
+                                onPress = pressTalk,
+                                write,
+                            )
+                        }
                     }
                 }
                 WalkBar(
@@ -283,7 +348,7 @@ fun JournalPage(
                 field,
                 earlier,
                 refusedDays,
-                onWrite = { if (!isWaiting) field.write(window) },
+                onWrite = { if (!isWaiting && !isSpoken) field.write(window) },
                 onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
                 walk,
@@ -309,14 +374,15 @@ fun JournalPage(
                                 scope.launch { said.showSnackbar(tooLong) }
                             }
                         },
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().litBehind(lit, field),
+                        spoken = spoken,
                     )
                     if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
                 }
                 val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
                 trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, onTryAgain = writing::save) }
                 // Its words, and not the ground they are pressed on, stand in line with the page's.
-                if (onKeep != null && !field.isWritten) KeepLine(onKeep, Modifier.offset(x = -Space.line))
+                if (onKeep != null && !field.isWritten && !isSpoken) KeepLine(onKeep, Modifier.offset(x = -Space.line))
             }
             SnackbarPlace(said)
         }
@@ -326,6 +392,78 @@ fun JournalPage(
         walk.follow(echo, from = checkNotNull(lookingBack.day), tonight = writing.given.day)
         lookingBack.follow(echo)
         comeTo(echo.day, echo)
+    }
+}
+
+// Tonight's page while Talk writes on it. Away from the front, where Android takes its picture, it holds no word that may still change.
+@Composable
+private fun spokenPage(talk: Talk?): SpokenPage? {
+    val stands by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val shown = talk?.shown ?: return null
+    val page = shown.page.takeIf { shown.stage != TalkStage.Rests } ?: return null
+    if (stands.isAtLeast(Lifecycle.State.RESUMED)) return page
+
+    return page.copy(text = page.saved, unsettled = emptyList())
+}
+
+// The words of the last take, for as long as its answer stands and the page is as it left it.
+internal fun TalkShown.litWords(words: String): IntRange? {
+    val isLit = when (val answer = answer) {
+        TalkAnswer.Added -> true
+        is TalkAnswer.Says -> answer.isLit
+        TalkAnswer.AsksToSignIn, TalkAnswer.AsksToTurnOn, null -> false
+    }
+    val passage = page?.takeIf { isLit && it.text == words }?.passage ?: return null
+
+    return passage.start.toInt()..<passage.end.toInt()
+}
+
+@Composable
+private fun Modifier.litBehind(words: IntRange?, field: PageField): Modifier {
+    val light by animateFloatAsState(if (words == null) 0f else 1f, tween(GOES_OUT_IN_MS))
+    var last by remember { mutableStateOf(words) }
+    if (words != null) last = words
+    val colour = MaterialTheme.colorScheme.primaryContainer
+
+    return drawBehind {
+        val lines = last?.takeIf { light > 0f }?.let(field::lines) ?: return@drawBehind
+        val beside = Space.close.toPx()
+        val place = Offset(-beside, lines.start - Space.hair.toPx())
+        val room = Size(size.width + 2 * beside, lines.endInclusive - lines.start + 2 * Space.hair.toPx())
+
+        drawRoundRect(colour, place, room, CornerRadius(12.dp.toPx()), alpha = light)
+    }
+}
+
+// Talk listens only while its Stop is in sight. A phone that is turned shows it again at once.
+@Composable
+private fun TalkOnlyInSight(talk: Talk, isCovered: Boolean) {
+    val activity = LocalActivity.current
+
+    LaunchedEffect(isCovered) { if (isCovered) talk.end() }
+    DisposableEffect(talk) {
+        onDispose {
+            if (activity?.isChangingConfigurations != true) {
+                talk.end()
+                talk.dismiss()
+            }
+        }
+    }
+}
+
+// The page goes on with what is spoken, but not under somebody who has gone back in it, until they are at its foot again.
+@Composable
+private fun FollowSpoken(list: LazyListState, words: String?) {
+    val text by rememberUpdatedState(words)
+
+    LaunchedEffect(list, words != null) {
+        if (words == null) return@LaunchedEffect
+
+        var follows = true
+        snapshotFlow { Triple(text, list.isScrollInProgress, list.canScrollForward) }.collect { (_, scrolls, hasMore) ->
+            follows = if (scrolls) !hasMore else follows || !hasMore
+            if (!scrolls && hasMore && follows) list.animateScrollBy(TO_THE_FOOT.toFloat())
+        }
     }
 }
 
@@ -523,6 +661,8 @@ private suspend fun LazyListState.animateScrollToFoot(tonight: Int) {
 }
 
 private const val TONIGHT = "tonight"
+
+private const val GOES_OUT_IN_MS = 200
 
 // More than any page is high: the list stops at its own foot.
 private const val TO_THE_FOOT = 1_000_000

@@ -163,6 +163,16 @@ pub enum AppEvent {
     JournalEcho {
         step: EchoStep,
     },
+    JournalTalkBand {
+        step: TalkBandStep,
+    },
+}
+
+// Where a person followed what Talk said to.
+#[derive(uniffi::Enum)]
+pub enum TalkBandStep {
+    Update,
+    Settings,
 }
 
 // What a person does with the echoes on a page. None of it says which page, which words, or how many.
@@ -478,6 +488,14 @@ impl From<AppEvent> for Event {
                     EchoStep::Useful => Event::new("journal_echo_useful", vec![]),
                     EchoStep::Dismissed => Event::new("journal_echo_dismissed", vec![]),
                 }
+            }
+            AppEvent::JournalTalkBand { step } => {
+                let step = match step {
+                    TalkBandStep::Update => "update",
+                    TalkBandStep::Settings => "settings",
+                };
+                let followed = vec![label("step", step), label("door", "band")];
+                Event::new("journal_talk_band", followed)
             }
         }
     }

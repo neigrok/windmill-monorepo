@@ -1,5 +1,6 @@
 package works.windmill.journal
 
+import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
@@ -14,13 +15,17 @@ import android.text.SpanWatcher
 import android.text.Spannable
 import android.text.SpannableString
 import android.text.Spanned
+import android.text.TextPaint
 import android.text.TextWatcher
+import android.text.style.CharacterStyle
 import android.text.style.LeadingMarginSpan
+import android.text.style.UpdateAppearance
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
 import android.view.Window
 import android.view.WindowInsets
+import android.view.accessibility.AccessibilityNodeInfo
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
@@ -40,6 +45,8 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import kotlin.math.roundToInt
+import works.windmill.core.SpokenPage
+import works.windmill.core.SpokenRange
 
 // Where tonight is written: Android's own field, which lays out only the paragraph that a letter changes. The words are
 // Writing's, and the field keeps no more than where a person was in them.
@@ -95,10 +102,28 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         field.clearFocus()
     }
 
+    // How high the lines of these words stand on the page.
+    fun lines(words: IntRange): ClosedFloatingPointRange<Float>? {
+        val field = view ?: return null
+        val laidOut = field.layout?.takeIf { words.last < field.length() } ?: return null
+        val top = laidOut.getLineTop(laidOut.getLineForOffset(words.first))
+        val bottom = laidOut.getLineBottom(laidOut.getLineForOffset(words.last))
+
+        return (field.totalPaddingTop + top).toFloat()..(field.totalPaddingTop + bottom).toFloat()
+    }
+
+    // While somebody speaks, the page is theirs, and is `spoken` in the place of what was typed.
     @Composable
-    fun Content(writing: Writing, window: Window, isWaiting: Boolean, onRefused: () -> Unit, modifier: Modifier = Modifier) {
+    fun Content(
+        writing: Writing,
+        window: Window,
+        isWaiting: Boolean,
+        onRefused: () -> Unit,
+        modifier: Modifier = Modifier,
+        spoken: SpokenPage? = null,
+    ) {
         val look = look()
-        val hint = if (writing.offersHint) stringResource(R.string.start_anywhere) else null
+        val hint = if (writing.offersHint && spoken == null) stringResource(R.string.start_anywhere) else null
 
         AndroidView(
             modifier = modifier,
@@ -119,8 +144,9 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
                 isWritten = false
             },
             update = {
-                it.isEnabled = !isWaiting
+                it.isEnabled = !isWaiting && spoken == null
                 it.wear(look)
+                it.speak(spoken)
                 it.invite(hint)
             },
         )
@@ -141,6 +167,8 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         private var worn: Look? = null
         private val lamp = Paint()
         private var isPut = false
+        private var spoken: SpokenPage? = null
+        private val unsettled = mutableListOf<Unsettled>()
 
         init {
             background = null
@@ -164,7 +192,33 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             text.setSpan(WordDone(), 0, text.length, Spannable.SPAN_INCLUSIVE_INCLUSIVE)
         }
 
+        // What was typed, or came from elsewhere, stands here again once nobody speaks.
         override fun put(words: String) {
+            if (spoken == null) show(words)
+        }
+
+        fun speak(page: SpokenPage?) {
+            if (page == spoken) return
+
+            spoken = page
+            show(page?.text ?: writing.words)
+            dim(page?.unsettled.orEmpty())
+        }
+
+        // Words that may still change are dim. As they settle they come up to the ink, at once where the phone has its animations off.
+        private fun dim(ranges: List<SpokenRange>) {
+            val look = worn ?: return
+            for (settled in unsettled) settled.settle(text, look)
+            unsettled.clear()
+
+            for (range in ranges) {
+                val words = Unsettled(look.faint.toArgb())
+                text.setSpan(words, range.start.toInt(), range.end.toInt(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                unsettled += words
+            }
+        }
+
+        private fun show(words: String) {
             val change = Difference.between(text.toString(), words) ?: return
             isPut = true
             text.replace(change.start, change.end, change.words)
@@ -231,6 +285,12 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             writing.typed(text.toString(), composing)
         }
 
+        // Who listens to the page hears no word of it that may still change.
+        override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
+            super.onInitializeAccessibilityNodeInfo(info)
+            spoken?.let { info.text = it.saved }
+        }
+
         // A page holds words alone, and what is copied elsewhere may come with colours and sizes.
         override fun onTextContextMenuItem(id: Int) =
             super.onTextContextMenuItem(if (id == android.R.id.paste) android.R.id.pasteAsPlainText else id)
@@ -280,6 +340,24 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         }
     }
 
+    private inner class Unsettled(private var colour: Int) : CharacterStyle(), UpdateAppearance {
+        override fun updateDrawState(drawn: TextPaint) {
+            drawn.color = colour
+        }
+
+        fun settle(text: Spannable, look: Look) {
+            ValueAnimator.ofArgb(colour, look.ink.toArgb()).apply {
+                duration = SETTLES_IN_MS
+                addUpdateListener {
+                    colour = it.animatedValue as Int
+                    view?.invalidate()
+                    if (it.animatedFraction == 1f) text.removeSpan(this@Unsettled)
+                }
+                start()
+            }
+        }
+    }
+
     // Sizes in pixels, as Compose counts them, so that tonight's words are set like those of the earlier pages.
     private data class Look(val ink: Color, val faint: Color, val lamp: Color, val size: Float, val line: Float)
 
@@ -296,6 +374,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
 
     companion object {
         private const val EMPTY_LINES = 3
+        private const val SETTLES_IN_MS = 200L
 
         // Large text grows less than small text, and a line grows with its words.
         @Composable
