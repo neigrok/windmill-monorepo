@@ -5,6 +5,7 @@ use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::{PhoneStores, SignedIn};
+use device_account::questions::DeletionQuestion;
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use sync_core::id::{AccountId, ProductName};
@@ -159,7 +160,15 @@ impl Device {
     // Who is signed in, or none where a store does not say.
     pub fn signed_in(&self) -> (Option<SignedIn>, Turn) {
         self.read_stores(CallName::new("account.signed_in"), |stores| {
-            stores.signed_in()
+            let desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
+            desk.signed_in(stores)
+        })
+    }
+
+    // What goes from this phone with the account, or none where a store does not say.
+    pub fn deletion_question(&self) -> (Option<DeletionQuestion>, Turn) {
+        self.read_stores(CallName::new("account.deletion_question"), |stores| {
+            stores.deletion_question()
         })
     }
 

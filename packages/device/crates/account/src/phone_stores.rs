@@ -25,6 +25,7 @@ use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::arrival::Landed;
 use crate::phone_file::PhoneFile;
+use crate::questions::{DeletionQuestion, UnsentCount};
 
 #[derive(Clone)]
 struct ReadStanding;
@@ -249,6 +250,19 @@ impl<'s> PhoneStores<'s> {
     // Whether its service is still asked to take what it holds.
     pub fn owes(&self, name: &StoreName) -> Result<bool, StoreError> {
         self.store(name).owes(self.app_version)
+    }
+
+    // What a deletion of the account would cost beside what its services have. Nothing is held still for it, so what they take meanwhile is not in the next.
+    pub fn deletion_question(&self) -> Result<DeletionQuestion, StoreError> {
+        let mut unsent = vec![];
+        let mut has_set_aside = false;
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            let work = self.unsent_work(&StoreName::new(store.product().as_str()))?;
+            unsent.push(UnsentCount::new(store.product(), &work, store.drafts()?));
+            has_set_aside |= self.place.has_set_aside(store.product().as_str())?;
+        }
+
+        Ok(DeletionQuestion::new(unsent, has_set_aside))
     }
 
     // What the store holds of its account's that the service may not have.

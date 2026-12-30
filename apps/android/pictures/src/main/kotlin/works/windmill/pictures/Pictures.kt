@@ -1,6 +1,7 @@
 package works.windmill.pictures
 
 import android.content.ComponentName
+import android.os.Build
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
@@ -30,6 +31,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers
 
 // The phone a picture is taken on, and how its owner has set it. A language is named as Android's folders name it.
 class Phone(
@@ -79,6 +81,18 @@ fun ComposeUiTest.waitUntilSo(what: String? = null, isSo: () -> Boolean) = waitU
     shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(20))
     Snapshot.sendApplyNotifications()
     isSo()
+}
+
+// The machines keep one Android for tests, so it is told to give another number for itself while something is done.
+fun onAndroid(number: Int, act: () -> Unit) {
+    val own = Build.VERSION.SDK_INT
+
+    ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", number)
+    try {
+        act()
+    } finally {
+        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", own)
+    }
 }
 
 // Until something is on the screen, like a photo or a copied text.

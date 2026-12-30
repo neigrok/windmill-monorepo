@@ -20,7 +20,7 @@ use crate::account_call::{AccountAnswer, AccountCall, CallFault};
 use crate::arrival::{Arrival, ArrivalStep, Arriving};
 use crate::closing::{Closing, ClosingStep, KeptClosing, NotClosed};
 use crate::phone_file::KeptSignOut;
-use crate::phone_stores::{Joining, PhoneStores};
+use crate::phone_stores::{Joining, PhoneStores, SignedIn};
 use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
 use crate::signing_out::SigningOut;
 use crate::welcome::{Waiting, Welcome};
@@ -305,6 +305,21 @@ impl AccountDesk {
         }
     }
 
+    // Who is signed in. Whoever deleted an account whose session has ended signs in again before anything of it goes on, as one whom a service refused.
+    pub fn signed_in(&self, stores: &PhoneStores<'_>) -> Result<SignedIn, StoreError> {
+        let signed_in = stores.signed_in()?;
+        let Wish::Close(closing) = &self.wish else {
+            return Ok(signed_in);
+        };
+
+        let account = closing.account();
+        let is_unconfirmed = closing.step() == ClosingStep::Unknown(NotClosed::Unconfirmed);
+        match is_unconfirmed && signed_in.account() == Some(account) {
+            true => Ok(SignedIn::Paused(account.clone())),
+            false => Ok(signed_in),
+        }
+    }
+
     // What came of the hellos to the services, none of one that brought no answer. A word to an account that no longer signs in is let go of.
     pub fn welcomed(
         &mut self,
@@ -568,7 +583,8 @@ impl AccountDesk {
         stores.let_ask(false);
         if let Some(call) = closing.call() {
             if !credentials.contains(account) {
-                return Ok(Some(Standstill::NotClosed(NotClosed::Unconfirmed)));
+                self.wish = Wish::Close(Closing::without_session(account.clone()));
+                return Ok(None);
             }
             if stores.phone().closing()? != KeptClosing::Asked(account.clone()) {
                 stores.phone().keep_asked_closing(account)?;

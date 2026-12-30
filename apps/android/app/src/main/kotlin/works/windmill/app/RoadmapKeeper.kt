@@ -46,6 +46,11 @@ interface RoadmapShelf {
 
     suspend fun open(roadmap: String): Asked
 
+    // Of one that was opened here, for whoever it was opened by.
+    suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): RoadmapEnd<Unit>
+
+    suspend fun keep(roadmap: OpenRoadmap, step: NewStep): RoadmapEnd<Unit>
+
     suspend fun keepLast(roadmap: String)
 
     suspend fun address(typed: String): TypedAddress?
@@ -133,8 +138,6 @@ interface RoadmapMoment {
     suspend fun create(step: NewStep): RoadmapEnd<Unit>
 
     suspend fun recolour(steps: Set<String>, hue: Hue): RoadmapEnd<Unit>
-
-    suspend fun keep(step: String, words: StepWords): RoadmapEnd<Unit>
 
     suspend fun save(step: String, saved: StepWords, left: StepWords): RoadmapEnd<Unit>
 
@@ -238,14 +241,20 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         }
     }
 
-    // Nothing that is shown changes with it, so nothing is read anew.
-    override suspend fun keep(roadmap: String, step: String, words: StepWords): Ended<Unit> = writing.withLock {
-        asked(roadmap) { now ->
-            when (val end = now.keep(step, words)) {
-                is RoadmapEnd.Done -> Ended.Made(Unit)
-                is RoadmapEnd.Refused -> Ended.Refused(end.why)
-                RoadmapEnd.NotWritten, RoadmapEnd.NotKnown -> Ended.NotWritten
-            }
+    override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) =
+        kept(roadmap) { shelf.keep(roadmap, step, words) }
+
+    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) = kept(roadmap) { shelf.keep(roadmap, step) }
+
+    // Nothing that is shown changes with it, unless the roadmap is gone: then the words are among those that were set aside.
+    private suspend fun kept(roadmap: OpenRoadmap, keep: suspend () -> RoadmapEnd<Unit>): Ended<Unit> = writing.withLock {
+        val end = keep()
+        if (moment?.holds(roadmap.id) != true) readList()
+
+        when (end) {
+            is RoadmapEnd.Done -> Ended.Made(Unit)
+            is RoadmapEnd.Refused -> Ended.Refused(end.why)
+            RoadmapEnd.NotWritten, RoadmapEnd.NotKnown -> Ended.NotWritten
         }
     }
 
@@ -255,7 +264,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         val ended = change(
             roadmap,
             { now ->
-                when (val kept = now.keep(step, saved.with(left))) {
+                when (val kept = shelf.keep(now.roadmap, step, saved.with(left))) {
                     is RoadmapEnd.Done -> now.save(step, saved, left)
                     is RoadmapEnd.Refused, RoadmapEnd.NotWritten -> kept
                     // Without them there is nothing to tell by.
@@ -439,6 +448,8 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
                 Opening.Gone
             }
         }
+
+        suspend fun holds(roadmap: String) = reading.withLock { roadmap in read }
 
         suspend fun standing(): Map<String, RoadmapMoment> = reading.withLock { read.filterValues { !it.isOutdated() } }
 

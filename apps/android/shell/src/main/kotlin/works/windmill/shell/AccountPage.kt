@@ -76,10 +76,10 @@ class SignInWays(
     val onAddApple: (() -> Unit)? = null,
 )
 
-// How the account signs in, and the way out of it. While it is paused nobody can say how it signs in, so `ways` is none
-// and the way out alone is left.
+// How the account signs in, and the ways out of it. While it is paused nobody can say how it signs in, so `ways` is none,
+// and only whoever is signed in may delete it, so `onDelete` is none too.
 @Composable
-fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBack: () -> Unit) {
+fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onDelete: (() -> Unit)?, onBack: () -> Unit) {
     Scaffold(topBar = { TopBar(stringResource(R.string.account), lead = { BackButton(onBack) }) }) { bars ->
         Column(
             Modifier
@@ -95,13 +95,23 @@ fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onBa
             if (ways != null) Ways(ways)
 
             Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
-                ActRow(
-                    R.string.sign_out,
-                    MaterialTheme.colorScheme.error,
-                    RowPlace.Alone,
-                    onTap = { if (leaving != Leaving.UnderWay) onSignOut() },
-                    trail = if (leaving == Leaving.UnderWay) ({ Progress(ProgressSize.QuietLine) }) else null,
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(RowGap)) {
+                    ActRow(
+                        R.string.sign_out,
+                        MaterialTheme.colorScheme.error,
+                        if (onDelete == null) RowPlace.Alone else RowPlace.Top,
+                        onTap = { if (leaving != Leaving.UnderWay) onSignOut() },
+                        trail = if (leaving == Leaving.UnderWay) ({ Progress(ProgressSize.QuietLine) }) else null,
+                    )
+                    onDelete?.let { delete ->
+                        ActRow(
+                            R.string.delete_account,
+                            MaterialTheme.colorScheme.error,
+                            RowPlace.Bottom,
+                            onTap = { if (leaving != Leaving.UnderWay) delete() },
+                        )
+                    }
+                }
                 if (leaving == Leaving.Refused) UnderRows(R.string.could_not_sign_out, isNews = true, isFailure = true)
             }
         }

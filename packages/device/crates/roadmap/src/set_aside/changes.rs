@@ -192,6 +192,11 @@ impl AsideChange {
         let typed = typed.filter(|name| !name.is_empty());
         let known = || names.record(lost.tree(), DrawnRecord::STEP, lost.step().as_str());
         let title = typed.or_else(known).map(str::to_owned);
+        let deed = if lost.draft().is_new() {
+            Deed::NewStep
+        } else {
+            Deed::StepEdited
+        };
         Some(AsideChange {
             source: Source::Draft {
                 tree: lost.tree(),
@@ -200,7 +205,7 @@ impl AsideChange {
             tree: lost.tree(),
             reason: lost.reason(),
             title: title.unwrap_or_else(|| AsideChange::first_line(&words)),
-            deed: Deed::StepEdited,
+            deed,
             words,
         })
     }
