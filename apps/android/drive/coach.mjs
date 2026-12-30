@@ -1,9 +1,9 @@
 // Asks Gym's Coach on a phone as a person does, through the field of its room, and says where that goes otherwise than it
 // should: the first question waits for the word about the AI service; Android has a job for the turn from the moment of
 // asking; the process is killed while the answer is still coming; Android starts it again by itself, and it reads the
-// answer to its end without a word sent twice. Then a change to a routine is asked for, reviewed and applied; what one
-// reads stands still while an answer comes; TalkBack is given an answer once; and the room is read in German and in the
-// largest text.
+// answer to its end without a word sent twice. That answer is reported. Then a change to a routine is asked for, reviewed
+// and applied; what one reads stands still while an answer comes; TalkBack is given an answer once; and the room is read
+// in German and in the largest text.
 //
 //   node drive/coach.mjs [--abi arm64-v8a] [--built]
 //
@@ -44,6 +44,7 @@ const ended = (id, stop, parts) =>
 class Services {
   sent = [];
   results = [];
+  reports = [];
   #open = null;
   #server = createServer((request, response) => {
     const chunks = [];
@@ -73,6 +74,11 @@ class Services {
     const path = request.url.split('?')[0];
     if (path === '/v1/ai/installations') return json(201, { allowance: null, bound: false, credential: 'i'.repeat(43) });
     if (path === '/v1/ai/passes') return json(200, { expiresIn: 600_000, pass: 'pass' });
+
+    if (path === '/v1/feedback') {
+      this.reports.push(JSON.parse(body));
+      return json(202, { ok: true });
+    }
 
     const [, call, kind] = /^\/v1\/calls\/([^/]+)\/(\w+)$/.exec(path) ?? [];
     if (!call) return json(404, { error: 'not-found' });
@@ -193,6 +199,25 @@ async function killed() {
   await walk.keepPicture('answered');
 }
 
+async function reported() {
+  console.log('\nAn answer is reported');
+  const { x, y } = await walk.place('Big answer');
+  phone(`input swipe ${x} ${y} ${x} ${y} 1000`);
+  await walk.tap('Report answer');
+  say(await walk.shows('Windmill gets your question, this answer and what you write here.'), 'the dialog says what is sent');
+  await walk.tap('What’s wrong? (optional)');
+  await sleep(2_000);
+  phone('input text Wrong%ssum');
+  await walk.keepPicture('report');
+  await walk.tap('Send');
+  say(await walk.shows('Thanks. Windmill got your report.'), 'and a line says that it came through');
+
+  const [report, ...more] = services.reports;
+  const text = 'What is wrong:\nWrong sum\n\nQuestion:\nBig question\n\nAnswer:\nBig answer';
+  const isWhole = more.length === 0 && report?.context === 'coach-answer' && report.message === text;
+  say(isWhole, `the service got one, with what the dialog names: ${JSON.stringify(services.reports)}`);
+}
+
 async function proposal() {
   console.log('\nA change to a routine');
   await ask('Heavier squat');
@@ -288,6 +313,7 @@ try {
     await walk.makeRoutine(ROUTINE);
     await consent();
     await killed();
+    await reported();
     await proposal();
     await readingBack();
     await otherReaders();

@@ -20,9 +20,12 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -31,6 +34,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
@@ -38,6 +42,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -318,6 +323,52 @@ class CoachTest {
 
     private fun hasCustomAction(words: String) = SemanticsMatcher("can $words") { node ->
         node.config.getOrNull(SemanticsActions.CustomActions).orEmpty().any { it.label == words }
+    }
+
+    @Test
+    fun `an answer is reported with what its person adds, and the words stay until that came through`() = inTalk { restoration ->
+        val reports = mutableListOf<AnswerReport>()
+        val ends = Channel<ReportTrouble?>()
+        fun end(trouble: ReportTrouble?) {
+            runBlocking { ends.send(trouble) }
+            waitForIdle()
+        }
+        fun openReport() {
+            onNodeWithText("Big answer").performTouchInput { longClick() }
+            waitForIdle()
+            tap("Report answer")
+        }
+        calls = CoachCalls(onReport = { report ->
+            reports += report
+            ends.receive()
+        })
+        waitForIdle()
+
+        openReport()
+        assertShows("Windmill gets your question, this answer and what you write here.")
+        onNode(hasSetTextAction() and hasText("What’s wrong? (optional)")).performTextInput("It adds up wrong.")
+        tap("Send")
+        onNodeWithText("Send").assertIsNotEnabled()
+        end(ReportTrouble.NoConnection)
+        assertShows("Reporting needs a connection.")
+        restoration.emulateSaveAndRestore()
+        waitForIdle()
+        assertShows("It adds up wrong.")
+
+        tap("Send")
+        assertGone("Reporting needs a connection.")
+        end(trouble = null)
+        assertGone("Report this answer")
+        assertShows("Thanks. Windmill got your report.")
+        assertEquals(List(2) { AnswerReport("big", "a1", "It adds up wrong.") }, reports)
+
+        openReport()
+        assertGone("It adds up wrong.")
+        tap("Send")
+        tap("Cancel")
+        end(ReportTrouble.NotTaken)
+        assertGone("Report this answer")
+        assertShows("Your report couldn’t be sent. Try again.")
     }
 
     @Test

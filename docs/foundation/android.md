@@ -654,8 +654,11 @@ starts no second deletion.
     costs one question at each change and never a wait. An account's phone does not read the note.
   - **An answer can be reported in the app** (RM-114, GY-89). Google Play requires it of every app that makes content
     with AI, without leaving the app, and expects the reports to be used [S19]. The report goes to `POST /v1/feedback`
-    and carries the question, the whole answer and what the person adds, which is what the dialog says it sends. That
-    door keeps 2,000 bytes today, so step 27 gives a report a larger bound of its own; signed out it works the same.
+    and carries the question, the answer and what the person adds, which is what the dialog says it sends. The Rust
+    accounts service takes 32,768 bytes of a report (`context: coach-answer`) and 2,000 of anything else. Of a longer one
+    the phone cuts the answer alone, between two letters, and the text says so; a photo is named and not sent. It goes
+    with the session where there is one, and signed out as well. `Account doors CI` sends the longest one to the real
+    service both ways.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
   freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
@@ -1086,7 +1089,7 @@ reach the model only through a change on all three sides.
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |
 | GY-83, notes | `Gym::notes` (`Notes::has_room`), `Gym::mint_note_id`, `GymAct::{SaveNote, MoveNote, DeleteNote}`, with a delete taken back as every other; `NoteText` takes the one text apart as the iPhone does, `Note::text` gives it back, and `note_length` measures what is typed as a save will | Nothing |
-| GY-89, a report | The question and the answer, both in `CoachMessage` | The call to `POST /v1/feedback` with the larger bound of D-21, which the server lacks; step 19a brings the network |
+| GY-89, a report | The question and the answer, both in `CoachMessage` | Nothing. `HeldGymConversation::report` makes the call (`AnswerReport`, `AccountCall::ReportAnswer`), and `AccountDoors` carries it |
 
 **A note Coach changed or deleted.** `edit_note` and `delete_note` are written in `device_gym`, by the cases the iPhone
 runs. As on the iPhone, both land at once with the call's own record: no Undo holds a deletion, and neither has a card

@@ -1,11 +1,12 @@
 use std::io::{self, Lines, StdinLock};
 use std::{env, process};
 
-use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, Secret};
+use device_account::account_call::{AccountAnswer, AccountCall, CallMethod, Secret, hear_report};
 use device_account::google_door::{GoogleDoor, GoogleEnd, GoogleStep, GoogleWish, SheetAnswer};
 use device_account::sign_in_methods::{Provider, SignInMethods, hear_removal};
+use device_coach::answer_report::AnswerReport;
 
-// The account's doors as the phone's library walks them, for a program that carries what it asks to a real server: account_doors sign-in | add | methods | remove. It writes a line for each call and for Google's sheet, reads the answer of each, a call's as its status and its body on two lines, and writes how it ended last.
+// The account's doors as the phone's library walks them, for a program that carries what it asks to a real server: account_doors sign-in | add | methods | remove | report. It writes a line for each call and for Google's sheet, reads the answer of each, a call's as its status and its body on two lines, and writes how it ended last.
 fn main() {
     let wish = env::args().nth(1).unwrap_or_default();
     let mut heard = io::stdin().lines();
@@ -31,8 +32,18 @@ fn main() {
                 hear_removal(AccountAnswer::new(Some((status, &body))))
             )
         }
+        "report" => {
+            let long = "é".repeat(20_000);
+            let report = AnswerReport::new("It adds up wrong.", "Big question", true, &long);
+            let call = AccountCall::ReportAnswer(Secret::new(&report.text()));
+            let (status, body) = carry(&call, &mut heard);
+            format!(
+                "{:?}",
+                hear_report(AccountAnswer::new(Some((status, &body))))
+            )
+        }
         _ => {
-            eprintln!("account_doors sign-in | add | methods | remove");
+            eprintln!("account_doors sign-in | add | methods | remove | report");
             process::exit(64);
         }
     };

@@ -9,6 +9,8 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
@@ -30,8 +32,10 @@ import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
 import works.windmill.gym.GymWay
+import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.CoachRefusal
 import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.ReportTrouble
 import works.windmill.gym.coach.field.TypedQuestion
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
@@ -48,7 +52,7 @@ import works.windmill.system.StreamingNetwork
 // The application as Android starts it, and what it ties together itself.
 @RunWith(RobolectricTestRunner::class)
 @Config(application = PlayedApplication::class)
-@OptIn(ExperimentalTestApi::class)
+@OptIn(ExperimentalTestApi::class, ExperimentalCoroutinesApi::class)
 class WindmillApplicationTest {
     private val app = RuntimeEnvironment.getApplication() as PlayedApplication
 
@@ -141,6 +145,43 @@ class WindmillApplicationTest {
         app.scope.launch { shown = coach.talks.conversation(begun)?.window(0, 1)?.single() }
         waitUntilSo { shown != null }
         assertEquals("Big task", (shown as Message.Question).text)
+        phone.close()
+    }
+
+    @Test
+    fun `an answer is reported by whoever reads it, with their session where they have one`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java, Way.InGym(GymWay.Routines).intent(app)).setup()
+        waitUntilSo { app.remembered.firstPage != null && app.account.whose == Whose.Phones }
+        ask("Big task")
+        tap("Turn on")
+        waitUntilSo { coach.calls.awaited?.conversation != null }
+        val begun = checkNotNull(coach.calls.awaited?.conversation)
+
+        fun report(words: String): ReportTrouble? {
+            val sent = app.scope.async {
+                val messages = checkNotNull(coach.talks.conversation(begun)).window(0, 2)
+                checkNotNull(coach.calls.onReport)(AnswerReport(begun, messages.last().id, words))
+            }
+            waitUntilSo { sent.isCompleted }
+            return sent.getCompleted()
+        }
+        assertEquals(null, report("It adds up wrong."))
+        app.services.takesReports = false
+        assertEquals(ReportTrouble.NotTaken, report(""))
+
+        app.coachTurns.stop()
+        waitUntilSo { app.coachTurns.running == null }
+        signIn()
+        app.services.takesReports = true
+        assertEquals(null, report(""))
+
+        val wordless = """{"context":"coach-answer","message":"Question:\nBig task\n\nAnswer:\n"}"""
+        val reports = listOf(
+            """{"context":"coach-answer","message":"What is wrong:\nIt adds up wrong.\n\nQuestion:\nBig task\n\nAnswer:\n"} by null""",
+            "$wordless by null",
+            "$wordless by first-token",
+        )
+        assertEquals(reports, app.services.reports)
         phone.close()
     }
 
@@ -246,6 +287,9 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
         @Volatile var openStreams = 0
             private set
 
+        @Volatile var takesReports = true
+        val reports = CopyOnWriteArrayList<String>()
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
 
@@ -255,6 +299,10 @@ class PlayedApplication(val services: NewerServices = NewerServices()) : Windmil
                     ServiceAnswer(201, """{"allowance":null,"bound":false,"credential":"${"i".repeat(43)}"}""".toByteArray())
                 "/v1/ai/passes" -> ServiceAnswer(200, """{"expiresIn":600000,"pass":"first-pass"}""".toByteArray())
                 "/v1/auth/logout" -> ServiceAnswer(204, ByteArray(0))
+                "/v1/feedback" -> {
+                    reports += "${request.body} by ${request.credential?.token}"
+                    ServiceAnswer(if (takesReports) 202 else 503, """{"ok":true}""".toByteArray())
+                }
                 else -> ServiceAnswer(426, """{"error":"upgrade-required"}""".toByteArray())
             }
         }

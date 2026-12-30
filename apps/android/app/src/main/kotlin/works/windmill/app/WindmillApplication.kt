@@ -70,11 +70,11 @@ open class WindmillApplication(private val network: Network, streams: StreamingN
     val coachTurns =
         CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, events::tell, scope)
     private val storedCoach = StoredCoach(phone)
-    val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, scope)
+    private val doors = AccountDoors(network, events::tell)
+    val gymCoach = GymCoachKeeper(storedCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
     val account = AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope)
     val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::coachCalls)
-    private val doors = AccountDoors(network, events::tell)
     val signIn = SignInKeeper(
         doors,
         account,

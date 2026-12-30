@@ -160,13 +160,19 @@ class CoachPicturesTest {
             waitFor(photo and hasNoClickAction())
         },
         alone("report", day) {
-            ReportDialog(TextFieldState(), needsConnection = false, onSend = { null }, onNo = {})
+            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
         },
         alone("report-text-200", largeText) {
-            ReportDialog(TextFieldState("It adds up wrong."), needsConnection = true, onSend = { null }, onNo = {})
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = false, onSend = {}, onNo = {})
+        },
+        alone("report-sending", night) {
+            ReportDialog(TextFieldState("It adds up wrong."), ReportTrouble.NoConnection, isSending = true, onSend = {}, onNo = {})
+        },
+        alone("report-not-sent", german) {
+            ReportDialog(TextFieldState("Das stimmt nicht."), ReportTrouble.NotTaken, isSending = false, onSend = {}, onNo = {})
         },
         alone("report-german", german) {
-            ReportDialog(TextFieldState(), needsConnection = false, onSend = { null }, onNo = {})
+            ReportDialog(TextFieldState(), trouble = null, isSending = false, onSend = {}, onNo = {})
         },
 
         history("night", night),

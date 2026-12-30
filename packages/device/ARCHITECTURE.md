@@ -249,7 +249,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
 - **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
-  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
+  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone. The report of
+  an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
 - **GoogleDoor** (`google_door.rs`): the way through Google's door, a step at a time: a nonce of the account service's,
@@ -337,6 +338,8 @@ The Coach engine of [coach-engine.md](../../docs/foundation/coach-engine.md) §5
   gate's rules that only a product can, and runs a call: at once, or `Elsewhere`, with the result heard later.
 - **ChatDraft and SentPicture** (`asked.rs`): what a person typed and has not sent, as a phone's row keeps it, and a picture as
   a message names it. Both rooms keep them.
+- **AnswerReport** (`answer_report.rs`): what a person tells us of an answer that they report. It holds as much as our
+  service takes, and of a longer one only the answer is cut, which it says.
 - **AbilityRefusal** (`call.rs`): why a call has no result: a code of the profile's, and where the product's rule names them
   the id it is about and the place of the change at fault. The model reads all three, beside the profile's sentence.
 - **InputSchema** (`schema.rs`): what an ability takes, read from its schema in a catalog. The engine never asks it: a room
@@ -554,7 +557,7 @@ What the model may read and write of the gym, and the turn that keeps it.
 - **The room's reads** (`room/`): each is one reading of the store, a pure function over plain values, and answers codes that
   a screen words. `RoomRecords` is the gym beside a conversation, in which what a call read or made is looked up as it stands
   now. `RoomConversation` is one conversation in windows: an `AnswerStanding` for each answer, what it made that is still
-  there, and by `AnswerReading` its line and its steps. `ConversationList` is all of them, the last one spoken in first, each
+  there, by `AnswerReading` its line and its steps, and `report` for whoever reports it. `ConversationList` is all of them, the last one spoken in first, each
   with what it `ComesTo`. `ChatField` is a chat's field and the `TypedQuestion` in it, with its picture. A `ChatRow`
   (`device_coach`) holds what stands in the field and, behind it, what was typed on the phone's other seat. That comes into
   the field as it is opened free (`BringForward`), and never into an open one, where the next letter would take its place.

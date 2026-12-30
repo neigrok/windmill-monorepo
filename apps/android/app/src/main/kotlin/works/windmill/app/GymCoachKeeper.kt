@@ -8,19 +8,25 @@ import java.time.ZoneId
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.Person
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.CoachTurns
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
 import works.windmill.core.AiUse
+import works.windmill.core.ApiFailure
 import works.windmill.core.CoachAccess
 import works.windmill.core.TurnOver
 import works.windmill.core.TurnRefusal
+import works.windmill.gym.coach.AnswerReport
 import works.windmill.gym.coach.AwaitedAnswer
 import works.windmill.gym.coach.CoachCalls
 import works.windmill.gym.coach.CoachRefusal
 import works.windmill.gym.coach.CoachStands
+import works.windmill.gym.coach.ReportTrouble
+import works.windmill.system.Holding
+import works.windmill.system.SessionVault
 
 // Whose Coach is asked, and what an account can do for it.
 class CoachSeat(
@@ -36,6 +42,8 @@ class GymCoachKeeper(
     private val store: CoachStore,
     private val turns: CoachTurns,
     private val aiAnswers: AiAnswersKeeper,
+    private val doors: AccountDoors,
+    private val vault: SessionVault,
     private val scope: CoroutineScope,
 ) {
     // What a question waits for, until its person has chosen.
@@ -76,6 +84,7 @@ class GymCoachKeeper(
             onSignIn = seat.onSignIn.takeIf { person == null || isPaused },
             onKeepRoutines = seat.onKeepRoutines,
             onUpdate = seat.onUpdate,
+            onReport = { report -> sendReport(person?.account, report) },
         )
     }
 
@@ -106,6 +115,21 @@ class GymCoachKeeper(
             asked.choice.await() == AiChoice.TURN_ON
         } finally {
             if (consent === asked) consent = null
+        }
+    }
+
+    // Whoever has no session that holds may report an answer too.
+    private suspend fun sendReport(account: String?, report: AnswerReport): ReportTrouble? {
+        val call = store.report(report) ?: return ReportTrouble.NotTaken
+        val session = when (val holding = account?.let { vault.holding(it) }) {
+            is Holding.Kept -> holding.credential
+            Holding.Nothing, Holding.Unknown, null -> null
+        }
+
+        return when (call.use { doors.report(it, session) }) {
+            null -> null
+            ApiFailure.TRANSPORT -> ReportTrouble.NoConnection
+            ApiFailure.HTTP, ApiFailure.DECODE -> ReportTrouble.NotTaken
         }
     }
 
