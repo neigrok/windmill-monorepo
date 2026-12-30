@@ -262,6 +262,8 @@
     <string name="store_shut">Couldn’t open your work</string>
     <string name="syncing_paused">Syncing paused</string>
     <string name="system">System</string>
+    <string name="talk_signed_out">Talk is part of Windmill One.</string>
+    <string name="talk_signed_out_words">Sign in to use it on an account that has it.</string>
     <string name="talk_to_your_journal">Talk to your journal</string>
     <string name="talk_to_your_journal_words">Say how the day went, and your words land on the page as you speak.</string>
     <string name="test_purchase">Test purchase. No money is taken.</string>

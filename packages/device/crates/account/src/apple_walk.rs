@@ -16,6 +16,8 @@ pub enum AppleWish {
     KeepPages,
     KeepLog,
     PickUp,
+    // What a press of Talk needs.
+    Talk,
     ShareRoadmap,
     ForkRoadmap,
     // The account is paused, and asks for its person again.
@@ -348,6 +350,7 @@ impl AppleWalk {
                 AppleWish::KeepPages
                 | AppleWish::KeepLog
                 | AppleWish::PickUp
+                | AppleWish::Talk
                 | AppleWish::ShareRoadmap
                 | AppleWish::ForkRoadmap
                 | AppleWish::SignInAgain => {
@@ -375,6 +378,7 @@ impl AppleWalk {
                 | AppleWish::KeepPages
                 | AppleWish::KeepLog
                 | AppleWish::PickUp
+                | AppleWish::Talk
                 | AppleWish::ShareRoadmap
                 | AppleWish::ForkRoadmap
                 | AppleWish::SignInAgain => self.await_another(),
@@ -495,10 +499,11 @@ impl AppleWalk {
 }
 
 impl AppleWish {
-    const ALL: [AppleWish; 7] = [
+    const ALL: [AppleWish; 8] = [
         AppleWish::KeepPages,
         AppleWish::KeepLog,
         AppleWish::PickUp,
+        AppleWish::Talk,
         AppleWish::ShareRoadmap,
         AppleWish::ForkRoadmap,
         AppleWish::SignInAgain,
@@ -510,6 +515,7 @@ impl AppleWish {
             AppleWish::KeepPages => "keep-pages",
             AppleWish::KeepLog => "keep-log",
             AppleWish::PickUp => "pick-up",
+            AppleWish::Talk => "talk",
             AppleWish::ShareRoadmap => "share-roadmap",
             AppleWish::ForkRoadmap => "fork-roadmap",
             AppleWish::SignInAgain => "sign-in-again",
