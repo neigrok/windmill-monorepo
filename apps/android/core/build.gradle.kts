@@ -1,3 +1,4 @@
+import java.io.ByteArrayOutputStream
 import javax.inject.Inject
 import org.gradle.process.ExecOperations
 
@@ -111,7 +112,7 @@ abstract class CargoTask @Inject constructor(private val processes: ExecOperatio
 
 // The library for a phone, whole with its symbols: the app's build strips what it ships and keeps them beside it.
 @DisableCachingByDefault(because = "Cargo keeps its own")
-abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) : CargoTask(processes) {
+abstract class BuildPhoneLibrary @Inject constructor(private val processes: ExecOperations) : CargoTask(processes) {
     @get:Input
     abstract val abis: ListProperty<String>
 
@@ -148,12 +149,25 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
     fun build() {
         val hostTools = ndk.get().dir("toolchains/llvm/prebuilt").asFile.listFiles().orEmpty().single { it.isDirectory }
         val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
+        val rustSources = rustSources()
         // Functions of the same code are kept once, whichever type each was written out for (android.md, Budgets).
         val rustFlags = listOf(
             "-Clink-arg=-Wl,--build-id=sha1",
             "-Clink-arg=-Wl,--icf=all",
             "--remap-path-prefix=$cargoHome=cargo",
+            "--remap-path-prefix=$rustSources=rust",
             "--remap-path-prefix=${repository.get().asFile.canonicalPath}=.",
+        )
+
+        // Rust's own library is built here too, out of the pinned compiler's sources (rust-src): as it is handed out it holds
+        // a large sort for each type that is sorted (android.md, Budgets). Its core and alloc are built fast, as they are
+        // handed out, since every loop runs through them. Cargo does not promise the first two flags yet, and
+        // RUSTC_BOOTSTRAP is how a released compiler takes them. Nothing but this library is built with them.
+        val smallStandardLibrary = listOf(
+            "-Zbuild-std=std,panic_unwind",
+            "-Zbuild-std-features=panic-unwind,optimize_for_size",
+            "--config=profile.release.package.core.opt-level=3",
+            "--config=profile.release.package.alloc.opt-level=3",
         )
 
         for (abi in abis.get()) {
@@ -166,8 +180,9 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
             val compiler = "$hostTools/bin/$triple${minSdk.get()}-clang"
 
             runCargo(
-                listOf("build", "--release", "--lib", "--target", triple) + featureArguments(features.get()),
+                listOf("build", "--release", "--lib", "--target", triple) + smallStandardLibrary + featureArguments(features.get()),
                 mapOf(
+                    "RUSTC_BOOTSTRAP" to "1",
                     "CARGO_TARGET_${variables}_LINKER" to linker.get().asFile.path,
                     "PHONE_CLANG" to compiler,
                     "CC_${triple.replace('-', '_')}" to compiler,
@@ -181,6 +196,23 @@ abstract class BuildPhoneLibrary @Inject constructor(processes: ExecOperations) 
             checkBindings(built, abi)
             built.copyTo(libraries.file("$abi/${built.name}").get().asFile, overwrite = true)
         }
+    }
+
+    // The sources of the standard library that came with the pinned compiler, which rustup keeps beside it.
+    private fun rustSources(): File {
+        val said = ByteArrayOutputStream()
+        processes.exec {
+            workingDir(workspace)
+            commandLine("rustc", "--print", "sysroot")
+            standardOutput = said
+        }
+
+        val sources = File(said.toString().trim(), "lib/rustlib/src/rust")
+        check(sources.resolve("library/Cargo.lock").isFile) {
+            "The phone's library is built with Rust's standard library, whose sources are not in $sources: " +
+                "`rustup toolchain install`, run in ${workspace.get()}, brings them"
+        }
+        return sources
     }
 
     private fun checkBindings(library: File, abi: String) {
