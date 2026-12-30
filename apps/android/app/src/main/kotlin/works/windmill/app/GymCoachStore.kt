@@ -14,7 +14,7 @@ import works.windmill.gym.coach.Verdict
 
 // Where Coach's room in the gym is kept. Each reading is none where it could not be read, and what is done over one goes to
 // the person it was read as, and to nobody else.
-interface CoachStore : CoachQuestions {
+interface GymCoachStore : CoachQuestions {
     // One that is gone is read, and has no title.
     suspend fun conversation(id: String): Conversation<GymPart>?
 

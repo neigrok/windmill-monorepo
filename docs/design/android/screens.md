@@ -240,7 +240,7 @@ source file. A path in the source column starts at `apps/ios/App/Sources/`.
 | SH-93 | Night three: the nudge offer, and the system's question | both | [18](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2106), [19](https://www.figma.com/design/tkI7GnS6TcZvQSDi9lwrBf?node-id=2-2145) | not built | **Later** | The iPhone does not have it either. |
 | SH-94 | The app's language | both | — | — | **Android's way** | The system's own page for the app's language, where the phone has one; the phone's language where it has none. No row of ours. |
 | SH-95 | Wide windows: You and its pages, the introduction and Where to start? | both | — | — | **Android only** | Draw at 840 dp: a foldable open and a tablet. One column of at most 592 dp in the middle, as in every room; nothing is stretched, and nothing stands beside it. You has no tabs, so it has no rail. |
-| SH-96 | A new phone set up from the old one: signed in without a question | in | — | — | **Android only** | Google Play asks this of every app with an account from April 2027. Nothing of its own to draw: the first open lands on SH-21, and the introduction is skipped. |
+| SH-96 | A new phone set up from the old one: signed in without a question | in | — | — | **Android only** | Google Play asks this of every app with an account from April 2027. Nothing of its own to draw: the first open lands on SH-21, and the introduction is skipped. Until the key is there, and wherever it did not come over, it opens paused (SH-25, SH-33) with all that was on the old one. |
 
 ## Roadmap
 

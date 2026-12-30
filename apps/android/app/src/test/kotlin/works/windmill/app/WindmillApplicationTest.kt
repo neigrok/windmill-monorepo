@@ -393,7 +393,7 @@ class WindmillApplicationTest {
         waitForIdle()
     }
 
-    private fun withStores(test: suspend ComposeUiTest.(Network) -> Unit) = runEmptyComposeUiTest {
+    private fun withStores(test: ComposeUiTest.(Network) -> Unit) = runEmptyComposeUiTest {
         ServicesOnLoopback(emptyList()).use { services ->
             val stores = PlainNetwork(services.origin, lostAnswers = 0)
             app.services.stores = stores

@@ -593,7 +593,8 @@ Swift runs every file: `TalkTests` the pauses and the stories, over the journal 
 this folder that no runner claims. The web runs every file too: `web/test/products/journal/domain/talk.test.js` the
 pauses and the stories, over the journal domain's `Talk` (`web/src/products/journal/domain/talk.js`), and the journal
 corpus test the saves; that test's claim, `the web claims every journal file`, fails on a file under this folder that no
-runner claims.
+runner claims. So does the Android app, in Rust: `packages/device/crates/journal` holds the pauses beside its `PauseRule`, the
+saves beside its `HeldDay` and the stories in `tests/takes`, whose list of the files here fails on one that nothing runs.
 
 ## What `check.py` holds
 

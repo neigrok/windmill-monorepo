@@ -11,7 +11,7 @@ import works.windmill.gym.coach.Ended
 import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteRefusal
 
-class CoachKeeperTest {
+class GymCoachKeeperTest {
     @get:Rule
     val phone = TemporaryFolder()
 
@@ -19,7 +19,7 @@ class CoachKeeperTest {
     @Test
     fun `a note is not written over one that changed or went away while it was open`() = runBlocking {
         val device = phoneDevice(phone.root)
-        val keeper = CoachKeeper(StoredCoach(device), NewestGym(StoredGym(device), NothingOutside), LibraryWorkoutRules(device)::now)
+        val keeper = GymCoachKeeper(StoredGymCoach(device), NewestGym(StoredGym(device), NothingOutside), LibraryWorkoutRules(device)::now)
         suspend fun notes() = checkNotNull(checkNotNull(keeper.talks).notes()).all
         keeper.readAgain()
 
@@ -42,7 +42,7 @@ class CoachKeeperTest {
     @Test
     fun `a question that is not sent is there again after the app was ended, with its photo`() = runBlocking {
         val chosen = AskedPicture.Chosen("a-photo-of-a-big-program", "image/png", byteArrayOf(1, 2), byteArrayOf(3))
-        fun keeper() = phoneDevice(phone.root).let { CoachKeeper(StoredCoach(it), NewestGym(StoredGym(it), NothingOutside), LibraryWorkoutRules(it)::now) }
+        fun keeper() = phoneDevice(phone.root).let { GymCoachKeeper(StoredGymCoach(it), NewestGym(StoredGym(it), NothingOutside), LibraryWorkoutRules(it)::now) }
 
         val field = checkNotNull(keeper().question(FieldKey()))
         assertEquals(true, field.keep("Big goal", chosen))

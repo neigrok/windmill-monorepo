@@ -5,6 +5,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+device_ai = { path = "../ai" }
 device_kit = { path = "../kit" }
 product_journal = { path = "../../../products/crates/journal" }
 sync_core = { path = "../../../sync/crates/core" }

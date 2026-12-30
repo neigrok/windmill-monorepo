@@ -209,6 +209,12 @@ impl<'a> AccountAnswer<'a> {
         }
     }
 
+    // Whether only a newer build can do or read it, for an answer that did not do what was asked.
+    pub fn needs_newer_app(self) -> bool {
+        self.fault() == CallFault::Unreadable
+            || self.common_refusal() == Some(ProviderRefusal::NewerAppAlone)
+    }
+
     // What any door may refuse alike, and none where the refusal is of this door.
     pub(crate) fn common_refusal(self) -> Option<ProviderRefusal> {
         match self.status() {

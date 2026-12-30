@@ -619,6 +619,17 @@ is the server's to say.
   transfer and in the cloud copy, the cloud copy only where it is encrypted end to end, a flag Android has for this
   [S12]. The tokens, the installation's credential and the guards are in neither (`noBackupFilesDir`), so the copy knows
   that it is a copy. A file goes with its write-ahead log; Android closes the app while it copies [S12].
+- **What goes is a list of what may, never of what may not:** the folder `stores/`, and nothing beside it. It is written
+  twice, `res/xml/copied_to_a_new_phone.xml` for Android 12 and later and a second one for Android 11, and `check-app.sh`
+  holds both in the built app, word for word. A new file of the app's or of a library's therefore stays on the old phone.
+  So that nobody leaves one behind without knowing, `drive/new-phone.mjs` names every file the app keeps, and fails for
+  one it does not know, in the release as in the probe.
+- **Android copies the files of an app that is not running** (`PROPERTY_USE_RESTRICTED_BACKUP_MODE`, in the manifest).
+  Up to Android 15 that is always so. From 16 on the system and whoever makes the copy decide unless the app asks for it,
+  and may start `WindmillApplication` for the copying. It would open the stores and write to them, or empty a log, while
+  Android reads one file after the other, and on the new phone it would make new stores before the old ones arrive. A
+  copy could then hold a store and the log of another moment. If that line is ever found gone, put it back before
+  anything else is looked for.
 - **Each of the four files finds out for itself that it was copied**, by its guard: a random word that stands in the file
   and once more outside every copy. Where the second is missing or another's, a product's store takes a new replica id
   (engine.md §7.11), and `phone.db` drops what the old phone alone goes on with: its events, the ids they went under, what
@@ -654,6 +665,23 @@ is the server's to say.
   the question of every sign-out about what no service has, and the new account sees nothing of it.
 - Android's cloud copy ends at 25 MB for an app [S12]. A phone whose files are larger has the direct transfer alone.
   This is a limit we state and do not work around.
+- **The key: what the phone will ask of the accounts service** [S11]. It is a WebAuthn key that Google's services on the
+  phone make and carry, so the service speaks WebAuthn for it and for nothing else yet. Its `rp.id` is `windmill.works`.
+
+  | When | What is asked | With a session |
+  |---|---|---|
+  | the first quiet moment after a sign-in, and in each start until it is done | a challenge for a new key, with the account's random id as `user.id`. The name and the address stay out of it | yes |
+  | then | to keep the key: its id and its public half, beside the account and never among the ways to sign in | yes |
+  | the first start on a new phone without a session | a challenge, for nobody by name | no |
+  | then | a session for the signed challenge. The service finds the account by the key. The phone takes the session where `phone.db` names that person, or nobody because the stores did not come along | no |
+  | signing out | the key goes with the session, and the phone lets go of its own half | yes |
+
+  The service takes signatures of our app alone: Google's services write into each the hash of the certificate that
+  signed the app, so it holds the list of ours, as the site's file does. It asks for no finger and no face (`uv` is false
+  and `signCount` stays 0). A challenge serves once and for minutes. Ending all other sessions and deleting the account
+  end the account's keys too, and a key that nobody has used for long ends by itself, since an app that is taken off a
+  phone tells nobody. The session of a new phone is a new one, and the phone then makes a key of its own: until that is
+  kept, the old phone's sign-out would take the only one.
 - The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
 
 ### §7.3 Leaving
@@ -690,7 +718,7 @@ nothing of one, and nothing moves on their page unless the answer takes longer t
 **A plan that could not be read holds nobody up.** The person reads that any subscription goes on until they cancel, and
 deletes their account all the same: a service that is down never keeps anybody from leaving.
 
-*Manage subscription* comes with the sale (step 31, SH-88): before it no subscription is from Google Play, and nothing on
+*Manage subscription* comes with the sale (step 33, SH-88): before it no subscription is from Google Play, and nothing on
 the phone changes one from elsewhere.
 
 **The page after says until when signing in brings the account back,** and stands until its person has read it. It stands
@@ -901,7 +929,7 @@ its name and its certificates, which stay.
 - *Signing.* The key stays with Google and with the app. We ask for no new one at a move. The site's file and Google's
   sign-in settings hold a list of certificates, never one, so a key added later is a line added first.
 - *Signing in.* Google's settings live in a cloud project of ours, to which the new account is added as an owner.
-  Apple's know nothing of Google Play. The restore key hangs on our address on the web.
+  Apple's know nothing of Google Play. The restore key hangs on our address on the web and on the app's certificate.
 - *Links.* The site's file names the app and its certificates, and neither changes.
 - *Purchases.* The `play_store` adapter speaks to Google as a service account of ours and names the app. At a move the
   new account gives that service account its rights and names the topic for messages again, before the old one's end.
@@ -980,6 +1008,11 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **A new phone** is played by the emulator's drive (`drive/new-phone.mjs`) through the transport that Android has for
+  trials: straight from phone to phone, through an encrypted cloud copy and through one that is not. That of Android 11
+  can only play the last, where nothing goes, so its list is proven for the other two by reading it alone. That nothing
+  goes is told from a copy that failed by Android's own answer: it measures the app first, and the transport refuses a
+  measure of nothing. A transfer between two real phones is among the eight flows above.
 - **A round by ear** goes beside them: every room gone through on a real phone with TalkBack, listening and not looking,
   since a picture test reads the names and cannot tell what a person can reach. In the same round the workout's
   notification is opened with Live Updates switched off for the app, where it must be the ordinary one. The round is
@@ -1269,8 +1302,8 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, in the library. **Left:** Android's rules of what is copied; the key. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
-| 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 31. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`). **Left:** the key, whose doors on the accounts service are written down in §7.2. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
@@ -1283,15 +1316,15 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 27 | **Coach in Gym**, with its setup, notes, photos, proposals and the report of an answer. A call whose input holds U+0000, in a key or a value, is recorded without its input, since the commit refuses that character (engine.md §7.1). A withdrawn question goes back to the chat's draft in the withdrawal's own commit (coach-engine.md §5): the `localOnly` device row `chatDrafts` of gym's registry (engine.md A.2), which moves no version of it. Coach is not offered `share_session` and `revoke_share`, since only the account makes and ends a link, until this step or step 23, whichever comes later, adds the two. Signed out, You gets its row *AI services* here: until Coach can be asked there is nothing on this phone to switch. The import of a setup's drafts is not built: only the iPhone's kept answers call it, and in the service Coach makes a routine by `create_routine`, so the 23 cases of `ImportCoachRoutineBatch` in `coach-onboarding-actions.json` are of a retired route. Owed as soon as `rust-client` is joined: the signed-in side of the proposals over a synced store, by a test of that name: an Apply the account refuses leaves the routine as the account has it, and the card says why. What its screens still need from Rust is listed by board below the tables. | Gym's ability vectors; an answer that arrives without moving what is read. | 13, 25, 26 | GY-01 to GY-08, GY-22, GY-38, GY-69 to GY-81, GY-83, GY-89 |
 | 28 | **Coach in Roadmap**, with its review. A kind that an applied proposal recolours is written by plain writes behind one seam, which moves to `roadmap.recolourKind` once `rust-client` is joined into `android-app`. As on the iPhone, there is no Undo of what Coach wrote; what was undone on the web reads *Undone*. | Roadmap's ability vectors; a proposal applied, undone by a newer one, too old. | 17, 25, 26 | RM-019, RM-092 to RM-110, RM-114 |
 | 29 | **Echoes.** **Built:** the question as the journal opens, the count under a page, the sheet with *Useful* and *Not useful*, and the walk to an echo's page and back. `drive/echoes.mjs` goes that way on an emulator, through a sign-in and an end of the app. **Left:** a phone on the cable. | An echo opened on its day and back. | 9, 25 | JO-15 to JO-18 |
-| 30 | **Talk.** | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
+| 30 | **Talk.** **Built:** its rules, `device_journal::talk`, which answer every shared story. **Left:** the call, the room and the microphone. | Talk's stories; a take cut by a call, by leaving, by a dead connection. | 9, 25 | JO-20 to JO-34 |
 
 **Windmill One, and the public.**
 
 | # | Step | What it proves | Needs | Boards |
 |---|---|---|---|---|
-| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures. *Manage subscription* also on the page that deletes the account, where Google Play charges and where the plan could not be read (SH-50). | 19a | SH-35, SH-82 to SH-86, SH-91 |
+| 31 | **The plan, seen.** What the account holds, from whichever store. | Every state of the entitlement's fixtures, and those that no example shows: a renewal not yet confirmed, a pause, an end for want of a payment. A plan that this build cannot read is told apart from an answer that did not come. | 19a | SH-35, SH-82 to SH-86, SH-91 |
 | 32 | **Google Play in the subscription service.** The adapter, its message door, the claim. No app needed. | Its own tests with played messages: renewed, on hold, given back, bought again, bought twice; rights taken away and given back, as at a move. | — | — |
-| 33 | **The sale.** | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-72 to SH-79, SH-81, SH-87 to SH-90 |
+| 33 | **The sale,** and with it *Manage subscription*, on the plan's page and on the page that deletes the account, there also where the plan could not be read (SH-50). What tells a person where to cancel a plan that another shop bills is then read once more against Google's text of that day, all of it together: the App Store's line and the web's on the plan's page, and the two sentences about windmill.works on the page that deletes the account. | A purchase with a test card killed at every step and found again. | 4, 31, 32; **the choice of D-29: whose account sells** | SH-50, SH-72 to SH-79, SH-81, SH-87 to SH-90 |
 | 34 | **Connected tools**, once the iPhone and the server have them. | — | 19a | SH-60 to SH-69 |
 | 35 | **Google Play's papers and the listing.** The declarations first, the health one before all, since the closed test opens only with them; at the end the pictures from the final build and the texts of our own pages that speak of Android. | Every declaration of §10 filed; the reviewer's account tried by somebody else; the round by ear (§11.3) made before the closed test opens. | 24 for the declarations; all that ships for the rest | — |
 | 36 | **The closed test, then the public version.** Before the first build goes to the store, Gradle's dependency verification is switched on, with SHA-256: until then nothing checks what Maven Central, its mirror or Google send. That build also needs Google's door whole (§7.1): the accounts service in production, its client's name in `windmill.googleClient`, and a client in Google's console for our own certificate and for each that Google Play signs with. The request that sets that name is the first in which CI builds Google's half, so `check-app.sh` passes on its release before anything else is asked of it. The first thing tried on a real phone is that door, in a build that the console knows and in one that it does not, and closed by hand in both: how the sheet ends each time, and what *[16] Cancelled by user* stands for (§7.1). More than twelve people for fourteen days in a row, what they found mended, Google's questions answered; then a part of all phones, then all. | Crash and freeze figures below §10's thresholds with real people; the round by ear made again before the public version. | 17b and the declarations of 35 to open it, its rest to go public; the people of D-29 | — |
@@ -1352,6 +1385,12 @@ signed in again, so it is shown as interrupted.
 account in for one call at a time, so a second turn beside it would be refused in the middle of its answer. A question
 asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
 this once it's done.* That goes as the answer ends, and Send is never blocked beforehand.
+
+**An answer that its phone left is ended by any other phone of the person's** ([coach-engine.md](coach-engine.md) §5, *A
+turn nobody ends*). While the app is in front it looks each minute, in the gym and in the roadmaps, for answers that are
+still being written and that no write has reached for half an hour, and calls them *interrupted*. The half hour is counted
+by the server's clock, so a phone that no service tells of a change as it is made ends none. The one that this phone writes
+itself is left alone, and a phone that comes back to its own goes on: its end stands over the other's word.
 
 **TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
 says the whole answer, with how it ended, as it ends in sight.
@@ -1417,7 +1456,7 @@ search finds it, and its record in German and in the largest text.
 
 The part of step 27 below the screens stands in `device_gym` (`packages/device/ARCHITECTURE.md`): the abilities, the turn
 and its records, the proposals and the notes. Its calls stand in `device_app` and `device_android`, and in Kotlin behind
-`CoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
+`GymCoachStore`, but for whatever starts or ends a turn, which is step 25's. *There* is written and tested; *to build* is not.
 
 An open point, for the day somebody asks: the model does not read an ability's properties in the order of the shared
 files. Both phones sort the members of every object by key as they read it, and the AI service sorts them once more
@@ -1437,7 +1476,7 @@ reach the model only through a change on all three sides.
 | GY-05, a movement made (board 2510:82039) | `Made::OfMovement` with its name, its equipment and whether it is one of a pair | The step of its load. A movement on the phone holds none, so the card leaves out the board's third line |
 | GY-38, Coach over the workout | The turn tells the model which workout is open; `StandingWorkoutProposal` | Nothing of its own: the same reads |
 | GY-69, a new chat | `Chat::New`, `Chat::In`, `Gym::typed` | Nothing |
-| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
+| GY-77, ended early | `MessageState`, `RecoverTurn` for the turn a process left, `InterruptStaleTurn` for another device's, which `Device::end_abandoned_turns` asks each minute | No act and no read: an answer that broke goes on from where it broke, which is `Turn`'s and step 25's client's. `take_up_gym_coach` runs it |
 | GY-79, history | `DeleteConversation`; `Gym::conversations` (`ConversationList`): the newest first, in windows, each with the time it was last asked and what it came to (`ComesTo`), and what is typed for one not begun | Nothing |
 | GY-80, what Coach read | `RoomConversation::steps`: for each call that ran its ability, and how many workouts over which weeks and days, or the names the records hold now | Nothing |
 | GY-81, copying | `Message::text` | Nothing |

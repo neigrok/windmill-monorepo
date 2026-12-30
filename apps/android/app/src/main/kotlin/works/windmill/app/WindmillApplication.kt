@@ -88,10 +88,10 @@ open class WindmillApplication(
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
     val coachTurns =
         CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysWithTurn(), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
-    private val storedCoach = StoredCoach(phone)
+    private val storedGymCoach = StoredGymCoach(phone)
     private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
-    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedCoach, coachTurns, aiAnswers, doors, vault, scope)
+    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, doors, vault, scope)
     val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
@@ -101,7 +101,7 @@ open class WindmillApplication(
     }
     val account =
         AccountKeeper(phone, network, vault, ::clearOutside, ::readAgain, BrokenStores(phone, ::readAgain, scope), events::tell, ::accountRests, scope, google)
-    val gym = GymKeeper(StoredGym(phone), storedCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
+    val gym = GymKeeper(StoredGym(phone), storedGymCoach, LibraryRules, LibraryWorkoutRules(phone), ::libraryWeights, outside, scope, ::wayToKeep, ::gymCoachCalls)
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
@@ -163,7 +163,7 @@ open class WindmillApplication(
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
 
     // The products whose Coach this phone runs.
-    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
+    protected open fun coaches(): List<ProductCoach> = listOf(ProductCoach(storedGymCoach::takeUp), ProductCoach(storedRoadmapCoach::takeUp))
 
     private suspend fun turnIsOver(turn: CoachTurn, running: RunningTurn, over: TurnOver) {
         events.tell(turn)

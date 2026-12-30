@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use device_account::event_queue::{Event, EventBatch, EventSeat, EventSource, EventValue};
+use device_ai::wire::allowance::Allowance;
 
 use crate::ai_answers::{AiChoiceIn, AiFeatureIo};
 use crate::coach_turn::CoachTurn;
@@ -95,6 +96,7 @@ pub enum AppEvent {
     // What a start found of the account that was signed in.
     AuthRestore {
         outcome: RestoreOutcome,
+        is_new_phone: bool,
     },
     AuthCodeRequested,
     AuthCodeSent {
@@ -292,6 +294,7 @@ pub enum ApiOperation {
     RequestInstallation,
     BindInstallation,
     RequestPass,
+    ReadAllowance,
     ReadSignInMethods,
     RemoveGoogle,
     RemoveApple,
@@ -306,7 +309,7 @@ pub enum ApiOperation {
     ReportAnswer,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Debug, PartialEq, uniffi::Enum)]
 pub enum ApiFailure {
     // The request came to no answer.
     Transport,
@@ -328,8 +331,13 @@ impl From<AppEvent> for Event {
         let by_email = label("method", "email");
 
         match event {
-            AppEvent::AuthRestore { outcome } => {
-                Event::new("auth_restore", vec![label("outcome", outcome.word())])
+            AppEvent::AuthRestore {
+                outcome,
+                is_new_phone,
+            } => {
+                let phone = if is_new_phone { "new" } else { "same" };
+                let outcome = label("outcome", outcome.word());
+                Event::new("auth_restore", vec![outcome, label("phone", phone)])
             }
             AppEvent::AuthCodeRequested => Event::new("auth_code_requested", vec![by_email]),
             AppEvent::AuthCodeSent { is_sent } => {
@@ -565,6 +573,7 @@ impl ApiOperation {
             ApiOperation::RequestInstallation => ("POST", "/v1/ai", "ai_installation"),
             ApiOperation::BindInstallation => ("POST", "/v1/ai", "ai_installation_bind"),
             ApiOperation::RequestPass => ("POST", "/v1/ai", "ai_pass"),
+            ApiOperation::ReadAllowance => ("GET", Allowance::PATH, "ai_allowance"),
             ApiOperation::ReadSignInMethods => ("GET", "/v1/me", "auth_methods"),
             ApiOperation::RemoveGoogle => ("DELETE", "/v1/me", "auth_google_remove"),
             ApiOperation::RemoveApple => ("DELETE", "/v1/me", "auth_apple_remove"),
