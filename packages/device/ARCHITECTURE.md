@@ -14,7 +14,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 | `device_ai` | one call to the AI service: what is asked, when again and when no more, and the wire: the request, and its answer read as it comes; and the passes it goes under |
 | `device_coach` | a Coach turn, for any product |
 | `device_graph` | the Graph's geometry: where every step sits, the framing and the captions, bit for bit the web's |
-| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones, the first open |
+| `device_journal` | the journal's room as a phone draws it: tonight's page, the earlier ones and their echoes, the first open |
 | `device_gym` | the gym's routines, movements, the workout under way, the log and the weigh-ins as a phone keeps them, and what its Coach may read and write of them |
 | `device_roadmap` | the roadmaps as a phone draws them: the person's list, one roadmap's Board, and what is done to them there |
 | `device_testing` | for tests alone: the three services in memory, by their own rules, and a phone whose clock, network and death a test decides |
@@ -297,6 +297,12 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     decides before every step whether the services may be asked. Whoever stays has all three stores go on by themselves.
   - A store that was left owes a clean-up. The phone takes down what it shows of that product outside the app, says so, and
     only then is the store's log emptied and the debt struck off. So a process that dies between them does it again.
+  - A deletion goes before anything else likewise, and is told apart by what `phone.db` holds of it. *Asked*: its service may
+    have closed the account and may not, so nothing of it is touched, nothing is asked for it but this, and `Resume` looks
+    into it. *Closed*: the service said so, and the account leaves every store whole, whoever goes on with it and whatever
+    else is wished. The files that were set aside go once every store is done, then the logs, and the note last.
+- **Closing** (`closing.rs`): a deletion until its service answered, a call at a time, and what each answer proves. It
+  closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`).
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
   asks of one. All three open before anything is changed; the app names the one that does not.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
@@ -394,6 +400,14 @@ of those it is given.
   the placeholder and the first open's note belong beside it. `Reach` says whether all that the account has is on this
   phone: until it is, nothing is said of a first time.
 - **EarlierPages** (`earlier.rs`): the written pages before that day, oldest first, frozen and read in windows (D-8).
+- **Echoes** (`echoes.rs`): what the journal service found in one account's journal, in memory alone: which passage of which
+  earlier page each page echoes. They are made for the account of the room they are asked of, so signed out there are none
+  and no call is made, and no room of another account shows them. `shown` answers those of one page. An echo is among them
+  only while the room's own copy of the earlier page says its words, so one whose page is still on its way waits for it,
+  and one whose words are gone goes with them. `after` makes the echoes anew from the service's answer to a call. An answer
+  that did not do what was asked makes none, and what was known stands.
+- **EchoCall** (`echo_call.rs`): the calls to that service: every page read or one, an echo followed or found useful, a page's
+  echoes dismissed.
 
 ## `device_gym`
 

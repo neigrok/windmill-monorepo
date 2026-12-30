@@ -46,7 +46,7 @@ impl Process {
         let gym = Gym::new(&place, presence).unwrap();
         let phone = PhoneFile::new(&place.made_store("phone").unwrap()).unwrap();
         let beside = vec![journal.store(), gym.store()];
-        let stores = PhoneStores::new("1.0.0", &phone, roadmap.store(), beside);
+        let stores = PhoneStores::new("1.0.0", &place, &phone, roadmap.store(), beside);
 
         let account = AccountId::new("John Doe").unwrap();
         let mut credentials = vec![account.clone()];
@@ -105,7 +105,9 @@ impl Process {
                     other @ (Standstill::Waits(_)
                     | Standstill::Taken(_)
                     | Standstill::Sends
-                    | Standstill::AsksToLeave(_)),
+                    | Standstill::AsksToLeave(_)
+                    | Standstill::Calls { .. }
+                    | Standstill::NotClosed(_)),
                 ) => {
                     panic!("nothing stands in the way: {other:?}")
                 }

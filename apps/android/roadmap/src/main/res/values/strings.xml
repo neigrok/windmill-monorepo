@@ -431,4 +431,20 @@
     <string name="set_aside_title">Set aside</string>
     <string name="step_edited">Step edited</string>
     <string name="subtask_edited">Subtask edited</string>
+    <plurals name="count_of_roadmaps">
+        <item quantity="one">%1$s roadmap</item>
+        <item quantity="other">%1$s roadmaps</item>
+    </plurals>
+    <string name="folder_deleted_elsewhere">The folder was deleted elsewhere.</string>
+    <string name="folder_name_taken">You already have a folder named %1$s.</string>
+    <string name="full_of_folders">You can’t have more folders. Delete one to make room.</string>
+    <string name="folder">Folder</string>
+    <string name="make_or_move_one_here">Make one with +, or move one here from All roadmaps.</string>
+    <string name="move">Move</string>
+    <string name="move_to_folder">Move to folder</string>
+    <string name="new_folder">New folder</string>
+    <string name="new_folder_and_more">New folder…</string>
+    <string name="no_folder">No folder</string>
+    <string name="no_roadmaps_here_yet">No roadmaps here yet</string>
+    <string name="rename_folder">Rename folder</string>
 </resources>

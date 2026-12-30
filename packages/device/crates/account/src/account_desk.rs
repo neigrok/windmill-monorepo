@@ -1,6 +1,7 @@
 use std::collections::BTreeMap;
 use std::mem;
 
+use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use device_kit::syncing::orders::{AskId, Question as Asking, Request};
 use sync_core::id::{AccountId, ProductName};
@@ -15,7 +16,9 @@ use sync_replica::lineage::signed_out_work::SignedOutWork;
 use sync_replica::model::session::SignInAs;
 use sync_replica::sender::server_answer::ServerAnswer;
 
+use crate::account_call::{AccountAnswer, AccountCall, CallFault};
 use crate::arrival::{Arrival, ArrivalStep, Arriving};
+use crate::closing::{Closing, ClosingStep, KeptClosing, NotClosed};
 use crate::phone_file::KeptSignOut;
 use crate::phone_stores::{Joining, PhoneStores};
 use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
@@ -66,6 +69,13 @@ pub enum Standstill {
     Waits(Waiting),
     // Somebody else is signed in, who signs out first by their own word.
     Taken(AccountId),
+    // The phone makes the call with the session of the account, and says what came of it by `closing_answered`. Nothing takes such a call back, so its answer is waited for.
+    Calls {
+        account: AccountId,
+        call: AccountCall,
+    },
+    // Nobody deleted anything here, and no service is asked for the account until that is known. `resume` looks for it again, and `begin_closing` is the person's own new word.
+    NotClosed(NotClosed),
 }
 
 // A sign-in as far as it came in this process. None of it is on the disk, so whoever comes back to one that was cut short is asked again, and no answer to a question outlives the process it was given in.
@@ -210,12 +220,14 @@ enum Wish {
     SignIn(SigningIn),
     Cancel(AccountId),
     SignOut(SigningOut),
+    Close(Closing),
 }
 
 impl Wish {
     fn change(&self) -> AccountChange {
         match self {
-            Wish::Resume => AccountChange::Resume,
+            // Until its service closed the account, its stores stand as they are.
+            Wish::Resume | Wish::Close(_) => AccountChange::Resume,
             Wish::SignIn(signing_in) => {
                 let is_answered = signing_in.asked.is_empty() || signing_in.choice.is_some();
                 let question = signing_in.question.clone().filter(|_| is_answered);
@@ -233,7 +245,23 @@ impl Wish {
     }
 }
 
-// Where a phone's one change of account at a time is made. It says each next step from what the stores hold, so a process that died anywhere goes on by the same steps. A sign-out that was answered goes before whatever is wished, by the answer the phone's file keeps.
+// What the phone's file says is to be done whatever is wished, since it cannot be asked of anybody again.
+enum Kept {
+    SignOut(AnsweredSignOut),
+    // The account is closed at its service.
+    Closed(AccountId),
+}
+
+impl Kept {
+    fn change(&self) -> AccountChange {
+        match self {
+            Kept::SignOut(answered) => answered.change(),
+            Kept::Closed(account) => AccountChange::Close(account.clone()),
+        }
+    }
+}
+
+// Where a phone's one change of account at a time is made. It says each next step from what the stores hold, so a process that died anywhere goes on by the same steps. A sign-out that was answered and an account that was closed go before whatever is wished, as the phone's file keeps them.
 #[derive(Debug, Default)]
 pub struct AccountDesk {
     wish: Wish,
@@ -256,9 +284,25 @@ impl AccountDesk {
         self.arrival = None;
     }
 
-    // Asked as the app starts, and where a sign-in waited. Whatever was answered before is asked again.
+    // Asked as the app starts, and where a sign-in waited. Whatever was answered before is asked again, but no service says a second time that it closed an account: where the disk did not take that, it is kept now.
     pub fn resume(&mut self) {
-        self.wish = Wish::Resume;
+        if self.heard_closed().is_none() {
+            self.wish = Wish::Resume;
+        }
+    }
+
+    // Until when an account can be brought back that its service closed, while the disk does not hold that yet.
+    pub fn heard_closed(&self) -> Option<EpochMillis> {
+        match &self.wish {
+            Wish::Close(closing) => match closing.step() {
+                ClosingStep::ClosedUntil(until) => Some(until),
+                ClosingStep::Looks
+                | ClosingStep::Closes
+                | ClosingStep::Open
+                | ClosingStep::Unknown(_) => None,
+            },
+            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => None,
+        }
     }
 
     // What came of the hellos to the services, none of one that brought no answer. A word to an account that no longer signs in is let go of.
@@ -289,7 +333,11 @@ impl AccountDesk {
             Wish::SignIn(signing_in) if !signing_in.asked.is_empty() => {
                 signing_in.choice = Some(choice);
             }
-            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {}
+            Wish::SignIn(_)
+            | Wish::Resume
+            | Wish::Cancel(_)
+            | Wish::SignOut(_)
+            | Wish::Close(_) => {}
         }
     }
 
@@ -308,14 +356,30 @@ impl AccountDesk {
     pub fn stop_sending(&mut self) {
         match &mut self.wish {
             Wish::SignOut(signing_out) => signing_out.stop_waiting(),
-            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) => {}
+            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) | Wish::Close(_) => {}
         }
     }
 
     pub fn chosen_to_leave(&mut self, answer: SignOutAnswer) {
         match &mut self.wish {
             Wish::SignOut(signing_out) => signing_out.choose(answer),
-            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) => {}
+            Wish::SignIn(_) | Wish::Resume | Wish::Cancel(_) | Wish::Close(_) => {}
+        }
+    }
+
+    // The person of the account deletes it. Nothing of it is touched before its service said that it is closed, and one that it did close is not asked for again.
+    pub fn begin_closing(&mut self, account: AccountId) {
+        self.arrival = None;
+        if self.heard_closed().is_none() {
+            self.wish = Wish::Close(Closing::new(account));
+        }
+    }
+
+    // What came of the call that a deletion waits for, and what there is to report of it. Where nothing waits it is let go of.
+    pub fn closing_answered(&mut self, answer: AccountAnswer<'_>) -> Option<CallFault> {
+        match &mut self.wish {
+            Wish::Close(closing) => closing.hear(answer),
+            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => None,
         }
     }
 
@@ -364,9 +428,16 @@ impl AccountDesk {
         stores: &PhoneStores<'_>,
         credentials: &[AccountId],
     ) -> Result<bool, StoreError> {
+        match stores.phone().closing()? {
+            KeptClosing::Asked(_) | KeptClosing::Closed(_) => return Ok(true),
+            KeptClosing::Nothing | KeptClosing::Unreadable => {}
+        }
         match stores.phone().answered_sign_out()? {
             KeptSignOut::Answered(_) => return Ok(true),
             KeptSignOut::Nothing | KeptSignOut::Unreadable => {}
+        }
+        if let Wish::Close(_) = &self.wish {
+            return Ok(true);
         }
 
         Ok(
@@ -410,16 +481,17 @@ impl AccountDesk {
         stores: &PhoneStores<'_>,
         credentials: &[AccountId],
     ) -> Result<Option<Standstill>, StoreError> {
-        let answered = match stores.phone().answered_sign_out()? {
-            KeptSignOut::Answered(answered) => Some(answered),
-            KeptSignOut::Nothing => None,
-            KeptSignOut::Unreadable => {
-                stores.phone().forget_answered_sign_out()?;
-                self.told.push("account.unreadable_answer");
-                None
+        // Who signs in is told of no deletion any more: it may be the account they bring back.
+        if let Wish::SignIn(_) = &self.wish {
+            stores.phone().forget_closed_until()?;
+        }
+
+        let Some(kept) = self.kept(stores)? else {
+            if let Wish::Close(closing) = &self.wish {
+                let closing = closing.clone();
+                return self.close(&closing, stores, credentials);
             }
-        };
-        let Some(answered) = answered else {
+
             let step = stores.standing(credentials)?.next_step(&self.wish.change());
             if let Some(may_ask) = AccountDesk::may_ask(&step) {
                 stores.let_ask(may_ask);
@@ -427,18 +499,103 @@ impl AccountDesk {
             return self.take(step, stores, None);
         };
 
-        // The seat leaves first, and the stores after it are the account's still: nothing of theirs goes out against the answer.
+        // The seat leaves first, and the stores after it are the account's still: nothing of theirs goes out against what was said.
         stores.let_ask(false);
 
         // Somebody may sign in meanwhile, whose credential was just saved and is no stray one.
         let signing_in = match &self.wish {
             Wish::SignIn(signing_in) => Some(&signing_in.account),
-            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => None,
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => None,
         };
         let known = credentials.iter().filter(|kept| Some(*kept) != signing_in);
         let known: Vec<AccountId> = known.cloned().collect();
-        let step = stores.standing(&known)?.next_step(&answered.change());
-        self.take(step, stores, Some(&answered))
+        let step = stores.standing(&known)?.next_step(&kept.change());
+        self.take(step, stores, Some(&kept))
+    }
+
+    // What goes before the wish. What cannot be read is told once and gone by no more.
+    fn kept(&mut self, stores: &PhoneStores<'_>) -> Result<Option<Kept>, StoreError> {
+        match stores.phone().closing()? {
+            KeptClosing::Nothing => {}
+            KeptClosing::Asked(account) => self.look_for(account, stores)?,
+            KeptClosing::Closed(account) => return Ok(Some(Kept::Closed(account))),
+            KeptClosing::Unreadable => {
+                stores.phone().forget_closing()?;
+                self.told.push("account.unreadable_closing");
+            }
+        }
+
+        match stores.phone().answered_sign_out()? {
+            KeptSignOut::Nothing => Ok(None),
+            KeptSignOut::Answered(answered) => Ok(Some(Kept::SignOut(answered))),
+            KeptSignOut::Unreadable => {
+                stores.phone().forget_answered_sign_out()?;
+                self.told.push("account.unreadable_answer");
+                Ok(None)
+            }
+        }
+    }
+
+    // A deletion that was asked for, of which nobody knows what came, is looked into where nothing else is wished. It is over where its account left the phone, and where its person signs in again, which brings the account back.
+    fn look_for(&mut self, account: AccountId, stores: &PhoneStores<'_>) -> Result<(), StoreError> {
+        let is_back = match &self.wish {
+            Wish::SignIn(signing_in) => signing_in.account == account,
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => false,
+        };
+        if is_back || stores.signed_in()?.account() != Some(&account) {
+            return stores.phone().forget_closing();
+        }
+
+        if let Wish::Resume = &self.wish {
+            self.wish = Wish::Close(Closing::found(account));
+        }
+        Ok(())
+    }
+
+    // The next step of a deletion until its service closed the account. No store of the account is asked or changed meanwhile, and the phone's file says so before its service is asked.
+    fn close(
+        &mut self,
+        closing: &Closing,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<Option<Standstill>, StoreError> {
+        let account = closing.account();
+        if stores.signed_in()?.account() != Some(account) {
+            self.wish = Wish::Resume;
+            return Ok(None);
+        }
+
+        stores.let_ask(false);
+        if let Some(call) = closing.call() {
+            if !credentials.contains(account) {
+                return Ok(Some(Standstill::NotClosed(NotClosed::Unconfirmed)));
+            }
+            if stores.phone().closing()? != KeptClosing::Asked(account.clone()) {
+                stores.phone().keep_asked_closing(account)?;
+                return Ok(None);
+            }
+
+            let account = account.clone();
+            return Ok(Some(Standstill::Calls { account, call }));
+        }
+
+        match closing.step() {
+            ClosingStep::ClosedUntil(until) => {
+                stores.phone().keep_closed(account, until)?;
+                self.wish = Wish::Resume;
+                Ok(None)
+            }
+            ClosingStep::Open => {
+                stores.phone().forget_closing()?;
+                self.wish = Wish::Resume;
+                stores.let_ask(true);
+                Ok(None)
+            }
+            ClosingStep::Unknown(why) => Ok(Some(Standstill::NotClosed(why))),
+            ClosingStep::Looks | ClosingStep::Closes => {
+                unreachable!("each of the two waits for a call")
+            }
+        }
     }
 
     // Whether the services may be asked while the step is taken. None may for an account that is let go of, be it one that a person has just turned away from, nor while its unsent work is counted: `BeginSignOut` tells itself when that begins.
@@ -467,7 +624,7 @@ impl AccountDesk {
         &mut self,
         step: AccountStep,
         stores: &PhoneStores<'_>,
-        answered: Option<&AnsweredSignOut>,
+        kept: Option<&Kept>,
     ) -> Result<Option<Standstill>, StoreError> {
         match step {
             AccountStep::BeginSignIn { store, account } => {
@@ -517,10 +674,21 @@ impl AccountDesk {
                 store,
                 leaving: Leaving::Discard(otherwise),
             } => {
-                let Some(answered) = answered else {
+                let Some(Kept::SignOut(answered)) = kept else {
                     unreachable!("a Discard is kept before the first store leaves");
                 };
                 self.discard(stores, &store, otherwise, answered)?;
+                Ok(None)
+            }
+            AccountStep::SignOut {
+                store,
+                leaving: Leaving::DiscardAll,
+            } => {
+                stores.discard_all(&store)?;
+                Ok(None)
+            }
+            AccountStep::DiscardUnsent { store, replica } => {
+                stores.discard_unsent(&store, &replica)?;
                 Ok(None)
             }
             AccountStep::BeginSignOut(names) => {
@@ -554,31 +722,44 @@ impl AccountDesk {
                 stores.clear(&store, owed.token())?;
                 Ok(None)
             }
-            AccountStep::ForgetCredential(account) => Ok(Some(Standstill::Forgets(account))),
+            AccountStep::ForgetCredential(account) => {
+                // One that nothing explains is of a sign-in that was cut short, which may have brought a deleted account back.
+                if kept.is_none() {
+                    stores.phone().forget_closed_until()?;
+                }
+                Ok(Some(Standstill::Forgets(account)))
+            }
             AccountStep::SignedIn(account) => {
                 self.resume();
                 Ok(Some(Standstill::Taken(account)))
             }
-            // Only now may somebody sign in, who could be signed out by an answer that was given before.
-            AccountStep::Done if answered.is_some() => {
-                stores.phone().forget_answered_sign_out()?;
-                Ok(None)
-            }
-            AccountStep::Done => {
-                match &self.wish {
-                    Wish::SignIn(signing_in) => self.arrival = Arrival::new(&signing_in.welcomes),
-                    Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {}
+            AccountStep::Done => match kept {
+                // Only now may somebody sign in, who could be signed out by an answer that was given before.
+                Some(Kept::SignOut(_)) => {
+                    stores.phone().forget_answered_sign_out()?;
+                    Ok(None)
                 }
-                self.resume();
-                Ok(Some(Standstill::Rests))
-            }
-            AccountStep::SignOut {
-                leaving: Leaving::DiscardAll,
-                ..
-            }
-            | AccountStep::DiscardUnsent { .. } => {
-                unreachable!("no account is deleted on this phone yet")
-            }
+                // What was set aside goes once no store holds the account. The deletion stands in the phone's file until nothing of it is left to do.
+                Some(Kept::Closed(_)) => {
+                    if stores.delete_set_aside()? {
+                        return Ok(None);
+                    }
+
+                    stores.empty_logs()?;
+                    stores.phone().forget_closing()?;
+                    Ok(None)
+                }
+                None => {
+                    match &self.wish {
+                        Wish::SignIn(signing_in) => {
+                            self.arrival = Arrival::new(&signing_in.welcomes);
+                        }
+                        Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => {}
+                    }
+                    self.resume();
+                    Ok(Some(Standstill::Rests))
+                }
+            },
             AccountStep::CancelSignIn {
                 turned_away: SignInAs::Session(_),
                 ..
@@ -631,7 +812,7 @@ impl AccountDesk {
     fn signing_out(&mut self) -> &mut SigningOut {
         match &mut self.wish {
             Wish::SignOut(signing_out) => signing_out,
-            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) => {
+            Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::Close(_) => {
                 unreachable!("an account leaves by a person's word alone")
             }
         }
@@ -641,7 +822,7 @@ impl AccountDesk {
     fn signing_in(&mut self, account: AccountId) -> &mut SigningIn {
         let is_under_way = match &self.wish {
             Wish::SignIn(signing_in) => signing_in.account == account,
-            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => false,
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => false,
         };
         if !is_under_way {
             self.begin(account);
@@ -649,7 +830,7 @@ impl AccountDesk {
 
         match &mut self.wish {
             Wish::SignIn(signing_in) => signing_in,
-            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) => {
+            Wish::Resume | Wish::Cancel(_) | Wish::SignOut(_) | Wish::Close(_) => {
                 unreachable!("a sign-in was begun above")
             }
         }

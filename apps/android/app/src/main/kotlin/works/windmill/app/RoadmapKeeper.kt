@@ -16,8 +16,10 @@ import works.windmill.roadmap.kept.Choice
 import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
+import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Limits
+import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -54,11 +56,17 @@ interface RoadmapShelf {
 // The list of the roadmaps as it stood when it was read.
 interface ListMoment {
     val listed: List<Listing>
+    val folders: List<ListedFolder>
     val first: String?
     val awaits: Awaits?
     val setAside: List<AsideGroup>
 
+    // Two phones have made folders under one name, which are shown as one and wait for `settleFolders`.
+    val hasTwins: Boolean
+
     fun find(words: String): List<Listing>
+
+    fun standing(seen: Folder): Folder?
 
     // Whether the store may tell of them otherwise by now. Any doubt says that it may.
     suspend fun isOutdated(): Boolean
@@ -70,6 +78,14 @@ interface ListMoment {
     suspend fun deletion(roadmap: String): Ended<Deletion.OfRoadmap>
 
     suspend fun delete(roadmap: String): RoadmapEnd<Unit>
+
+    suspend fun file(roadmap: String, folder: String?): RoadmapEnd<Unit>
+
+    suspend fun createFolder(name: String, roadmap: String?): RoadmapEnd<Unit>
+
+    suspend fun renameFolder(folder: String, name: String): RoadmapEnd<Unit>
+
+    suspend fun settleFolders(): RoadmapEnd<Unit>
 
     suspend fun discard(changes: Set<String>): RoadmapEnd<Unit>
 }
@@ -152,6 +168,7 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     // One moment follows from another, and none is lost between two that come at once.
     private val moving = Mutex()
     private val listing = Mutex()
+    private var maySettle = true
     private val work = RoadmapWork(this, scope)
 
     // None until the roadmaps are read for the first time.
@@ -270,6 +287,15 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
     override suspend fun create(roadmap: NewRoadmap) =
         changeList({ it.create(roadmap) }) { now -> now.listed.any { it.id == roadmap.id } }
 
+    override suspend fun file(roadmap: String, folder: String?) =
+        changeList({ it.file(roadmap, folder) }) { now -> now.listed.any { it.id == roadmap && it.folder == folder } }
+
+    override suspend fun createFolder(name: String, roadmap: String?) =
+        changeList({ it.createFolder(name, roadmap) }) { now -> now.folders.any { it.folder.name == name.trim() } }
+
+    override suspend fun renameFolder(folder: String, name: String) =
+        changeList({ it.renameFolder(folder, name) }) { now -> now.folders.any { it.folder == Folder(folder, name.trim()) } }
+
     // Of the list that the person was shown, whatever was read since.
     override suspend fun discard(from: Roadmaps, changes: Set<String>) =
         changeList({ (from as Moment).list.discard(changes) }) { now -> now.setAside.flatMap { it.changes }.none { it.id in changes } }
@@ -351,7 +377,17 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
 
         // What was written while it was read may not be in it.
         if (list?.isOutdated() == true) moveOn()
+        if (list?.hasTwins == true) settleFolders()
         return list != null
+    }
+
+    // Folders of one name become one by themselves, and nobody is told. One try at a time: it reads the list anew, and one
+    // that fails would fail again.
+    private fun settleFolders() {
+        if (!maySettle) return
+
+        maySettle = false
+        scope.launch { maySettle = changeList(ListMoment::settleFolders) { !it.hasTwins } is Ended.Made }
     }
 
     private inner class Moment(
@@ -366,11 +402,14 @@ class RoadmapKeeper(private val shelf: RoadmapShelf, private val scope: Coroutin
         var lacks = false
 
         override val listed get() = list.listed
+        override val folders get() = list.folders
         override val first get() = list.first
         override val awaits get() = list.awaits
         override val setAside get() = list.setAside
 
         override fun find(words: String) = list.find(words)
+
+        override fun standing(seen: Folder) = list.standing(seen)
 
         override suspend fun open(roadmap: String): Opening = when (val asked = asked(roadmap)) {
             is Asked.Read -> Opening.Read(asked.moment.roadmap)
@@ -411,6 +450,7 @@ private suspend fun RoadmapMoment.shows(change: RoadmapChange): Boolean {
 
     return when (change) {
         is RoadmapChange.Rename -> true
+        is RoadmapChange.File -> about.folder == change.folder
         is RoadmapChange.WriteGuide -> about.guide == change.words.text
         is RoadmapChange.MakeKind -> about.wearer(change.hue)?.id != null
         is RoadmapChange.NameKind -> about.kind(change.kind)?.kind?.name.orEmpty() == change.name.trim()

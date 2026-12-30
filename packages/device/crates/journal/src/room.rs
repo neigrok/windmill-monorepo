@@ -58,10 +58,13 @@ impl Room {
         &self.refused_days
     }
 
-    pub fn page(&self, day: Day) -> Page {
-        let written = self.pages.iter().find(|page| page.day() == day);
+    // The page of a day, or none where this phone has no page of it.
+    pub fn written(&self, day: Day) -> Option<&Page> {
+        self.pages.iter().find(|page| page.day() == day)
+    }
 
-        written.cloned().unwrap_or_else(|| Page::empty(day))
+    pub fn page(&self, day: Day) -> Page {
+        self.written(day).cloned().unwrap_or_else(|| Page::empty(day))
     }
 
     pub fn tonight(&self, today: Day) -> Tonight {

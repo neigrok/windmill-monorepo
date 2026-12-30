@@ -274,6 +274,7 @@ impl AppleWalk {
                 self.hear_question(answer)
             }
             AccountCall::RemoveMethod(_)
+            | AccountCall::CloseAccount(_)
             | AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
             | AccountCall::ReportAnswer(_) => {

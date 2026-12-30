@@ -16,6 +16,7 @@ class ProbeTest {
                 "gym/domain/units.json" to 24u,
                 "gym-note-text.json" to 29u,
                 "journal/domain/values.json" to 42u,
+                "journal/domain/echo-quotes.json" to 17u,
                 "roadmap/domain/account.json" to 13u,
                 "roadmap/domain/diagnostics.json" to 7u,
                 "roadmap/domain/folders.json" to 27u,

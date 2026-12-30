@@ -9,6 +9,7 @@ use device_kit::acts::Held;
 use device_kit::syncing::orders::Heard;
 use device_roadmap::errors::Refusal;
 use device_roadmap::list::RoadmapList;
+use device_roadmap::open::{Asked, OpenRoadmap};
 use product_roadmap::ids::{FolderId, TreeId};
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 
@@ -43,6 +44,10 @@ impl<'s> Owner<'s> {
 
     fn plant(&mut self, title: &str) {
         self.phone.plants_roadmap(&format!("# {title}\n\n- Big task\n"));
+    }
+
+    fn plant_in(&mut self, folder: FolderId, title: &str) {
+        self.phone.plants_roadmap_in(Some(folder), &format!("# {title}\n\n- Big task\n"));
     }
 
     fn roadmap(&self, title: &str) -> TreeId {
@@ -196,6 +201,79 @@ fn what_two_phones_did_with_their_folders_at_once_ends_the_same_on_both() {
     assert_eq!(second.shown(), expected);
 }
 
+// The roadmap itself is open on both phones, and no list.
+#[test]
+fn a_roadmap_moved_from_its_own_details_is_moved_on_the_other_phone_too() {
+    let services = Services::new();
+    let first_folder = Folder::new("moved_first");
+    let second_folder = Folder::new("moved_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    first.plant("Big roadmap");
+    first.make("Work", None);
+    let big = first.roadmap("Big roadmap");
+    let work = first.folder("Work");
+    second.phone.comes_to_the_front();
+
+    let open = |owner: &Owner<'_>| {
+        let asked = owner.phone.device.open_roadmap(big).0.unwrap();
+        let (asked, watch) = asked.into_parts();
+        let Asked::Open(open) = asked else {
+            panic!("it is all here");
+        };
+        (*open, watch)
+    };
+    let folder = |open: &Held<OpenRoadmap>| open.shown().details().unwrap().folder();
+    let (seen, watch) = open(&second);
+    assert_eq!(folder(&seen), None);
+
+    let moved = first.phone.device.file_roadmap(&open(&first).0, big, Some(work));
+    first.done(moved);
+    second.phone.comes_to_the_front();
+
+    assert!(second.phone.device.is_roadmap_outdated(&watch).0);
+    for owner in [&first, &second] {
+        assert_eq!(folder(&open(owner).0), Some(work));
+        assert_eq!(owner.shown(), ["Work []: Big roadmap", ""]);
+    }
+}
+
+// The page of a folder is open here while the folder is renamed, or deleted, on the other phone.
+#[test]
+fn a_roadmap_made_in_a_folder_is_in_it_on_both_phones_and_in_none_where_the_folder_was_deleted_meanwhile()
+ {
+    let services = Services::new();
+    let first_folder = Folder::new("made_in_first");
+    let second_folder = Folder::new("made_in_second");
+    let mut first = Owner::signed_in(&first_folder, &services);
+    let mut second = Owner::signed_in(&second_folder, &services);
+    first.phone.comes_to_the_front();
+
+    first.make("Work", None);
+    first.make("Reading", None);
+    let work = first.folder("Work");
+    let reading = first.folder("Reading");
+    second.phone.comes_to_the_front();
+
+    first.goes_offline();
+    second.goes_offline();
+    first.plant_in(work, "Big roadmap");
+    first.plant_in(reading, "Small roadmap");
+    second.rename(work, "Job");
+    second.delete(reading, BTreeSet::new());
+    second.leave();
+
+    first.comes_back();
+    second.comes_back();
+    first.phone.comes_to_the_front();
+
+    let expected = ["Job []: Big roadmap", "Small roadmap"];
+    assert_eq!(first.shown(), expected);
+    assert_eq!(second.shown(), expected);
+}
+
 // Two phones settle before either hears of the other.
 #[test]
 fn folders_made_on_two_phones_under_one_name_read_as_one_and_become_one() {
@@ -240,8 +318,9 @@ fn folders_made_on_two_phones_under_one_name_read_as_one_and_become_one() {
         assert_ne!(owner.folder("Work"), younger);
 
         // Nothing is left to settle, and nothing is written.
+        assert!(!owner.list().shown().has_twins_to_settle());
         let again = owner.phone.device.settle_folders(&owner.list());
-        assert_eq!(again.end(), &End::Done(false));
+        assert_eq!(again.end(), &End::Done(()));
         assert!(again.turn().more().is_empty());
     }
 }
@@ -356,6 +435,7 @@ fn folders_of_one_name_are_left_alone_until_the_whole_list_is_here() {
     third.phone.comes_to_the_front();
     let mut parts = 0;
     while third.list().shown().awaits().is_some() {
+        assert!(!third.list().shown().has_twins_to_settle());
         third.settle();
         parts += 1;
         third.phone.late_answers_come();
@@ -364,6 +444,7 @@ fn folders_of_one_name_are_left_alone_until_the_whole_list_is_here() {
 
     third.phone.slow = None;
     third.phone.late_answers_come();
+    assert!(third.list().shown().has_twins_to_settle());
     third.settle();
     let list = third.list();
     let work = list.shown().folders().iter().find(|folder| folder.name() == "Work").unwrap();

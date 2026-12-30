@@ -15,6 +15,7 @@ VECTORS='product_vectors'
 # reviewed decision: a product's are built into the services and into the phone's app alike.
 ALLOWED_EDGES='product_roadmap -> sha2
 product_gym -> unicode-normalization
+product_journal -> unicode-normalization
 product_vectors -> serde
 product_vectors -> serde_json'
 

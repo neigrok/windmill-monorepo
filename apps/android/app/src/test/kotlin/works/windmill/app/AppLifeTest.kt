@@ -64,12 +64,18 @@ class AppLifeTest {
         // Until when the products' services say nothing.
         var saysNothing: Job? = null
 
+        var isAccountThere = true
+
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             asked += request.path
             // The products' services are not there for a sign-in, and it is whole without them on a phone that holds nothing.
             if ("/v1/sync/" in request.path) {
                 saysNothing?.join()
                 return null
+            }
+            if (request.path == "/v1/me") {
+                val me = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
+                return if (isAccountThere) ServiceAnswer(200, me.toByteArray()) else null
             }
             if (request.path == "/v1/auth/apple/browser") return ServiceAnswer(200, """{"attached":true}""".toByteArray())
 
@@ -355,5 +361,23 @@ class AppLifeTest {
         assertEquals(1, posts())
         app.life.goBehind()
         until { posts() == 2 }
+    }
+
+    @Test
+    fun `an account whose deletion no answer came to is looked for as the network comes back`() = played { app ->
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.life.untilKnown()
+        app.account.signIn(Session("John Doe", Credential("first-token"), name = "John", email = "john@example.com"))
+        until { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
+
+        app.server.isAccountThere = false
+        app.account.delete("John Doe")
+        until { app.account.progress is AccountProgress.NotClosed }
+        app.server.isAccountThere = true
+        app.life.networkIsBack()
+        until { app.account.progress == AccountProgress.Rests }
+        assertEquals(2, app.server.asked.count { it == "/v1/me" })
+        assertEquals(true, app.account.whose is Whose.Persons)
     }
 }

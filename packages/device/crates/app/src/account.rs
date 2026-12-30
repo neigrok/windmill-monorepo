@@ -1,8 +1,11 @@
 use std::sync::PoisonError;
 
+use device_account::account_call::{AccountAnswer, CallFault};
 use device_account::account_desk::{AccountDesk, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
+use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::{PhoneStores, SignedIn};
+use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use sync_core::id::{AccountId, ProductName};
 use sync_replica::account_change::change::SignOutAnswer;
@@ -103,6 +106,48 @@ impl Device {
         self.change_account(call, credentials, |desk, _| desk.chosen_to_leave(answer))
     }
 
+    // The person of the account deletes it. Everything of it leaves the phone once its service said that it is closed, and nothing before.
+    pub fn begin_closing(&self, account: AccountId, credentials: &[AccountId]) -> (Progress, Turn) {
+        let call = CallName::new("account.begin_closing");
+        self.change_account(call, credentials, |desk, _| desk.begin_closing(account))
+    }
+
+    // What came of the call that a deletion waits for, with what there is to report of it.
+    pub fn hear_closing(
+        &self,
+        answer: AccountAnswer<'_>,
+        credentials: &[AccountId],
+    ) -> (Progress, Turn, Option<CallFault>) {
+        let call = CallName::new("account.hear_closing");
+        let mut fault = None;
+
+        let (progress, turn) = self.change_account(call, credentials, |desk, _| {
+            fault = desk.closing_answered(answer);
+        });
+        (progress, turn, fault)
+    }
+
+    // Until when a sign-in brings back the account that was deleted here last, or none where there is nothing to tell.
+    pub fn closed_until(&self) -> (Option<EpochMillis>, Turn) {
+        let desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
+        let heard = desk.heard_closed();
+        drop(desk);
+        if heard.is_some() {
+            return (heard, Turn::default());
+        }
+
+        let call = CallName::new("account.closed_until");
+        let (until, turn) = self.phone.ask(call, PhoneFile::closed_until);
+
+        (until.flatten(), turn)
+    }
+
+    // The person has read it.
+    pub fn forget_closed_until(&self) -> Turn {
+        let call = CallName::new("account.forget_closed_until");
+        self.phone.ask(call, PhoneFile::forget_closed_until).1
+    }
+
     // Nothing of the lane's product is shown outside the app any more.
     pub fn clear_showings(&self, lane: Lane, credentials: &[AccountId]) -> (Progress, Turn) {
         let call = CallName::new("account.clear_showings");
@@ -165,6 +210,7 @@ impl Device {
             let beside = vec![journal.store(), gym.store()];
             read(&PhoneStores::new(
                 &self.app_version,
+                &self.place,
                 &phone,
                 roadmap.store(),
                 beside,
@@ -203,7 +249,7 @@ impl Device {
             }
         };
 
-        // An answered sign-out may stand in it, so nothing goes on before it is read.
+        // An answered sign-out or a deletion may stand in it, so nothing goes on before it is read.
         let phone = match self.phone.held_open() {
             Ok(phone) => phone,
             Err(told) => return (Progress::Shut(vec![StoreOnPhone::Phone]), told),
@@ -213,6 +259,7 @@ impl Device {
             let mut desk = self.account.lock().unwrap_or_else(PoisonError::into_inner);
             let stores = PhoneStores::new(
                 &self.app_version,
+                &self.place,
                 &phone,
                 roadmap.store(),
                 vec![journal.store(), gym.store()],

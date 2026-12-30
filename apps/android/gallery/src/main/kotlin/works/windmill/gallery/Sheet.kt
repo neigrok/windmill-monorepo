@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.bars.BackButton
@@ -18,12 +19,13 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowWords
 import works.windmill.design.theme.Space
 
-// One part of the design in all its forms, or a part that comes over the page, which stands open from the start.
-// It is drawn alike by every machine, unless it is marked: then its pixels may be a step of a colour off, and none two.
+// One part of the design in all its forms, or a part that comes over the page, which stands open from the start in a
+// window as high as it needs. It is drawn alike by every machine, unless it is marked: then its pixels may be a step of
+// a colour off, and none two.
 class Sheet(
     val name: String,
-    val overPage: Boolean = false,
-    val sameEverywhere: Boolean = !overPage,
+    val window: Dp? = null,
+    val sameEverywhere: Boolean = window == null,
     val content: @Composable () -> Unit,
 )
 

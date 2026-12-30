@@ -70,7 +70,7 @@ pub struct JournalReadOut {
 
 // The journal as it stood at one moment. It never changes: after a change another one is read.
 #[derive(uniffi::Object)]
-pub struct HeldJournal(Held<Room>);
+pub struct HeldJournal(pub(crate) Held<Room>);
 
 #[uniffi::export]
 impl HeldJournal {

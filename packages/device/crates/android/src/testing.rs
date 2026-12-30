@@ -1,7 +1,7 @@
-use device_coach::changes::Changes;
 use std::path::PathBuf;
 use std::{env, fs, process};
 
+use device_coach::changes::Changes;
 use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
@@ -9,10 +9,13 @@ use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
 use device_roadmap::acts::act::{self, RoadmapAct};
+use device_roadmap::acts::list_draft::ListDraft;
 use device_roadmap::coach::room::conversation_list::ReadConversations;
 use device_roadmap::drawn::RoadmapScope;
 use device_roadmap::errors::ActError;
 use device_roadmap::roadmaps::Roadmaps;
+use product_roadmap::folders::{Folders, SentFolderName};
+use product_roadmap::ids::FolderId;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -83,6 +86,16 @@ impl Folder {
             let planted = roadmaps.act(plan, PlantedRoadmap { scope, draft }).unwrap();
             assert_eq!(planted.outcome(), Outcome::Done(()));
         }
+    }
+
+    // Two folders under one name, as two phones make them: neither knows of the other's.
+    pub fn plant_twins(&self, name: &str) {
+        let name = SentFolderName::new(name).unwrap();
+        let others = Folders::default();
+        let twins = [1, 2].map(|id| others.creation(FolderId::derived(id), &name, None).unwrap());
+
+        let draft = twins.iter().fold(ListDraft::new(), ListDraft::with_folder);
+        self.plant_roadmaps(draft.into_written().into_iter().collect());
     }
 }
 

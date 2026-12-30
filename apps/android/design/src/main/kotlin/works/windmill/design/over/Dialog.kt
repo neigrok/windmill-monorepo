@@ -28,7 +28,8 @@ import works.windmill.design.theme.largeText
 // Material lets a dialog be from 280 to 560 dp wide, and ours is this wide on every window.
 private val DialogWidth = 312.dp
 
-// An answer to a question. Its words name the act, "Discard" and never "Yes", and what is gone for good is red.
+// An answer to a question. Its words name the act, "Discard" and never "Yes", and what is gone for good is red. One that
+// waits for something to be typed is disabled.
 class Answer(val words: String, val destroys: Boolean = false, val state: ButtonState = ButtonState.Enabled, val act: () -> Unit)
 
 // A question that has to be answered first. Its title asks in full and its text says what cannot be undone. A tap

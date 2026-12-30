@@ -1,9 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use device_kit::errors::StoreError;
-use device_kit::store::ProductStore;
+use device_kit::store::{DataPlace, ProductStore};
 use device_kit::syncing::awaits::Awaits;
-use sync_core::id::{AccountId, ProductName, ScopeRef};
+use sync_core::id::{AccountId, ProductName, ReplicaId, ScopeRef};
 use sync_replica::account_change::standing::StoreStanding;
 use sync_replica::account_change::stores::{AccountStores, RememberedBy, StandingStore, StoreName};
 use sync_replica::decisions::lifecycle::sign_in::SignInAnswer;
@@ -12,9 +12,12 @@ use sync_replica::errors::FrameFault;
 use sync_replica::lineage::signed_out_work::SignedOutWork;
 use sync_replica::lineage::unsent_work::UnsentWork;
 use sync_replica::model::device_meta::CleanupToken;
+use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::standing::StandingQuery;
+use sync_replica::store::key::Handle;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
 use sync_replica_sqlite::errors::{CallError, TurnError};
@@ -31,6 +34,17 @@ impl ReadingFunction for ReadStanding {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<StoreStanding, TurnError> {
         store.read(&StandingQuery)
+    }
+}
+
+#[derive(Clone)]
+struct ReadBinding;
+
+impl ReadingFunction for ReadBinding {
+    type Answer = Option<Binding>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Option<Binding>, TurnError> {
+        store.read(&BindingQuery)
     }
 }
 
@@ -107,9 +121,10 @@ impl SignedIn {
     }
 }
 
-// The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out until it ends.
+// The stores of a phone that one account holds together, by the names of their products, the seat first: it alone remembers a sign-in under way. The phone's own file, beside them, holds an answered sign-out or a deletion until it ends.
 pub struct PhoneStores<'s> {
     app_version: &'s str,
+    place: &'s DataPlace,
     phone: &'s PhoneFile,
     seat: &'s ProductStore,
     beside: Vec<&'s ProductStore>,
@@ -118,12 +133,14 @@ pub struct PhoneStores<'s> {
 impl<'s> PhoneStores<'s> {
     pub fn new(
         app_version: &'s str,
+        place: &'s DataPlace,
         phone: &'s PhoneFile,
         seat: &'s ProductStore,
         beside: Vec<&'s ProductStore>,
     ) -> PhoneStores<'s> {
         PhoneStores {
             app_version,
+            place,
             phone,
             seat,
             beside,
@@ -318,5 +335,37 @@ impl<'s> PhoneStores<'s> {
 
         let cleared = || AskedRequest::ClearCleanup(token.clone());
         store.ask_account(cleared).map(|_| ())
+    }
+
+    // A deleted account leaves the store with all of its work, whatever that is by now. What was answered under its seat goes first, since nothing names the seat afterwards.
+    pub fn discard_all(&self, name: &StoreName) -> Result<(), StoreError> {
+        let binding = self.store(name).read(ReadBinding)?.into_parts().0;
+        if let Some(binding) = binding {
+            self.phone.forget_seat(binding.handle().as_str())?;
+        }
+
+        self.sign_out(name, &SignOutChoice::Discard(None)).map(|_| ())
+    }
+
+    // What a deleted account left in the store as it signed out before goes too.
+    pub fn discard_unsent(&self, name: &StoreName, replica: &ReplicaId) -> Result<(), StoreError> {
+        self.phone.forget_seat(Handle::new(replica).as_str())?;
+
+        let discard = || AskedRequest::DiscardUnsent(*replica);
+        self.store(name).ask_account(discard).map(|_| ())
+    }
+
+    // Whether any store was set aside on this phone, none of which is there any more.
+    pub fn delete_set_aside(&self) -> Result<bool, StoreError> {
+        self.place.delete_set_aside()
+    }
+
+    // Nothing that was removed stays in the log of any store.
+    pub fn empty_logs(&self) -> Result<(), StoreError> {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            store.empty_log()?;
+        }
+
+        Ok(())
     }
 }
