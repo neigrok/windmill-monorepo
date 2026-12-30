@@ -103,8 +103,12 @@ impl<'f> Case<'f> {
         Case::text(input, "action").or(Case::text(input, "read")).unwrap()
     }
 
+    pub fn input(&self) -> &'f Json {
+        self.case.get("input").unwrap()
+    }
+
     pub fn asked(&self) -> &'f Json {
-        self.case.get("input").unwrap().get("input").unwrap()
+        self.input().get("input").unwrap()
     }
 
     pub fn result(&self) -> Option<&'f Json> {

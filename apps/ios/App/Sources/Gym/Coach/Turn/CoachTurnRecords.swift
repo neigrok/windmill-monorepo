@@ -31,14 +31,14 @@ nonisolated extension Array where Element == CoachMessage {
     sorted { ($0.at, $0.role == .coach ? 1 : 0, $0.id) < ($1.at, $1.role == .coach ? 1 : 0, $1.id) }
   }
 
-  // gym Coach on the AI service §4.1: the newest completed turns, each a lifter message and the Coach answer that completed
+  // gym Coach on the AI service §4.1: the newest turns a next question is told, each a lifter message and Coach's answer to
   // it, within the turn and byte bounds, oldest first; the turn being opened is not among them.
   func history(before turn: ID<CoachMessage>, turns: Int = CoachTurnBounds.contextTurns, bytes: Int = CoachTurnBounds.contextBytes) -> [CoachMessage] {
     let ordered = inOrder
     var lines: [CoachMessage] = []
     var used = 0, taken = 0
     for (index, answer) in ordered.enumerated().reversed() {
-      guard answer.role == .coach, answer.id != turn, answer.state == .completed, index > 0 else { continue }
+      guard answer.role == .coach, answer.id != turn, answer.state.isRemembered, index > 0 else { continue }
       let question = ordered[index - 1]
       guard question.role == .lifter else { continue }
       let cost = question.text.utf8.count + answer.text.utf8.count
@@ -49,12 +49,11 @@ nonisolated extension Array where Element == CoachMessage {
     return lines
   }
 
-  // Coach §4.1 step 5: the pictures of the lifter message being sent and of the one before it, newest first.
-  func contextPictures(sending lifter: ID<CoachMessage>, limit: Int = CoachTurnBounds.contextPictures) -> [Picture] {
-    let questions = inOrder.filter { $0.role == .lifter }
-    guard let at = questions.lastIndex(where: { $0.id == lifter }) else { return [] }
-    var pictures: [Picture] = []
-    for question in questions[...at].reversed() { pictures += question.pictures }
+  // gym Coach on the AI service §4.1: the pictures of the question being asked, then those of the last question it is told.
+  func contextPictures(asking turn: GymDomain.OpenTurn.Turn, limit: Int = CoachTurnBounds.contextPictures) -> [Picture] {
+    let asked = first { $0.id == turn.lifter }
+    let told = history(before: turn.coach).last { $0.role == .lifter }
+    let pictures = [asked, told].compactMap { $0 }.flatMap(\.pictures)
     return [Picture](pictures.prefix(limit))
   }
 }

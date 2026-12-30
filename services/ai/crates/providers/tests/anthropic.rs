@@ -12,8 +12,8 @@ use std::{
 use ai_providers::{
     AnswerBound, Anthropic, AssistantMessage, CarryKey, Certainty, CountFallback, CountSource,
     Effort, FailureCode, FailureKind, InputCount, ModelProfile, Part, PreparedText, Reasoning,
-    RefusalReason, Secret, Stop, TextEvent, TextOutcome, TextRequest, ToolFault, Usage,
-    ValidationError,
+    RefusalReason, Secret, Stop, StreamFault, TextEvent, TextOutcome, TextRequest, ToolFault,
+    Usage, ValidationError,
 };
 use futures_util::FutureExt;
 use serde_json::{Value, json};
@@ -439,17 +439,106 @@ async fn dropped_reader_does_not_interrupt_and_incomplete_tool_json_is_omitted()
 }
 
 #[tokio::test]
+async fn a_tool_call_the_provider_left_open_is_dropped_from_an_answer_stopped_early_and_fails_any_other_from_its_usage()
+ {
+    let left_open = include_str!("../../../tests/provider-fixtures/anthropic-tools.sse").replace(
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
+        "",
+    );
+    let stops = ["max_tokens", "refusal", "tool_use", "unknown_stop"];
+    let fixture = HttpFixture::new(
+        stops
+            .map(|stop| {
+                let answer = left_open.replace(
+                    "\"stop_reason\":\"tool_use\"",
+                    &format!("\"stop_reason\":\"{stop}\""),
+                );
+                (200, answer, Duration::ZERO)
+            })
+            .to_vec(),
+    )
+    .await;
+    let client = Anthropic::new(
+        &fixture.url,
+        Secret::new("test".into()),
+        CarryKey::new([7; 32]),
+    )
+    .unwrap();
+
+    let mut ends = Vec::new();
+    for stop in stops {
+        let (sender, mut receiver) = mpsc::unbounded_channel();
+        let outcome = client
+            .run(
+                client.prepare(request(), &profile()).unwrap(),
+                1024,
+                move |event| {
+                    let _ = sender.send(owned(event));
+                },
+            )
+            .await;
+        let mut events = Vec::new();
+        while let Ok(event) = receiver.try_recv() {
+            events.push(event);
+        }
+        ends.push((
+            stop,
+            events,
+            outcome.usage.map(|usage| usage.output_tokens),
+            outcome.stop,
+            serde_json::to_value(outcome.message.unwrap()).unwrap()["parts"].clone(),
+            outcome.failure.map(|failure| failure.stream),
+        ));
+    }
+
+    let end = |stop, read, fault: Option<StreamFault>| {
+        (
+            stop,
+            vec![("text", json!("I can help. "))],
+            Some(44),
+            read,
+            json!([{"text":"I can help. "}]),
+            fault.map(Some),
+        )
+    };
+    assert_eq!(
+        ends,
+        [
+            end("max_tokens", Some(Stop::Truncated), None),
+            end("refusal", Some(Stop::Declined), None),
+            end(
+                "tool_use",
+                Some(Stop::ToolCalls),
+                Some(StreamFault::UnfinishedCall)
+            ),
+            end("unknown_stop", None, Some(StreamFault::StopReason)),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn broken_stream_is_assumed_even_after_usage_and_disconnect_before_headers_is_uncertain() {
-    for (status, body) in [
+    let answer = include_str!("../../../tests/provider-fixtures/anthropic-tools.sse");
+    for (status, body, fault) in [
         (
             200,
-            include_str!("../../../tests/provider-fixtures/anthropic-tools.sse").replace(
+            answer.replace(
                 "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
                 "",
             ),
+            Some(StreamFault::CutOff),
         ),
-        (0, String::new()),
-        (200, "event: message_start\ndata: not json\n\n".into()),
+        (0, String::new(), None),
+        (
+            200,
+            "event: message_start\ndata: not json\n\n".into(),
+            Some(StreamFault::Frame),
+        ),
+        (
+            200,
+            answer.replace("\"type\":\"text_delta\"", "\"type\":\"unknown_delta\""),
+            Some(StreamFault::BlockDelta),
+        ),
     ] {
         let fixture = HttpFixture::new(vec![(status, body, Duration::ZERO)]).await;
         let client = Anthropic::new(
@@ -470,8 +559,8 @@ async fn broken_stream_is_assumed_even_after_usage_and_disconnect_before_headers
             .await;
         let failure = outcome.failure.unwrap();
         assert_eq!(
-            (failure.code, failure.certainty),
-            (FailureCode::ProviderFailed, Certainty::Assumed)
+            (failure.code, failure.certainty, failure.stream),
+            (FailureCode::ProviderFailed, Certainty::Assumed, fault)
         );
         assert_eq!(outcome.usage, None);
     }

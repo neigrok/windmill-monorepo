@@ -778,7 +778,8 @@ its gate (§6), its access states (§7) and its AI client (§4). This section sa
 it.
 
 **The first content.** The earlier conversation in canonical form, each message under its speaker, at
-most 24 turns and 24,000 bytes; the setting (§5); one picture when the person added one; and the question.
+most 24 turns and 24,000 bytes: every turn that ended but a declined one, an answer that broke off marked
+`unfinished` (R-19); the setting (§5); one picture when the person added one; and the question.
 Nothing else: the engine's context parts are the setting's line, and in a turn from the New step form the draft.
 
 **The gate.** Beyond the engine's rules, roadmap's tool host refuses:
@@ -845,7 +846,7 @@ the model to keep the last reply for the person and to say what it has not read.
 out ends `failed` with `model-call-limit` ([Coach engine](coach-engine.md) §5), and the field stays open
 under a sentence that says so: *Coach couldn’t finish. Ask again.* on the web, and on the iPhone *Coach
 didn’t answer. Try again in a moment.*, then the web's sentence once that notice has gone. A call asks
-for at most 2,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
+for at most 8,000 output tokens and at least 1,024. A message, a question and a picture keep gym's
 bounds.
 
 The prompt states the 12 and the 20, and no other shared file holds these numbers, nor the profile's model and effort. Each
@@ -1082,6 +1083,7 @@ states them. This document's own:
 | R-16 | Coach adds subtasks | Through `update_node`, appending to a step's private checklist, never editing, checking or removing an item. (owner, 2026-11-24) |
 | R-17 | When a proposal is found out of date | When Apply is pressed, and when its review opens over changes that no longer fold, which marks it `stale` at once so no card says Rejected of a suggestion that can no longer apply (§7). (owner, 2026-11-28) |
 | R-18 | What a turn is told before Coach reads | Nothing of a roadmap: the earlier conversation, one line of setting and the question. Coach is an agent in a loop, which reads what the question needs (D-8, §5). (owner, 2026-12-24) |
+| R-19 | Which turns the next question is told | Gym's rule ([gym Coach on the AI service](gym-coach-on-ai-service.md) R-13): every turn that ended but a declined one, which would have the provider decline the conversation again. An answer that broke off carries `"unfinished": true`, so its text stays its own. Until 2026-12-30 every message was told, a declined turn's too, and none said it broke off. (2026-12-30) |
 
 ### §15.1 Open
 
