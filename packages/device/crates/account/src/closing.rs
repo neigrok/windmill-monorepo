@@ -70,14 +70,14 @@ impl NotClosed {
 // How far a deletion came.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ClosingStep {
-    // The service is asked for the account, which it shows of an open one alone.
+    // The service is asked for the account.
     Looks,
     // The service is asked to close it.
     Closes,
     // It is closed, and a sign-in brings it back until then.
     ClosedUntil(EpochMillis),
-    // It is open, and why where that was not what a person asked for just now.
-    Open(Option<NotClosed>),
+    // The service showed it, which it does of an open one alone.
+    Open,
     Unknown(NotClosed),
 }
 
@@ -118,7 +118,7 @@ impl Closing {
         match self.step {
             ClosingStep::Looks => Some(AccountCall::ReadMethods),
             ClosingStep::Closes => Some(AccountCall::CloseAccount(self.account.clone())),
-            ClosingStep::ClosedUntil(_) | ClosingStep::Open(_) | ClosingStep::Unknown(_) => None,
+            ClosingStep::ClosedUntil(_) | ClosingStep::Open | ClosingStep::Unknown(_) => None,
         }
     }
 
@@ -133,20 +133,19 @@ impl Closing {
 
         let (step, is_expected) = match self.step {
             ClosingStep::Looks => match (SignInMethods::heard(answer), why) {
-                (Ok(_), _) => (ClosingStep::Open(None), true),
+                (Ok(_), _) => (ClosingStep::Open, true),
                 // The session has ended, so asking again closes nothing that is open. A service that still knows the deletion says so.
                 (Err(_), NotClosed::Unconfirmed) => (ClosingStep::Closes, true),
                 (Err(_), NotClosed::NotNow | NotClosed::NoAnswer | NotClosed::NewerAppAlone) => {
                     (ClosingStep::Unknown(why), false)
                 }
             },
-            ClosingStep::Closes => match (Closing::closed_until(answer), answer.status()) {
-                (Some(until), _) => (ClosingStep::ClosedUntil(until), true),
-                // Both are said to a session that is still accepted, and a close ends every one.
-                (None, Some(400 | 409)) => (ClosingStep::Open(Some(why)), false),
-                (None, Some(_) | None) => (ClosingStep::Unknown(why), false),
+            // A refusal proves nothing: it may come from before the service, and after an answer that was lost.
+            ClosingStep::Closes => match Closing::closed_until(answer) {
+                Some(until) => (ClosingStep::ClosedUntil(until), true),
+                None => (ClosingStep::Unknown(why), false),
             },
-            ClosingStep::ClosedUntil(_) | ClosingStep::Open(_) | ClosingStep::Unknown(_) => {
+            ClosingStep::ClosedUntil(_) | ClosingStep::Open | ClosingStep::Unknown(_) => {
                 return None;
             }
         };
@@ -189,7 +188,6 @@ mod tests {
         let until = ClosingStep::ClosedUntil(EpochMillis::new(1_800_000_000_000));
         assert_eq!(heard(&closing, Some((200, closed))), (until, None));
 
-        let open = |why: NotClosed| ClosingStep::Open(Some(why));
         let unknown = ClosingStep::Unknown;
         let answers = [
             (
@@ -209,7 +207,7 @@ mod tests {
             ),
             (
                 Some((400, closed)),
-                open(NotClosed::NotNow),
+                unknown(NotClosed::NotNow),
                 CallFault::Refused,
             ),
             (
@@ -224,7 +222,7 @@ mod tests {
             ),
             (
                 Some((409, closed)),
-                open(NotClosed::NotNow),
+                unknown(NotClosed::NotNow),
                 CallFault::Refused,
             ),
             (
@@ -250,10 +248,7 @@ mod tests {
         assert_eq!(found.call(), Some(AccountCall::ReadMethods));
 
         let open = r#"{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"#;
-        assert_eq!(
-            heard(&found, Some((200, open))),
-            (ClosingStep::Open(None), None)
-        );
+        assert_eq!(heard(&found, Some((200, open))), (ClosingStep::Open, None));
 
         let unknown = ClosingStep::Unknown;
         let answers = [

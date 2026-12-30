@@ -209,13 +209,13 @@ class AccountDoorsTest(provider_exchange_test.ProviderExchangeTest):
                                                          "sessionTransport": "bearer"}).json
         self.assertEqual(back["user"]["id"], john.account)
         self.assertEqual(self.phone("close-found", john.account, bearer=back["session"]),
-                         ([(*self.LOOK, 200)], "Open(None)"))
+                         ([(*self.LOOK, 200)], "Open"))
 
     def test_an_account_that_another_session_names_is_not_closed(self):
         john, jane = self.person(), self.person("jane.doe")
 
         self.assertEqual(self.phone("close", john.account, bearer=jane.session),
-                         ([(*self.CLOSE, 409)], "Open(Some(NotNow))"))
+                         ([(*self.CLOSE, 409)], "Unknown(NotNow)"))
         self.assertEqual([self.ask("GET", "/v1/me", bearer=person.session).status for person in (john, jane)], [200, 200])
 
 

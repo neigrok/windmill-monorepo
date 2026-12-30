@@ -645,12 +645,13 @@ at may close it afterwards: the phone is then as if signed out elsewhere, and si
 | What the service says to the request | What the phone knows | What becomes of it |
 |---|---|---|
 | `200` | the account is closed | it leaves the phone |
-| `400`, `409` | the account is open | the note goes, and the person may try again |
-| `401`, `426`, anything else, or nothing | not whether it is closed | everything stays, and so does the note |
+| anything else, or nothing | not whether it is closed | everything stays, and so does the note |
 
-A `401` proves nothing: a close ends every session, and so does signing out elsewhere. The page then says that it is not
-confirmed, and that signing in shows it. Whoever signs in has the account, as always within the thirty days, and the note
-goes: signing in brings a closed account back.
+No refusal proves that the account is open: it may come from what stands before the service, after an answer that was
+lost. Only the `200` of `GET /v1/me` proves it, and then the note goes. A `401` proves nothing either: a close ends every
+session, and so does signing out elsewhere. The page then says that it is not confirmed, and that signing in shows it.
+Whoever signs in has the account, as always within the thirty days, and the note goes: signing in brings a closed account
+back.
 
 **Signing in to the same account while the phone still removes it** lets the removal end first, on what the phone held
 before, with no service asked meanwhile. The sign-in then goes on into empty stores, and the account fills them. Where

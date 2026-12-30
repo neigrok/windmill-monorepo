@@ -298,7 +298,7 @@ impl AccountDesk {
                 ClosingStep::ClosedUntil(until) => Some(until),
                 ClosingStep::Looks
                 | ClosingStep::Closes
-                | ClosingStep::Open(_)
+                | ClosingStep::Open
                 | ClosingStep::Unknown(_) => None,
             },
             Wish::Resume | Wish::SignIn(_) | Wish::Cancel(_) | Wish::SignOut(_) => None,
@@ -585,11 +585,11 @@ impl AccountDesk {
                 self.wish = Wish::Resume;
                 Ok(None)
             }
-            ClosingStep::Open(why) => {
+            ClosingStep::Open => {
                 stores.phone().forget_closing()?;
                 self.wish = Wish::Resume;
                 stores.let_ask(true);
-                Ok(why.map(Standstill::NotClosed))
+                Ok(None)
             }
             ClosingStep::Unknown(why) => Ok(Some(Standstill::NotClosed(why))),
             ClosingStep::Looks | ClosingStep::Closes => {
