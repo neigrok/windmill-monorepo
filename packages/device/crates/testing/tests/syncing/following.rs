@@ -248,6 +248,25 @@ fn a_roadmap_somebody_else_shows_is_in_nothing_that_is_read_of_the_readers_own()
     assert_eq!(read(Extent::Around(reader.pasted)), [""; 0]);
 }
 
+#[test]
+fn whoever_is_signed_out_is_told_that_the_app_is_too_old_only_while_they_look_at_a_roadmap() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("refused_sharer");
+    let sharer = Sharer::new(&sharers_folder, &services);
+    let folder = Folder::new("refused_reader");
+    let mut reader = Reader::new(WholePhone::new(&folder, &services), &sharer.link());
+    assert_eq!(reader.phone.device.needs_update().0, Some(false));
+
+    reader.phone.outgrown_by = Some(Lane::Roadmap);
+    reader.follows();
+
+    assert_eq!(reader.sees(), SharedRoadmap::OnItsWay(Awaits::Update));
+    assert_eq!(reader.phone.device.needs_update().0, Some(true));
+
+    reader.lets_go();
+    assert_eq!(reader.phone.device.needs_update().0, Some(false));
+}
+
 // Nobody has it open there any more, so it goes as the store is stepped for the first time: here, and on the phone that this one was copied to.
 #[test]
 fn what_was_open_as_the_app_was_killed_is_dropped_as_it_starts_again_and_on_a_new_phone() {

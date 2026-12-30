@@ -10,13 +10,15 @@ use crate::queries::typed_query::TypedQuery;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::SliceReader;
 
-// Why the active replica of a person who is signed in asks its server for nothing.
+// Why the active replica asks its server for nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Silence {
     // Their credential fails, until they sign in again.
     CredentialFails,
     // The server refused this build, until the next one.
     BuildRefused,
+    // The same where nobody is signed in, and nothing is owed to it: this build may not even ask what others show.
+    ReaderRefused,
 }
 
 // What a store waits for and what it owes its server, as its host asks where no decision told it: when the app is left, when it comes back, and after a gesture that is held.
@@ -28,7 +30,7 @@ pub struct Due {
     asks_for: Option<Binding>,
     // The replica of a device nobody is signed in on, for which this build may ask what others show: none while somebody is, and once the server refused the build.
     reads_for: Option<Binding>,
-    // None where it asks, and where nobody is signed in.
+    // None where it asks, and where nobody is signed in and it may be asked what others show.
     silence: Option<Silence>,
     // Whether that replica holds anything its server has not answered, held or ready or sent.
     owes: bool,
@@ -122,14 +124,14 @@ impl TypedQuery for DueQuery {
         let holds: Vec<Option<_>> = holds.map(|holds| reader.met_at(&holds)).collect();
         let is_served = !device.stops(&self.app_version, registry.version());
         let asking = replicas.active().filter(|meta| is_served && meta.may_send());
-        let reading = replicas.active().filter(|meta| {
-            is_served && !meta.is_paused() && meta.binding().account().is_none()
-        });
-        let silent = replicas.active().filter(|_| asking.is_none());
-        let silent = silent.filter(|meta| meta.binding().account().is_some());
-        let silence = silent.map(|_| match is_served {
-            true => Silence::CredentialFails,
-            false => Silence::BuildRefused,
+        let reading = replicas
+            .active()
+            .filter(|meta| is_served && !meta.is_paused() && meta.binding().account().is_none());
+        let silent = replicas.active().filter(|_| asking.is_none() && reading.is_none());
+        let silence = silent.map(|meta| match meta.binding().account() {
+            Some(_) if is_served => Silence::CredentialFails,
+            Some(_) => Silence::BuildRefused,
+            None => Silence::ReaderRefused,
         });
         let unanswered = [EntryState::Held, EntryState::Ready, EntryState::Sent];
         let unanswered = unanswered.into_iter().flat_map(|state| {

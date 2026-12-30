@@ -8,6 +8,7 @@ use device_testing::service::{self, Service};
 
 use sync_core::codes::ErrorCode;
 use sync_core::id::AccountId;
+use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica_sqlite::asked::AskedRequest;
 
 use crate::pages::{Folder, Person};
@@ -168,6 +169,18 @@ fn a_build_the_service_refuses_asks_it_nothing_more() {
 
     let awaits = ["1.0.0", "1.1.0"].map(|version| phone.store().awaits(version).unwrap());
     assert_eq!(awaits, [Awaits::Update, Awaits::Answers]);
+    assert!(phone.store().is_held_back("1.0.0").unwrap());
+
+    // Signed out they ask for nothing, so they need no newer app and nothing is held back.
+    let sign_out = || AskedRequest::SignOut {
+        choice: Some(SignOutChoice::Keep),
+        cleanup: None,
+    };
+    phone.store().change_account(sign_out).unwrap();
+    phone.step();
+    phone.writes_page("2026-01-02");
+    assert_eq!(phone.store().awaits("1.0.0").unwrap(), Awaits::Answers);
+    assert!(!phone.store().is_held_back("1.0.0").unwrap());
 }
 
 // A room that is not all here says what it waits for, so it is read again when that is another thing than before, and not each time the phone repeats itself.

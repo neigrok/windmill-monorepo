@@ -11,7 +11,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::model::unread_scopes::UnreadScopes;
 use sync_replica::outcome::{DecidedAnswer, Next, Outbound};
 use sync_replica::puller::pull_answer::PullAnswer;
-use sync_replica::queries::due::{Due, DueQuery};
+use sync_replica::queries::due::{Due, DueQuery, Silence};
 use sync_replica::sender::server_answer::ServerAnswer;
 use sync_replica_sqlite::asked::{AskedRequest, SaidWord};
 use sync_replica_sqlite::entropy::{Entropy, SystemEntropy};
@@ -290,7 +290,7 @@ impl StoreSync {
         }
 
         let due = now.due()?;
-        let awaits = Awaits::new(due.silence(), self.has_network);
+        let awaits = self.awaits(&due);
         if awaits != mem::replace(&mut self.awaits, awaits) {
             self.owed = mem::take(&mut self.owed).with_change();
         }
@@ -671,6 +671,16 @@ impl StoreSync {
 
         let reads_for = due.reads_for().filter(|_| !self.followed.is_empty());
         due.asks_for().or(reads_for)
+    }
+
+    // What the rest of the store waits for. Whoever is signed out needs a newer app only while something of somebody else's is open here, since they ask for nothing else.
+    pub fn awaits(&self, due: &Due) -> Awaits {
+        let silence = due.silence().filter(|silence| match silence {
+            Silence::CredentialFails | Silence::BuildRefused => true,
+            Silence::ReaderRefused => !self.followed.is_empty(),
+        });
+
+        Awaits::new(silence, self.has_network)
     }
 
     // Behind nothing is pulled, since nobody looks: the app does it as it comes back.

@@ -17,7 +17,7 @@ impl Awaits {
     pub fn new(silence: Option<Silence>, has_network: bool) -> Awaits {
         match silence {
             Some(Silence::CredentialFails) => Awaits::SignIn,
-            Some(Silence::BuildRefused) => Awaits::Update,
+            Some(Silence::BuildRefused | Silence::ReaderRefused) => Awaits::Update,
             None if has_network => Awaits::Answers,
             None => Awaits::Network,
         }
