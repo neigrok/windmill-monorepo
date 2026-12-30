@@ -532,6 +532,19 @@ class CoachTurnsTest {
     }
 
     @Test
+    fun `a question that never waits for the service holds up none that is sent beside it`() = runBlocking {
+        val app = Process(folder.root, PlayedAiService(), this, phoneDevice(folder.root) { })
+        app.turnsCoachOn()
+        app.types("Big task")
+        app.refusesWrites(true)
+
+        val sent = List(2) { async { app.sends() } }.awaitAll()
+        app.turns.finish()
+        assertEquals(listOf(true, true) to emptyList<String>(), sent to app.stays)
+        app.dies()
+    }
+
+    @Test
     fun `while the store refuses the end of an answer, we are told and the next question stays in its field`() = runBlocking {
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
