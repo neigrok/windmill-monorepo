@@ -39,6 +39,12 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.HistoryPage
+import works.windmill.coach.PartsInSight
+import works.windmill.coach.PhotoPage
+import works.windmill.coach.TalkPlace
+import works.windmill.coach.field.rememberPhotoSources
+import works.windmill.coach.openTalk
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.Tab
@@ -48,25 +54,22 @@ import works.windmill.design.bars.TabRail
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.pages.PageStack
+import works.windmill.design.pages.whileOpen
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
 import works.windmill.gym.coach.Coach
 import works.windmill.gym.coach.CoachBarActs
-import works.windmill.gym.coach.CoachFoot
-import works.windmill.gym.coach.CoachHistoryPage
 import works.windmill.gym.coach.CoachOverWorkout
 import works.windmill.gym.coach.CoachPages
-import works.windmill.gym.coach.CoachPhotoPage
 import works.windmill.gym.coach.CoachPlace
 import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
+import works.windmill.gym.coach.CoachTabFoot
 import works.windmill.gym.coach.OverCoach
-import works.windmill.gym.coach.openTalk
-import works.windmill.gym.coach.field.rememberPhotoSources
+import works.windmill.gym.coach.gymCoachWords
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
-import works.windmill.gym.coach.proposal.CardsInSight
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposalRows
 import works.windmill.gym.log.LogAnswers
@@ -256,13 +259,19 @@ fun GymRoom(
         CoachPlace(
             it,
             coachPages,
-            snacks,
-            snackbar,
+            TalkPlace(
+                it.talks,
+                it.talk,
+                it.calls,
+                coachPages,
+                gymCoachWords,
+                rememberPhotoSources(it.talk::toQuestion),
+                remember { PartsInSight() },
+                snacks,
+                snackbar,
+            ),
             ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
-            remember { CardsInSight() },
             isWorkoutOpen = workouts?.open != null,
-            numbers(gym.work.store.limits),
-            rememberPhotoSources(it.work::toQuestion),
             isNew = !it.calls.isSignedIn || gym.program.routines.isEmpty(),
             onBuildOwn = {
                 it.work.keepSetupAnswered()
@@ -286,7 +295,7 @@ fun GymRoom(
 
     val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
     LaunchedEffect(place?.isShown) { if (place?.isShown != true) coachPages.leaveWorkout() }
-    val talk = coach?.let { openTalk(it, isInSight = isOverWorkout || (place?.isInFront != true && chosen == GymTab.Coach)) }
+    val talk = coach?.let { openTalk(it.talk, isInSight = isOverWorkout || (place?.isInFront != true && chosen == GymTab.Coach)) }
 
     PageStack(
         pages = listOfNotNull(
@@ -305,11 +314,11 @@ fun GymRoom(
             GymPage.Form.takeIf { open.form != null },
         ) + place?.pagesOver.orEmpty() + listOfNotNull(
             GymPage.CoachOverWorkout.takeIf { coach != null && isOverWorkout },
-            GymPage.CoachHistory.takeIf { coach?.open?.isHistory == true },
+            GymPage.CoachHistory.takeIf { coach?.open?.talk?.isHistory == true },
             GymPage.CoachReview.takeIf { coach?.open?.review != null },
             GymPage.CoachNotes.takeIf { coach?.open?.isNotes == true },
             GymPage.CoachNote.takeIf { coach?.open?.note != null },
-            GymPage.CoachPhoto.takeIf { coach?.open?.photo != null },
+            GymPage.CoachPhoto.takeIf { coach?.open?.talk?.photo != null },
         ),
         onBack = {
             when {
@@ -334,7 +343,7 @@ fun GymRoom(
                 onNew = create,
                 // A sheet has it at its own foot.
                 snackbar = if (log?.open?.weighIn != null) ({}) else snackbar,
-                foot = { if (it == GymTab.Coach) coach?.let { coach -> CoachFoot(coach, talk) } },
+                foot = { if (it == GymTab.Coach) coach?.let { coach -> CoachTabFoot(coach, talk) } },
                 coachActs = { coach?.let { CoachBarActs(it) } },
                 button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
                 countInLog = notTaken?.notTaken?.workouts?.size ?: 0,
@@ -428,11 +437,11 @@ fun GymRoom(
             GymPage.CoachOverWorkout -> if (coach != null && place != null) {
                 CoachOverWorkout(coach, talk, place.workout, place.open.movement, place.work.store)
             }
-            GymPage.CoachHistory -> coach?.let { CoachHistoryPage(it) }
+            GymPage.CoachHistory -> coach?.let { HistoryPage(it.talk) }
             GymPage.CoachReview -> coach?.let { CoachReviewPage(it) }
             GymPage.CoachNotes -> coach?.let { CoachNotesPage(it) }
             GymPage.CoachNote -> coach?.let { CoachNotePage(it) }
-            GymPage.CoachPhoto -> coach?.let { CoachPhotoPage(it) }
+            GymPage.CoachPhoto -> coach?.let { PhotoPage(it.talk) }
         }
     }
 
@@ -453,16 +462,6 @@ private val WorkoutPlace.pagesOver: List<GymPage>
             GymPage.WorkoutForm.takeIf { open.form != null },
         )
     }
-
-// What a page shows. One that has just been closed is still seen for a moment, and shows what it showed last.
-@Composable
-internal fun <T : Any> whileOpen(shown: T?): T? {
-    val last = remember { arrayOfNulls<Any>(1) }
-    if (shown != null) last[0] = shown
-
-    @Suppress("UNCHECKED_CAST")
-    return last[0] as T?
-}
 
 // Closes what is kept or deleted, and says what is not over the foot of the page that asked.
 @Composable

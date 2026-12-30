@@ -1,11 +1,11 @@
 use device_coach::asked::ChatDraft;
+use device_coach::picture::PictureFiles;
 use device_gym::coach::records::act::CoachAct;
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::records::open_turn::OpenTurn;
 use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
-use device_kit::picture_row::PictureFiles;
 use device_kit::store::DataPlace;
 use product_gym::ids::ThreadId;
 use product_gym::time::EpochMillis;

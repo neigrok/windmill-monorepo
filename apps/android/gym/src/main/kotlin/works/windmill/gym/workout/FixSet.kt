@@ -117,7 +117,7 @@ internal fun FixSet(
                 acts.onDelete()
             },
             onNo = { asksToDelete = false },
-            no = stringResource(R.string.cancel_deletion),
+            no = stringResource(Design.string.cancel),
         )
     }
 }

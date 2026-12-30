@@ -49,6 +49,7 @@ import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
@@ -60,7 +61,6 @@ import works.windmill.design.theme.largeText
 import works.windmill.gym.R
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.Numbers
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.workout.LoggedSet
 import works.windmill.gym.workout.spoken

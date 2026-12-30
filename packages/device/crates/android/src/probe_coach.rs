@@ -179,8 +179,9 @@ impl ChatFile {
 }
 
 impl CoachProduct for ChatFile {
+    // The one that is no gym, so that tests see two products on the phone's one line.
     fn lane(&self) -> Lane {
-        Lane::Gym
+        Lane::Roadmap
     }
 
     fn is_kicked(&self) -> bool {

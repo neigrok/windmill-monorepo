@@ -8,6 +8,7 @@ import androidx.compose.ui.res.stringResource
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 
@@ -50,7 +51,7 @@ fun DeletionQuestion(deletion: Deletion, tonight: LocalDate) {
         title = stringResource(R.string.delete_page_question, day.inYear(tonight.year)),
         yes = Answer(stringResource(R.string.delete_page), destroys = true, act = deletion::confirm),
         onNo = deletion::cancel,
-        text = stringResource(R.string.cannot_be_undone),
-        no = stringResource(R.string.cancel),
+        text = stringResource(Design.string.cannot_undo_this),
+        no = stringResource(Design.string.cancel),
     )
 }

@@ -17,7 +17,6 @@ import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.roadmap.kept.Addition
 import works.windmill.roadmap.kept.Camera
-import works.windmill.roadmap.kept.TypedLine
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GraphCanvas
@@ -33,6 +32,7 @@ import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Typed
+import works.windmill.roadmap.kept.TypedLine
 
 // The map of a roadmap over the library and a store of its own, as in the app.
 class RoadmapGraphTest {

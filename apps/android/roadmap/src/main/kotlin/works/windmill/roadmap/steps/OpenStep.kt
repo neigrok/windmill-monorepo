@@ -16,7 +16,7 @@ import works.windmill.roadmap.kept.StepEdit
 fun openStep(roadmap: OpenRoadmap, step: String, work: RoadmapWork, onGone: () -> Unit): StepEdit {
     val edit = remember(roadmap.id, step) { work.edit(roadmap.id, step) }
 
-    LaunchedEffect(edit, roadmap) { edit.follow(roadmap.page(step)) }
+    LaunchedEffect(edit, roadmap) { edit.follow(roadmap) }
     LaunchedEffect(edit.isGone, edit.isChanged) { if (edit.isGone && !edit.isChanged) onGone() }
     LaunchedEffect(edit) { edit.listen() }
 

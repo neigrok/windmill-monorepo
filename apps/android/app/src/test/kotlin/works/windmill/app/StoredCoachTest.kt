@@ -8,6 +8,12 @@ import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import works.windmill.coach.AskedPicture
+import works.windmill.coach.ComesTo
+import works.windmill.coach.ConversationRow
+import works.windmill.coach.Message
+import works.windmill.coach.SentPicture
+import works.windmill.coach.Standing
 import works.windmill.core.GymAbility
 import works.windmill.core.GymAnswerStanding
 import works.windmill.core.GymChange
@@ -35,29 +41,25 @@ import works.windmill.core.LaneName
 import works.windmill.core.NoHandle
 import works.windmill.core.PlanSet
 import works.windmill.gym.coach.Ability
-import works.windmill.gym.coach.AskedPicture
 import works.windmill.gym.coach.Author
+import works.windmill.gym.coach.CameTo
 import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
-import works.windmill.gym.coach.ComesTo
-import works.windmill.gym.coach.ConversationRow
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.GymPart
+import works.windmill.gym.coach.GymStep
 import works.windmill.gym.coach.Made
-import works.windmill.gym.coach.Message
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.coach.NoteRefusal
-import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.ReadLine
-import works.windmill.gym.coach.ReadStep
-import works.windmill.gym.coach.SentPicture
 import works.windmill.gym.coach.Sides
-import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.StepDetail
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.routines.SetTarget
@@ -140,7 +142,7 @@ class StoredCoachTest {
         assertEquals(listOf(0, emptyList<ConversationRow>(), null), conversations.run { listOf(count, window(0, 5), place("gone-talk")) })
         assertEquals(GymEnd.Done, conversations.delete("gone-talk"))
         val gone = checkNotNull(coach.conversation("gone-talk"))
-        assertEquals(listOf(null, 0, emptyList<Message>(), null), gone.run { listOf(title, count, window(0, 5), place("gone-message")) })
+        assertEquals(listOf(null, 0, emptyList<Message<GymPart>>(), null), gone.run { listOf(title, count, window(0, 5), place("gone-message")) })
         assertNull(gone.steps("gone-message"))
 
         val proposals = checkNotNull(coach.proposals())
@@ -174,13 +176,13 @@ class StoredCoachTest {
         assertEquals(listOf(false, "Big talk", 3, 2), conversation.run { listOf(isWhole, title, count, place("big-message")) })
         val question = Message.Question("message 1 of 5", "Big task?", Instant.ofEpochSecond(1), listOf("big-picture"))
         assertEquals(listOf(question), conversation.window(1, 5))
-        assertEquals(listOf(ReadStep(Ability.ListNotes, StepDetail.Notes(2))), conversation.steps("big-message"))
+        assertEquals(listOf(GymStep(Ability.ListNotes, StepDetail.Notes(2))), conversation.steps("big-message"))
     }
 
     @Test
     fun `an answer is shown with where it stands, what it read and what it made`() {
         fun answer(standing: GymAnswerStanding, read: GymReadLine? = null, made: List<GymMade> = emptyList()) =
-            shownMessage(GymMessage.Answer("big-answer", "Big answer", 1000, standing, read, made, needsAccount = true)) as Message.Answer
+            shownMessage(GymMessage.Answer("big-answer", "Big answer", 1000, standing, read, made, needsAccount = true)) as Message.Answer<GymPart>
 
         val whole = answer(GymAnswerStanding.Whole, GymReadLine.Workouts(3u, 2u), listOf(GymMade.GoneProposal))
         val expected = Message.Answer(
@@ -189,7 +191,7 @@ class StoredCoachTest {
             Instant.ofEpochSecond(1),
             Standing.Whole,
             ReadLine.Workouts(3, 2),
-            listOf(Made.GoneProposal),
+            listOf(GymPart.GoneProposals(1)),
             needsAccount = true,
         )
         assertEquals(expected, whole)
@@ -225,18 +227,18 @@ class StoredCoachTest {
             shownStep(GymReadStep(GymAbility.GET_SESSIONS, GymStepDetail.Workouts(3u, 2u, first, last)))
 
         val began = Instant.ofEpochSecond(1)..Instant.ofEpochSecond(2)
-        assertEquals(ReadStep(Ability.ReadWorkouts, StepDetail.Workouts(3, 2, began)), detail(1000, 2000))
-        assertEquals(ReadStep(Ability.ReadWorkouts, StepDetail.Workouts(3, 2, null)), detail(null, null))
+        assertEquals(GymStep(Ability.ReadWorkouts, StepDetail.Workouts(3, 2, began)), detail(1000, 2000))
+        assertEquals(GymStep(Ability.ReadWorkouts, StepDetail.Workouts(3, 2, null)), detail(null, null))
     }
 
     @Test
     fun `a conversation's row says what it came to`() {
         val held = GymConversationRow("big-talk", "Big talk", lastSaidAtMs = null, GymComesTo.Routines(2u))
 
-        assertEquals(ConversationRow("big-talk", "Big talk", null, ComesTo.Routines(2)), shownRow(held))
+        assertEquals(ConversationRow("big-talk", "Big talk", null, ComesTo.Made(CameTo.Routines(2))), shownRow(held))
         val said = shownRow(held.copy(lastSaidAtMs = 1000, comesTo = GymComesTo.Proposal(proposal(emptyList()))))
         assertEquals(Instant.ofEpochSecond(1), said.lastSaidAt)
-        assertEquals(ProposalId.OfRoutine("big-proposal"), (said.comesTo as ComesTo.OfProposal).proposal.id)
+        assertEquals(ComesTo.Made(CameTo.OfProposal(shownProposal(proposal(emptyList())))), said.comesTo)
     }
 
     @Test

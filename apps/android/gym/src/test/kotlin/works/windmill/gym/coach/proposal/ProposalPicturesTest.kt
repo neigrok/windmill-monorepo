@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.coach.moment
 import works.windmill.gym.coach.Author
 import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
@@ -24,7 +25,6 @@ import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.heavier
-import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
 import works.windmill.gym.routines.SetTarget
 import works.windmill.pictures.Phone

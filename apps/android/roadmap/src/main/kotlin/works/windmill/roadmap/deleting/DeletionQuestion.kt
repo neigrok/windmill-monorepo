@@ -8,15 +8,16 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import works.windmill.design.R as Design
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
+import works.windmill.design.words.number
 import works.windmill.roadmap.R
 import works.windmill.roadmap.counted
 import works.windmill.roadmap.kept.Belongings
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Openers
 import works.windmill.roadmap.kept.RoadmapWork
-import works.windmill.roadmap.number
 import works.windmill.roadmap.roadmapTitle
 import works.windmill.roadmap.stepTitle
 
@@ -58,7 +59,7 @@ internal fun DeletionQuestion(work: RoadmapWork) {
         yes = Answer(yes, destroys = true) { confirm(deletion) },
         onNo = work::cancel,
         text = cost(deletion),
-        no = stringResource(R.string.leave_it),
+        no = stringResource(Design.string.cancel),
         other = other,
     )
 }
@@ -86,7 +87,7 @@ private fun cost(deletion: Deletion): String {
         is Deletion.OfSteps, is Deletion.OfRoadmap, is Deletion.OfFolder -> null
     }
 
-    return (goes + words + left + stringResource(R.string.deletion_is_final)).filterNotNull().joinToString(" ")
+    return (goes + words + left + stringResource(Design.string.cannot_undo_this)).filterNotNull().joinToString(" ")
 }
 
 @Composable

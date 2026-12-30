@@ -40,9 +40,9 @@ device_app -> product_roadmap
 device_app -> sync_core
 device_app -> sync_replica
 device_app -> sync_replica_sqlite
+device_coach -> base64
 device_coach -> device_ai
 device_coach -> sync_core
-device_kit -> base64
 device_kit -> jiff
 device_kit -> rustix
 device_kit -> sync_core

@@ -404,7 +404,8 @@ What Android does, and what the design makes of it:
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
-  screens is saved state too, by ids and never by values.
+  screens is saved state too, by ids and never by values. What was typed of a step still to be made goes to *Set aside* once
+  its roadmap is deleted elsewhere, but not where Android had ended the app meanwhile: nobody can say any more whose it is.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
@@ -1177,8 +1178,14 @@ until a store holds a replica every gesture is answered `not-writable`.
 ### Step 27: its screens
 
 They come in three pull requests: a conversation read, with its photos, what it rests on and History; the proposals and
-the notes; and the field, with its photo and the first chat. They stand in `gym/coach`, and Coach's words are read into
-blocks in `gym/coach/answer`, by the app's own reader of Markdown, which the iPhone's cases hold.
+the notes; and the field, with its photo and the first chat. What every Coach has stands in the module `coach`: the
+conversation, the field, History, what an answer rests on, the report. Its words are read into blocks in `coach/answer`,
+by the app's own reader of Markdown, which the iPhone's cases hold. What only the gym has stands in `gym/coach`: the
+proposals, the notes, what Coach made, the first words, and Coach over a workout.
+
+**A product has one slot in a conversation.** What stands under an answer and only its product knows is an `AnswerPart`,
+and the product draws it (`TalkPage`). What it says otherwise than another product is `CoachWords`, and its sentences
+for a step, for what was read and for what a conversation came to are `Worded`.
 
 **The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
 no button.
@@ -1187,7 +1194,7 @@ no button.
 review has Apply under all the changes. A removal is asked about there too.
 
 **A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
-foot does (`CardsInSight`).
+foot does (`PartsInSight`).
 
 **A load stays with its unit.** No line's end comes between them: `Numbers.load(kg, unit)` joins the two, and `words.mjs`
 does in every sentence that holds a load. Where a changed value does not fit on one line, what it becomes stands under
@@ -1200,14 +1207,19 @@ is read again as theirs, for the gym's file takes nothing more under the phone's
 (`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands in
 `CoachCalls`.
 
-**From the tap to the end of the answer.** `GymCoachKeeper` holds a question's way in the app, and outlives the screen. It
-asks for the word about the AI service first, where the library wants one, and goes on by itself once that is given; it
-hands the question to `CoachTurns`, which carries one turn at a time and says where its question stands once the turn
-waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties its field once the question
-stands in a conversation, so one that could not go was never away, and reads its field again where the library has put a
-question back. How an answer ended is said in the conversation, and over the field stands only what keeps the next
-question back too. An answer of an account that is paused does not go on until its person has signed in again, so it is
-shown as interrupted.
+**From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
+and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
+itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
+question stands once the turn waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties
+its field once the question stands in a conversation, so one that could not go was never away, and reads its field again
+where the library has put a question back. How an answer ended is said in the conversation, and over the field stands
+only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
+signed in again, so it is shown as interrupted.
+
+**One line to Coach, and it says who holds it.** The phone runs one turn, whichever the product: the service lets a free
+account in for one call at a time, so a second turn beside it would be refused in the middle of its answer. A question
+asked while the other product's Coach answers stays in its field and says *Coach is still answering in Roadmap. Send
+this once it's done.* That goes as the answer ends, and Send is never blocked beforehand.
 
 **TalkBack is given an answer once.** Its words come by pieces, and a live region would read each of them. So the room
 says the whole answer, with how it ended, as it ends in sight.

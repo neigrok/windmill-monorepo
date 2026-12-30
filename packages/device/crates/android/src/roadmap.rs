@@ -1153,7 +1153,7 @@ impl From<&RoadmapLosses> for RoadmapLossesOut {
     }
 }
 
-// The steps elsewhere that open a roadmap which goes. They stay, and have nothing to open.
+// The steps elsewhere that open a roadmap which goes. They go too, as soon as the service hears of it.
 #[derive(Debug, PartialEq, uniffi::Record)]
 #[uniffi(name = "RoadmapOpeners")]
 pub struct OpenersOut {
@@ -1184,7 +1184,7 @@ pub struct TypedStepIn {
 }
 
 impl TypedStepIn {
-    fn typed(self) -> Option<TypedStep> {
+    pub(crate) fn typed(self) -> Option<TypedStep> {
         Some(TypedStep::new(
             self.step.chosen()?,
             self.name,

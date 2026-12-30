@@ -19,8 +19,8 @@ import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
-import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.AskedRoadmap
+import works.windmill.core.Awaits as StoredAwaits
 import works.windmill.core.Cause
 import works.windmill.core.Device
 import works.windmill.core.HeldRoadmaps
@@ -55,6 +55,7 @@ import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.NewLink
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenedRoadmap
@@ -139,31 +140,41 @@ class RoadmapKeeperTest {
 
     // It was typed on its page while the step was deleted elsewhere.
     @Test
-    fun `what was typed on a step that is gone is set aside, and discarded as it was shown`() = runBlocking {
+    fun `what was typed on a step that is not there is set aside at once, and discarded as it was shown`() = runBlocking {
         val shelf = phone.shelf()
-        val keeper = keeper(shelf)
-        val roadmap = keeper.plant("Original roadmap", "")
-        val step = checkNotNull(keeper.newStepId(roadmap))
-        assertEquals(done, keeper.create(NewStep(step, roadmap, "Big task")))
-        keeper.open(roadmap)
+        val earlier = keeper(shelf)
+        val roadmap = earlier.plant("Original roadmap", "")
+        val opened = earlier.open(roadmap)
+        val link = NewLink("https://example.com/one", "First page")
+        val form = NewStep(checkNotNull(earlier.newStepId(roadmap)), roadmap, "New task", "All about it.", links = listOf(link))
+        val step = checkNotNull(earlier.newStepId(roadmap))
+        val lists = shelf.lists
+        assertEquals(done, earlier.keep(opened, step, StepWords(note = Typed("Two", ""))))
+        assertEquals(lists, shelf.lists)
 
-        val elsewhere = keeper(shelf)
-        val gone = (elsewhere.deletionOfStep(roadmap, step) as Ended.Made).value
-        assertEquals(done, elsewhere.delete(gone))
-        assertEquals(done, keeper.keep(roadmap, step, StepWords(note = Typed("Two at a time.", ""))))
-        keeper.readAgain()
-        keeper.refreshList()
+        // The roadmap that they were typed in is none that this one has read, as one that is gone.
+        val keeper = keeper(shelf)
+        assertEquals(done, keeper.keep(opened, step, StepWords(note = Typed("Two at a time.", ""))))
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, keeper.keep(opened, form))
+        shelf.writes = true
+        assertEquals(done, keeper.keep(opened, form))
 
         val shown = keeper.roadmaps
-        val change = shown.setAside.single().changes.single()
-        val expected = AsideChange(change.id, "Big task", AsideDeed.StepEdited, "Two at a time.")
-        assertEquals(listOf(AsideGroup("Original roadmap", AsideReason.StepDeleted, listOf(expected))), shown.setAside)
+        val changes = shown.setAside.single().changes.sortedBy { it.title }
+        val (first, second) = changes.map { it.id }
+        val expected = listOf(
+            AsideChange(first, "New task", AsideDeed.NewStep, "New task\n\nAll about it.\n\nFirst page\n\nhttps://example.com/one"),
+            AsideChange(second, "Two at a time.", AsideDeed.StepEdited, "Two at a time."),
+        )
+        val group = AsideGroup("Original roadmap", AsideReason.StepDeleted, expected)
+        assertEquals(listOf(group), shown.setAside.map { it.copy(changes = changes) })
 
         shelf.isKnown = false
         shelf.writes = false
-        assertEquals(Ended.NotWritten, keeper.discard(shown, setOf(change.id)))
+        assertEquals(Ended.NotWritten, keeper.discard(shown, setOf(first, second)))
         shelf.writes = true
-        assertEquals(done, keeper.discard(shown, setOf(change.id)))
+        assertEquals(done, keeper.discard(shown, setOf(first, second)))
         assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
     }
 
@@ -589,7 +600,7 @@ class RoadmapKeeperTest {
         val other = keeper.plant("Another roadmap", "")
         assertEquals(done, keeper.change(other, keeper.idOf(other, "Another roadmap"), StepChange.OpenRoadmap(big)))
         val note = StepWords(note = Typed("Big note", over = ""))
-        assertEquals(done, keeper.keep(big, keeper.idOf(big, "Big roadmap"), note))
+        assertEquals(done, keeper.keep(keeper.open(big), keeper.idOf(big, "Big roadmap"), note))
 
         assertEquals(done, keeper.createFolder("Health", roadmap = null))
         assertEquals(done, keeper.createFolder("Work", roadmap = big))

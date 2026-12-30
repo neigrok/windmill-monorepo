@@ -1,6 +1,6 @@
 use device_coach::asked::{ChatDraft, SentPicture};
+use device_coach::picture::PictureRow;
 use device_kit::draft::{Draft, RecordWrite};
-use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::{CoachMessage, MessageRole, MessageState};
 use product_roadmap::errors::TextError;
 use product_roadmap::ids::{MessageId, ReplicaId, StepId, ThreadId, TreeId};

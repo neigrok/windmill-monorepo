@@ -27,6 +27,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Field
 import works.windmill.design.bars.CloseButton
 import works.windmill.design.bars.TopBar
+import works.windmill.design.pages.PageColumn
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -34,7 +35,6 @@ import works.windmill.gym.coach.NoteDraft
 import works.windmill.gym.coach.NoteLength
 import works.windmill.gym.routines.ActRow
 import works.windmill.gym.routines.FormVerb
-import works.windmill.gym.routines.PageColumn
 import works.windmill.gym.routines.asksBeforeLeaving
 
 internal class NoteEditorActs(val onSave: () -> Unit, val onDelete: () -> Unit, val onClose: () -> Unit)

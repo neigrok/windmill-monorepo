@@ -29,6 +29,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
+import works.windmill.coach.moment
 import works.windmill.gym.RefusedChange
 import works.windmill.gym.RefusedSet
 import works.windmill.gym.WhyRefused
@@ -38,9 +39,9 @@ import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
 import works.windmill.gym.coach.CoachRig
 import works.windmill.gym.coach.DecisionRefusal
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.Note
 import works.windmill.gym.coach.NoteDraft
-import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
@@ -49,7 +50,6 @@ import works.windmill.gym.coach.Sides
 import works.windmill.gym.coach.Verdict
 import works.windmill.gym.coach.answer
 import works.windmill.gym.coach.heavier
-import works.windmill.gym.coach.moment
 import works.windmill.gym.coach.proposal
 import works.windmill.gym.routines.SetTarget
 import works.windmill.gym.workout.Lift

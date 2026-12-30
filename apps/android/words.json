@@ -2059,6 +2059,34 @@
     }
   },
   {
+    "android": "Coach is still answering in Gym. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Training. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Gimnasio. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Entraînement. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Treino. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Тренировках». Отправь, когда закончит."
+    }
+  },
+  {
+    "android": "Coach is still answering in Roadmap. Send this once it’s done.",
+    "iphone": "Coach is answering another message. Try again when it finishes.",
+    "why": "The iPhone runs a turn for each product, and says of the second that another message is answered. Here one turn runs at a time, so it says where.",
+    "words": {
+      "bn": "Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।",
+      "de": "Coach antwortet noch in Roadmap. Schick das hier ab, wenn die Antwort da ist.",
+      "es": "Coach todavía está respondiendo en Hoja de ruta. Envía esto cuando termine.",
+      "fr": "Coach est encore en train de répondre dans Parcours. Envoie ça quand il aura fini.",
+      "id": "Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.",
+      "pt-BR": "O Coach ainda está respondendo no Roteiro. Mande isso quando ele terminar.",
+      "ru": "Coach ещё отвечает в «Карте». Отправь, когда закончит."
+    }
+  },
+  {
     "android": "Continuing with Google needs a Google account on this phone. Use email instead.",
     "iphone": "Couldn't continue with Apple. Try again, or use email instead.",
     "why": "The iPhone has no door with Google.",
@@ -2084,6 +2112,20 @@
       "id": "Melanjutkan dengan Google memerlukan akun Google di perangkat ini. Pakai email saja.",
       "pt-BR": "Para continuar com o Google, é preciso uma conta do Google neste dispositivo. Use o e-mail.",
       "ru": "Чтобы продолжить с Google, нужен аккаунт Google на этом устройстве. Используй почту."
+    }
+  },
+  {
+    "android": "The roadmap was deleted elsewhere. Copy your words to keep them.",
+    "iphone": "The folder was deleted elsewhere. Copy your words to keep them.",
+    "why": "A roadmap’s guide keeps its words as a folder’s does. The iPhone says each half of it, and closes the page.",
+    "words": {
+      "bn": "রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।",
+      "de": "Die Roadmap wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.",
+      "es": "La hoja de ruta se eliminó en otro lugar. Copia tu texto para no perderlo.",
+      "fr": "Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.",
+      "id": "Roadmap ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.",
+      "pt-BR": "O roteiro foi excluído em outro lugar. Copie seu texto para não perder.",
+      "ru": "Карту удалили в другом месте. Скопируй текст, чтобы он не пропал."
     }
   }
 ]

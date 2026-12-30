@@ -1,6 +1,6 @@
 use device_coach::asked::ChatRow;
+use device_coach::picture::PictureRow;
 use device_kit::draft::{Draft, RecordWrite};
-use device_kit::picture_row::PictureRow;
 use product_gym::ids::ThreadId;
 use sync_core::id::RecordId;
 use sync_replica_sqlite::function::WritingDesk;

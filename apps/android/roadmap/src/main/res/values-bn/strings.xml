@@ -85,8 +85,6 @@
     <string name="ask_coach">Coach-কে জিজ্ঞেস করুন</string>
     <string name="branches">শাখা</string>
     <string name="brick">ইটরঙা</string>
-    <string name="leave_it">বাতিল</string>
-    <string name="deletion_is_final">এটি আর ফেরানো যাবে না।</string>
     <string name="clear_plan">মুছুন</string>
     <string name="complete">সম্পন্ন করুন</string>
     <string name="copy_on_device_unread">এই ডিভাইসের কপিটি পড়া যায়নি।</string>
@@ -281,7 +279,6 @@
         <item quantity="one">আর %1$sটি বাকি</item>
         <item quantity="other">আর %1$sটি বাকি</item>
     </plurals>
-    <string name="today">আজ</string>
     <string name="unlocks">আনলক করে: %1$s</string>
     <string name="unlocks_and_more">আনলক করে: %1$s +%2$s</string>
     <string name="unsaved_words_go">আপনার সেভ না করা লেখাও মুছে যাবে।</string>
@@ -292,7 +289,6 @@
         <item quantity="one">%1$sটি পরবর্তী</item>
         <item quantity="other">%1$sটি পরবর্তী</item>
     </plurals>
-    <string name="yesterday">গতকাল</string>
     <string name="your_roadmaps">আপনার রোডম্যাপ</string>
     <string name="your_first_step">আপনার প্রথম ধাপ</string>
     <string name="added">যোগ হয়েছে</string>
@@ -461,6 +457,7 @@
         <item quantity="one">%1$sটি রোডম্যাপও মুছুন</item>
         <item quantity="other">%1$sটি রোডম্যাপও মুছুন</item>
     </plurals>
+    <string name="roadmap_gone_copy_words">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
     <string name="folder_gone_copy_words">ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
     <string name="folder_guide_readers">এখানকার প্রতিটি রোডম্যাপে এটি সবার আগে পড়া হয়। শুধু আপনি আর আপনার এজেন্টরা এটি পড়তে পারেন।</string>
     <string name="its_guide_goes">এর সঙ্গে গাইডও মুছে যাবে।</string>

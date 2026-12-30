@@ -36,16 +36,17 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.GraphicsMode
-import works.windmill.gym.coach.AwaitedAnswer
-import works.windmill.gym.coach.CoachCalls
-import works.windmill.gym.coach.CoachRefusal
+import works.windmill.coach.AwaitedAnswer
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.CoachRefusal
+import works.windmill.coach.CoachStands
+import works.windmill.coach.Standing
+import works.windmill.coach.field.attachTakenPhotos
+import works.windmill.coach.field.pictureBytes
+import works.windmill.coach.question
 import works.windmill.gym.coach.CoachRig
-import works.windmill.gym.coach.CoachStands
 import works.windmill.gym.coach.Made
-import works.windmill.gym.coach.Standing
 import works.windmill.gym.coach.answer
-import works.windmill.gym.coach.pictureBytes
-import works.windmill.gym.coach.question
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
 
@@ -274,7 +275,9 @@ class CoachFieldTest {
                 CoachRefusal.Why.SignIn to listOf("Coach needs your workout log. Please sign in.", "Sign in"),
                 CoachRefusal.Why.Update to listOf("This version can’t ask Coach any more. Update Windmill to continue.", "Get the update"),
                 CoachRefusal.Why.Offline to listOf("No connection. Your question is kept here."),
-                CoachRefusal.Why.LogArriving to listOf("Your log is still arriving on this phone. Ask again in a moment."),
+                CoachRefusal.Why.StillArriving to listOf("Your log is still arriving on this phone. Ask again in a moment."),
+                CoachRefusal.Why.AnsweringInGym to listOf("Coach is still answering in Gym. Send this once it’s done."),
+                CoachRefusal.Why.AnsweringInRoadmap to listOf("Coach is still answering in Roadmap. Send this once it’s done."),
                 CoachRefusal.Why.DidNotAnswer to listOf("Coach didn’t answer. Try again in a moment."),
             )
             assertEquals(expected, said)
@@ -373,7 +376,7 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         var kept = 0
         val made = Made.OfRoutine(Routine("legs", "Legs", listOf(PlanLine("leg-curl"))))
-        rig.calls = CoachCalls(onKeepRoutines = { kept += 1 })
+        rig.onKeep = { kept += 1 }
         inCoach(rig) {
             openTalk()
             assertGone("Only on this phone · Keep\u00A0it")

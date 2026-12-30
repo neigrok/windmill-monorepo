@@ -1,6 +1,6 @@
 use device_coach::asked::ChatDraft;
+use device_coach::picture::PictureRow;
 use device_kit::draft::{Draft, RecordWrite};
-use device_kit::picture_row::PictureRow;
 use product_roadmap::coach::CoachMessage;
 use sync_core::id::RecordId;
 use sync_replica::views::view::ViewKind;

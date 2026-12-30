@@ -17,7 +17,6 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Proposals
-import works.windmill.gym.coach.title
 import works.windmill.gym.log.LogDates
 import works.windmill.gym.routines.Program
 
