@@ -1742,18 +1742,20 @@ impl RecordCodec {
         Ok(Write::new(meta, &self.meta_registers(delta)))
     }
 
-    // Whether a tree intent writes or restores its meta's visibility.
-    pub fn writes_visibility(&self, intent: &IntentView<'_>) -> bool {
-        let visibility = self.field(RoadmapType::Meta, "visibility");
+    // Whether a tree intent writes or restores what its root's reach is settled from: its visibility, or the reach itself.
+    pub fn republishes(&self, intent: &IntentView<'_>) -> bool {
         let meta = self.type_decl(RoadmapType::Meta).id();
 
-        let by_delta = intent.deltas().iter().any(|delta| {
-            delta.type_decl().id() == meta && delta.register_stamp(visibility).is_some()
-        });
-        let by_restore = intent.restorable_slots().iter().any(|(key, slot)| {
-            key.type_id() == meta && *slot == Slot::Field(Box::from(visibility.name()))
-        });
-        by_delta || by_restore
+        [MetaRegister::Visibility, MetaRegister::Reach].into_iter().any(|register| {
+            let field = self.field(RoadmapType::Meta, self.meta_field(register));
+            let by_delta = intent.deltas().iter().any(|delta| {
+                delta.type_decl().id() == meta && delta.register_stamp(field).is_some()
+            });
+            let by_restore = intent.restorable_slots().iter().any(|(key, slot)| {
+                key.type_id() == meta && *slot == Slot::Field(Box::from(field.name()))
+            });
+            by_delta || by_restore
+        })
     }
 
     // The steps whose life or birth a tree intent restores.

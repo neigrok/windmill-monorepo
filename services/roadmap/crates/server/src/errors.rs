@@ -3,7 +3,9 @@ use std::fmt;
 use std::io;
 use std::path::PathBuf;
 
-use actions::errors::{BlockFailure, CallFailure, ForkFailure, GalleryFailure, ReadFailure};
+use actions::errors::{
+    BlockFailure, CallFailure, ClosingFailure, ForkFailure, GalleryFailure, ReadFailure,
+};
 use axum::http::StatusCode;
 use binding::errors::{BindError, CallRefusal, StoredAccountError};
 use domain::errors::{AskError, BlockError, ForkError, IdError as DomainIdError, TextError};
@@ -456,6 +458,13 @@ impl From<Failure> for ApiError {
     }
 }
 
+// An internal door tells the failure alone, as it tells every other.
+impl From<ApiError> for Failure {
+    fn from(error: ApiError) -> Self {
+        error.failure
+    }
+}
+
 impl From<UnreadBody> for ApiError {
     fn from(unread: UnreadBody) -> Self {
         Self::from(Failure::from(&unread))
@@ -585,6 +594,45 @@ impl From<UnmadePage> for ApiError {
     }
 }
 
+impl From<&CallFailure> for ApiError {
+    fn from(failure: &CallFailure) -> Self {
+        let told = match failure {
+            CallFailure::Declined
+            | CallFailure::Unserved(_)
+            | CallFailure::Exchanges { .. }
+            | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))) => {
+                Failure::busy(failure)
+            }
+            CallFailure::Caller(_)
+            | CallFailure::Call(
+                CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
+            ) => Failure::fault(failure),
+        };
+
+        Self::from(told)
+    }
+}
+
+impl From<ClosingFailure> for ApiError {
+    fn from(failure: ClosingFailure) -> Self {
+        match failure {
+            ClosingFailure::NoSuchTree(_) => Self::from(Failure::refused(
+                StatusCode::NOT_FOUND,
+                "no-such-tree",
+                &failure,
+            )),
+            ClosingFailure::TooLarge { .. } => {
+                Self::from(Failure::failed(StatusCode::CONFLICT, "too-large", &failure))
+            }
+            ClosingFailure::Crowded { .. } => Self::from(Failure::busy(&failure)),
+            ClosingFailure::Unanswered { .. } => Self::from(Failure::fault(&failure)),
+            ClosingFailure::Call(called) => Self::from(&called),
+            ClosingFailure::Store(fault) => Self::from(fault),
+            ClosingFailure::Account(error) => Self::from(ReadFailure::from(error)),
+        }
+    }
+}
+
 // A fork's failure, told alike by the apps' route and the sign-up plant; a non-root also names where it hangs.
 impl From<ForkFailure> for ApiError {
     fn from(failure: ForkFailure) -> Self {
@@ -617,25 +665,14 @@ impl From<ForkFailure> for ApiError {
             ForkFailure::Stored(_) => {
                 Failure::failed(StatusCode::CONFLICT, "fork-failed", &failure)
             }
+            ForkFailure::Call(called) => return Self::from(called),
             ForkFailure::Crowded { .. }
             | ForkFailure::Refused(CallRefusal::RequestRunning)
-            | ForkFailure::Call(
-                CallFailure::Declined
-                | CallFailure::Unserved(_)
-                | CallFailure::Exchanges { .. }
-                | CallFailure::Call(CallError::Transient(StoreFault::Transient(_))),
-            )
             | ForkFailure::Store(StoreFault::Transient(_))
             | ForkFailure::Account(StoredAccountError::Store(StoreFault::Transient(_))) => {
                 Failure::busy(&failure)
             }
             ForkFailure::Refused(CallRefusal::Own(ForkError::NotGranted))
-            | ForkFailure::Call(
-                CallFailure::Caller(_)
-                | CallFailure::Call(
-                    CallError::Transient(StoreFault::Fault(_)) | CallError::Unrecorded { .. },
-                ),
-            )
             | ForkFailure::Store(StoreFault::Fault(_))
             | ForkFailure::Account(
                 StoredAccountError::Store(StoreFault::Fault(_))

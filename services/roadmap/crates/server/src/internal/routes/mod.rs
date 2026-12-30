@@ -1,15 +1,28 @@
+pub mod close_roadmap;
+pub mod reopen_roadmap;
+pub mod reported_roadmap;
 pub mod signup_forks;
 pub mod signup_forks_describe;
 
 use std::sync::Arc;
 
 use axum::Router;
-use axum::routing::post;
+use axum::routing::{get, post};
 
+use crate::internal::closed_roadmaps::ClosedRoadmaps;
 use crate::internal::signup_forks::SignupForks;
 
-// The sign-up fork doors, which the host puts behind the internal secret beside those every product has.
-pub fn router<F: SignupForks>(forks: F) -> Router {
+// Roadmap's own doors, which the host puts behind the internal secret beside those every product has.
+pub fn router<F: SignupForks, C: ClosedRoadmaps>(forks: F, closed_roadmaps: C) -> Router {
+    let closing = Router::new()
+        .route(
+            "/internal/closed-roadmaps/{tree}",
+            get(reported_roadmap::reported_roadmap::<C>)
+                .put(close_roadmap::close_roadmap::<C>)
+                .delete(reopen_roadmap::reopen_roadmap::<C>),
+        )
+        .with_state(Arc::new(closed_roadmaps));
+
     Router::new()
         .route(
             "/internal/signup-forks",
@@ -20,6 +33,7 @@ pub fn router<F: SignupForks>(forks: F) -> Router {
             post(signup_forks_describe::describe_signup_fork::<F>),
         )
         .with_state(Arc::new(forks))
+        .merge(closing)
 }
 
 #[cfg(test)]
@@ -27,14 +41,19 @@ mod tests {
     use std::collections::BTreeMap;
     use std::sync::Mutex;
 
-    use actions::errors::{ForkFailure, ReadFailure, StoredFailure};
+    use actions::errors::{ClosingFailure, ForkFailure, ReadFailure, StoredFailure};
     use axum::body::{Body, to_bytes};
     use axum::http::header::AUTHORIZATION;
     use axum::http::{Method, Request};
     use binding::errors::CallRefusal;
+    use domain::closed_roadmaps::{ClosedRoadmap, ReportedRoadmap};
     use domain::errors::{CopyId, ForkError};
     use domain::ids::{AccountId, RequestId, TreeId, TreeSeq};
     use domain::plans::fork::{ForkDescription, Forked, SourceHeads};
+    use domain::reads::heading::Heading;
+    use domain::records::{Meta, Tree, Visibility};
+    use domain::time::{EpochMillis, RecordStamp, Stamp};
+    use domain::values::PageAsk;
     use serde_json::{Value, json};
     use service_shell::internal::secret::InternalSecret;
     use service_web::secret::Secret;
@@ -97,6 +116,62 @@ mod tests {
         }
     }
 
+    // Records each call; roadmap 1 stands closed with one public copy, and every other fails by its id.
+    struct FakeClosings {
+        calls: Arc<Mutex<Vec<String>>>,
+    }
+
+    impl FakeClosings {
+        fn new(calls: Arc<Mutex<Vec<String>>>) -> Self {
+            Self { calls }
+        }
+    }
+
+    impl ClosedRoadmaps for FakeClosings {
+        async fn read(&self, tree: TreeId, asked: PageAsk) -> Result<ReportedRoadmap, ReadFailure> {
+            self.calls.lock().unwrap().push(format!("read {}", tree.text()));
+            if tree != TreeId::derived(1) {
+                return Ok(ReportedRoadmap::new(tree, None, None, &[], asked));
+            }
+
+            let heading = |tree: u64, owner: &str, reach: Visibility| {
+                let born = RecordStamp::Minted(Stamp::new(2_000, 0, "srv"));
+                let tree = Tree::new(TreeId::derived(tree), None).with_born(born);
+                let meta = Meta::new("Secret plan".to_owned()).with_reach(reach);
+                Heading::new(AccountId::new(owner), tree, meta)
+            };
+            let root = heading(1, "u-john", Visibility::Private);
+            let closed_at = EpochMillis::new(9_000);
+            let closed = ClosedRoadmap::new(tree, AccountId::new("u-john"), closed_at);
+            let copy = heading(2, "u-jane", Visibility::Public);
+            Ok(ReportedRoadmap::new(
+                tree,
+                Some(&root),
+                Some(closed),
+                &[copy],
+                asked,
+            ))
+        }
+
+        async fn close(&self, tree: TreeId) -> Result<(), ClosingFailure> {
+            self.calls.lock().unwrap().push(format!("close {}", tree.text()));
+            if tree == TreeId::derived(1) {
+                return Ok(());
+            }
+
+            Err(ClosingFailure::Crowded { most: 1 })
+        }
+
+        async fn reopen(&self, tree: TreeId) -> Result<(), ClosingFailure> {
+            self.calls.lock().unwrap().push(format!("reopen {}", tree.text()));
+            if tree == TreeId::derived(1) {
+                return Ok(());
+            }
+
+            Err(ClosingFailure::TooLarge { root: tree })
+        }
+    }
+
     // A door's answer: its status, and its JSON body, null where it has none.
     #[derive(Debug, PartialEq)]
     struct Answered {
@@ -120,10 +195,11 @@ mod tests {
         fn new() -> Self {
             let calls = Arc::new(Mutex::new(Vec::new()));
             let forks = FakeForks::new(Arc::clone(&calls));
+            let closed_roadmaps = FakeClosings::new(Arc::clone(&calls));
             let secret = InternalSecret::new(ROADMAP, Secret::new("Big internal secret"));
 
             Self {
-                router: secret.guard(router(forks)),
+                router: secret.guard(router(forks, closed_roadmaps)),
                 calls,
             }
         }
@@ -310,6 +386,101 @@ mod tests {
                         "error": "the roadmap service failed, and the failure is reported",
                     })
                 ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn the_doors_of_a_closed_roadmap_need_the_secret_and_tell_ids_and_dates_and_each_failure()
+    {
+        let served = ServedDoors::new();
+        let bearer = Some("Bearer Big internal secret");
+        let first = "/internal/closed-roadmaps/t_0000000000000001";
+        let second = "/internal/closed-roadmaps/t_0000000000000002";
+        let refused = |status: u16, code: &str, error: &str| {
+            Answered::new(status, json!({"code": code, "error": error}))
+        };
+
+        let without_secret = [
+            served.status(Method::GET, first, None, "").await,
+            served.status(Method::PUT, first, None, "").await,
+            served.status(Method::DELETE, first, None, "").await,
+        ];
+        let done = [
+            served.answered(Method::PUT, first, bearer, "").await,
+            served.answered(Method::GET, first, bearer, "").await,
+            served.answered(Method::DELETE, first, bearer, "").await,
+            served.answered(Method::GET, second, bearer, "").await,
+        ];
+        let failed = [
+            served.answered(Method::PUT, "/internal/closed-roadmaps/t_1", bearer, "").await,
+            served.answered(Method::GET, &format!("{first}?offset=-1"), bearer, "").await,
+            served.answered(Method::PUT, second, bearer, "").await,
+            served.answered(Method::DELETE, second, bearer, "").await,
+        ];
+
+        assert_eq!(without_secret, [401, 401, 401]);
+        assert_eq!(
+            done,
+            [
+                Answered::new(204, Value::Null),
+                Answered::new(
+                    200,
+                    json!({
+                        "tree": "t_0000000000000001",
+                        "owner": "u-john",
+                        "public": false,
+                        "closedAt": 9000,
+                        "copies": [
+                            {"tree": "t_0000000000000002", "owner": "u-jane", "copiedAt": 2000},
+                        ],
+                        "count": 1,
+                    })
+                ),
+                Answered::new(204, Value::Null),
+                Answered::new(
+                    200,
+                    json!({
+                        "tree": "t_0000000000000002",
+                        "owner": null,
+                        "public": false,
+                        "closedAt": null,
+                        "copies": [],
+                        "count": 0,
+                    })
+                ),
+            ]
+        );
+        assert_eq!(
+            failed,
+            [
+                refused(404, "no-such-tree", "no such tree: t_1 is no tree id"),
+                refused(
+                    400,
+                    "bad-offset",
+                    "offset must be how many copies to skip, 0 or more; got -1",
+                ),
+                refused(
+                    503,
+                    "busy",
+                    "the roadmap service is busy for now: send the request again after a backoff",
+                ),
+                refused(
+                    409,
+                    "too-large",
+                    "the roadmap service failed for good, and the failure is reported: sending it again answers the same",
+                ),
+            ]
+        );
+        assert_eq!(
+            served.calls(),
+            [
+                "close t_0000000000000001",
+                "read t_0000000000000001",
+                "reopen t_0000000000000001",
+                "read t_0000000000000002",
+                "close t_0000000000000002",
+                "reopen t_0000000000000002",
             ]
         );
     }

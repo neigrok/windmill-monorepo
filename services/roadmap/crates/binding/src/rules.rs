@@ -3,19 +3,21 @@ use std::slice;
 use std::sync::Arc;
 
 use domain::branches::Branches;
+use domain::closed_roadmaps::ClosedRoots;
 use domain::ids::{AccountId as DomainAccount, MessageId, TreeId};
 use domain::intent::{
     AccountWrites, MessageRegister, Origin as DomainOrigin, OverlayWrites, Revived, RoadmapWrites,
     Writes,
 };
 use domain::records::{Parent, Touched, Tree};
+use domain::repositories::ClosedRoadmapRepository;
 use domain::rules::consequences::{Consequences, Joined, Seat, Written};
 use domain::rules::reach::Reach;
 use domain::rules::roadmap_death::RoadmapDeath;
 use sync_core::digest::RegistryFingerprint;
 use sync_core::id::{RecordId, ScopePlace};
 use sync_server::admission::identity::Op;
-use sync_server::errors::RuleError;
+use sync_server::errors::{RuleError, StoreFault};
 use sync_server::ports::product::{
     Change, Declared, Discovery, Effects, IntentView, Locked, Origin, ResolvedPart, Rules,
     ServerDelta,
@@ -28,25 +30,28 @@ use crate::held::HeldRows;
 use crate::reached::ReachedScopes;
 
 // Roadmap's rules: discovery names the scopes its consequences reach, and the check asks the domain for them.
-pub struct RoadmapRules {
+pub struct RoadmapRules<C> {
     codec: Arc<RecordCodec>,
     reached: Arc<ReachedScopes>,
     conversations: EndedConversations,
     refusals: Arc<WireRefusals>,
+    closed_roadmaps: C,
 }
 
-impl RoadmapRules {
+impl<C> RoadmapRules<C> {
     pub fn new(
         codec: Arc<RecordCodec>,
         reached: Arc<ReachedScopes>,
         conversations: EndedConversations,
         refusals: Arc<WireRefusals>,
+        closed_roadmaps: C,
     ) -> Self {
         Self {
             codec,
             reached,
             conversations,
             refusals,
+            closed_roadmaps,
         }
     }
 
@@ -291,13 +296,17 @@ impl RoadmapRules {
     }
 }
 
-impl ResolvedPart for RoadmapRules {
+impl<C> ResolvedPart for RoadmapRules<C> {
     fn registry_fingerprint(&self) -> Option<RegistryFingerprint> {
         Some(self.codec.registry_fingerprint())
     }
 }
 
-impl<T: Send> Rules<T> for RoadmapRules {
+impl<T, C> Rules<T> for RoadmapRules<C>
+where
+    T: Send,
+    C: ClosedRoadmapRepository<T, Fault = StoreFault>,
+{
     async fn declare<D: Discovery<T>>(
         &self,
         intent: &IntentView<'_>,
@@ -308,7 +317,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
         match intent.scope().place() {
             ScopePlace::Tree(tree) => {
                 let tree = self.codec.domain_tree(&tree);
-                let republished = self.codec.writes_visibility(intent).then_some(tree);
+                let republished = self.codec.republishes(intent).then_some(tree);
                 let places = self.living_places(intent, tree)?;
                 if republished.is_none() && places.is_empty() {
                     return Ok(Declared::default());
@@ -404,7 +413,7 @@ impl<T: Send> Rules<T> for RoadmapRules {
         let republished = match seat {
             Seat::Roadmap(tree) => {
                 places.extend(self.living_places(intent, tree)?);
-                self.codec.writes_visibility(intent).then_some(tree)
+                self.codec.republishes(intent).then_some(tree)
             }
             Seat::Account | Seat::Overlay { .. } => None,
         };
@@ -417,6 +426,10 @@ impl<T: Send> Rules<T> for RoadmapRules {
 
             let reached = Reach::read_trees(&branches, republished, &places);
             rows = self.find_reached(&branches, &reached, rows, locked).await?;
+        }
+        if let Some(root) = republished {
+            let closed = self.closed_roadmaps.find(locked.storage(), &[root]).await?;
+            rows = rows.with_closed(ClosedRoots::new(&closed));
         }
 
         let rows = rows.with_changes(joined);
@@ -444,12 +457,12 @@ mod tests {
     use super::*;
     use crate::binding::RoadmapBinding;
 
-    fn rules(binding: &RoadmapBinding) -> RoadmapRules {
+    fn rules(binding: &RoadmapBinding) -> RoadmapRules<()> {
         let codec = Arc::new(RecordCodec::new(Arc::clone(binding.registry())).unwrap());
         let reached = Arc::new(ReachedScopes::new(Arc::clone(&codec)));
         let conversations = EndedConversations::new(Arc::clone(&codec));
         let refusals = Arc::new(WireRefusals::new(binding.registry()).unwrap());
-        RoadmapRules::new(codec, reached, conversations, refusals)
+        RoadmapRules::new(codec, reached, conversations, refusals, ())
     }
 
     fn row(binding: &RoadmapBinding, row: &str) -> Row {
@@ -467,7 +480,7 @@ mod tests {
     }
 
     fn settled(
-        rules: &RoadmapRules,
+        rules: &RoadmapRules<()>,
         scope: &ScopeKey,
         deltas: &[IntentDelta],
         joined: &[Change],

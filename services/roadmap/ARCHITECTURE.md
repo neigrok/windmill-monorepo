@@ -169,12 +169,18 @@ I/O, the one crate `check-dependencies.sh` allows it.
     listings read past the cursor, one more than the page where more remain (`next_cursor`), with the store's count
     and the headings of the sources its forks name (`forked_from`, then `with_sources`). It adds what depends on the `Asker`.
   - `PageLimit` (`values.rs`) is a page's size: its read's default unasked, else 1 up to its read's most, refused
-    outside it (`AskError`), as the gallery and the activity feed ask it.
+    outside it (`AskError`), as the gallery and the activity feed ask it. `PageAsk` is a page of a whole list by offset
+    and limit, as an account's blocks and a reported roadmap's copies are asked.
 - **Blocks** (`blocks.rs`): `Block`, one owner an account wants to see nothing of, by the roadmap it pressed, and
   `Blocks`, all an account holds, newest first, `Blocks::MOST` (1 000) of them at most: whose roadmaps they hide, on
-  which roadmap one was pressed, and a page of them as a `BlocksAsk` asks it. A `Reader` that is an account carries
+  which roadmap one was pressed, and a page of them as a `PageAsk` asks it. A `Reader` that is an account carries
   its `Blocks`, so `Reader::may_read` is the one place that decides whether a roadmap is there to it, for every read
   and for a press alike (`Reader::press_block`): a blocked owner's is refused as an absent one is.
+- **Closed roadmaps** (`closed_roadmaps.rs`): `ClosedRoadmap`, a root closed over a report, and `ClosedRoots`, those of a
+  decision's roots that are, whose `reach` is the one place that settles how far a root is shown: its owner's
+  `visibility`, which a closing overrules and never writes. `Reach` reads it for the owner's intents, a tool's calls and
+  a closing alike, and leads the answer down the branch. `ReportedRoadmap` is how a reported one stands, with a page of
+  its public copies.
 - **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, gesture
   and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
   left) and the trees of the overlays it wrote. It derives the activity rows, the `ForkChange`s and, given the gesture's
@@ -220,7 +226,8 @@ alone.
 - **Rules** (`rules.rs`): `RoadmapRules`. `declare` names the scopes of reach, of a step's branch and of the
   openers of a dying roadmap; `check` reads the scopes it declared, decodes the stored and joined rows into a
   domain `Held` (`held.rs`) and hands them to the domain's `Consequences`, whose refusals answer by their wire
-  code (`WireRefusals`).
+  code (`WireRefusals`). Where an intent writes a root's visibility or reach, `check` reads whether the root is closed
+  out of the domain's `ClosedRoadmapRepository`, in the transaction the engine decides in, and gives it with the rows.
 - **Discovery** (`discovery.rs`): the owner's trees, branches and openers, read through the `OwnerReads` port.
   `StoredOwnerReads` reads them from the write transaction until the `roadmap` schema keeps them.
 - **Commands** (`commands/`): one file per command, `create_roadmap.rs`, `create_subtree.rs`, `recolour_kind.rs`,
@@ -256,6 +263,8 @@ alone.
   holds in any state (`id-taken`, naming it); its stages write the plan's deltas, the copies' deaths, and the
   stored `stale` refusal (`{"source": tree}`) a moved source ends a resume with, decoded as `SourceMoved`; a stage
   whose copy the caller deleted is refused `scope-dead` before it builds, decoded as `CopyGone`.
+  `settle_reach.rs` is a closing's call and its end's: it writes the root's reach where that differs, nothing where it
+  does not, and the rules lead it down the branch in the same admission.
   `planned.rs` holds the calls whose admits one plan fixed before the call, as MCP's edits are: `PlannedCall`
   and its `CallPlan`, the plan's `Writes` mapped whole to `PlannedAdmit`s in landing order (the account, each
   tree, each overlay naming the trees its pointers open), so no write can miss its admit. Every admit pins its own
@@ -298,14 +307,15 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 
 ### `storage`
 
-The tables of the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql` and `0003_blocks.sql`,
-migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
+The tables of the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql`, `0003_blocks.sql` and
+`0004_closed_roadmaps.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
 `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of
 public listings read from the partial index `listings_public` alone, less those of the owners it is told to hide, whom
 the page leaves out too), `PgBlocks` (an account's blocks, one per blocked owner by its primary key, so a second press
-keeps the first; an erasure takes the rows of either side) and `PgRefreshes`, whose every write draws a version
+keeps the first; an erasure takes the rows of either side), `PgClosedRoadmaps` (a closed root by its id, so one closed
+again keeps its date; its owner's erasure and its purge take the row) and `PgRefreshes`, whose every write draws a version
 from one sequence, a stale row keeping the version it turned stale at (`stale_since`) for the claim's order.
 `PgBatchWriter` writes a `Batch` or saves a `VersionedBatch` through them, every refresh row of one transaction,
 saved, deleted, marked or purged, in tree order, so two transactions never wait on each other's refresh rows in a
@@ -325,6 +335,12 @@ for a signed-in caller; `ListBlocks`, one page with its roadmaps' headings; `Blo
 the pressed roadmap's head and the blocks held, lets the domain's `Reader` decide, and puts the row while it holds both
 accounts, in id order, so no erasure of either leaves one behind; and `UnblockOwner`. Both writes end the account's
 live sockets through the library's `LiveHub::change_access`, whatever the commit answered, and its devices pull again.
+
+A reported roadmap has three, each by any tree of its branch: `CloseRoadmap` (`close_roadmap.rs`) commits the closing's
+row under its owner and then makes the `ReachCall` in the owner's name, so a call cut short leaves a closing that already
+overrules what they share next, and closing again ends it; `ReopenRoadmap` deletes the row and makes the same call; and
+`ReadReportedRoadmap` tells how it stands with its public copies, by the source each fork names, also once its owner
+deleted it. The two that write take their place under a `CallCeiling` of their own.
 
 MCP's two read actions, each from one snapshot behind the `Reads` port (`reads.rs`): `ReadTree` reads a tree's
 head and meta, refuses a tree closed to its caller at the cost of one that is not, then loads the roadmaps around
@@ -510,11 +526,14 @@ under it are `service_process`'s. This crate is what roadmap adds.
   - `share_meta.rs`: `ShareMeta`, the title, description, address and card a shared roadmap's unfurl reads, as
     C++ `SharePageApi` wrote them; `wall_cards.rs`: `WallCards`, the gallery's first page as `GalleryApi`'s
     cards, each over the site's card. Both are `format!` templates over values escaped where they land.
-- **The sign-up fork doors** (`internal/`): the two doors roadmap adds to those every product's internal listener has
-  (roadmap-service.md §8.5), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`) and `signup_forks.rs`
+- **The sign-up fork doors** (`internal/`): the two doors the accounts service calls beside those every product's internal
+  listener has (roadmap-service.md §8.5), `signup_forks_describe.rs` (`POST /internal/signup-forks/describe`) and `signup_forks.rs`
   (`POST /internal/signup-forks`), which the host puts behind the internal secret. They act through `SignupForks`
   (`describe`, `plant`, keyed `signup-<source>`), whose `ActionForks` runs `DescribeFork` and `ForkTree`. Each parses its
   body at the edge and maps its failure once through `SignupError`. The doors' tests answer the port with a fake.
+- **The doors of closed roadmaps** (`internal/`): `close_roadmap.rs`, `reopen_roadmap.rs` and `reported_roadmap.rs`
+  (`PUT`, `DELETE` and `GET /internal/closed-roadmaps/{tree}`), behind the same secret, for a person who acts on a report.
+  They act through `ClosedRoadmaps`, whose `ActionClosings` runs the three actions.
 - **Listing worker** (`listing_worker.rs`): `ListingWorker` is the shell's `Worker` over a `ListingPass`: a pass that
   refreshed a listing asks for the next at once, and one that found none stale, or failed and said so in a line, rests for
   the rest it is given (`Service::LISTING_REST`). The shell owns its loop, its panics and its stop. `PgListingPass` is the
@@ -556,7 +575,9 @@ table the catalog lists in `sync` and `roadmap`, read by primary key, holding th
 erasure's mark alone, then a fork's death that leaves no refresh of the erased source; two erasures holding the
 ceiling's two places, the first held at its mark and running on without its caller, the second waiting its turn, so a
 third account's is busy while a hello is answered; and a revocation that closes a live socket before its `204` and has
-the token resolved again after it.
+the token resolved again after it; and a public roadmap closed under a follower's open socket, which its owner shares
+again, renames, branches and opens from another public one while it is gone from pull, share page, progress, fork,
+gallery and an agent's read, until it is opened again as far as its owner shares it, its public copy listed and closed beside it.
 
 ## What is to come
 

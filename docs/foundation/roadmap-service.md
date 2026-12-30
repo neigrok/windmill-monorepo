@@ -102,7 +102,7 @@ services/roadmap/
                 and the ports of the product's own tables
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
-    storage/    the `roadmap` schema: activity, forks, listings and blocks, implementing the domain's ports
+    storage/    the `roadmap` schema: activity, forks, listings, blocks and closings, implementing the domain's ports
     mcp/        the tool catalog, the 19 tools, their arguments and error sentences, read shapes, quickstart
     rest/       the REST routes' answers as the apps parse them, which the server ships
     server/     the composition root: config, HTTP routes, pages, the sign-up fork doors, the listing worker
@@ -372,10 +372,14 @@ and a fork's death does not carry its meta.
     source is an alive public root with a title (`domain::Heading`) whose owner the asker has not blocked. The
     listings of the owners the asker blocked are in neither the page nor the count.
 
-One more table is no projection:
+Two more tables are no projection:
 - **`roadmap.blocks`** `(reader, owner, tree, at)`, primary key `(reader, owner)`, indexed by owner: the owners an
   account wants to see nothing of, each by the roadmap it was pressed on (§8.3). The engine asks it whose roadmaps to
   hide from an account (engine.md INV-7). An erasure of either account deletes the row.
+- **`roadmap.closed_roadmaps`** `(root, owner, at)`, primary key `root`, indexed by owner: the top-level roadmaps closed
+  over a report (§8.5). The rules read it in the admission's transaction wherever an intent writes a root's
+  `visibility` or `reach`, and its reach is `private` while its row stands, whatever the `visibility`, which a closing
+  never writes. An erasure of the owner and the root's purge delete the row.
 
 `scopes_purged` and `account_erased` delete what each projection keyed by that scope or account.
 
@@ -726,6 +730,21 @@ The accounts service calls these doors on the roadmap service:
 | `POST /internal/signup-forks/describe` | the words the magic-link mail uses for a fork at sign-up |
 | `POST /internal/signup-forks` | plants the fork in the account, keyed `signup-<source>`, idempotent |
 | `POST /internal/credentials/{id}/revoke` | drops every cached answer naming the credential and, for a session, closes its sockets, then answers `204`; idempotent (§8.2) |
+
+Whoever acts on a report of a public roadmap calls these, by hand
+([the steps](../../services/roadmap/RUNBOOK.md#when-a-report-comes-in)). `{tree}` is any roadmap of the branch, and each
+door acts on its root:
+
+| Door | Does |
+|---|---|
+| `PUT /internal/closed-roadmaps/{tree}` | closes it: from then on it is its owner's alone with all under it, whatever they share, until it is opened again; `204`, closed already as well; `404` `no-such-tree` |
+| `DELETE /internal/closed-roadmaps/{tree}` | opens it again, as far as its owner's `visibility` says at that moment; `204`, not closed as well; `404` `no-such-tree` |
+| `GET /internal/closed-roadmaps/{tree}?offset&limit` | how it stands: `{tree, owner, public, closedAt, copies, count}`, the root's id, its owner's, and the public roadmaps copied from it as `{tree, owner, copiedAt}`, newest first, `limit ≤ 100`, with their count; no title; `owner` is `null` where nobody holds it |
+
+**A closing** is one server-origin call in the owner's name that writes the root's `reach`, after its row is committed.
+Everything that decides who may read already reads `reach`, so a closed roadmap leaves the sync, its open sockets, the
+reads, the fork, the pages, the gallery and MCP in that one admission, and no door asks the table. A `503` or a `500` may
+have come between the row and the call: sending the same again ends it.
 
 The roadmap service calls these doors on the accounts service:
 

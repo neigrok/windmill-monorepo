@@ -2,9 +2,11 @@ use std::collections::BTreeSet;
 use std::error::Error;
 use std::fmt;
 
+use binding::calls::built::CallAnswer;
 use binding::calls::planned::{
     AdmitPart, AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal,
 };
+use binding::calls::settle_reach::RootGone;
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
 use domain::errors::{BlockError, ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
@@ -150,6 +152,86 @@ impl From<StoredAccountError> for BlockFailure {
 impl From<BlockError> for BlockFailure {
     fn from(refusal: BlockError) -> Self {
         BlockFailure::Refused(refusal)
+    }
+}
+
+// Why a roadmap was not closed, or not opened again: none is there, the engine was busy, or a failure.
+#[derive(Debug)]
+pub enum ClosingFailure {
+    NoSuchTree(TreeId),
+    Crowded { most: usize },
+    TooLarge { root: TreeId },
+    Unanswered { code: Option<Box<str>> },
+    Call(CallFailure),
+    Store(StoreFault),
+    Account(StoredAccountError),
+}
+
+impl ClosingFailure {
+    // What the root's call answered: done, or why its reach stands as it stood. It has no request, so none is refused.
+    pub fn unless_done(
+        root: TreeId,
+        answer: CallAnswer<TreeId, RootGone>,
+    ) -> Result<(), ClosingFailure> {
+        match answer {
+            CallAnswer::Done(_) => Ok(()),
+            CallAnswer::Refused(CallRefusal::Own(RootGone)) => {
+                Err(ClosingFailure::NoSuchTree(root))
+            }
+            CallAnswer::Refused(CallRefusal::TooLarge) => Err(ClosingFailure::TooLarge { root }),
+            CallAnswer::Refused(CallRefusal::RequestConflict | CallRefusal::RequestRunning) => {
+                Err(ClosingFailure::Unanswered { code: None })
+            }
+            CallAnswer::Undecoded { code } => Err(ClosingFailure::Unanswered { code }),
+        }
+    }
+}
+
+impl fmt::Display for ClosingFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ClosingFailure::NoSuchTree(tree) => {
+                write!(formatter, "no roadmap stands at {}", tree.text())
+            }
+            ClosingFailure::Crowded { most } => write!(
+                formatter,
+                "{most} roadmaps are being closed or opened already, as many as the engine runs at once: retry shortly"
+            ),
+            ClosingFailure::TooLarge { root } => write!(
+                formatter,
+                "too much hangs under {} for one admission, so its reach did not move",
+                root.text()
+            ),
+            ClosingFailure::Unanswered { code: Some(code) } => {
+                write!(formatter, "the engine refused the reach's call: `{code}`")
+            }
+            ClosingFailure::Unanswered { code: None } => {
+                formatter.write_str("the reach's call answered no receipt")
+            }
+            ClosingFailure::Call(failure) => write!(formatter, "{failure}"),
+            ClosingFailure::Store(fault) => write!(formatter, "{fault}"),
+            ClosingFailure::Account(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for ClosingFailure {}
+
+impl From<CallFailure> for ClosingFailure {
+    fn from(failure: CallFailure) -> Self {
+        ClosingFailure::Call(failure)
+    }
+}
+
+impl From<StoreFault> for ClosingFailure {
+    fn from(fault: StoreFault) -> Self {
+        ClosingFailure::Store(fault)
+    }
+}
+
+impl From<StoredAccountError> for ClosingFailure {
+    fn from(error: StoredAccountError) -> Self {
+        ClosingFailure::Account(error)
     }
 }
 

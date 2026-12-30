@@ -2,9 +2,10 @@ use std::sync::Arc;
 
 use binding::codec::RecordCodec;
 use binding::stored_headings::StoredHeadings;
-use domain::blocks::{BlockPage, Blocks, BlocksAsk};
+use domain::blocks::{BlockPage, Blocks};
 use domain::ids::AccountId;
 use domain::repositories::BlockRepository;
+use domain::values::PageAsk;
 use sync_server::errors::StoreFault;
 use sync_server::ports::store::Store;
 
@@ -29,7 +30,7 @@ impl<S: Store, B: BlockRepository<S::Read, Fault = StoreFault>> ListBlocks<S, B>
     pub async fn run(
         &self,
         account: &AccountId,
-        asked: BlocksAsk,
+        asked: PageAsk,
     ) -> Result<BlockPage, BlockFailure> {
         let mut read = self.store.read().await?;
         let held = self.blocks.find_by_reader(&mut read, account).await?;

@@ -1,4 +1,5 @@
 import json
+from pathlib import Path
 
 from world import WireTest, now
 
@@ -61,6 +62,21 @@ class TelemetryTest(WireTest):
                          "A test message|jane.doe@example.com|settings")
         self.assertEqual(self.ask("POST", "/v1/feedback", {"message": " "}).said,
                          (400, {"error": "message must be 1-2000 characters"}))
+
+    def test_a_line_tells_what_kind_of_feedback_came_and_nothing_a_person_wrote(self):
+        report = "What is wrong:\nA test of a report\n\nRoadmap:\nt_0000000000000001"
+        contexts = ["roadmap-report", "coach-answer", "/t/t_0000000000000001", None]
+
+        said = [self.ask("POST", "/v1/feedback", {"message": report, "email": "jane.doe@example.com", "context": context}).said
+                for context in contexts]
+
+        self.assertEqual(said, [(202, {"ok": True})] * 4)
+        log = Path(self.log.name).read_text()
+        lines = [json.loads(line) for line in log.splitlines() if '"accounts.feedback"' in line]
+        told = [[line["level"], line["outcome"], line["context"]] for line in lines[-4:]]
+        self.assertEqual(told, [["INFO", "kept", "roadmap-report"], ["INFO", "kept", "coach-answer"],
+                                ["INFO", "kept", "other"], ["INFO", "kept", "other"]])
+        self.assertEqual([word for word in ("A test of a report", "t_0000000000000001", "jane.doe@example.com") if word in log], [])
 
     def test_product_analytics_hear_of_a_batch_by_ids_that_a_second_sending_repeats(self):
         john = self.person()

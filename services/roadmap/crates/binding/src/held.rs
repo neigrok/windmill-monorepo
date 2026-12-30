@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use domain::closed_roadmaps::ClosedRoots;
 use domain::coach::Coach;
 use domain::ids::TreeId;
 use domain::records::{Kind, Meta, Pointer, Step, Tree};
@@ -13,12 +14,13 @@ use sync_server::ports::store::{RowAddress, Stored};
 use crate::codec::{RecordCodec, RoadmapType, StoredStamps};
 use crate::errors::CodecError;
 
-// The rows an admission read of the owner's scopes, as they stood before the intent and as it joined them.
+// The rows an admission read of the owner's scopes, as they stood before the intent and as it joined them, and which roots are closed.
 #[derive(Default)]
 pub struct HeldRows {
     stored: BTreeMap<RowAddress, Row>,
     joined: BTreeMap<RowAddress, Row>,
     stamps: StoredStamps,
+    closed: ClosedRoots,
 }
 
 impl HeldRows {
@@ -73,17 +75,24 @@ impl HeldRows {
         self
     }
 
+    // Which roots are closed, by the product's own table: no intent writes it, so it reads the same before and after.
+    pub fn with_closed(self, closed: ClosedRoots) -> Self {
+        Self { closed, ..self }
+    }
+
     pub fn stamps(&self) -> &StoredStamps {
         &self.stamps
     }
 
     pub fn stored(&self, codec: &RecordCodec) -> Result<Held, CodecError> {
-        HeldRecords::new(codec, &self.stored, &self.stored).map(HeldRecords::into_held)
+        let held = HeldRecords::new(codec, &self.stored, &self.stored)?.into_held();
+        Ok(held.with_closed(self.closed.clone()))
     }
 
     // A record that died here is read as it stood before, dead: one that cannot revive kept only its life and born.
     pub fn joined(&self, codec: &RecordCodec) -> Result<Held, CodecError> {
-        HeldRecords::new(codec, &self.joined, &self.stored).map(HeldRecords::into_held)
+        let held = HeldRecords::new(codec, &self.joined, &self.stored)?.into_held();
+        Ok(held.with_closed(self.closed.clone()))
     }
 }
 

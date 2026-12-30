@@ -20,5 +20,10 @@ pub const MIGRATOR: Migrator = Migrator::new(
             "blocks",
             include_str!("../../../migrations/0003_blocks.sql"),
         ),
+        Migration::new(
+            4,
+            "closed_roadmaps",
+            include_str!("../../../migrations/0004_closed_roadmaps.sql"),
+        ),
     ],
 );

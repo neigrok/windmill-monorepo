@@ -64,6 +64,20 @@ pub trait CallPart: Sized + Clone + Send + Sync {
     fn decode(part: &Json) -> Option<Self>;
 }
 
+// The stage of a call whose opening admits all of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoStage {}
+
+impl CallPart for NoStage {
+    fn to_json(&self) -> Json {
+        match *self {}
+    }
+
+    fn decode(_part: &Json) -> Option<Self> {
+        None
+    }
+}
+
 // What the opening admits: deltas it planted with the receipt they store, or one command, whose answer is its receipt.
 pub enum Opened<R> {
     Planted {

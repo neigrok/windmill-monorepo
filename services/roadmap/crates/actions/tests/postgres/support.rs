@@ -19,6 +19,7 @@ use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::activity::PgActivity;
 use storage::batch::PgBatchWriter;
 use storage::blocks::PgBlocks;
+use storage::closed_roadmaps::PgClosedRoadmaps;
 use storage::forks::PgForks;
 use storage::refreshes::PgRefreshes;
 use storage::schema::MIGRATOR;
@@ -51,7 +52,7 @@ pub struct ProjectedAdmission;
 
 impl
     AdmitProduct<
-        RoadmapRules,
+        RoadmapRules<PgClosedRoadmaps>,
         RoadmapCommands,
         RoadmapInverses,
         BlockedOwners<PgBlocks>,
@@ -64,7 +65,7 @@ impl
         &self,
     ) -> Result<
         Binding<
-            RoadmapRules,
+            RoadmapRules<PgClosedRoadmaps>,
             RoadmapCommands,
             RoadmapInverses,
             BlockedOwners<PgBlocks>,
@@ -82,9 +83,15 @@ impl
             PgBatchWriter::tables(),
         );
 
-        binding.into_binding(BlockedOwners::new(PgBlocks::new()), projection).map_err(|error| {
-            StateError::new("registry", StateFault::Product(error.to_string().into()))
-        })
+        binding
+            .into_binding(
+                PgClosedRoadmaps::new(),
+                BlockedOwners::new(PgBlocks::new()),
+                projection,
+            )
+            .map_err(|error| {
+                StateError::new("registry", StateFault::Product(error.to_string().into()))
+            })
     }
 
     fn state_left(&self, after: &ServerState<KeptSection>) -> Result<Json, StateError> {
@@ -223,7 +230,7 @@ pub type Projection = RoadmapProjection<PgActivity, PgForks, PgBatchWriter>;
 pub type Engine<'c> = CorpusEngine<
     'c,
     InPostgres,
-    RoadmapRules,
+    RoadmapRules<PgClosedRoadmaps>,
     RoadmapCommands,
     RoadmapInverses,
     BlockedOwners<PgBlocks>,
@@ -390,7 +397,7 @@ pub async fn engine<'c>(stores: &'c InPostgres, state: &Json) -> Engine<'c> {
 
 pub type EngineBeside = SyncEngine<
     PgStore,
-    RoadmapRules,
+    RoadmapRules<PgClosedRoadmaps>,
     RoadmapCommands,
     RoadmapInverses,
     BlockedOwners<PgBlocks>,

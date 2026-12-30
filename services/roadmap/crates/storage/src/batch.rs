@@ -10,6 +10,7 @@ use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
 use crate::blocks::PgBlocks;
+use crate::closed_roadmaps::PgClosedRoadmaps;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
@@ -20,6 +21,7 @@ pub struct PgBatchWriter {
     forks: PgForks,
     listings: PgListings,
     blocks: PgBlocks,
+    closed_roadmaps: PgClosedRoadmaps,
     refreshes: PgRefreshes,
 }
 
@@ -29,6 +31,7 @@ impl PgBatchWriter {
         forks: PgForks,
         listings: PgListings,
         blocks: PgBlocks,
+        closed_roadmaps: PgClosedRoadmaps,
         refreshes: PgRefreshes,
     ) -> PgBatchWriter {
         PgBatchWriter {
@@ -36,6 +39,7 @@ impl PgBatchWriter {
             forks,
             listings,
             blocks,
+            closed_roadmaps,
             refreshes,
         }
     }
@@ -47,11 +51,12 @@ impl PgBatchWriter {
             PgForks::new(),
             PgListings::new(),
             PgBlocks::new(),
+            PgClosedRoadmaps::new(),
             PgRefreshes::new(),
         )
     }
 
-    // Every table's rows but the refreshes': activity, forks, listings and blocks, then what purges and erasures take.
+    // Every table's rows but the refreshes': activity, forks, listings, blocks and closings, then what purges and erasures take.
     pub async fn write_rows(
         &self,
         connection: &mut PgConnection,
@@ -86,17 +91,22 @@ impl PgBatchWriter {
         self.blocks.remove(connection, batch.unblocked()).await?;
         self.blocks.put(connection, batch.blocks()).await?;
 
+        self.closed_roadmaps.remove(connection, batch.reopened()).await?;
+        self.closed_roadmaps.put(connection, batch.closed()).await?;
+
         let purged: Vec<TreeId> = batch.purged().iter().copied().collect();
         if !purged.is_empty() {
             self.activity.purge(connection, &purged).await?;
             self.forks.remove(connection, &purged).await?;
             self.listings.remove(connection, &purged).await?;
+            self.closed_roadmaps.remove(connection, batch.purged()).await?;
             self.refreshes.purge(connection, &purged).await?;
         }
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
         self.listings.erase(connection, &erased).await?;
         self.blocks.erase(connection, &erased).await?;
+        self.closed_roadmaps.erase(connection, &erased).await?;
 
         Ok(())
     }
@@ -109,6 +119,10 @@ impl PgBatchWriter {
         Ok(BTreeMap::from([
             ("roadmap.activity", self.activity.count(connection).await?),
             ("roadmap.blocks", self.blocks.count(connection).await?),
+            (
+                "roadmap.closed_roadmaps",
+                self.closed_roadmaps.count(connection).await?,
+            ),
             ("roadmap.forks", self.forks.count(connection).await?),
             ("roadmap.listings", self.listings.count(connection).await?),
             ("roadmap.refreshes", self.refreshes.count(connection).await?),

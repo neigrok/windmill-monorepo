@@ -140,6 +140,22 @@ impl<H: PgHandle> ForkRepository<H> for PgForks {
         found.iter().map(PgForks::stored_fork).collect()
     }
 
+    async fn find_by_source(
+        &self,
+        handle: &mut H,
+        source: TreeId,
+    ) -> Result<Vec<Fork>, StoreFault> {
+        let found = sqlx::query(
+            "select fork, source, owner from roadmap.forks where source = $1 order by fork",
+        )
+        .bind(source.text())
+        .fetch_all(handle.connection())
+        .await
+        .map_err(store_fault)?;
+
+        found.iter().map(PgForks::stored_fork).collect()
+    }
+
     async fn count_by_source(&self, handle: &mut H, source: TreeId) -> Result<usize, StoreFault> {
         let count: i64 = sqlx::query_scalar("select count(*) from roadmap.forks where source = $1")
             .bind(source.text())

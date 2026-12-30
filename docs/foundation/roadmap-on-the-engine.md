@@ -144,7 +144,8 @@ Roadmap Coach's records join this registry as [Roadmap Coach](roadmap-coach.md) 
   of two devices' choices the newer stands whenever it arrives, and an older "public" never undoes a
   newer "private". A visibility written on a subtree is refused `not-a-root`.
 - **`reach` decides who may read.** It is the root's `visibility` while the subtree stands (D-3),
-  and `private` otherwise. A root's `reach` is its `visibility`.
+  and `private` otherwise. A root's `reach` is its `visibility`, and `private` while the root is
+  closed, as one that a report named may be ([roadmap-service.md](roadmap-service.md) §8.5).
 - **A kind's hue** is checked where a kind is made or changed. Where two present kinds still wear
   one hue, because two devices chose it at once, the one born first is that hue's kind, and
   diagnostics report the other.

@@ -1435,7 +1435,7 @@ impl Error for ForkError {}
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum AskError {
     Limit { got: String, most: usize },
-    Offset { got: String },
+    Offset { got: String, entries: &'static str },
     Since { got: String },
     Cursor { got: String },
 }
@@ -1449,9 +1449,9 @@ impl fmt::Display for AskError {
                     "limit must be a number between 1 and {most}; got {got}"
                 )
             }
-            AskError::Offset { got } => write!(
+            AskError::Offset { got, entries } => write!(
                 formatter,
-                "offset must be how many blocks to skip, 0 or more; got {got}"
+                "offset must be how many {entries} to skip, 0 or more; got {got}"
             ),
             AskError::Since { got } => write!(
                 formatter,

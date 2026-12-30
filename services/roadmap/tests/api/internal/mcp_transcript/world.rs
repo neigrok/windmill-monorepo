@@ -14,11 +14,14 @@ use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
 use domain::batch::{Batch, VersionedBatch};
 use domain::blocks::Block;
+use domain::closed_roadmaps::ClosedRoadmap;
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
 use domain::gallery::Fork;
 use domain::ids::{AccountId, GestureId, TreeId, TreeSeq};
-use domain::repositories::{ActivityRepository, BatchWriter, BlockRepository, ForkRepository};
+use domain::repositories::{
+    ActivityRepository, BatchWriter, BlockRepository, ClosedRoadmapRepository, ForkRepository,
+};
 use mcp::roadmap_tools::RoadmapTools;
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
@@ -50,7 +53,7 @@ use crate::internal::mcp_transcript::records::{Fixture, FixtureRoadmap, StepCall
 type Calls = EngineCalls<
     Engine<
         SharedStore,
-        RoadmapRules,
+        RoadmapRules<UnreadTables>,
         RoadmapCommands,
         RoadmapInverses,
         NothingElsewhere,
@@ -93,7 +96,7 @@ impl World {
         let registry = Arc::clone(binding.registry());
         let projection =
             RoadmapProjection::new(Arc::clone(&codec), UnreadTables, UnreadTables, UnreadTables);
-        let binding = binding.into_binding(NothingElsewhere, projection).unwrap();
+        let binding = binding.into_binding(UnreadTables, NothingElsewhere, projection).unwrap();
 
         let epoch = Epoch::new("ep-1").unwrap();
         let mut accounts = AccountTable::default();
@@ -382,8 +385,28 @@ impl<H: Send> ForkRepository<H> for UnreadTables {
         Ok(Vec::new())
     }
 
+    async fn find_by_source(
+        &self,
+        _handle: &mut H,
+        _source: TreeId,
+    ) -> Result<Vec<Fork>, StoreFault> {
+        Ok(Vec::new())
+    }
+
     async fn count_by_source(&self, _handle: &mut H, _source: TreeId) -> Result<usize, StoreFault> {
         Ok(0)
+    }
+}
+
+impl<H: Send> ClosedRoadmapRepository<H> for UnreadTables {
+    type Fault = StoreFault;
+
+    async fn find(
+        &self,
+        _handle: &mut H,
+        _roots: &[TreeId],
+    ) -> Result<Vec<ClosedRoadmap>, StoreFault> {
+        Ok(Vec::new())
     }
 }
 

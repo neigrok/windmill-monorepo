@@ -1,6 +1,7 @@
 use crate::ids::{AccountId, TreeId};
 use crate::reads::reader::Reader;
 use crate::records::{Life, Meta, Step, Tree, Visibility};
+use crate::time::{EpochMillis, Stamp};
 
 // What a roadmap is called outside its own page, and whether it may be: its record, its meta and the step it hangs from.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -32,9 +33,27 @@ impl Heading {
         self.tree.id()
     }
 
+    pub fn owner(&self) -> &AccountId {
+        &self.owner
+    }
+
+    // How far it may be read now: a deleted one is nobody's.
+    pub fn reach(&self) -> Visibility {
+        if !self.tree.present() {
+            return Visibility::Private;
+        }
+
+        self.meta.reach()
+    }
+
+    // When it was planted, where its record tells.
+    pub fn born_at(&self) -> Option<EpochMillis> {
+        self.tree.born().minted().map(Stamp::epoch_millis)
+    }
+
     // Its name while anybody may read it: its own title at the top, its step's label under another roadmap.
     pub fn public_title(&self) -> Option<&str> {
-        let public = self.tree.present() && self.meta.reach() == Visibility::Public;
+        let public = self.reach() == Visibility::Public;
         let title = match self.tree.parent() {
             None => self.meta.title(),
             Some(_) => self.holder.as_ref()?.label(),
