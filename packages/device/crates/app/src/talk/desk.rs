@@ -13,7 +13,7 @@ use device_journal::talk::clock::TakeClock;
 use device_journal::talk::pause_rule::Energy;
 use device_journal::talk::sound::HeldSound;
 use device_journal::talk::step::{SentFrame, StepMoment, TakeInput, TakeOrder, TakeStep};
-use device_journal::talk::take::{EndCause, Take};
+use device_journal::talk::take::EndCause;
 use device_journal::talk::takes::Takes;
 use device_kit::day::EpochMillis;
 use sync_core::id::AccountId;
@@ -199,6 +199,7 @@ impl TalkDesk {
     // Whoever Talk took last listens from the touch on, and what they say waits here for the check. False where no take came of it.
     fn listen(&mut self, account: &AccountId, phone: &dyn TalkPhone) -> bool {
         self.account = Some(account.clone());
+        self.figures.listen_at_once();
         if !self.step(TakeInput::Listen, phone) {
             self.refuse(CheckRefusal::new(TalkRefusal::Busy), phone);
         }
@@ -565,18 +566,6 @@ impl TalkDesk {
     fn step(&mut self, input: TakeInput, phone: &dyn TalkPhone) -> bool {
         let now = phone.now();
         let was_recovering = self.is_recovering();
-        let is_press = matches!(input, TakeInput::Press | TakeInput::Listen);
-        if is_press {
-            self.clock = Some(TakeClock::new(&now));
-            self.bridged_by = None;
-            self.started.clear();
-            self.gone_once.clear();
-            self.allowance = None;
-        }
-        if matches!(input, TakeInput::Listen) {
-            self.figures.listen_at_once();
-        }
-
         let at = self.read_clock(&now);
         let read = phone.read_page(at, &self.zone);
         if read.is_none() {
@@ -586,10 +575,20 @@ impl TalkDesk {
             true => TalkDesk::without_page(input),
             false => input,
         };
-        let known = self.page.take().filter(|_| !is_press);
+
+        // A press goes by the page as it is now. Where nobody can read it, everything stays as it was.
+        let is_press = matches!(input, TakeInput::Press | TakeInput::Listen);
+        let known = self.page.take_if(|_| !is_press);
         let Some(page) = read.or(known) else {
             return false;
         };
+        if is_press {
+            self.clock = Some(TakeClock::new(&now));
+            self.bridged_by = None;
+            self.started.clear();
+            self.gone_once.clear();
+            self.allowance = None;
+        }
 
         let moment = StepMoment::new(at, page.offset_seconds);
         let held = page.held.shown().clone();
@@ -699,17 +698,22 @@ impl TalkDesk {
 
     // What a step ended is let go of and told. A take that ended with its mark standing is recovered at once.
     fn settle(&mut self, was_recovering: bool, now: u64, phone: &dyn TalkPhone) {
-        if self.takes.take().is_some_and(Take::has_started) {
-            self.figures.start(now);
-        }
         if was_recovering && !self.is_recovering() {
             self.tell_recovery();
         }
 
         // The clock is there until its take was seen to end, once.
-        if self.is_running() || self.clock.take().is_none() {
+        let Some(take) = self.takes.take().filter(|_| self.clock.is_some()) else {
+            return;
+        };
+        if take.has_started() {
+            self.figures.start(now);
+        }
+        if self.is_running() {
             return;
         }
+
+        self.clock = None;
         self.sound.let_go();
         self.close_door();
         self.tell_end(phone);
@@ -851,6 +855,8 @@ mod tests {
         has_page: Cell<bool>,
         takes_saves: Cell<bool>,
         page: RefCell<HeldPage>,
+        // What another hand writes just before the next save, which is not taken then.
+        written_over: RefCell<Option<HeldPage>>,
         calls: Cell<u128>,
         reports: RefCell<Vec<String>>,
     }
@@ -873,6 +879,7 @@ mod tests {
                 has_page: Cell::new(true),
                 takes_saves: Cell::new(true),
                 page: RefCell::new(HeldPage::new(page, None, false)),
+                written_over: RefCell::default(),
                 calls: Cell::new(0),
                 reports: RefCell::default(),
             }
@@ -934,6 +941,10 @@ mod tests {
         }
 
         fn save(&self, _: Option<Binding>, save: SpokenSave) -> bool {
+            if let Some(other) = self.written_over.take() {
+                self.page.replace(other);
+                return false;
+            }
             if self.takes_saves.get() {
                 let saved = self.page.borrow().after(&save);
                 self.page.replace(saved);
@@ -1452,6 +1463,128 @@ mod tests {
                     ]
                 ),
             ]
+        );
+    }
+
+    #[test]
+    fn a_press_that_finds_no_page_leaves_a_recovery_reading_to_its_end() {
+        let mut play = Play::listening("Big task");
+        play.speak(1);
+        play.stop(Way::Panic);
+        play.events();
+        assert_eq!(play.hear(TalkHeard::RoomOpened), ["Read(4)"]);
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(4),
+            pass: PassNumber::new(1),
+            answer: None,
+        });
+        assert_eq!(play.wakes_after, Some(5_000));
+
+        play.phone.has_page.set(false);
+        play.press();
+        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        assert_eq!(play.wakes_after, Some(5_000));
+        assert_eq!(play.wait(5_000), ["Read(5)"]);
+        assert_eq!(play.wakes_after, Some(594_900));
+
+        play.phone.has_page.set(true);
+        let words = Play::wire("liveTerminals", "completed");
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(5),
+            pass: PassNumber::new(1),
+            answer: Some((200, words.as_bytes())),
+        });
+        assert_eq!(play.phone.text(), "Big task\n\nHello");
+        assert_eq!(
+            play.events(),
+            [
+                Event::new(
+                    "journal_talk_refused",
+                    vec![
+                        label("reason", "busy"),
+                        label("phase", "before"),
+                        label("open", "quick"),
+                    ]
+                ),
+                Event::new(
+                    "journal_talk_recovered",
+                    vec![
+                        label("cause", "recovered"),
+                        number("sessions", 1),
+                        number("answered", 1),
+                        number("gone", 0),
+                        number("written", 1),
+                    ]
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_press_that_finds_no_page_tells_no_second_end_of_the_take_before_it() {
+        let mut play = Play::listening("");
+        play.say(r#"{"type":"turn","turn":1,"text":"Hello"}"#);
+        play.hear(TalkHeard::Ended);
+        play.say(&Play::wire("liveTerminals", "completed"));
+        play.events();
+
+        play.phone.let_in.set(false);
+        play.phone.has_page.set(false);
+        play.press();
+        play.let_in(4, 5);
+        assert_eq!(play.shown.refusal, Some(TalkRefusal::Busy));
+        play.phone.has_page.set(true);
+        play.wait(1_000);
+
+        assert_eq!(
+            play.events(),
+            [Event::new(
+                "journal_talk_refused",
+                vec![
+                    label("reason", "busy"),
+                    label("phase", "before"),
+                    label("open", "slow"),
+                ]
+            )]
+        );
+    }
+
+    #[test]
+    fn a_recovery_whose_page_another_hand_wrote_over_is_told_once() {
+        let mut play = Play::listening("Big task");
+        play.speak(1);
+        play.hear(TalkHeard::Lost {
+            number: play.door,
+            loss: LineLoss::Broken,
+        });
+        play.start();
+        play.stop(Way::Panic);
+        play.events();
+        assert_eq!(play.hear(TalkHeard::RoomOpened), ["Read(6)", "Read(7)"]);
+
+        let page = Page::empty(Day::new("2027-01-15").unwrap());
+        let page = page.with_body("Small task".to_owned()).unwrap();
+        play.phone.written_over.replace(Some(HeldPage::new(page, None, false)));
+        let words = Play::wire("liveTerminals", "completed");
+        play.hear(TalkHeard::Read {
+            number: RequestNumber::new(6),
+            pass: PassNumber::new(1),
+            answer: Some((200, words.as_bytes())),
+        });
+
+        assert_eq!(play.phone.text(), "Small task");
+        assert_eq!(
+            play.events(),
+            [Event::new(
+                "journal_talk_recovered",
+                vec![
+                    label("cause", "dropped"),
+                    number("sessions", 2),
+                    number("answered", 0),
+                    number("gone", 0),
+                    number("written", 0),
+                ]
+            )]
         );
     }
 

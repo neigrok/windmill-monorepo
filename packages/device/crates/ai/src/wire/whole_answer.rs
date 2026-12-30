@@ -23,8 +23,6 @@ pub struct WholeAnswer<'a> {
 }
 
 impl<'a> WholeAnswer<'a> {
-    pub const LONGEST: u64 = 1024 * 1024;
-
     pub fn new(status: u16, body: &'a [u8]) -> WholeAnswer<'a> {
         WholeAnswer { status, body }
     }

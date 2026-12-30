@@ -48,6 +48,7 @@ class WorkBehindTest {
         assertEquals(null, asked())
 
         isDone.complete(Unit)
+        behind.letGo(BehindWork.Coach)
         runCurrent()
         assertEquals(1, finished)
         assertEquals(false, behind.halt())
@@ -67,6 +68,25 @@ class WorkBehindTest {
 
         behind.letGo(BehindWork.Talk)
         assertEquals(null, asked())
+    }
+
+    @Test
+    fun `a job that is under way serves for a second work until that one lets go too`() = runTest {
+        val isDone = CompletableDeferred<Unit>()
+        val behind = behind(this) { isDone.await() }
+        var finished = 0
+        behind.ask(BehindWork.Talk)
+        behind.begin { finished += 1 }
+        behind.ask(BehindWork.Coach)
+
+        isDone.complete(Unit)
+        behind.letGo(BehindWork.Talk)
+        runCurrent()
+        assertEquals(0, finished)
+
+        behind.letGo(BehindWork.Coach)
+        runCurrent()
+        assertEquals(1, finished)
     }
 
     @Test

@@ -44,7 +44,8 @@ struct RecoveryFigures {
 #[derive(Debug, Default)]
 pub struct TalkFigures {
     take: TakeFigures,
-    recovery: RecoveryFigures,
+    // There until its end is told, once.
+    recovery: Option<RecoveryFigures>,
     has_recovered: bool,
     waits_told: Vec<&'static str>,
     events: Vec<Event>,
@@ -214,18 +215,22 @@ impl TalkFigures {
 
     pub fn begin_recovery(&mut self, sessions: usize) {
         self.has_recovered = true;
-        self.recovery = RecoveryFigures {
+        self.recovery = Some(RecoveryFigures {
             sessions,
             ..RecoveryFigures::default()
-        };
+        });
     }
 
     pub fn miss_words(&mut self) {
-        self.recovery.gone += 1;
+        if let Some(recovery) = &mut self.recovery {
+            recovery.gone += 1;
+        }
     }
 
     pub fn write_recovered(&mut self) {
-        self.recovery.written += 1;
+        if let Some(recovery) = &mut self.recovery {
+            recovery.written += 1;
+        }
     }
 
     // `answered` are the sessions whose words came.
@@ -245,12 +250,16 @@ impl TalkFigures {
     }
 
     fn tell_recovered(&mut self, cause: &'static str, answered: usize) {
+        let Some(recovery) = self.recovery.take() else {
+            return;
+        };
+
         let told = vec![
             ("cause", EventValue::Label(cause)),
-            ("sessions", EventValue::count(self.recovery.sessions)),
+            ("sessions", EventValue::count(recovery.sessions)),
             ("answered", EventValue::count(answered)),
-            ("gone", EventValue::Number(self.recovery.gone)),
-            ("written", EventValue::Number(self.recovery.written)),
+            ("gone", EventValue::Number(recovery.gone)),
+            ("written", EventValue::Number(recovery.written)),
         ];
 
         self.tell("journal_talk_recovered", told);

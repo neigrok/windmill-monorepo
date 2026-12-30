@@ -24,7 +24,6 @@ pub struct LiveReader {
 }
 
 impl LiveReader {
-    pub const SUBPROTOCOL: &'static str = "wm-live.v1";
     // What was said until now is to be settled.
     pub const COMMIT: &'static str = r#"{"type":"commit"}"#;
     pub const END: &'static str = r#"{"type":"end"}"#;
