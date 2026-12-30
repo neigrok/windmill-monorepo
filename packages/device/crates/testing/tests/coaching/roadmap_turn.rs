@@ -11,8 +11,8 @@ use device_coach::end::TurnOver;
 use device_kit::acts::Held;
 use device_kit::watch::{Observed, Watch};
 use device_roadmap::board::BoardQuery;
+use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
 use device_roadmap::coach::records::chat_drafts::Chat;
-use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::coach::room::conversation::{RoomConversation, RoomMessage};
 use device_roadmap::list::RoadmapList;
 use device_roadmap::open::{Asked, OpenRoadmap};
@@ -326,6 +326,6 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     assert_eq!(delete(), deleted(Turn::written(Lane::Roadmap)));
     assert_eq!(delete(), deleted(Turn::default()));
     assert!(device.open_proposal(&conversation, id.clone()).0.unwrap().is_none());
-    let gone = End::Refused(RecordRefusal::GoneProposal(id));
+    let gone = End::Refused(ProposalRefusal::Gone(id));
     assert_eq!(device.apply_proposal(&open).end(), &gone);
 }

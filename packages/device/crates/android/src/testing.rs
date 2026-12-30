@@ -8,6 +8,11 @@ use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
 use device_kit::draft::Draft;
 use device_kit::store::DataPlace;
+use device_roadmap::acts::act::{self, RoadmapAct};
+use device_roadmap::coach::room::conversation_list::ReadConversations;
+use device_roadmap::drawn::RoadmapScope;
+use device_roadmap::errors::ActError;
+use device_roadmap::roadmaps::Roadmaps;
 use sync_core::id::AccountId;
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
@@ -64,6 +69,21 @@ impl Folder {
         let planted = gym.coach_act(plan, Planted(draft)).unwrap();
         assert_eq!(planted.outcome(), Outcome::Done(()));
     }
+
+    // The same for the records of the roadmaps, each draft into the scope that holds them.
+    pub fn plant_roadmaps(&self, planted: Vec<(RoadmapScope, Draft)>) {
+        let roadmaps = Roadmaps::new(&DataPlace::new(&self.0, &self.0), Presence::new(true));
+        let roadmaps = roadmaps.unwrap();
+
+        for (scope, draft) in planted {
+            let list = roadmaps.store().read(ReadConversations::new(None)).unwrap();
+            let binding = list.into_parts().0.unwrap().binding().cloned();
+            let plan = WritePlan::new(binding, ClockReading::new(9000, 1000, "first boot"));
+
+            let planted = roadmaps.act(plan, PlantedRoadmap { scope, draft }).unwrap();
+            assert_eq!(planted.outcome(), Outcome::Done(()));
+        }
+    }
 }
 
 impl Drop for Folder {
@@ -82,5 +102,19 @@ impl CoachAct for Planted {
 
     fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ReadError> {
         Ok(Decision::new((), self.0))
+    }
+}
+
+#[derive(Clone)]
+struct PlantedRoadmap {
+    scope: RoadmapScope,
+    draft: Draft,
+}
+
+impl RoadmapAct for PlantedRoadmap {
+    type Made = ();
+
+    fn decide(self, _: &mut WritingDesk<'_, '_>) -> Result<act::Decision<()>, ActError> {
+        Ok(act::Decision::new((), Some((self.scope, self.draft))))
     }
 }

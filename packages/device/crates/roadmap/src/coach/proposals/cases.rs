@@ -11,7 +11,9 @@ use sync_core::jcs::Canonical;
 use crate::acts::act::Decision;
 use crate::cases::{CaseRecord, Segment};
 use crate::coach::proposals::apply_proposal::ApplyProposal;
-use crate::coach::proposals::held_proposal::{ApplyingRow, HeldProposal, HeldProposals};
+use crate::coach::proposals::held_proposal::{
+    ApplyingRow, HeldProposal, HeldProposals, ProposalRefusal,
+};
 use crate::coach::proposals::reject_proposal::RejectProposal;
 use crate::coach::proposals::replaced_words::ReplacedWords;
 use crate::coach::proposals::review_proposal::ReviewProposal;
@@ -19,7 +21,6 @@ use crate::coach::proposals::review_row::{NamedStep, ReviewRow, RowEffect, RowHe
 use crate::coach::proposals::review_rows::ReviewRows;
 use crate::coach::proposals::settle_applying::SettleApplying;
 use crate::coach::records::coach_record::CoachRecord;
-use crate::coach::records::record_refusal::RecordRefusal;
 use crate::coach::stamps::RecordStamps;
 use crate::coach::standing::{RoadmapCopy, StandingRoadmaps};
 use crate::drawn::{DrawnRecord, RoadmapScope};
@@ -150,28 +151,20 @@ fn as_written_here(decision: &Value, replaced: Option<(String, Value)>) -> Value
     decision
 }
 
-fn refused(refusal: &RecordRefusal) -> Value {
+fn refused(refusal: &ProposalRefusal) -> Value {
     let subject = |type_name: &str, id: &str| json!({ "t": type_name, "id": id });
     let gone = |subject: Value| json!({ "gone": { "subject": subject, "path": "predicted" } });
 
     match refusal {
-        RecordRefusal::GoneProposal(id) => gone(subject("coachProposal", id.as_str())),
-        RecordRefusal::GoneRoadmap(tree) => gone(subject("tree", &tree.text())),
-        RecordRefusal::RoadmapUnavailable(tree) => json!({ "other": {
-            "code": refusal.name(), "subject": subject("tree", &tree.text()),
+        ProposalRefusal::Gone(id) => gone(subject("coachProposal", id.as_str())),
+        ProposalRefusal::GoneRoadmap(tree) => gone(subject("tree", &tree.text())),
+        ProposalRefusal::RoadmapUnavailable(tree) => json!({ "other": {
+            "code": "roadmap-unavailable", "subject": subject("tree", &tree.text()),
             "detail": null, "path": "predicted",
         } }),
-        RecordRefusal::GoneThread(_)
-        | RecordRefusal::GoneMessage(_)
-        | RecordRefusal::Final(_)
-        | RecordRefusal::QuestionTooLong { .. }
-        | RecordRefusal::BlankQuestion
-        | RecordRefusal::TooManyPictures
-        | RecordRefusal::Title(_)
-        | RecordRefusal::AnswerTooLong { .. }
-        | RecordRefusal::NotACode
-        | RecordRefusal::RoadmapNotReady(_)
-        | RecordRefusal::FullRoadmap(_) => panic!("no case refuses a proposal as {refusal:?}"),
+        ProposalRefusal::RoadmapNotReady(_) | ProposalRefusal::FullRoadmap(_) => {
+            panic!("no case refuses a proposal as {refusal:?}")
+        }
     }
 }
 
@@ -192,7 +185,7 @@ fn written<M>(registry: &Registry, decision: Decision<M>) -> (M, Vec<Segment>) {
 
 fn judged(
     registry: &Registry,
-    decision: Decision<Result<ProposalState, RecordRefusal>>,
+    decision: Decision<Result<ProposalState, ProposalRefusal>>,
 ) -> Result<(Value, Vec<Segment>), Value> {
     let (made, segments) = written(registry, decision);
 

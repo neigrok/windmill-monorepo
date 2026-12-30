@@ -14,12 +14,12 @@ use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::write_left::WriteLeft;
 use device_roadmap::coach::proposals::apply_proposal::ApplyProposal;
 use device_roadmap::coach::proposals::forget_replaced_words::ForgetReplacedWords;
+use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
 use device_roadmap::coach::proposals::reject_proposal::RejectProposal;
 use device_roadmap::coach::proposals::review_proposal::ReviewProposal;
 use device_roadmap::coach::proposals::settle_applying::SettleApplying;
 use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
-use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::words::StepWords;
 use product_roadmap::coach::ProposalState;
 use product_roadmap::ids::{ProposalId, StepId};
@@ -64,7 +64,7 @@ fn proposed(name: &str, changes: &str) -> (Asked, ProposalId) {
 }
 
 // How an Apply leaves the proposal, once all of it is written.
-fn applied(phone: &Phone, at: u64, id: &ProposalId) -> Result<ProposalState, RecordRefusal> {
+fn applied(phone: &Phone, at: u64, id: &ProposalId) -> Result<ProposalState, ProposalRefusal> {
     assert_eq!(phone.finish(at), []);
     let applied = phone.act(at, ApplyProposal::new(id.clone()));
 
@@ -272,7 +272,7 @@ fn an_apply_that_cannot_be_finished_says_so_and_the_next_one_waits_for_it() {
     let came = phone.act(21_000, ApplyProposal::new(id.clone()));
 
     assert!(matches!(&unwritten[..], [Unwritten::Failed(_)]));
-    assert_eq!(came, Err(RecordRefusal::RoadmapNotReady(Phone::tree())));
+    assert_eq!(came, Err(ProposalRefusal::RoadmapNotReady(Phone::tree())));
     assert_eq!(phone.drawn(), before);
     assert_eq!(phone.pending(), Some(id));
 
@@ -296,7 +296,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
     asked.run("propose_roadmap_change", changes);
     let id = phone.pending().unwrap();
 
-    let refused = Err(RecordRefusal::FullRoadmap(Phone::tree()));
+    let refused = Err(ProposalRefusal::FullRoadmap(Phone::tree()));
     assert_eq!(applied(&phone, 20_000, &id), refused);
     assert_eq!(phone.held().labelled("Next task"), 1);
     assert_eq!(phone.pending(), Some(id));
@@ -321,7 +321,7 @@ fn an_apply_whose_new_step_waits_for_a_held_place_is_refused_and_writes_nothing(
         DeleteSteps::new(Phone::tree(), vec![StepId::new("step4").unwrap()]),
     );
 
-    let waits = Err(RecordRefusal::RoadmapNotReady(Phone::tree()));
+    let waits = Err(ProposalRefusal::RoadmapNotReady(Phone::tree()));
     assert_eq!(phone.act(24_000, ReviewProposal::new(id.clone())), waits);
     assert_eq!(applied(&phone, 25_000, &id), waits);
     assert_eq!(phone.pending(), Some(id));
@@ -347,7 +347,7 @@ fn a_roadmap_whose_delete_can_be_undone_is_gone_for_coach_and_for_what_it_propos
         "refused: unknown-roadmap"
     );
 
-    let gone = Err(RecordRefusal::GoneProposal(id.clone()));
+    let gone = Err(ProposalRefusal::Gone(id.clone()));
     assert_eq!(phone.act(21_000, ReviewProposal::new(id.clone())), gone);
     assert_eq!(applied(&phone, 22_000, &id), gone);
 }

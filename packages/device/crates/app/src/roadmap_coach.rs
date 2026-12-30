@@ -2,6 +2,7 @@ use device_coach::asked::{ChatDraft, ChatField};
 use device_coach::picture::{PictureBytes, TypedPicture};
 use device_kit::acts::Held;
 use device_roadmap::coach::proposals::apply_proposal::ApplyProposal;
+use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
 use device_roadmap::coach::proposals::readings::{OpenProposal, ReadProposal};
 use device_roadmap::coach::proposals::reject_proposal::RejectProposal;
 use device_roadmap::coach::proposals::review_proposal::ReviewProposal;
@@ -9,7 +10,6 @@ use device_roadmap::coach::records::bring_forward::BringForward;
 use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::coach::records::delete_conversation::DeleteConversation;
 use device_roadmap::coach::records::keep_chat_draft::KeepChatDraft;
-use device_roadmap::coach::records::record_refusal::RecordRefusal;
 use device_roadmap::coach::room::answer_reading::{ReadAnswerRows, ReadRow};
 use device_roadmap::coach::room::conversation::{ReadConversation, RoomConversation};
 use device_roadmap::coach::room::conversation_list::{ConversationList, ReadConversations};
@@ -49,19 +49,21 @@ impl Device {
         &self,
         list: &Held<ConversationList>,
         thread: ThreadId,
-    ) -> Answer<RecordRefusal> {
-        let deleted = Device::settled(self.roadmap.act(
+    ) -> Answer<Refusal> {
+        let deleted = self.roadmap.act(
             CallName::new("roadmap.delete_conversation"),
             self.roadmap_plan(list),
             || Ok(DeleteConversation::new(thread)),
-        ));
+        );
 
-        match deleted.end() {
-            End::Refused(RecordRefusal::GoneThread(_)) => {
-                Answer::new(End::Done(()), deleted.turn().clone())
-            }
-            End::Done(()) | End::Refused(_) | End::NotWritten | End::NotKnown => deleted,
-        }
+        let (end, turn) = deleted.into_parts();
+        let end = match end {
+            End::Done(Ok(()) | Err(_)) => End::Done(()),
+            End::Refused(refusal) => End::Refused(refusal),
+            End::NotWritten => End::NotWritten,
+            End::NotKnown => End::NotKnown,
+        };
+        Answer::new(end, turn)
     }
 
     // What stands in the field of a chat, as it is opened. What waits for a field that is free comes to stand there first, and where that cannot be written it waits for the next opening.
@@ -152,7 +154,7 @@ impl Device {
     pub fn apply_proposal(
         &self,
         open: &Held<OpenProposal>,
-    ) -> Answer<RecordRefusal, ProposalState> {
+    ) -> Answer<ProposalRefusal, ProposalState> {
         let finished = self.finish_roadmaps();
         let applied = Device::settled(self.roadmap.act(
             CallName::new("roadmap.apply_proposal"),
@@ -169,7 +171,7 @@ impl Device {
         &self,
         shown: &Held<T>,
         proposal: ProposalId,
-    ) -> Answer<RecordRefusal, ProposalState> {
+    ) -> Answer<ProposalRefusal, ProposalState> {
         Device::settled(self.roadmap.act(
             CallName::new("roadmap.reject_proposal"),
             self.roadmap_plan(shown),
@@ -177,8 +179,10 @@ impl Device {
         ))
     }
 
-    // An act on a record of Coach's is refused by the record. The rules of a roadmap are asked by none of them, so one that they refused all the same wrote nothing.
-    fn settled<M>(answer: Answer<Refusal, Result<M, RecordRefusal>>) -> Answer<RecordRefusal, M> {
+    // A decision is refused by the proposal. The rules of a roadmap are asked by none of them, so one that they refused all the same wrote nothing.
+    fn settled<M>(
+        answer: Answer<Refusal, Result<M, ProposalRefusal>>,
+    ) -> Answer<ProposalRefusal, M> {
         let (end, turn) = answer.into_parts();
         let end = match end {
             End::Done(Ok(made)) => End::Done(made),

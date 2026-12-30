@@ -271,13 +271,6 @@ impl TurnStore {
             RecordRefusal::GoneThread(_)
             | RecordRefusal::GoneMessage(_)
             | RecordRefusal::Final(_) => ProductFailure::Gone,
-            RecordRefusal::GoneProposal(_)
-            | RecordRefusal::GoneRoadmap(_)
-            | RecordRefusal::RoadmapUnavailable(_)
-            | RecordRefusal::RoadmapNotReady(_)
-            | RecordRefusal::FullRoadmap(_) => {
-                unreachable!("no turn decides a proposal")
-            }
             RecordRefusal::QuestionTooLong { .. }
             | RecordRefusal::BlankQuestion
             | RecordRefusal::TooManyPictures
