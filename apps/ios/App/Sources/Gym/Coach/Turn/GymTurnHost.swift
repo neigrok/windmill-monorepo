@@ -101,8 +101,8 @@ import SyncSchema
     return true
   }
 
-  // §4.1: the newest completed turns; which workout is open; the model copies of this question's picture and the previous
-  // one's, each under an id this turn mints, so each turn uploads its pictures once (R-12). The admitted records pass to the
+  // §4.1: the newest turns the question is told; which workout is open; the model copies of its picture and of the last told
+  // question's, each under an id this turn mints, so each turn uploads its pictures once (R-12). The admitted records pass to the
   // engine only once all of it is read; until then they are the host's to give back.
   func open(_ input: TurnInput) async throws -> Agent.OpenTurn {
     guard let opened = admitted, opened.lease.turnId == input.turnId, opened.lease.seat == input.seat else { throw HostFailure.recordGone }
@@ -112,7 +112,7 @@ import SyncSchema
     // A picture whose row this phone does not hold, or cannot read, goes unsent. This question's was kept with it, so its
     // row missing is the store's fault and is reported; an earlier question's may have been asked on another device,
     // whose rows never reach this phone.
-    let asked = messages.contextPictures(sending: opened.turn.lifter)
+    let asked = messages.contextPictures(asking: opened.turn)
     let rows = asked.map { picture in
       CoachPictureRow(id: picture.id, json: try? runner.read(Gym.scope) { try $0.device(Picture.rowKey(picture.id)) })
     }

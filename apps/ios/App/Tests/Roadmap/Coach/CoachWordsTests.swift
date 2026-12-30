@@ -45,12 +45,14 @@ import SyncCore
     }
   }
 
-  @Test func theEarlierConversationIsItsMarkerThenTheMessagesInCanonicalFormEachUnderItsSpeaker() throws {
+  @Test func theEarlierConversationIsItsMarkerThenTheMessagesInCanonicalFormEachUnderItsSpeakerAnAnswerThatBrokeOffMarked() throws {
     let profile = try CoachProfile()
     let marker = profile.words.earlierConversation.marker
     #expect(profile.history([]) == "")
-    #expect(profile.history([Self.said(0, "person", "Where do I start?"), Self.said(1, "coach", "Read the wind.")])
-            == marker + "\n" + #"[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."}]"#)
+    let history = profile.history([Self.said(0, "person", "Where do I start?"), Self.said(1, "coach", "Read the wind."),
+                                   Self.said(2, "person", "And then?"), Self.said(3, "coach", "Raise", .failed)])
+    #expect(history == marker + "\n" + #"[{"speaker":"person","text":"Where do I start?"},{"speaker":"coach","text":"Read the wind."},"#
+            + #"{"speaker":"person","text":"And then?"},{"speaker":"coach","text":"Raise","unfinished":true}]"#)
   }
 
   @Test func aMessageThatWritesASpeakersLineIntoItsTextStaysOneEscapedStringUnderItsRealSpeaker() throws {
@@ -75,12 +77,13 @@ import SyncCore
     let messages = (0..<60).map { Self.said($0, $0 % 2 == 0 ? "person" : "coach", "\($0) " + String(repeating: "é", count: 450)) }
     let history = profile.history(messages)
     let kept = try JSON(parsing: Array(history.dropFirst(marker.count + 1).utf8)).asArray()
-    #expect(history.utf8.count <= CoachProfile.historyBytes && kept.count < CoachProfile.historyTurns * 2)
+    #expect(history.utf8.count <= CoachProfile.historyBytes && kept.count < messages.count)
     #expect(history == sent(Array(messages.suffix(kept.count))))
     #expect(sent(Array(messages.suffix(kept.count + 1))).utf8.count > CoachProfile.historyBytes)
   }
 
-  static func said(_ index: Int, _ role: String, _ text: String) -> CoachMessage {
-    CoachMessage(id: ID(RecordID("message\(1000 + index)")), threadId: ID(RecordID("thread0001")), role: role, text: text, at: Instant(ms: Int64(index)))
+  static func said(_ index: Int, _ role: String, _ text: String, _ state: CoachMessageState = .completed) -> CoachMessage {
+    CoachMessage(id: ID(RecordID("message\(1000 + index)")), threadId: ID(RecordID("thread0001")), role: role, text: text, state: state,
+                 at: Instant(ms: Int64(index)))
   }
 }
