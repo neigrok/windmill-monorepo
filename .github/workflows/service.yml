@@ -61,6 +61,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/service
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
