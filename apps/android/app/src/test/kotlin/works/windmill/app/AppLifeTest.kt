@@ -6,6 +6,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -197,10 +198,13 @@ class AppLifeTest {
         app.seal.isThere.countDown()
         app.life.start()
         app.life.comeToFront()
-        while (app.stores.looks == 0) {
+        // The stores and the credentials take the phone's own time to open.
+        val latest = System.nanoTime() + 20.seconds.inWholeNanoseconds
+        while (app.stores.looks == 0 && System.nanoTime() < latest) {
             runCurrent()
             Thread.sleep(1)
         }
+        assertEquals(1, app.stores.looks)
 
         advanceTimeBy(2.minutes)
         runCurrent()
