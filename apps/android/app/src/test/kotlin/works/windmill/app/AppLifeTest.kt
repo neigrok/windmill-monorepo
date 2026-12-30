@@ -5,6 +5,7 @@ import java.security.GeneralSecurityException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Duration.Companion.minutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelChildren
@@ -12,6 +13,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -185,6 +189,27 @@ class AppLifeTest {
             assertEquals(true, app.signIn.arrivals.isInFront)
             until { app.stores.looks == 1 }
         }
+
+    // The minutes are the test's own, so none is waited for.
+    @Test
+    fun `the answers that nobody will finish are looked for each minute in front, and never behind`() = runTest {
+        val app = App(backgroundScope)
+        app.seal.isThere.countDown()
+        app.life.start()
+        app.life.comeToFront()
+        while (app.stores.looks == 0) {
+            runCurrent()
+            Thread.sleep(1)
+        }
+
+        advanceTimeBy(2.minutes)
+        runCurrent()
+        assertEquals(3, app.stores.looks)
+
+        app.life.goBehind()
+        advanceTimeBy(5.minutes)
+        assertEquals(3, app.stores.looks)
+    }
 
     // John Doe is signed in and went to Apple's page to add it, and the process died while he was there. The next one is given.
     private fun afterWalk(test: suspend (App) -> Unit) = runBlocking {
