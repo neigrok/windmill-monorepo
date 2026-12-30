@@ -296,7 +296,8 @@ class RoadmapFake(
         val standing = moment.kept.folders.single { it.id == folder }
         val filed = moment.roadmaps.filter { it.folder == folder }.map { it.id }
         val hasGuide = standing.guide.isNotEmpty()
-        Deletion.OfFolder(Folder(folder, standing.name), filed, hasGuide, openersElsewhere, losesWords = false)
+        val openers = if (filed.isEmpty()) 0 else openersElsewhere
+        Deletion.OfFolder(Folder(folder, standing.name), filed, hasGuide, openers, losesWords = false)
     }
 
     override suspend fun delete(deletion: Deletion) = act {
