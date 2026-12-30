@@ -10,6 +10,7 @@ use sync_core::json::Json;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
+use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
 use sync_replica::queries::records::RecordsQuery;
 use sync_replica::queries::referring::ReferringQuery;
@@ -35,6 +36,13 @@ impl<'r, 'l, 't> CoachReading<'r, 'l, 't> {
             store,
             gym: GymScope::new()?,
         })
+    }
+
+    // Whether an account holds what is here, so that other devices of its person have it too.
+    pub fn is_signed_in(&mut self) -> Result<bool, ReadError> {
+        let binding = self.store.read(&BindingQuery)?;
+
+        Ok(binding.is_some_and(|binding| binding.account().is_some()))
     }
 
     // One that is there, and none that was deleted.

@@ -23,7 +23,6 @@ import works.windmill.system.Attempt
 import works.windmill.system.BrowserWalk
 import works.windmill.system.Credential
 import works.windmill.system.Holding
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // Where a walk to Apple's page waits for somebody.
@@ -49,7 +48,7 @@ class AppleWalkKeeper(
     private val browser: BrowserWalk,
     private val seat: Seat,
     // It writes the credential down, and by that write the attempt is gone.
-    private val signIn: suspend (Session) -> Unit,
+    private val signIn: suspend (OpenedSession) -> Unit,
     private val onNewerAppAlone: () -> Unit,
     private val tell: (AppEvent) -> Unit,
     private val scope: CoroutineScope,
@@ -250,7 +249,7 @@ class AppleWalkKeeper(
         when (end) {
             is AppleEnd.SignedIn -> {
                 carried.isOpen = true
-                end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+                end.session.use { signIn(OpenedSession(it)) }
                 // It is still there where the credential could not be written, and what it holds is spent all the same.
                 if (way === carried && vault.attempt() != null) vault.forgetAttempt()
             }

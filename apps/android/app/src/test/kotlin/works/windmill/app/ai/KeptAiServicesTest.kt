@@ -48,6 +48,7 @@ import works.windmill.app.UpdateKeeper
 import works.windmill.app.Windmill
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.phoneDevice
@@ -67,7 +68,6 @@ import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
-import works.windmill.system.Session
 import works.windmill.system.SessionVault
 
 // The switches and the question as a person meets them, over the app's own file.
@@ -134,7 +134,7 @@ class KeptAiServicesTest {
             waitUntilSo { app.ai.answers?.isCoachOn == false }
             runOnIdle { pages.back() }
 
-            scope.launch { app.account.signIn(Session("John Doe", Credential("one"), name = "John", email = "john@example.com")) }
+            scope.launch { app.account.signIn(OpenedSession("John Doe", Credential("one"), name = "John", email = "john@example.com")) }
             waitUntilSo { app.account.whose is Whose.Persons && isShown("AI services") }
             assertTrue(isShown("Off"))
 

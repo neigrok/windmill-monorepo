@@ -229,6 +229,15 @@ impl Folder {
         copy
     }
 
+    // Another phone's folder, with all that Android copies of this one: the stores, and nothing beside them.
+    pub fn copied(&self, name: &str) -> Folder {
+        let other = Folder::new(name);
+        let stores = self.0.join("stores");
+        let copied = Command::new("cp").arg("-R").arg(stores).arg(&other.0).status();
+        assert!(copied.unwrap().success());
+        other
+    }
+
     // Starts the app in a process of its own, which is killed at a moment. None where it ended before it.
     fn kill(&self, script: Script, moment: usize) -> Option<String> {
         let started = Command::new(env::current_exe().unwrap())
