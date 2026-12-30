@@ -61,6 +61,7 @@ class AppleWalkKeeper(
 
     private val lane = phone.Lane()
     private var way by mutableStateOf<Way?>(null)
+    private var beginning: Job? = null
 
     var stand by mutableStateOf<AppleStand?>(null)
         private set
@@ -76,7 +77,7 @@ class AppleWalkKeeper(
     // What the walk that is under way is for.
     val wish: AppleWish? get() = way?.wish
 
-    // Whoever presses again where the walk could not go on tries the same code once more. Any other press takes the place of whatever was under way.
+    // Whoever presses again where the walk could not go on tries the same code once more. Any other press takes the place of whatever was under way, but for a second one in the same moment, which is one press.
     fun press(wish: AppleWish) {
         if (way?.wish == wish && stand is AppleStand.Rests) goOn() else begin(wish)
     }
@@ -134,7 +135,9 @@ class AppleWalkKeeper(
     }
 
     private fun begin(wish: AppleWish) {
-        scope.launch {
+        if (beginning?.isActive == true) return
+
+        beginning = scope.launch {
             val begun = lane.ask { it.beginAppleWalk(wish, seat.account) }
             phone.tell(begun.turn)
 
@@ -241,7 +244,11 @@ class AppleWalkKeeper(
 
     private suspend fun end(carried: Way, end: AppleEnd) {
         when (end) {
-            is AppleEnd.SignedIn -> end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+            is AppleEnd.SignedIn -> {
+                end.session.use { signIn(Session(it.account(), Credential(it.credential()), it.name(), it.email())) }
+                // It is still there where the credential could not be written, and what it holds is spent all the same.
+                if (way === carried && vault.attempt() != null) vault.forgetAttempt()
+            }
             AppleEnd.Added, AppleEnd.Expired, AppleEnd.Dropped, is AppleEnd.Refused -> {
                 vault.forgetAttempt()
                 tell(AppEvent.AuthSignedIn(SignInDoor.APPLE, end.outcome))
