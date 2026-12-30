@@ -755,8 +755,9 @@ under it, says so as an `Addition`, and room is kept for both. A `Place` is only
 
 **Seating is dear and a mark is not.** A `Picture` shares its shape, the seats and the links, with the one it was made
 from by `with_done`, so a mark seats nothing anew. A new name or another kind does, since a seat is chosen by both. On a
-Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4. What a proposal adds is seated
-by `with_proposed` beside the steps of a picture, and none of those moves.
+Mac 5,000 steps are seated in some 70 ms, and after a mark the next picture is there in 4. The picture
+of a proposal, `with_proposed`, is seated with what it adds in it, so a step that stands may have another seat there than
+on the room's own Graph. Then each new step is set beside those it is linked to, and that moves no other.
 
 ## `device_testing`
 

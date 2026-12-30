@@ -170,7 +170,7 @@ internal fun ProposedDetails.price(after: Counts?): String? = (costs(after) + go
 
 @Composable
 private fun ProposedDetails.costs(after: Counts?): List<String> {
-    if (cost != null && after != null) {
+    if (isRemoved && cost != null && after != null) {
         return listOf(stringResource(R.string.would_read, number(after.done), number(after.total)))
     }
     if (drops.isEmpty()) return emptyList()

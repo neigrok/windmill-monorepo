@@ -43,10 +43,22 @@ class StoredProposalTest {
         isUnfinished: Boolean = false,
         refusal: RoadmapProposalRefusal? = null,
         changes: List<StoredDetails> = emptyList(),
+        hasGraph: Boolean = true,
     ): Proposal {
         val after = RoadmapCounts(done = 1u, total = 4u)
         return shownProposal(
-            RoadmapProposal("p1", "big", state, isUndone = false, isUnfinished, refusal, after, changes, deleted = listOf("Last task", "")),
+            RoadmapProposal(
+                "p1",
+                "big",
+                state,
+                isUndone = false,
+                isUnfinished,
+                hasGraph,
+                refusal,
+                after,
+                changes,
+                deleted = listOf("Last task", ""),
+            ),
         )
     }
 
@@ -141,5 +153,6 @@ class StoredProposalTest {
         assertEquals(ProposalRefusal.RoadmapGone, proposal(isUnfinished = true, refusal = RoadmapProposalRefusal.ROADMAP_GONE).refusal)
         assertEquals(null, proposal(RoadmapProposalState.APPLIED, isUnfinished = true).refusal)
         assertEquals(null, proposal().refusal)
+        assertEquals(listOf(true, false), listOf(proposal(), proposal(hasGraph = false)).map { it.hasGraph })
     }
 }

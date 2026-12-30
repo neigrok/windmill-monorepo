@@ -68,14 +68,19 @@ internal fun shownRefusal(held: RoadmapProposalRefusal): ProposalRefusal = when 
 }
 
 // While an earlier act is not all written none comes over it, and applying would say so.
-internal fun shownProposal(held: RoadmapProposal) = Proposal(
-    held.roadmap,
-    shownStanding(held.state, held.isUndone),
-    held.changes.map(::shownDetails),
-    held.refusal?.let(::shownRefusal) ?: ProposalRefusal.RoadmapBusy.takeIf { held.isUnfinished && held.state == RoadmapProposalState.PENDING },
-    held.after?.let(::shownCounts),
-    held.deleted.map(::shownName),
-)
+internal fun shownProposal(held: RoadmapProposal): Proposal {
+    val waitsForEarlier = held.isUnfinished && held.state == RoadmapProposalState.PENDING
+
+    return Proposal(
+        held.roadmap,
+        shownStanding(held.state, held.isUndone),
+        held.changes.map(::shownDetails),
+        held.refusal?.let(::shownRefusal) ?: ProposalRefusal.RoadmapBusy.takeIf { waitsForEarlier },
+        held.after?.let(::shownCounts),
+        held.deleted.map(::shownName),
+        held.hasGraph,
+    )
+}
 
 private fun shownDetails(held: StoredDetails): ProposedDetails {
     val label = held.change.label
@@ -97,7 +102,9 @@ private fun shownDetails(held: StoredDetails): ProposedDetails {
         held.merged.map { GoneStep(shownName(it.label), it.before?.let(::shownWords)) },
         held.parts.map(::shownNamed),
         isRecoloured = held.hue != null,
-        held.cost?.let { cost -> RemovalCost(cost.isDone, cost.followers.map { Follower(shownName(it.label), it.follows.map(::shownName)) }) },
+        held.cost?.let { cost ->
+            RemovalCost(cost.isDone, cost.followers.map { Follower(shownName(it.label), it.follows.map(::shownName)) })
+        },
         held.unlocks?.toInt(),
         held.before?.let(::shownWords),
     )

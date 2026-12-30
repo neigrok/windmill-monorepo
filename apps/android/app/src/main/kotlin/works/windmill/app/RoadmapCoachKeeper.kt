@@ -65,11 +65,13 @@ interface RoadmapConversations : Conversations {
 }
 
 // Roadmap's Coach while the app lives. What was said is read again with each newer moment of the roadmaps, whose steps it
-// names, and with each change that the roadmaps themselves do not see.
+// names, and with each change that the roadmaps themselves do not see. What the person decides on a proposal changes both, so
+// `readBoth` is asked then.
 class RoadmapCoachKeeper(
     private val store: RoadmapCoachStore,
     private val roadmaps: () -> Roadmaps?,
     private val asked: () -> CoachCalls,
+    private val readBoth: suspend () -> Unit,
     private val now: () -> Instant,
     scope: CoroutineScope,
 ) : Coach, TalkStore, ProposalStore {
@@ -139,7 +141,7 @@ class RoadmapCoachKeeper(
             FoundProposal.Gone -> ProposalEnd.Refused(ProposalRefusal.Gone)
             null -> null
         }
-        readAgain()
+        readBoth()
 
         return known ?: ProposalEnd.NotWritten
     }

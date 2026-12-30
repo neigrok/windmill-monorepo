@@ -73,6 +73,8 @@ data class Proposal(
     val after: Counts? = null,
     // The names of the steps it speaks of that were deleted since.
     val deleted: List<String?> = emptyList(),
+    // Not of one whose roadmap is not on this phone, or not any more.
+    val hasGraph: Boolean = true,
 ) {
     val isRecord get() = standing == ProposalStanding.Applied
 
@@ -132,7 +134,7 @@ interface OpenProposal {
     val id: String
     val read: Proposal
 
-    // None where its roadmap is not here, or where the steps cannot be seated.
+    // None where the steps cannot be seated.
     suspend fun graph(): ProposedGraph?
 }
 

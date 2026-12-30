@@ -43,7 +43,7 @@ internal class ReviewActs(
 )
 
 // All that a proposal does to its roadmap, on the map or in words, and under it whether it shall be so. An applied one is
-// its own record, with nothing left to decide.
+// its own record, with nothing left to decide. Where the roadmap is not here there is no map, and the words stand alone.
 @Composable
 internal fun ReviewPage(
     id: String,
@@ -55,9 +55,10 @@ internal fun ReviewPage(
 ) {
     val open = (read.told as? FoundProposal.Open)?.proposal
     val proposal = open?.read
+    val hasGraph = proposal?.hasGraph == true
     // The words that a record holds stand nowhere else, so it opens on them.
     var chosen by rememberSaveable(id) { mutableStateOf<Boolean?>(null) }
-    val inWords = chosen ?: (proposal?.isRecord == true)
+    val inWords = !hasGraph || (chosen ?: (proposal?.isRecord == true))
 
     RoomPage(
         bar = { TopBar(proposal?.let { roadmapTitle(it.roadmap) }, line = proposal?.title(), lead = { BackButton(acts.onBack) }) },
@@ -67,13 +68,15 @@ internal fun ReviewPage(
         Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
             when {
                 open != null -> Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    TwoChoices(
-                        stringResource(R.string.graph),
-                        stringResource(R.string.changes),
-                        isSecond = inWords,
-                        onChoose = { chosen = it },
-                        Modifier.padding(horizontal = Space.side, vertical = Space.close),
-                    )
+                    if (hasGraph) {
+                        TwoChoices(
+                            stringResource(R.string.graph),
+                            stringResource(R.string.changes),
+                            isSecond = inWords,
+                            onChoose = { chosen = it },
+                            Modifier.padding(horizontal = Space.side, vertical = Space.close),
+                        )
+                    }
                     if (inWords) ProposedChanges(open.read, acts.onCopy) else ProposalMap(open, onChanges = { chosen = true })
                 }
                 read.told == FoundProposal.Gone -> StatePage(StateSymbol.Gone, stringResource(OfCoach.string.proposal_gone))

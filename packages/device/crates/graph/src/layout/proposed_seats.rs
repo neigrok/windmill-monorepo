@@ -25,7 +25,7 @@ impl<'r> ProposedSeats<'r> {
         ProposedSeats { roadmap, proposed }
     }
 
-    // Every other step keeps its seat. One with no such link, or with no free seat near, keeps the layout's.
+    // That moves no other step from where the layout has it. One with no such link, or with no free seat near, stays there too.
     pub(crate) fn moved(&self, seats: PerStep<Point>) -> Result<PerStep<Point>, AngleTooLarge> {
         let mut moved = seats;
         for step in &self.proposed {

@@ -208,6 +208,20 @@ class ReviewTest {
     }
 
     @Test
+    fun `one whose roadmap is not here has no Graph to show, and its record the words alone`() = inTalk {
+        coach.proposed = listOf(waiting.copy(read = waiting.read.copy(refusal = ProposalRefusal.RoadmapGone, hasGraph = false)))
+        tap("Review")
+        onNodeWithText("New task").assertIsDisplayed()
+        onNodeWithText("The roadmap was deleted elsewhere. Nothing was applied.").assertIsDisplayed()
+        assertGone("Graph", "Changes", "Couldn’t load this roadmap")
+
+        coach.proposed = listOf(waiting.copy(read = waiting.read.copy(standing = ProposalStanding.Applied, hasGraph = false)))
+        waitForIdle()
+        onNodeWithText("New task").assertIsDisplayed()
+        assertGone("Graph", "Changes", "Apply", "The roadmap was deleted elsewhere. Nothing was applied.")
+    }
+
+    @Test
     fun `where the steps cannot be drawn the review says so, and leads to its words`() {
         coach.proposed = listOf(waiting.copy(graph = null))
 

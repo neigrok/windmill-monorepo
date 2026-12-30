@@ -24,6 +24,7 @@ pub struct OpenProposal {
     is_unfinished: bool,
     review: Option<Result<ProposalReview, ProposalRefusal>>,
     recorded: Vec<ReviewRow>,
+    // None where a review has them.
     standing: Vec<ReviewStep>,
     deleted: Vec<NamedStep>,
     replaced: Option<ReplacedWords>,
@@ -117,9 +118,9 @@ impl ReadProposal {
             | ProposalState::Replaced
             | ProposalState::Applied => None,
         };
-        let standing = review.as_ref().and_then(|review| review.as_ref().ok());
+        let folded = review.as_ref().and_then(|review| review.as_ref().ok());
         let replaced = match (
-            standing,
+            folded,
             roadmaps.account().roadmap(tree),
             roadmaps.copy(tree),
         ) {
@@ -136,8 +137,12 @@ impl ReadProposal {
             let applied = |row: ReviewRow| row.applied(replaced.as_ref(), roadmap);
             recorded = recorded.into_iter().map(applied).collect();
         }
+
         let made: &[ReviewRow] = if is_record { &recorded } else { &[] };
-        let steps = opened.as_ref().map(|opened| ReviewStep::standing(opened, made));
+        let standing = match (folded, &opened) {
+            (None, Ok(opened)) => ReviewStep::standing(opened, made),
+            (Some(_), _) | (None, Err(_)) => Vec::new(),
+        };
         let open = OpenProposal {
             id: held.id().clone(),
             tree,
@@ -146,7 +151,7 @@ impl ReadProposal {
             is_unfinished,
             review,
             recorded,
-            standing: steps.unwrap_or_default(),
+            standing,
             deleted: opened.map(|opened| rows.deleted(&opened)).unwrap_or_default(),
             replaced: replaced.filter(|replaced| !replaced.is_empty()),
         };

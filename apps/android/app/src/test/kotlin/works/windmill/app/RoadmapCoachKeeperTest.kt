@@ -55,6 +55,7 @@ import works.windmill.roadmap.coach.proposal.ProposalRefusal
 import works.windmill.roadmap.coach.proposal.ProposalStanding
 import works.windmill.roadmap.coach.proposal.ProposedChange
 import works.windmill.roadmap.coach.proposal.ProposedDetails
+import works.windmill.roadmap.coach.proposal.WordsBefore
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Mark
 import works.windmill.roadmap.kept.StepState
@@ -99,7 +100,8 @@ class RoadmapCoachKeeperTest {
         )
         private val asked = CoachCallsKeeper(LaneName.ROADMAP, store, turns, answers, AccountDoors(server) { }, vault, own)
         private val seat = CoachSeat(person = null, isChanging = false, onSignIn = { }, onUpdate = { })
-        val coach: RoadmapCoachKeeper = RoadmapCoachKeeper(store, { roadmap.roadmap?.roadmaps }, { asked.calls(seat) }, phone::now, own)
+        val coach: RoadmapCoachKeeper =
+            RoadmapCoachKeeper(store, { roadmap.roadmap?.roadmaps }, { asked.calls(seat) }, ::readAgain, phone::now, own)
 
         private suspend fun readAgain() {
             roadmap.readAgain()
@@ -246,7 +248,7 @@ class RoadmapCoachKeeperTest {
             val open = read(conversation)
             val added = checkNotNull(open.read.added)
             val changes = listOf(
-                ProposedDetails(renames, step, was = "Big roadmap"),
+                ProposedDetails(renames, step, was = "Big roadmap", before = WordsBefore()),
                 ProposedDetails(adds, added, requires = listOf(NamedStep("Bigger roadmap"))),
             )
             assertEquals(Proposal(roadmap, ProposalStanding.Waiting, changes, after = Counts(done = 0, total = 2)), open.read)
@@ -260,7 +262,7 @@ class RoadmapCoachKeeperTest {
             assertEquals(ProposalEnd.Stands(ProposalStanding.Applied), told())
             assertEquals(ProposalStanding.Applied, shown(conversation).standing)
             assertEquals(ProposalStanding.Applied, read(conversation).read.standing)
-            withTimeout(30_000) { while (this@inApp.roadmap.board(roadmap).upNext.titles != listOf("Bigger roadmap")) delay(10) }
+            assertEquals(listOf("Bigger roadmap"), this.roadmap.board(roadmap).upNext.titles)
             assertEquals(listOf("Small task"), this.roadmap.board(roadmap).locked.titles)
 
             coach.proposals.reject(conversation, card.id)

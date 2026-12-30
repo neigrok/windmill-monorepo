@@ -13,6 +13,7 @@ use device_kit::watch::{Observed, Watch};
 use device_roadmap::board::BoardQuery;
 use device_roadmap::coach::proposals::held_proposal::ProposalRefusal;
 use device_roadmap::coach::proposals::review::ReviewMark;
+use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::coach::room::conversation::{RoomConversation, RoomMessage};
 use device_roadmap::list::RoadmapList;
@@ -270,6 +271,14 @@ fn a_growing_answer_leaves_the_roadmaps_as_they_were_read_and_a_mark_of_coachs_d
     assert!(planner.is_outdated(&listed));
 }
 
+// The steps that a review does something to, by their names: they stand in the order of their ids, which are drawn at random.
+fn marked(graph: &ReviewGraph) -> Vec<(&str, ReviewMark)> {
+    let steps = graph.picture().roadmap().steps().iter().zip(graph.steps());
+    let marked = steps.filter(|(_, mark)| **mark != ReviewMark::Kept);
+
+    marked.map(|(step, mark)| (step.label(), *mark)).collect()
+}
+
 #[test]
 fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let folder = Folder::new("roadmap_proposal");
@@ -310,8 +319,7 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let (graph, turn) = device.roadmap_review_graph(&open);
     let graph = graph.unwrap();
     assert_eq!(turn, Turn::default());
-    assert_eq!(graph.steps()[0], ReviewMark::Changed);
-    assert_eq!(graph.picture().roadmap().steps()[0].label(), "Bigger task");
+    assert_eq!(marked(&graph), [("Bigger task", ReviewMark::Changed)]);
 
     assert_eq!(
         device.apply_proposal(&open),
@@ -326,7 +334,7 @@ fn what_coach_proposes_is_applied_from_the_review_the_person_opened() {
     let applied = device.open_proposal(&conversation, id.clone()).0.unwrap().unwrap();
     assert_eq!(applied.shown().state(), ProposalState::Applied);
     let record = device.roadmap_review_graph(&applied).0.unwrap();
-    assert_eq!(record.steps()[0], ReviewMark::Changed);
+    assert_eq!(marked(&record), [("Bigger task", ReviewMark::Changed)]);
 
     let list = device.roadmap_conversations(Some(planner.tree), None).0.unwrap();
     let thread = list.shown().window(0, 1)[0].row().thread().id().clone();

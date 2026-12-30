@@ -341,6 +341,8 @@ pub struct RoadmapProposalOut {
     pub is_undone: bool,
     // Whether this phone still writes the rest of what was applied to its roadmap.
     pub is_unfinished: bool,
+    // Whether its roadmap is on this phone, to be drawn.
+    pub has_graph: bool,
     // Why one that waits cannot be applied yet, or any more.
     pub refusal: Option<RoadmapProposalRefusal>,
     // How far the roadmap would be. None of one that cannot be applied, or is decided.
@@ -361,6 +363,7 @@ impl From<&OpenProposal> for RoadmapProposalOut {
             state: RoadmapProposalState::from(open.state()),
             is_undone: open.is_undone(),
             is_unfinished: open.is_unfinished(),
+            has_graph: !open.steps().is_empty(),
             refusal: open.review().and_then(Result::err).map(RoadmapProposalRefusal::from),
             after: standing.map(|review| RoadmapCountsOut {
                 done: review.done() as u32,
