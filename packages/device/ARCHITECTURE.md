@@ -341,6 +341,7 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
   store can give it stands still for (`Standstill`): the services' first hellos, a credential to delete, the person's word.
+  One that stands still for nothing in a hundred steps goes round: it fails, is told, and waits for the next start.
   - Whoever comes back to a sign-in that was cut short is asked again. An answer lives as long as the process it was given
     in, and holds for the work that was counted when it was given: anything since is asked about with the rest.
   - A service that does not answer holds up a sign-in only where its store holds work, for that work may stand beside

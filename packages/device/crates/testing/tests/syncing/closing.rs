@@ -6,12 +6,13 @@ use device_account::closing::{KeptClosing, NotClosed};
 use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::SignedIn;
 use device_app::account::Progress;
-use device_app::report::Cause;
+use device_app::report::{CallName, Cause, Report};
 use device_app::turn::Lane;
 use device_kit::day::EpochMillis;
 use device_kit::store::DataPlace;
 use rusqlite::Connection;
 use sync_core::id::AccountId;
+use sync_replica::account_change::answered_sign_out::AnsweredSignOut;
 use sync_replica::account_change::change::SignOutAnswer;
 
 use crate::closing_kills::files_with;
@@ -375,6 +376,38 @@ fn a_deletion_that_cannot_be_read_deletes_nothing() {
     assert_eq!(phone.resumes(), rests());
     assert_eq!(phone.shown()[0], ["2026-01-02"]);
     assert_eq!(phone.credentials.len(), 1);
+}
+
+// Wherever the phone's file lets go of one of two notes it has the other again, so a sign-out and a deletion that are both over follow one another. Nothing says that either is done.
+#[test]
+fn a_change_whose_steps_lead_to_one_another_stops_and_is_told_and_the_next_start_ends_it() {
+    let services = Services::new();
+    let folder = Folder::new("goes_round");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.writes_page("2026-01-01");
+    assert_eq!(phone.resumes(), rests());
+
+    let answered = AnsweredSignOut::new(john(), SignOutAnswer::Keep, vec![]);
+    phone_file(&folder).keep_answered_sign_out(&answered).unwrap();
+    phone_file(&folder).keep_closed(&john(), EpochMillis::new(0)).unwrap();
+    let file = Connection::open(folder.path().join("stores/phone/phone.db")).unwrap();
+    let turns_round = "CREATE TABLE note AS SELECT key, value FROM entry
+            WHERE CAST(key AS TEXT) IN ('account/answered_sign_out', 'account/closing');
+        CREATE TRIGGER turns_round AFTER DELETE ON entry WHEN OLD.key IN (SELECT key FROM note)
+            BEGIN INSERT OR IGNORE INTO entry SELECT key, value FROM note WHERE key <> OLD.key; END;";
+    file.execute_batch(turns_round).unwrap();
+
+    assert_eq!(phone.resumes(), Progress::Failed);
+    let change = CallName::new("account.sign_out");
+    let round = Report::new(change, Cause::word("account.goes_round.done"));
+    assert_eq!(phone.take_reports(), [round]);
+    assert_eq!(phone.shown()[0], ["2026-01-01"]);
+
+    file.execute_batch("DROP TRIGGER turns_round").unwrap();
+    assert_eq!(phone.resumes(), rests());
+    assert_eq!(phone.take_reports(), []);
+    assert_eq!(phone_file(&folder).closing(), Ok(KeptClosing::Nothing));
+    assert_eq!(phone.shown()[0], ["2026-01-01"]);
 }
 
 // What was made here while nobody was signed in is nobody's until it joins an account, and no deletion takes it.

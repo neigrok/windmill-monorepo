@@ -60,3 +60,49 @@ pub struct RoadmapSharingOut {
     // The roadmaps that its steps own are seen with it.
     pub has_subtrees: bool,
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::roadmap::RoadmapEndOut;
+    use crate::testing::{Folder, open_roadmap};
+
+    #[test]
+    fn a_roadmap_and_its_steps_have_links_for_as_long_as_everybody_may_see_them() {
+        let folder = Folder::new("sharing");
+        let id = "t_000000000000000a";
+        folder.plant_roadmap(id, &["big"], &[]);
+        let device = folder.device();
+        let links = || {
+            let roadmap = open_roadmap(&device, id);
+            let sharing = roadmap.sharing().unwrap().unwrap();
+            (sharing.link, roadmap.step_link("big".to_owned()).unwrap())
+        };
+        let share = |is_public: bool| {
+            let shared = device.share_roadmap(open_roadmap(&device, id), is_public);
+            assert!(matches!(shared.end, RoadmapEndOut::Done { .. }));
+        };
+        assert_eq!(links(), (None, None));
+
+        share(true);
+        let link = "https://windmill.works/t/t_000000000000000a".to_owned();
+        let step_link = format!("{link}#?step=big");
+        assert_eq!(links(), (Some(link), Some(step_link)));
+
+        share(false);
+        assert_eq!(links(), (None, None));
+    }
+
+    #[test]
+    fn a_roadmap_that_a_step_owns_is_shared_with_the_one_above_it_alone() {
+        let folder = Folder::new("sharing_owned");
+        let home = "t_000000000000000a";
+        let owned = "t_000000000000000b";
+        folder.plant_roadmap(home, &["big"], &[]);
+        folder.plant_owned_roadmap(owned, home, "big");
+        let device = folder.device();
+
+        let is_shared = [home, owned]
+            .map(|roadmap| open_roadmap(&device, roadmap).sharing().unwrap().is_some());
+        assert_eq!(is_shared, [true, false]);
+    }
+}

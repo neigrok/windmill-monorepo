@@ -386,10 +386,12 @@ fn a_turn_is_taken_up_again_where_the_process_that_took_it_up_died() {
     let seeded = Folder::new("twice");
     KeptProduct::new(&seeded.0, &Life::new(&seeded.0, None)).seed();
     // The answer of the second round is on its way.
-    let (left, _) = (0..)
-        .map(|moment| (seeded.copy("left"), moment))
-        .find(|(left, moment)| {
-            left.kill(script, *moment);
+    let left = (0..)
+        .map_while(|moment| {
+            let left = seeded.copy("left");
+            left.kill(script, moment).map(|_| left)
+        })
+        .find(|left| {
             KeptProduct::new(&left.0, &Life::new(&left.0, None)).held().told()
                 == "running \"One Two \""
         })

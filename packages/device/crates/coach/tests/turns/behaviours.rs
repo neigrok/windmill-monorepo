@@ -771,6 +771,11 @@ fn words_that_wait_are_written_once_whether_the_line_is_lost_or_the_next_round_b
             "keep B 3 'One'",
         ]
     );
+
+    // The next round took them over at that moment, and its own words wait from there.
+    assert_eq!(called.answer(ServiceHeard::PassReady), "words B");
+    called.says(900, 1, "two");
+    assert_eq!(called.turn.shows_at(), Some(1_400));
 }
 
 #[test]

@@ -94,6 +94,41 @@ pub enum Standstill {
     NotClosed(NotClosed),
 }
 
+// Why a change came to no standstill. It is taken up again from where it is.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Unfinished {
+    Failed(StoreError),
+    // Its steps lead to one another, and it would go on for ever.
+    GoesRound(TakenStep),
+}
+
+impl From<StoreError> for Unfinished {
+    fn from(error: StoreError) -> Self {
+        Unfinished::Failed(error)
+    }
+}
+
+// A step that a change took, by words of ours alone: which change, and what kind of step.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TakenStep {
+    change: &'static str,
+    step: &'static str,
+}
+
+impl TakenStep {
+    fn new(change: &'static str, step: &'static str) -> TakenStep {
+        TakenStep { change, step }
+    }
+
+    pub fn change(&self) -> &'static str {
+        self.change
+    }
+
+    pub fn step(&self) -> &'static str {
+        self.step
+    }
+}
+
 // A sign-in as far as it came in this process. None of it is on the disk, so whoever comes back to one that was cut short is asked again, and no answer to a question outlives the process it was given in.
 #[derive(Clone, Debug)]
 struct SigningIn {
@@ -243,6 +278,16 @@ enum Wish {
 }
 
 impl Wish {
+    fn name(&self) -> &'static str {
+        match self {
+            Wish::Resume => "account.resume",
+            Wish::SignIn(_) => "account.sign_in",
+            Wish::Cancel(_) => "account.cancel_sign_in",
+            Wish::SignOut(_) => "account.sign_out",
+            Wish::Close(_) => "account.close",
+        }
+    }
+
     fn change(&self) -> AccountChange {
         match self {
             // Until its service closed the account, its stores stand as they are.
@@ -272,6 +317,13 @@ enum Kept {
 }
 
 impl Kept {
+    fn name(&self) -> &'static str {
+        match self {
+            Kept::SignOut(_) => "account.sign_out",
+            Kept::Closed(_) => "account.close",
+        }
+    }
+
     fn change(&self) -> AccountChange {
         match self {
             Kept::SignOut(answered) => answered.change(),
@@ -292,9 +344,13 @@ pub struct AccountDesk {
     unconfirmed: Option<AccountId>,
     // What went wrong and held up nothing.
     told: Vec<&'static str>,
+    last_step: TakenStep,
 }
 
 impl AccountDesk {
+    // What stands still for nothing after so many steps goes round. An honest change takes a third of them at most, and one that took more would not be locked in: every step is on the disk, so the next try goes on from there. They are few, for each start pays for them again.
+    pub const MOST_STEPS: usize = 100;
+
     pub fn new() -> AccountDesk {
         AccountDesk::default()
     }
@@ -577,12 +633,14 @@ impl AccountDesk {
         &mut self,
         stores: &PhoneStores<'_>,
         credentials: &[AccountId],
-    ) -> Result<Standstill, StoreError> {
-        loop {
+    ) -> Result<Standstill, Unfinished> {
+        for _ in 0..AccountDesk::MOST_STEPS {
             if let Some(standstill) = self.step(stores, credentials)? {
                 return Ok(standstill);
             }
         }
+
+        Err(Unfinished::GoesRound(self.last_step))
     }
 
     // The next step, or what the change stands still for. The credentials are the accounts whose own the phone keeps.
@@ -609,10 +667,12 @@ impl AccountDesk {
         let Some(kept) = self.kept(stores, credentials)? else {
             if let Wish::Close(closing) = &self.wish {
                 let closing = closing.clone();
+                self.last_step = TakenStep::new(self.wish.name(), "account.goes_round.close");
                 return self.close(&closing, stores, credentials);
             }
 
             let step = stores.standing(credentials)?.next_step(&self.wish.change());
+            self.last_step = TakenStep::new(self.wish.name(), AccountDesk::word(&step));
             if let Some(may_ask) = AccountDesk::may_ask(&step) {
                 stores.let_ask(may_ask);
             }
@@ -630,6 +690,7 @@ impl AccountDesk {
         let known = credentials.iter().filter(|kept| Some(*kept) != signing_in);
         let known: Vec<AccountId> = known.cloned().collect();
         let step = stores.standing(&known)?.next_step(&kept.change());
+        self.last_step = TakenStep::new(kept.name(), AccountDesk::word(&step));
         self.take(step, stores, Some(&kept))
     }
 
@@ -768,6 +829,28 @@ impl AccountDesk {
             | AccountStep::SignOutOpen(_)
             | AccountStep::Overtaken
             | AccountStep::Done => Some(true),
+        }
+    }
+
+    // The word a report has for a change that went round and took such a step last.
+    fn word(step: &AccountStep) -> &'static str {
+        match step {
+            AccountStep::CancelSignIn { .. } => "account.goes_round.cancel_sign_in",
+            AccountStep::ForgetCredential(_) => "account.goes_round.forget_credential",
+            AccountStep::SignOut { .. } => "account.goes_round.sign_out",
+            AccountStep::Clear { .. } => "account.goes_round.clear",
+            AccountStep::BeginSignIn { .. } => "account.goes_round.begin_sign_in",
+            AccountStep::AskSignIn { .. } => "account.goes_round.ask_sign_in",
+            AccountStep::CheckSignIn { .. } => "account.goes_round.check_sign_in",
+            AccountStep::SignIn { .. } => "account.goes_round.sign_in",
+            AccountStep::BeginSignOut(_) => "account.goes_round.begin_sign_out",
+            AccountStep::CheckSignOut(_) => "account.goes_round.check_sign_out",
+            AccountStep::DiscardUnsent { .. } => "account.goes_round.discard_unsent",
+            AccountStep::EndSession { .. } => "account.goes_round.end_session",
+            AccountStep::SignedIn(_) => "account.goes_round.signed_in",
+            AccountStep::SignOutOpen(_) => "account.goes_round.sign_out_open",
+            AccountStep::Overtaken => "account.goes_round.overtaken",
+            AccountStep::Done => "account.goes_round.done",
         }
     }
 

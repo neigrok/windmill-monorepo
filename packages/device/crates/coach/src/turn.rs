@@ -520,7 +520,6 @@ impl Turn {
         };
 
         self.recovered_before = Some(before);
-        self.shown_at = now;
         self.asks += 1;
         self.phase = Phase::Asking(Asking::reading(round.call().clone(), now));
     }
