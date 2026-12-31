@@ -2,8 +2,6 @@ package works.windmill.coach
 
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -18,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import works.windmill.coach.field.CoachField
 import works.windmill.coach.field.FieldActs
+import works.windmill.coach.field.FootColumn
 import works.windmill.coach.field.NoticeActs
 import works.windmill.coach.field.NoticeCard
 import works.windmill.coach.field.PhotoSource
@@ -104,31 +103,31 @@ private fun FootOf(
     val awaitedIn = calls.awaited?.conversation?.takeIf { it != conversation && !isLeaving }
     val choose = { source: PhotoSource -> place.sources.open(source, field) }
 
-    Column(
+    FootColumn(
+        offered = { if (calls.stands == CoachStands.Open && question.isEmpty) over?.invoke(OverField(isTyping, choose, ask)) },
+        told = {
+            val acts = NoticeActs(onChat = awaitedIn?.let { chat -> { place.pages.show(chat) } }, onSend = send.takeIf { maySend })
+            fieldNotice(question, tooLongBy, work.questionBytes, calls, acts, place.words, place.dates)?.let { NoticeCard(it) }
+        },
+        field = {
+            CoachField(
+                question,
+                place.words.hint,
+                place.sources.all,
+                FieldActs(
+                    isAnsweringHere = newest is Standing.Working,
+                    isStopping = calls.awaited?.isStopping == true,
+                    maySend,
+                    choose,
+                    send,
+                    calls.onStop,
+                ),
+                interactions,
+                focus,
+            )
+        },
         Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.side, end = Space.side, bottom = Space.close),
-        Arrangement.spacedBy(Space.close),
-    ) {
-        if (calls.stands == CoachStands.Open && question.isEmpty) over?.invoke(OverField(isTyping, choose, ask))
-
-        val acts = NoticeActs(onChat = awaitedIn?.let { chat -> { place.pages.show(chat) } }, onSend = send.takeIf { maySend })
-        fieldNotice(question, tooLongBy, work.questionBytes, calls, acts, place.words, place.dates)?.let { NoticeCard(it) }
-
-        CoachField(
-            question,
-            place.words.hint,
-            place.sources.all,
-            FieldActs(
-                isAnsweringHere = newest is Standing.Working,
-                isStopping = calls.awaited?.isStopping == true,
-                maySend,
-                choose,
-                send,
-                calls.onStop,
-            ),
-            interactions,
-            focus,
-        )
-    }
+    )
 }
 
 // None where it cannot be read, or where a question waits for one.

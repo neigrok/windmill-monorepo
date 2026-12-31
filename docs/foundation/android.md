@@ -840,6 +840,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
     its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
+  - **A workout that is hidden in the app keeps its notification and its tile.** *Hide workout* clears the app's own
+    page, and a set is still logged from outside.
 - **D-19 Links.** The app opens a shared roadmap's page, `/t/t_…`, and the way back from Apple, `/signin/apple`. A
   person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
@@ -1718,9 +1720,10 @@ tap for everybody.
 **The microphone hears a person and nobody else.** `PhoneMicrophone` records as for speech recognition, without what the system
 adds for calls and videos, 24,000 samples a second. While it is open other apps are silent (`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`)
 and none of them hears along (`setPrivacySensitive`). A call or an alarm that takes the sound ends the take, and so does an app
-that takes the microphone. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not heard by another
-microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their person heard by
-the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
+that takes the microphone. A call that rings without a sound, as on a phone set to silent, breaks nothing, since nobody has
+spoken to anybody else yet; its answer does. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not
+heard by another microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their
+person heard by the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
 
 **Off is told from taken at the first sound.** Android opens a microphone that is off for every app, or that a call holds, and gives
 silence. It says of each recording whether it is silenced, before a tenth of a second is over: so that is a microphone that did
