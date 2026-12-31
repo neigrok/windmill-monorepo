@@ -16,7 +16,7 @@ use crate::store::key::{Key, Range, Table};
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::SliceReader;
 
-// The keying of a store that another registry keyed, a newer build's or an older one's, or a build that gave its keys another form: every record whose search keys or counts come from the registry is put again as this one reads it, a slice at a time. No body changes, so nothing is pulled again and nothing queued is lost.
+// The keying of a store that another registry keyed, a newer build's or an older one's: every record whose search keys or counts come from the registry is put again as this one reads it, a slice at a time. No body changes, so nothing is pulled again and nothing queued is lost.
 #[derive(Debug)]
 pub struct Keying {
     // The last key of the slice before; none where the keying begins.

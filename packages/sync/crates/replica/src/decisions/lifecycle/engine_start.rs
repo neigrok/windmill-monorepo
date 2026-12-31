@@ -153,8 +153,8 @@ impl EngineStart {
         // What the start is of: the first launch of a store that holds no replica, or a later one.
         let first_launch = replicas.metas().is_empty();
 
-        // A store another registry keyed, or a build whose keys have another form, or one that never said which did, is keyed by this one before anything is read of it by a list, a cap or a kind. It takes as many turns as it has slices, of which each but the last answers how far it came and no instance. A start cut short leaves a store that says of no registry that it is keyed for it, so the next one begins again.
-        let keyed = device.is_keyed_for(registry.version());
+        // A store another registry keyed, or one that never said which did, is keyed by this one before anything is read of it by a list, a cap or a kind. It takes as many turns as it has slices, of which each but the last answers how far it came and no instance. A start cut short leaves a store that says of no registry that it is keyed for it, so the next one begins again.
+        let keyed = device.keyed_for() == Some(registry.version());
         if !keyed && !first_launch {
             let keying = Keying::new(self.keyed_through.clone());
             if let Some(keyed_through) = keying.put_again(registry, reader, batch)? {

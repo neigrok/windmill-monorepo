@@ -736,8 +736,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     the store's record first, nobody's replica at a first launch, every hold released, and of a store that forked
     each replica under a new id with what it had sent ready again. It answers the first instance, and names the
     entries of the active replica among those in its change, as every decision names what it moves there.
-    A store whose keys were made for another registry, or in another form (`DeviceMeta::is_keyed_for`), it keys again
-    first (`keying`, `Keying`), a slice in each turn: every confirmed row
+    A store another registry keyed it keys again first (`keying`, `Keying`), a slice in each turn: every confirmed row
     with the counts of its cursor, every entry and every device row is put under the keys this registry gives it, and
     each turn but the last answers the key it came to in `Next`, with which the host asks again.
     `sign_in` holds `SignIn`, the account, the products it holds records in and the answers (`SignInAnswer`, a
@@ -960,7 +959,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     every way a body is looked for besides its key, and `Range`. An entry of the queue is looked for by each record it
     touches, by one of two: `SearchKey::drawn` where a delta of its own names the record, and `SearchKey::referred`
     where it only guards it, refers to it or binds it. A view asks the first alone; whoever must hold an entry to a
-    record asks both (`KeySet::touching`). A key is its bytes (sync-client.md §6.1): `Key::bytes`
+    record asks both (`KeySet::touching`). The word of a drawn record is `touched`, which once found both: an entry
+    from then is met among those that draw a record it only refers to, and is passed over there. A key is its bytes (sync-client.md §6.1): `Key::bytes`
     and `Key::read`, `SearchKey::bytes`, which begins with its record's table, `SearchKey::read`, which takes back
     what a table's index hands over with a record it met and refuses another table's, and a range's `lower` and
     `upper`, between which its keys' bytes lie; the order of the bytes is the order of the parts. `Table::key_parts` says

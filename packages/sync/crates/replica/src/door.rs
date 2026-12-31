@@ -1047,8 +1047,8 @@ mod tests {
             &[0, 0, 0, 0, 0, 0, 0, 0x79][..],
             br#"{"next":{"send":[]},"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"}]}"#,
             &[0, 0, 0, 0, 0, 0, 0, 0x01, 0x01],
-            &[0, 0, 0, 0, 0, 0, 0, 0x1A][..],
-            br#"{"keyForm":2,"keyedFor":6}"#,
+            &[0, 0, 0, 0, 0, 0, 0, 0x0E][..],
+            br#"{"keyedFor":6}"#,
         ]
         .concat();
         assert_eq!(decided.bytes(), written);
@@ -1252,7 +1252,7 @@ mod tests {
                     r#"{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"},"#,
                     r#"{"body":4,"key":3,"searchKeys":[],"table":"ReplicaMeta","write":"put"}]}"#
                 ),
-                r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyForm":2,"keyedFor":6}"#,
+                r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}"#,
                 concat!(
                     r#"{"ackThrough":0,"admittedHigh":"0:0:","authPaused":false,"hlc":{"counter":0,"ms":0},"hlcHigh":"0:0:","#,
                     r#""nextN":1,"offsetSamples":[],"replica":"rp_000000000000000000000000000000c1","serverEpoch":null,"#,

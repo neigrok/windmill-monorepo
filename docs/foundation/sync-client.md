@@ -1723,31 +1723,32 @@ names its row set as a boot's staging.
 **A store is keyed for one registry, and says which.** Places, parents, the records an entry touches, the kind
 of a device row and the counts under a cap come from the registry, and a body kept without `card.ord` is in no
 list after the update that declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
-rows and, like a notice's position, outside the canonical device. Beside it stands the form the engine gives its
-keys, a number of the engine's own: it rises when a build finds a record by another key than before, while the
-registry, whose version the services read, stays as it is. Both are members of `DeviceMeta`'s body, `keyedFor` and
-`keyForm`, which the law's form of that record does not name, as `CursorRec` keeps its tallies beside its
+rows and, like a notice's position, outside the canonical device. It is a member of `DeviceMeta`'s body,
+`keyedFor`, which the law's form of that record does not name, as `CursorRec` keeps its tallies beside its
 cursor: no table is added for it. Whatever makes a store's first record writes it: `seedDevice`, and the first
 launch of `engineStart` (step 5's S).
 
-- **Engine start compares both with its own** (step 5's K, which stands). Where one differs, up or down, it reads the
+- **Engine start compares it with its own** (step 5's K, which stands). Where they differ, up or down, it reads the
   bodies whose keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the
   queue's writings and the device rows, and puts them again, in slices: 1,000 rows, 100 entries or 16 device rows a
   turn, since one of those may be a photo. A put of a body the slice already holds is written all the same
   (`Batch::put_again`), since the slice does not say which keys the store finds it by. The first turn takes the mark
-  away and the last writes this build's, so a store keyed in part is keyed for nobody: whichever build starts over
+  away and the last writes this registry's, so a store keyed in part is keyed for nobody: whichever build starts over
   it next begins again, the one that keyed it before included. No list or cap is answered before it is done. A row the
   registry does not read is in no list and counts for nothing until its scope's reset. A confirmed row
   or a device row whose bytes are no record is kept as it stands, without the keys that would list it, and the start
   goes on (§8). An entry that does not decode answers `Corrupt` as anywhere, and leaves the mark to the build that
   does read it.
-- **A form moves as few keys as it can.** A record's id is random, so each key that moves is written at places far
-  apart: with every key of a queue of 18,000 sets moved, the start wrote the store many times over. So the records an
-  entry draws are found by the word the first form had for all it touches, `touched`, and only those it refers to by a
-  new one, `referred`.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
   does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
   Downgrades), and it refuses nobody.
+- **Another form of the keys is no reason to key again, so it must be read beside the old one.** The mark tells
+  registries apart and not the words the engine finds a body by. Every key of an entry that takes another word is
+  written anew at a random place: three years of sets that were never sent took 3 s on an M-series Mac, and six years
+  7.6 s, while the references alone were moved. So the records an entry draws kept the word that once stood for all it
+  touches, `touched`, and only what it refers to got one of its own, `referred`. In a store from before, a reader finds
+  the entries that refer to a record among those that draw it, and passes them over as it always did. The entries
+  written since stand beside them.
 - **On the web two builds may hold one store open at once,** and the mark alone would have them undo each other.
   There the IndexedDB version rises with the registry as with the layout, and `versionchange` closes the older tab,
   as engine.md §7.8 does it today for a new store version (step 9). The law's sentence that the registry version
@@ -1762,9 +1763,7 @@ sample, gains only keys an older build passes over, and that build drops them wh
 On the web the upgrade already shuts an older bundle out (engine.md §7.8). On Android the case is a developer's
 own, since Google Play gives a phone no older version than it has (android.md §7.2). The mark of the registry
 is another thing: it refuses nobody. A device row's search key by its kind came with step 5's readers and left
-the layout at 1: no product has a store yet, so no store holds a device row without it. The form of the keys
-left it at 1 too: a store that names none is keyed again, and a build from before the number, which would not read
-it, was never given to anybody.
+the layout at 1: no product has a store yet, so no store holds a device row without it.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry. It names each record once. A seed puts all a device holds
@@ -1977,12 +1976,12 @@ decide ←  frame 0   {"args":{"device":{"replicas":[]}},"request":"seedDevice",
           {"next":{"send":[]},"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta",
            "write":"put"}]}
           00 00 00 00 00 00 00 01   01
-          00 00 00 00 00 00 00 1A   {"keyForm":2,"keyedFor":6}
+          00 00 00 00 00 00 00 0E   {"keyedFor":6}
 ```
 
 That is a device of no replica, seeded into a store that holds nothing: the first evaluation lacks the first
 record of each table, the store finds none, and the second writes the device's one record under the key `01`,
-which says the registry version the store's keys are made for and their form, and nothing else (§6.1). A unit test of `door.rs`
+which says the registry version the store's keys are made for and nothing else (§6.1). A unit test of `door.rs`
 holds the first call, what it lacks and the last outcome to the byte.
 
 ```text
@@ -2002,7 +2001,7 @@ decide ←  frame 0   {"args":{"actors":["r_cccccccccccc"],"backupGuard":null,
                      "outcome":"decided","writes":[
                      {"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"},
                      {"body":4,"key":3,"searchKeys":[],"table":"ReplicaMeta","write":"put"}]}
-          frame 2   {"forkGuard":"fg_000000000000000000000000000000f1","keyForm":2,"keyedFor":6}
+          frame 2   {"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}
           frame 4   the first replica's record: nobody's, numbered from one, its clock at zero
           frame 5   {"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true}}
           frame 6   {"actor":"r_cccccccccccc","reidentified":false}

@@ -486,7 +486,7 @@ fn a_start_makes_an_instance_that_says_who_is_present_and_names_the_guard_to_kee
         .collect();
 
     assert_eq!(opened.next().keep_guard(), None);
-    assert_eq!(records, [r#"{"keyForm":2,"keyedFor":6}"#]);
+    assert_eq!(records, [r#"{"keyedFor":6}"#]);
 }
 
 // A start keys what another registry keyed, so it leaves the store its own registry's mark, beside the guard its host knows it by, and on a store that was restored too. No canonical device names the mark, and a seed marks a store for the registry it is seeded under: a store of another holds its records as a test puts them there.
@@ -529,11 +529,11 @@ fn a_start_leaves_a_store_the_mark_of_its_own_registry_whichever_keyed_it_before
 
     assert_eq!(
         kept,
-        [r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyForm":2,"keyedFor":6}"#]
+        [r#"{"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}"#]
     );
     assert_eq!(
         reidentified,
-        [r#"{"forkGuard":"fg_000000000000000000000000000000f2","keyForm":2,"keyedFor":6}"#]
+        [r#"{"forkGuard":"fg_000000000000000000000000000000f2","keyedFor":6}"#]
     );
 }
 

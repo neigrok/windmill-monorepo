@@ -582,7 +582,7 @@ impl SearchKey {
         children.then(KeyPart::text(child_type)).then(KeyPart::id(parent))
     }
 
-    // What the keys of the records of one type that the queue draws begin with, which then name each by its id and the scope it lives in. The word is the first form's for all that an entry touches, so a store of that form moves only the keys of what an entry refers to.
+    // What the keys of the records of one type that the queue draws begin with, which then name each by its id and the scope it lives in. The word once found all that an entry touches, so in a store from then a walk meets what an entry only refers to as well.
     pub fn drawing_type(handle: &Handle, type_name: &str) -> Self {
         Self::new("touched", &[handle.as_str(), type_name].map(KeyPart::text))
     }

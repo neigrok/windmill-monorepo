@@ -1146,7 +1146,7 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.75 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 8.08 MB until its tables were made smaller, 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 2 s signed out, see below | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 0.3 s signed out, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
@@ -1158,13 +1158,19 @@ Two open points, both *estimated* from an M-series Mac at eight times its time. 
 Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
 confirm them.
 
-- **The first reading of the gym as the app starts.** Whoever is signed in sees the first of it, and its log is read right
-  after: a seventh to an eighth of the work. Beside three years of 300 workouts, each of 20 sets, that is some 0.08 s, and
-  0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
-  took 9, 19, 75 and 175 ms, and a phone is reckoned at eight times that, not measured.
+- **The first reading of the gym as the app starts.** A person sees the first of it, and its log is read right after.
+  Beside three years of 300 workouts, each of 20 sets, and beside six, the middle of seven openings on a busy M-series Mac
+  on 2026-12-31 took:
+
+  | | the first of it | the whole |
+  |---|---|---|
+  | signed in, 3 and 6 years | 10 and 20 ms | 86 and 182 ms |
+  | signed out, 3 and 6 years | 38 and 92 ms | 257 and 618 ms |
+
+  At eight times that a phone takes 0.08 and 0.16 s signed in, 0.3 and 0.7 s signed out. Signed out the most of it is
+  what waits in the queue: every workout of the years, whole.
   Where the open workout has a movement that none of the newest thirty had, as one lifted for the first time, the whole is
-  read at once and takes a fifth longer than it did. Somebody signed out waits for the whole still: of their gym nothing
-  was ever sent, and what is queued is not found by its type alone.
+  read at once and takes a fifth longer than it did.
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
   8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
@@ -1994,6 +2000,8 @@ assumes them: where one is refused, its own section in brackets at the end chang
 
 ## §16 What nobody knows yet
 
+- The first picture of the gym for somebody signed out, beside three years of workouts: reckoned at 0.3 s from an M-series
+  Mac (§12), not yet shown on a phone.
 - The library's start and the cost of a call on a phone: step 3's drive, when a phone is on the cable. Its size is known
   so far without a store and without a room: 0.3 MB for the entry, UniFFI and what Rust itself brings; with the probe
   2.4 MB, of which the shared cases' own text is 1 MB. Of the products' rules the library holds only what it calls, so

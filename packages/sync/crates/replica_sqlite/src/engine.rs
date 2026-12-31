@@ -1028,8 +1028,8 @@ mod tests {
         engine(StoreFile::new(&path), Box::new(SystemEntropy));
 
         let guard = r#""forkGuard":"fg_00000000000000000000000000000001""#;
-        assert_eq!(before.0, format!(r#"{{{guard},"keyForm":2,"keyedFor":5}}"#));
-        assert_eq!(marks(), format!(r#"{{{guard},"keyForm":2,"keyedFor":6}}"#));
+        assert_eq!(before.0, format!(r#"{{{guard},"keyedFor":5}}"#));
+        assert_eq!(marks(), format!(r#"{{{guard},"keyedFor":6}}"#));
         assert_eq!(stored(&path), before.1);
     }
 
