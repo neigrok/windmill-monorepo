@@ -114,10 +114,22 @@ impl ViewPart {
         }
     }
 
-    // What finds in the queue the entries that may draw them in a scope: every entry that writes the scope, or for the records named those that touch each of them there. The queue keeps no range for a type, so one type's are found as the whole scope's are; it keeps a record's type and id together, so those whose ids begin with a text are one range, of any scope, of which a view keeps its own.
-    pub fn writings(&self, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
+    // What finds in the queue the entries that may draw them in a scope: every entry that writes the scope, those that touch a record of one type, or for the records named those that touch each of them there. The queue keeps a record's type and id together and its scope after them, so a type's entries are one range of any scope, and so are those whose ids begin with a text: a view keeps its own.
+    pub fn writings(&self, registry: &Registry, handle: &Handle, scope: &ScopeRef) -> Vec<KeySet> {
         match self {
-            Self::Whole | Self::OneType(_) => vec![KeySet::touching_scope(handle, scope)],
+            Self::Whole => vec![KeySet::touching_scope(handle, scope)],
+            Self::OneType(type_id) => {
+                let type_name = registry.type_decl_by_id(*type_id).name();
+                // A product's scope holds many types, and a tree is one scope of many that hold the same: the narrower range is asked.
+                match scope {
+                    ScopeRef::Product(_) | ScopeRef::Device(_) => {
+                        vec![KeySet::touching_type(handle, type_name)]
+                    }
+                    ScopeRef::Tree(_) | ScopeRef::Overlay(_) => {
+                        vec![KeySet::touching_scope(handle, scope)]
+                    }
+                }
+            }
             Self::Beginnings(by_type) => {
                 let ranges = by_type.iter().flat_map(|(type_name, beginnings)| {
                     let texts = beginnings.iter();
@@ -835,7 +847,7 @@ mod tests {
             ("card".into(), BTreeSet::from(["b_0".into(), "card".into()])),
         ]));
         let begun_rows = begun.rows(&registry, &row_set);
-        let begun_writings = begun.writings(&handle, &scope);
+        let begun_writings = begun.writings(&registry, &handle, &scope);
         let begun = View::new(&registry, ViewKind::Drawn, &source(begun), &queue);
 
         let types = |view: &View| -> Vec<String> {
@@ -860,6 +872,16 @@ mod tests {
                 KeySet::touching_beginning(&handle, "board", "b_00000002"),
                 KeySet::touching_beginning(&handle, "card", "b_0"),
                 KeySet::touching_beginning(&handle, "card", "card"),
+            ]
+        );
+        // A product's scope is asked for the entries of the type, and one tree of many for its own.
+        let tree = ScopeRef::new("tree/t_00000001").unwrap();
+        let of_boards = ViewPart::OneType(board);
+        assert_eq!(
+            [&scope, &tree].map(|scope| of_boards.writings(&registry, &handle, scope)),
+            [
+                [KeySet::touching_type(&handle, "board")],
+                [KeySet::touching_scope(&handle, &tree)],
             ]
         );
         assert_eq!(

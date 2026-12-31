@@ -152,7 +152,7 @@ impl ScopePart {
         let handle = active.handle();
 
         let source = ViewSource::read(reader, registry, handle, scope, &part)?;
-        let writings = part.writings(handle, scope);
+        let writings = part.writings(registry, handle, scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
         source.zip(queue).ok_or(Stopped::Lacking)
     }
