@@ -69,6 +69,7 @@ import works.windmill.shell.KnownPlan
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
+import works.windmill.system.KeySigning
 import works.windmill.system.MadeKey
 import works.windmill.system.Network
 import works.windmill.system.PhoneKeys
@@ -695,7 +696,7 @@ class KeyedApplication : PlayedApplication() {
     override fun phoneKeys(): PhoneKeys = object : PhoneKeys {
         override suspend fun make(request: String) = MadeKey("""{"id":"key 1","response":{}}""", isInCloud = true)
 
-        override suspend fun sign(request: String): String? = null
+        override suspend fun sign(request: String): KeySigning = KeySigning.Nothing
 
         override suspend fun forget() = true
     }

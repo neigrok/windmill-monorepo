@@ -234,6 +234,8 @@ pub enum SignInOutcome {
     Linked,
     Failed,
     Cancelled,
+    // The key from the last phone may be here, and could not say so in its time.
+    NotYet,
 }
 
 // What became of the page on which an account is deleted.
@@ -551,6 +553,7 @@ impl SignInOutcome {
             SignInOutcome::Linked => "linked",
             SignInOutcome::Failed => "failed",
             SignInOutcome::Cancelled => "cancelled",
+            SignInOutcome::NotYet => "not_yet",
         }
     }
 }
@@ -757,7 +760,7 @@ mod tests {
     }
 
     #[test]
-    fn a_restore_key_is_told_as_it_is_kept_as_it_opens_the_account_and_as_its_door_fails() {
+    fn a_restore_key_is_told_as_it_is_kept_as_it_answers_and_as_its_door_fails() {
         let label = |name: &'static str, value: &'static str| (name, EventValue::Label(value));
 
         let kept = |is_in_cloud: bool| Event::from(AppEvent::RestoreKeyKept { is_in_cloud });
@@ -766,12 +769,16 @@ mod tests {
         assert_eq!(kept(true), said("cloud"));
         assert_eq!(kept(false), said("none"));
 
-        let opened = Event::from(AppEvent::AuthSignedIn {
-            door: SignInDoor::RestoreKey,
-            outcome: SignInOutcome::Ok,
-        });
-        let said = vec![label("method", "restore_key"), label("outcome", "ok")];
-        assert_eq!(opened, Event::new("auth_signed_in", said));
+        let asked = |outcome: SignInOutcome| {
+            let door = SignInDoor::RestoreKey;
+            Event::from(AppEvent::AuthSignedIn { door, outcome })
+        };
+        let said = |outcome: &'static str| {
+            let said = vec![label("method", "restore_key"), label("outcome", outcome)];
+            Event::new("auth_signed_in", said)
+        };
+        assert_eq!(asked(SignInOutcome::Ok), said("ok"));
+        assert_eq!(asked(SignInOutcome::NotYet), said("not_yet"));
 
         let failed = Event::from(AppEvent::ApiRequestFailed {
             operation: ApiOperation::SendRestoreSignature,

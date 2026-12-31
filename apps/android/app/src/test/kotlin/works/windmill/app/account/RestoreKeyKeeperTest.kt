@@ -2,6 +2,7 @@ package works.windmill.app.account
 
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runEmptyComposeUiTest
 import java.io.File
@@ -61,6 +62,7 @@ import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.system.Credential
 import works.windmill.system.Holding
+import works.windmill.system.KeySigning
 import works.windmill.system.MadeKey
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -86,6 +88,7 @@ class RestoreKeyKeeperTest {
     private class PlayedGoogle(var key: Key? = null, private val isInCloud: Boolean = true) : PhoneKeys {
         val asked = mutableListOf<String>()
         var isThere = true
+        var isReady = true
         var letsGo = true
         private var timesMade = 0
 
@@ -103,11 +106,12 @@ class RestoreKeyKeeperTest {
             return MadeKey("""{"id":"${made.id}","response":{}}""", isInCloud)
         }
 
-        override suspend fun sign(request: String): String? {
+        override suspend fun sign(request: String): KeySigning {
             asked += "sign"
             ends?.await()
+            if (!isReady) return KeySigning.NotYet
 
-            return key?.let { """{"id":"${it.id}","response":{"userHandle":"${it.handle}"}}""" }
+            return key?.let { KeySigning.Signed("""{"id":"${it.id}","response":{"userHandle":"${it.handle}"}}""") } ?: KeySigning.Nothing
         }
 
         override suspend fun forget(): Boolean {
@@ -187,6 +191,7 @@ class RestoreKeyKeeperTest {
         google: PlayedGoogle,
         root: File = folder.root,
         longestHope: Duration = 1.minutes,
+        beforeAnotherTry: Duration = 1.minutes,
         val seal: PlayedSeal = PlayedSeal(),
     ) {
         val told = mutableListOf<AppEvent>()
@@ -202,9 +207,9 @@ class RestoreKeyKeeperTest {
             scope,
         )
         val driver = Driver(phone, server, vault::holding, { }, scope)
-        val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn::signInByKey, scope, longestHope)
+        val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn, scope, longestHope, beforeAnotherTry)
 
-        val isSignedIn: Boolean get() = account.person?.isPaused == false
+        suspend fun isSignedIn() = account.person?.isPaused == false && sessions() == listOf("John Doe")
 
         suspend fun starts() = account.resume()
 
@@ -225,8 +230,12 @@ class RestoreKeyKeeperTest {
         fun signIns() = told.filterIsInstance<AppEvent.AuthSignedIn>().map { it.door to it.outcome }
     }
 
-    private suspend fun until(isSo: () -> Boolean) = withTimeout(20_000) {
-        while (!isSo()) delay(20)
+    private suspend fun until(isSo: suspend () -> Boolean) = withTimeout(20_000) {
+        while (!isSo()) {
+            // As a screen does, with every frame.
+            Snapshot.sendApplyNotifications()
+            delay(20)
+        }
     }
 
     private fun played(test: suspend CoroutineScope.(Server) -> Unit) = runBlocking {
@@ -257,9 +266,9 @@ class RestoreKeyKeeperTest {
         val carried = PlayedGoogle(google.key, isInCloud = false)
         val new = App(server, this, carried, newPhone())
         new.starts()
-        assertEquals(false to true, new.isSignedIn to new.key.mayOpen)
+        assertEquals(false to true, new.isSignedIn() to new.key.mayOpen)
         until { new.told.lastOrNull() == AppEvent.RestoreKeyKept(isInCloud = false) }
-        assertEquals(true to false, new.isSignedIn to new.key.mayOpen)
+        assertEquals(true to false, new.isSignedIn() to new.key.mayOpen)
         assertEquals(listOf("John Doe"), new.sessions())
         assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.OK), new.signIns())
 
@@ -269,7 +278,7 @@ class RestoreKeyKeeperTest {
     }
 
     @Test
-    fun `a sheet that offers the account goes down as the key opens it, and nobody else hears of the key`() = played { server ->
+    fun `whoever has begun to sign in goes on, and the key opens the account once they turn back`() = played { server ->
         val google = PlayedGoogle()
         val old = App(server, this, google)
         old.starts()
@@ -284,9 +293,103 @@ class RestoreKeyKeeperTest {
         new.signIn.standOn(Page.You)
         new.signIn.offer(SignInOffer.Again, turns::add)
         carried.ends?.complete(Unit)
-        until { new.isSignedIn && !new.signIn.isOffering }
+        until { server.isAnyoneLetIn }
+
+        // From the sheet to the page on which they type their address, and back.
+        delay(300)
+        assertEquals(false to true, new.isSignedIn() to new.signIn.isOffering)
+        new.signIn.standOn(Page.EmailAddress)
+        new.signIn.lowerOffer()
+        Snapshot.sendApplyNotifications()
+        delay(300)
+        assertEquals(false, new.isSignedIn())
+
+        new.signIn.standOn(Page.You)
+        until { new.isSignedIn() }
+        assertEquals(emptyList<OfferTurn>(), turns)
+        assertEquals(null, new.signIn.reached)
+        assertEquals(emptyList<String>(), server.ended)
+    }
+
+    @Test
+    fun `whoever begins to sign in while the key opens the account is done as it is open`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        old.keepsKey()
+
+        val new = App(server, this, PlayedGoogle(google.key), newPhone())
+        val written = CountDownLatch(1)
+        new.seal.written = written
+        new.starts()
+        until { server.isAnyoneLetIn }
+        delay(300)
+        val turns = mutableListOf<OfferTurn>()
+        new.signIn.offer(SignInOffer.Again, turns::add)
+        written.countDown()
+
+        until { !new.signIn.isOffering }
+        assertTrue(new.isSignedIn())
         assertEquals(listOf(OfferTurn.SignedIn), turns)
-        assertEquals(Reached.End, new.signIn.reached)
+    }
+
+    @Test
+    fun `a key that cannot answer yet is asked again as its person comes back, and lets them in then`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        old.keepsKey()
+
+        val carried = PlayedGoogle(google.key).apply { isReady = false }
+        val new = App(server, this, carried, newPhone())
+        new.key.askAgain()
+        new.starts()
+        until { !new.key.mayOpen }
+        assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET), new.signIns())
+        new.key.askAgain()
+        until { carried.asked == listOf("sign", "sign") }
+
+        carried.isReady = true
+        new.key.askAgain()
+        until { new.isSignedIn() }
+        new.keepsKey()
+        assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET, SignInDoor.RESTORE_KEY to SignInOutcome.OK), new.signIns())
+
+        // It is asked for nobody who is signed in.
+        new.key.askAgain()
+        delay(300)
+        assertEquals(listOf("sign", "sign", "sign", "sign", "make"), carried.asked)
+        assertEquals(emptyList<AppEvent>(), new.told.filterIsInstance<AppEvent.ApiRequestFailed>())
+    }
+
+    @Test
+    fun `whoever stays where they are is let in a while later by itself, which is tried once`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        old.keepsKey()
+        val copied = newPhone()
+
+        val late = PlayedGoogle(google.key).apply { isReady = false }
+        val waiting = App(server, this, late, copied, beforeAnotherTry = 200.milliseconds)
+        waiting.starts()
+        until { late.asked.size == 2 }
+        delay(600)
+        assertEquals(2, late.asked.size)
+
+        // A phone to which no key came says nothing of it.
+        val none = PlayedGoogle()
+        val without = App(server, this, none, copied, beforeAnotherTry = 200.milliseconds)
+        without.starts()
+        until { none.asked.size == 2 }
+        assertEquals(emptyList<AppEvent>(), without.told.filterIsInstance<AppEvent.AuthSignedIn>())
+
+        none.key = google.key
+        without.key.askAgain()
+        until { without.isSignedIn() }
     }
 
     @Test
@@ -306,15 +409,15 @@ class RestoreKeyKeeperTest {
         // The key has its time and no more.
         until { !new.key.mayOpen }
         new.signsIn()
-        assertTrue(new.isSignedIn)
+        assertTrue(new.isSignedIn())
         assertEquals(listOf("sign"), carried.asked)
 
         carried.ends?.complete(Unit)
         until { server.ended == listOf("a second session") }
         until { server.opens == listOf("key 1") }
         assertEquals(listOf("sign", "sign", "make"), carried.asked)
-        assertTrue(new.isSignedIn)
-        assertEquals(listOf(SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())
+        assertTrue(new.isSignedIn())
+        assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET, SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())
     }
 
     @Test
@@ -344,7 +447,7 @@ class RestoreKeyKeeperTest {
         byHand.await()
 
         // The other session is ended as the person or the network comes back.
-        assertTrue(new.isSignedIn)
+        assertTrue(new.isSignedIn())
         assertEquals("session of John Doe", (new.vault.holding("John Doe") as Holding.Kept).credential.token)
         assertEquals(listOf("a second session"), new.vault.ended().map(Credential::token))
     }
@@ -386,9 +489,15 @@ class RestoreKeyKeeperTest {
                 waitForIdle()
                 assertEquals(listOf(true, false), listOf(shows("You"), shows("Syncing paused")))
 
-                carried.key = null
+                carried.isReady = false
                 carried.ends?.complete(Unit)
                 waitUntilSo { shows("Syncing paused") }
+
+                // A late key opens the account all the same, under a menu that stands.
+                carried.isReady = true
+                app.key.askAgain()
+                waitUntilSo { !shows("Syncing paused") }
+                assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET, SignInDoor.RESTORE_KEY to SignInOutcome.OK), app.signIns())
                 scope.cancel()
                 activity.close()
             }
@@ -408,7 +517,7 @@ class RestoreKeyKeeperTest {
         until { google.asked == listOf("make", "forget") }
         until { server.ended == listOf("session of John Doe") }
         app.signsIn()
-        assertTrue(app.isSignedIn)
+        assertTrue(app.isSignedIn())
         delay(300)
         assertEquals(listOf("make", "forget"), google.asked)
 
@@ -461,7 +570,7 @@ class RestoreKeyKeeperTest {
 
         val next = App(server, this, google)
         next.starts()
-        until { next.isSignedIn }
+        until { next.isSignedIn() }
         next.key.hearNetworkBack()
         delay(300)
         assertEquals(listOf("make"), google.asked)

@@ -698,11 +698,16 @@ is the server's to say.
   comes to meanwhile is looked at once the task before is over, and never beside it.
 - **Nobody waits for the key.** No start, no page, no sign-in and no sign-out is held up by Google's services or by the
   service's doors, and nobody is told that something failed there. On a phone without Google's services, or with old ones,
-  the app is as it is without the key. Those of a new phone may have yet to fetch the part that holds keys, for its first
-  minutes: that is no fault, and the next start asks again. A new phone shows at once what the copy brought. Until its key has answered, and for
+  the app is as it is without the key. A new phone shows at once what the copy brought. Until its key has answered, and for
   four seconds at most, nothing says there by itself that its person is to sign in again: neither the menu of the rooms nor
   Coach's page. *You* and whatever they press lead to the sign-in all the while. Whoever is quicker by hand stays, and the
   session that the key opens is ended.
+- **A key that cannot answer yet is asked again.** Google's services of a phone that is minutes old may have yet to fetch the
+  part that holds keys, and those minutes are just when the key is wanted. So for as long as no session has ever been there
+  the app asks again each time that it comes to the front, and once by itself after a minute. The key then opens the account
+  wherever its person is by then, and *Syncing paused* goes from the menu of the rooms. Nobody is led anywhere, as after a
+  sign-in by hand on such a phone: the rooms hold what the copy brought. It never opens the account under a sheet or a page
+  of the sign-in: whoever has begun goes on, and the key waits until they are through or have turned back.
 - **A copy in Google's cloud, where Google can close it.** Google keeps a key there only for whoever has a backup and a
   lock on the phone, since that lock closes it. The app asks for it, and only where Google answers that this is missing
   does it ask once more, for a key that goes from phone to phone alone. Nothing of this is said to the person;
@@ -1944,7 +1949,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 and S50 on 2026-12-31. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|

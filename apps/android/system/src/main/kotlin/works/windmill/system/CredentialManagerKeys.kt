@@ -58,19 +58,23 @@ class CredentialManagerKeys(
         return (made as? CreateRestoreCredentialResponse)?.let { MadeKey(it.responseJson, isInCloud) }
     }
 
-    override suspend fun sign(request: String): String? = try {
+    override suspend fun sign(request: String): KeySigning = try {
         val found = credentials.getCredential(context, GetCredentialRequest(listOf(GetRestoreCredentialOption(request))))
 
-        (found.credential as? RestoreCredential)?.authenticationResponseJson
+        (found.credential as? RestoreCredential)?.let { KeySigning.Signed(it.authenticationResponseJson) } ?: KeySigning.Nothing
     } catch (_: NoCredentialException) {
-        null
+        KeySigning.Nothing
     } catch (_: GetCredentialProviderConfigurationException) {
-        null
+        KeySigning.Nothing
     } catch (_: GetCredentialUnsupportedException) {
-        null
+        KeySigning.Nothing
     } catch (failure: GetCredentialException) {
-        if (!isUnready(failure.errorMessage)) tell(KeyFault.NotSigned)
-        null
+        if (isUnready(failure.errorMessage)) {
+            KeySigning.NotYet
+        } else {
+            tell(KeyFault.NotSigned)
+            KeySigning.Nothing
+        }
     }
 
     override suspend fun forget(): Boolean = try {
@@ -85,6 +89,6 @@ class CredentialManagerKeys(
         false
     }
 
-    // Google's services on a new phone may have yet to fetch the part that holds keys. Nothing went wrong then, and a later start asks again.
+    // So say Google's services that have yet to fetch the part that holds keys, and nothing went wrong then.
     private fun isUnready(words: CharSequence?): Boolean = words?.contains("API_UNAVAILABLE") == true
 }

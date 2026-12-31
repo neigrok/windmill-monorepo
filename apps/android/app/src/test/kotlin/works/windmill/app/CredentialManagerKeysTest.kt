@@ -38,6 +38,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import works.windmill.system.CredentialManagerKeys
 import works.windmill.system.KeyFault
+import works.windmill.system.KeySigning
 
 // What Android is asked for about the key and what the app makes of its answer. Google itself is no part of it.
 @RunWith(RobolectricTestRunner::class)
@@ -115,7 +116,7 @@ class CredentialManagerKeysTest {
         val made = keys.make(wished)
         assertEquals("""{"id":"first-key"}""" to true, made?.answer to made?.isInCloud)
 
-        assertEquals("""{"id":"first-key"}""", keys.sign("""{"challenge":"first-words"}"""))
+        assertEquals("""{"id":"first-key"}""", (keys.sign("""{"challenge":"first-words"}""") as KeySigning.Signed).answer)
         assertEquals(true, keys.forget())
         val asked = listOf("make $wished in the cloud true", """sign {"challenge":"first-words"}""", "TYPE_CLEAR_RESTORE_CREDENTIAL")
         assertEquals(asked, manager.asked)
@@ -150,14 +151,14 @@ class CredentialManagerKeysTest {
     fun `a phone without a key or without Google's services signs nothing and has nothing to forget`() = played {
         for (none in listOf(NoCredentialException(), GetCredentialProviderConfigurationException())) {
             manager.signing = none
-            assertEquals(null, keys.sign("{}"))
+            assertEquals(KeySigning.Nothing, keys.sign("{}"))
         }
         manager.clearing = ClearCredentialProviderConfigurationException()
         assertEquals(true, keys.forget())
         assertEquals(emptyList<KeyFault>(), faults)
 
         manager.signing = GetCredentialUnknownException()
-        assertEquals(null, keys.sign("{}"))
+        assertEquals(KeySigning.Nothing, keys.sign("{}"))
         manager.clearing = ClearCredentialUnknownException()
         assertEquals(false, keys.forget())
         assertEquals(listOf(KeyFault.NotSigned, KeyFault.NotForgotten), faults)
@@ -165,7 +166,7 @@ class CredentialManagerKeysTest {
 
     // Their own words, on a phone that was minutes old.
     @Test
-    fun `services that have yet to fetch what they need are no fault, and may hold a key still`() = played {
+    fun `services that have yet to fetch what they need cannot say yet whether a key is here, which is no fault`() = played {
         val words = "The restore credential service failed with unsupported status code, failure: 17: API: RestoreCredential.API is not available on this device. " +
             "Connection failed with: ConnectionResult{statusCode=API_UNAVAILABLE, resolution=null, message=null}, status code: 17"
         manager.making += CreateCredentialUnknownException(words)
@@ -173,7 +174,7 @@ class CredentialManagerKeysTest {
         manager.clearing = ClearCredentialUnknownException(words)
 
         assertEquals(null, keys.make(wished))
-        assertEquals(null, keys.sign("{}"))
+        assertEquals(KeySigning.NotYet, keys.sign("{}"))
         assertEquals(false, keys.forget())
         assertEquals(1, manager.asked.count { it.startsWith("make") })
         assertEquals(emptyList<KeyFault>(), faults)

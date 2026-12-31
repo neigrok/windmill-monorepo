@@ -180,7 +180,7 @@ open class WindmillApplication(
     )
 
     // The key that opens the account on its person's next phone. None in a build that has none.
-    val restoreKey: RestoreKeyKeeper? = phoneKeys()?.let { RestoreKeyKeeper(phone, it, vault, calls, events::tell, signIn::signInByKey, scope) }
+    val restoreKey: RestoreKeyKeeper? = phoneKeys()?.let { RestoreKeyKeeper(phone, it, vault, calls, events::tell, signIn, scope) }
     val journalTalk = JournalTalk(talk, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope)
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
@@ -213,6 +213,7 @@ open class WindmillApplication(
             FrontWatch(
                 onFront = {
                     life.comeToFront()
+                    restoreKey?.askAgain()
                     watch.start()
                 },
                 onBehind = {

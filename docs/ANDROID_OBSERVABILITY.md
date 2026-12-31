@@ -75,7 +75,7 @@ word of the library's own list or a number (`device_android/src/events.rs`), so 
 | `auth_code_requested` | method | a code is asked for |
 | `auth_code_sent` | method; outcome: ok, failed | the server answered, or did not |
 | `auth_sign_in_started` | method: email, google, apple | a code was typed, or Google's or Apple's door was tapped |
-| `auth_signed_in` | method: email, google, apple, restore_key; outcome: ok, linked, failed, cancelled | all three rooms are the account's, Google or Apple was added to the account that is here (`linked`), or it came to nothing. By `restore_key`, the key from the last phone, only where the key opened the account |
+| `auth_signed_in` | method: email, google, apple, restore_key; outcome: ok, linked, failed, cancelled, not_yet | all three rooms are the account's, Google or Apple was added to the account that is here (`linked`), or it came to nothing. By `restore_key`, the key from the last phone, `ok` where it opened the account, and `not_yet` once in a start whose four seconds were too short: the key or the accounts service had not answered, or Google's services had yet to fetch the part that holds keys. A phone without a key tells nothing |
 | `restore_key_kept` | backup: cloud, none | the accounts service keeps the key for this person's next phone, and Google keeps a copy of it in the cloud (`cloud`), or carries it from phone to phone alone (`none`) |
 | `room_adoption_answered` | room; action: add, discard | the question at a sign-in is answered, once for each room it named |
 | `auth_signed_out` | outcome: refused | a store or the phone's file held a sign-out up |
