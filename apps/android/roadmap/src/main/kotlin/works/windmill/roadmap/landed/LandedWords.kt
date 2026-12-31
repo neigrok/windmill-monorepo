@@ -2,7 +2,6 @@ package works.windmill.roadmap.landed
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
-import java.time.LocalDate
 import works.windmill.design.words.Dates
 import works.windmill.roadmap.R
 import works.windmill.roadmap.kept.LandedStep
@@ -38,7 +37,7 @@ internal fun explained(landed: LandedStep, dates: Dates): String {
     val why = stringResource(deleted, titles(meeting.removed), titles(meeting.followed))
     val madeAt = meeting.madeAt ?: return why
 
-    return stringResource(R.string.made_here, dates.short(LocalDate.ofInstant(madeAt, dates.zone)), why)
+    return stringResource(R.string.made_here, dates.short(dates.day(madeAt)), why)
 }
 
 @Composable
