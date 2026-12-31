@@ -15,13 +15,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,7 +41,6 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -54,7 +49,9 @@ import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.over.Answer
+import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.Dialog
+import works.windmill.design.over.SheetHead
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.StepList
@@ -72,7 +69,6 @@ import works.windmill.roadmap.stepTitle
 
 // A new step: its name, a description, and where it will stand, under which its places are unfolded. A name and what
 // was picked are let go without a word, and a description or a link is asked about first.
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun NewStepSheet(
     draft: StepDraft,
@@ -88,28 +84,15 @@ fun NewStepSheet(
 ) {
     val latest by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
-    val open by rememberUpdatedState(isOpen)
     var asksToDiscard by rememberSaveable { mutableStateOf(false) }
 
-    val sheet = rememberModalBottomSheetState(
-        skipPartiallyExpanded = true,
-        confirmValueChange = { next ->
-            val asks = open && next == SheetValue.Hidden && latest.asksBeforeClosing
-            if (asks) asksToDiscard = true
-            !asks
+    BottomSheet(
+        isOpen,
+        onClose,
+        mayClose = {
+            if (latest.asksBeforeClosing) asksToDiscard = true
+            !latest.asksBeforeClosing
         },
-    )
-
-    LaunchedEffect(isOpen) { if (!isOpen) sheet.hide() }
-    if (!isOpen && !sheet.isVisible) return
-
-    ModalBottomSheet(
-        onDismissRequest = onClose,
-        sheetState = sheet,
-        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        // Left to itself the sheet takes its ink from another ground that is as white as this one.
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        scrimColor = MaterialTheme.colorScheme.scrim,
     ) { StepForm(draft, roadmap, limits, isBusy, onChange = { change(it) }, onCreate, onList, onKinds) }
 
     if (asksToDiscard) {
@@ -153,23 +136,19 @@ private fun StepForm(
 
     Column(Modifier.imePadding().padding(bottom = Space.line)) {
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).animateContentSize()) {
+            SheetHead(stringResource(R.string.new_step))
             // The keyboard needs the room that the places take.
             Column(
                 Modifier.padding(horizontal = Space.group).onFocusChanged {
                     if (it.hasFocus && latest.isUnfolded) onChange(latest.copy(isUnfolded = false))
                 },
             ) {
-                Text(
-                    stringResource(R.string.new_step),
-                    Modifier.semantics { heading() },
-                    style = MaterialTheme.typography.titleLargeEmphasized,
-                )
                 OpenField(
                     title,
                     stringResource(R.string.name_this_step),
                     MaterialTheme.typography.headlineLarge,
                     limits.stepTitle,
-                    Modifier.padding(top = Space.close).focusRequester(name),
+                    Modifier.focusRequester(name),
                     isName = true,
                     onNext = { more.requestFocus() },
                 )

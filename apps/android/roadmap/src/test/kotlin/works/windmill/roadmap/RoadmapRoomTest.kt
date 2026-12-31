@@ -209,6 +209,23 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `the sheet of a new step comes back up where one of its places is left at once`() = inRoom {
+        tapSymbol("New step")
+        type("New task", "Name this step")
+        tap("Lands in Up next")
+        val place = { onNodeWithText("New task").fetchSemanticsNode().boundsInRoot }
+        val stands = place()
+
+        mainClock.autoAdvance = false
+        onNodeWithText("Requires").performClick()
+        mainClock.advanceTimeUntil { place() != stands }
+        runOnUiThread { activity!!.onBackPressedDispatcher.onBackPressed() }
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertEquals(stands, place())
+    }
+
+    @Test
     fun `links are added to a new step, renamed and deleted before it is made`() = inRoom {
         tapSymbol("New step")
         type("New task", "Name this step")
