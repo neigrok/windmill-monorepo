@@ -1,4 +1,3 @@
-use device_app::roadmap::TypedStep;
 use device_app::turn::{Answer, End, Lane};
 use device_kit::acts::Held;
 use device_kit::syncing::orders::Heard;
@@ -9,6 +8,7 @@ use device_roadmap::open::OpenRoadmap;
 use device_roadmap::set_aside::changes::SetAside;
 use device_roadmap::step::draft::{Saving, StepDraft, Typed};
 use device_roadmap::step::new_step::NewStep;
+use device_roadmap::step::typed_step::TypedStep;
 use product_roadmap::ids::StepId;
 use product_roadmap::records::Link;
 use sync_replica::account_change::change::SignOutAnswer;

@@ -46,6 +46,8 @@ data class FakeRoadmap(
     // The id of the folder that it is in.
     val folder: String? = null,
     val sharing: Sharing = Sharing(),
+    // What a sync has landed that the person has yet to be told of.
+    val landed: List<LandedStep> = emptyList(),
 )
 
 data class FakeFolder(val id: String, val name: String, val guide: String = "")
@@ -110,8 +112,14 @@ class RoadmapFake(
     // The steps elsewhere that open what is in a folder.
     var openersElsewhere = 0
 
+    // What the person was told of.
+    val cleared = mutableListOf<LandedStep>()
+
     // What is kept of the pages of steps, as a device keeps it whether the app lives or not.
     val drafts = mutableMapOf<String, StepWords>()
+
+    // The step that was left half made in each roadmap.
+    val halfMade = mutableMapOf<String, HalfMadeStep>()
 
     private var made = 0
     private val now = Instant.parse("2030-01-31T12:00:00Z")
@@ -133,7 +141,12 @@ class RoadmapFake(
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
-    override suspend fun newStepId(roadmap: String) = "step ${++made}"
+    override suspend fun beginStep(roadmap: String, named: String, after: String?): HalfMadeStep {
+        val begun = halfMade[roadmap] ?: HalfMadeStep(NewStep("step ${++made}", roadmap))
+        val requires = (begun.step.requires + listOfNotNull(after)).distinct()
+
+        return begun.copy(step = begun.step.copy(title = begun.step.title.ifBlank { named }, requires = requires))
+    }
 
     override suspend fun remember(roadmap: String) {
         remembered += roadmap
@@ -159,6 +172,11 @@ class RoadmapFake(
 
     fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
         move(moment.kept.copy(roadmaps = change(moment.roadmaps)))
+    }
+
+    // What a sync has just landed in a roadmap.
+    fun land(roadmap: String, vararg landed: LandedStep) {
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(landed = it.landed + landed) else it } }
     }
 
     // What the rest of the list waits for now.
@@ -207,6 +225,7 @@ class RoadmapFake(
             if (steps.any { it.id == step.id }) return@change steps
             steps.map { if (it.id in step.opens) it.copy(after = it.after + step.id) else it } + made(step)
         }
+        halfMade -= step.roadmap
     }
 
     // As the store has it, whether it was made already or not.
@@ -227,15 +246,21 @@ class RoadmapFake(
 
     override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): Ended<Unit> {
         if (words.isEmpty) drafts -= step else drafts[step] = words
+        if (halfMade[roadmap.id]?.step?.id == step) halfMade -= roadmap.id
         return Ended.Made(Unit)
     }
 
-    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep): Ended<Unit> {
-        val links = step.links.flatMap { listOf(it.title, it.url) }
-        val words = (listOf(step.title, step.description) + links).filter(String::isNotBlank)
+    override suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep): Ended<Unit> {
+        if (moment.roadmaps.any { it.id == roadmap.id }) {
+            halfMade[roadmap.id] = step
+            return Ended.Made(Unit)
+        }
+
+        val links = step.step.links.flatMap { listOf(it.title, it.url) }
+        val words = (listOf(step.step.title, step.step.description) + links + step.line).filter(String::isNotBlank)
         if (words.isEmpty()) return Ended.Made(Unit)
 
-        val change = AsideChange("draft of ${step.id}", words.first(), AsideDeed.NewStep, words.joinToString("\n\n"))
+        val change = AsideChange("draft of ${step.step.id}", words.first(), AsideDeed.NewStep, words.joinToString("\n\n"))
         setAside(moment.kept.setAside + AsideGroup(roadmap.title, AsideReason.RoadmapDeleted, listOf(change)))
         readList()
         return Ended.Made(Unit)
@@ -277,6 +302,11 @@ class RoadmapFake(
 
     override suspend fun change(roadmap: String, step: String, change: StepChange) = act {
         change(roadmap) { steps -> steps.map { it.changed(step, change) } }
+    }
+
+    override suspend fun clearLanded(roadmap: String, landed: LandedStep) = act {
+        cleared += landed
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(landed = it.landed - landed) else it } }
     }
 
     private fun FakeStep.changed(step: String, change: StepChange): FakeStep {
@@ -575,6 +605,7 @@ class RoadmapFake(
         override val isSubtree = roadmap.under != null
         override val takesSteps = roadmap.steps.size < 5_000
         override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
+        override val landed = roadmap.landed
 
         fun step(id: String) = byId.getValue(id)
 

@@ -446,6 +446,15 @@
     </plurals>
     <string name="save_words">Сохранить</string>
     <string name="step_deleted_elsewhere">Шаг удалили в другом месте.</string>
+    <string name="landed">Шаг «%1$s» синхронизирован</string>
+    <string name="follows_now">Теперь идёт после: %1$s</string>
+    <string name="landed_and_follows">Шаг «%1$s» синхронизирован · теперь он идёт после: %2$s</string>
+    <string name="came_back">Шаг «%1$s» восстановлен</string>
+    <string name="edited_while_removed">Его изменили здесь, пока он был удалён в другом месте</string>
+    <string name="came_back_and_was_edited">Шаг «%1$s» восстановлен · его изменили здесь, пока он был удалён в другом месте</string>
+    <string name="deleted_before_landing">Шаг «%1$s» удалён на другом устройстве до синхронизации, поэтому этот шаг теперь идёт после: %2$s.</string>
+    <string name="several_deleted_before_landing">На другом устройстве до синхронизации удалены: %1$s. Поэтому этот шаг теперь идёт после: %2$s.</string>
+    <string name="made_here">Создано на этом телефоне %1$s. %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">Откроет %1$s шаг</item>
         <item quantity="few">Откроет %1$s шага</item>

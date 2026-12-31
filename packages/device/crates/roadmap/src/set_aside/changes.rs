@@ -192,7 +192,7 @@ impl AsideChange {
         let typed = typed.filter(|name| !name.is_empty());
         let known = || names.record(lost.tree(), DrawnRecord::STEP, lost.step().as_str());
         let title = typed.or_else(known).map(str::to_owned);
-        let deed = if lost.draft().is_new() {
+        let deed = if lost.draft().new_step().is_some() {
             Deed::NewStep
         } else {
             Deed::StepEdited

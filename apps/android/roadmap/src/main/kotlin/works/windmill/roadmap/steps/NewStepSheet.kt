@@ -44,6 +44,9 @@ import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import kotlinx.coroutines.delay
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
@@ -58,10 +61,13 @@ import works.windmill.roadmap.StepList
 import works.windmill.roadmap.board.StateSymbol
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
+import works.windmill.roadmap.kept.HalfMadeStep
+import works.windmill.roadmap.kept.KEPT_AFTER
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.OpenRoadmap
+import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.refusalWords
@@ -103,6 +109,18 @@ fun NewStepSheet(
             no = stringResource(Design.string.cancel),
         )
     }
+}
+
+// Keeps the form of a new step once it rests, and as the app is left.
+@Composable
+fun KeptForm(halfMade: HalfMadeStep, roadmap: OpenRoadmap, work: RoadmapWork) {
+    val latest by rememberUpdatedState(roadmap)
+
+    LaunchedEffect(halfMade) {
+        delay(KEPT_AFTER)
+        work.keep(halfMade, latest)
+    }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { work.keep(halfMade, latest) }
 }
 
 @Composable

@@ -413,10 +413,10 @@ What Android does, and what the design makes of it:
   is being changed takes 11 KB, a usual new step 2 KB, one with 16,000 letters twice 32 KB, since its field keeps them
   too. Only what is full to its limits goes past: 32 links as long as links may be in a new step are 150 KB more, and
   fifty movements of twenty sets 200 KB. A plan of more than 20,000 letters stays with the room's work, and goes with
-  the process. What was typed of a step still to be made goes to *Set aside* once its roadmap is deleted elsewhere,
-  but not where Android had ended the app meanwhile: nobody can say any more whose it is. One line is not kept yet: a
-  link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is deleted
-  elsewhere. The iPhone keeps it.
+  the process. A step still to be made is kept in the device row too, with all that was chosen of it: the next *New
+  step* in its roadmap goes on with it, and it goes to *Set aside* once the roadmap is deleted elsewhere. One line is not
+  kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is
+  deleted elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
