@@ -154,6 +154,31 @@ class SessionVaultTest {
         assertEquals(emptyList<String>(), vault(seal).held())
     }
 
+    // These bytes lie on phones from the first upload on. A form after this one reads them too, or everybody signs in again.
+    @Test
+    fun `a file of the first version in a shop is read whole`() = runBlocking {
+        val written = listOf(
+            "\u0004",
+            "\u0000\u0000\u0000\u0002",
+            "\u0000\u0008John Doe\u0000\u000Bfirst-token",
+            "\u0000\u0008Jane Doe\u0000\u000Csecond-token",
+            "\u0000\u0000\u0000\u0001",
+            "\u0000\u000Bended-token",
+            "\u0001\u0000\u0009the-phone\u0001",
+            "\u0001\u0000\u000Bthe attempt",
+        )
+        val seal = TurnedOver()
+        file.writeBytes(seal.close(written.joinToString("").toByteArray(Charsets.ISO_8859_1)))
+
+        val vault = vault(seal)
+        val installation = checkNotNull(vault.credentials(account = null)?.installation)
+        assertEquals(listOf("John Doe first-token", "Jane Doe second-token"), vault.held())
+        assertEquals(listOf("ended-token"), vault.ended().map(Credential::token))
+        assertEquals("the-phone" to true, installation.credential.token to installation.isSettled)
+        assertEquals("the attempt", vault.attempt()?.text)
+        assertEquals(emptyList<VaultFault>(), faults)
+    }
+
     @Test
     fun `a key that is out of reach for now takes nothing away`() = runBlocking {
         val seal = TurnedOver()

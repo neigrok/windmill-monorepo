@@ -4,6 +4,7 @@ import android.app.Application
 import android.app.Notification
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.Intent
 import android.content.pm.ShortcutManager
 import androidx.savedstate.serialization.decodeFromSavedState
 import java.time.Duration
@@ -22,9 +23,12 @@ import org.robolectric.Shadows.shadowOf
 import works.windmill.app.GymKeeper
 import works.windmill.app.LibraryRules
 import works.windmill.app.LibraryWorkoutRules
+import works.windmill.app.R
 import works.windmill.app.StoredGym
 import works.windmill.app.StoredGymCoach
 import works.windmill.app.UnsteadyGym
+import works.windmill.app.behind.BehindService
+import works.windmill.app.behind.WorkBehind
 import works.windmill.app.libraryWeights
 import works.windmill.app.phoneDevice
 import works.windmill.app.sharesNothing
@@ -254,5 +258,30 @@ class OutsideTest {
 
         assertTrue(process.gym.delete(routine.id))
         assertEquals(emptyList<Any>(), offered())
+    }
+
+    // A phone keeps these for as long as the app is on it: the icon and the tile where a person put them, a shortcut that they pinned, what they chose for the notification, the job that waits for the network. Under another name each of them is gone, or somebody else's.
+    @Test
+    fun `what a phone knows by its name keeps the name it had in the first version`() = runBlocking {
+        Process(this).start(squats)
+
+        val icon = checkNotNull(app.packageManager.getLaunchIntentForPackage(app.packageName)?.component)
+        val classes = listOf(icon.className, WorkoutTile::class.java.name, BehindService::class.java.name)
+        assertEquals(
+            listOf("works.windmill.app.MainActivity", "works.windmill.app.outside.WorkoutTile", "works.windmill.app.behind.BehindService"),
+            classes,
+        )
+        assertEquals("workout" to 1, notification?.channelId to WorkBehind.NUMBER)
+
+        val fixed = app.resources.getXml(R.xml.shortcuts)
+        while (fixed.name != "shortcut") fixed.next()
+        val moving = app.getSystemService(ShortcutManager::class.java).dynamicShortcuts.single()
+        val ids = listOf(fixed.getAttributeValue("http://schemas.android.com/apk/res/android", "shortcutId"), moving.id)
+        assertEquals(listOf("write", "gym"), ids)
+
+        fun pinned(action: String) = Intent("works.windmill.app.$action").setClassName(app, "works.windmill.app.FromOutside").putExtra("id", "first")
+        val led = listOf("WRITE_TONIGHT", "OPEN_WORKOUT", "START_ROUTINE", "ROUTINES").map { Way.asked(pinned(it), null) }
+        val ways = listOf(GymWay.OpenWorkout("first"), GymWay.Start("first"), GymWay.Routines).map(Way::InGym)
+        assertEquals(listOf(Way.WriteTonight) + ways, led)
     }
 }
