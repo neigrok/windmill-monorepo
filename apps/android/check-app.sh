@@ -113,8 +113,14 @@ while IFS= read -r processor; do
   fi
 
   size="$(wc -c <"$library" | tr -d ' ')"
-  echo "check-app.sh: the library for $processor is $size bytes"
-  [[ "$BUILD" == probe ]] || (( size <= LIBRARY_BUDGET )) || fail "the library for $processor is $size bytes, over its budget of $LIBRARY_BUDGET"
+  told="the library for $processor is $size bytes"
+  if [[ "$BUILD" == probe ]]; then
+    echo "check-app.sh: $told"
+  elif (( size <= LIBRARY_BUDGET )); then
+    echo "check-app.sh: $told, on android-app ${LIBRARY_BEFORE:-not known}, and $((LIBRARY_BUDGET - size)) are left of its budget"
+  else
+    fail "$told, on android-app ${LIBRARY_BEFORE:-not known}, over its budget of $LIBRARY_BUDGET"
+  fi
 
   if folder="$(strings "$library" | grep -m1 -oE "$MACHINE_PATHS.{0,60}")"; then
     fail "the library for $processor names a folder of the machine that built it: $folder"
