@@ -84,12 +84,15 @@ class GymKeeper(
 
     // A person has come to the gym, or asks for it once more.
     fun look() {
-        scope.launch { isShut = !newest.read() && newest.moment == null }
+        scope.launch {
+            isShut = !newest.read() && newest.moment == null
+            newest.readRest()
+        }
     }
 
     // The store has changed by itself, which matters once anybody has come to the gym.
     suspend fun readAgain() {
-        if (newest.moment != null) newest.readAgain()
+        if (newest.moment != null) newest.read()
     }
 
     // Whether there is a gym to show then.
@@ -104,7 +107,8 @@ class GymKeeper(
     // Whoever was signed in has left, and what was typed for Coach goes from the screen with them.
     fun forgetQuestions() = talkWork.forgetQuestions()
 
-    // For what stands outside the app, which may be the first to ask in this process.
+    // For what stands outside the app, which may be the first to ask in this process. It shows the open workout alone, which
+    // the first reading tells whole.
     override suspend fun readOnce() {
         if (newest.moment == null) newest.read()
     }

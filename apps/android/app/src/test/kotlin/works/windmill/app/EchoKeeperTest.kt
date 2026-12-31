@@ -177,15 +177,14 @@ class EchoKeeperTest {
             test.until { account.progress == AccountProgress.Rests && account.whose is Whose.Persons }
         }
 
-        // The journal is theirs while the answers are still those of the one before, and nobody looks again until theirs are
-        // read whole.
+        // The journal is theirs while the answers are still those of the one before, for as long as a call would need to go
+        // out on them. Nobody looks again until theirs are read whole.
         fun signInBeforeTheirAnswers(name: String) {
             val isJournalTheirs = CountDownLatch(1)
             scope.launch { aiLane.ask { isJournalTheirs.await() } }
             takesSeat(name)
             test.until { journal.noEchoes()?.account() == name }
-            Snapshot.sendApplyNotifications()
-            test.runCurrent()
+            asksVault()
 
             isJournalTheirs.countDown()
             while (ai.isReading) {
@@ -438,6 +437,19 @@ class EchoKeeperTest {
     }
 
     @Test
+    fun `nothing is asked for whoever signs in next until they have answered themselves, though the one before had said yes`() = runTest {
+        val app = App(this).start()
+        app.comesToFront()
+        app.hasAsked(1)
+
+        app.signOut()
+        service.echoes = "unasked"
+        app.signInBeforeTheirAnswers("Jane Doe")
+        app.isStill()
+        assertEquals(listOf(readsAll), service.asked)
+    }
+
+    @Test
     fun `what somebody wrote before they signed in is not looked up for whoever comes after them`() = runTest {
         val app = App(this)
         app.look()
@@ -594,6 +606,26 @@ class EchoKeeperTest {
         app.hasAsked(1)
         app.looks()
         assertEquals(listOf(readsAll, readsTonight), service.asked)
+    }
+
+    @Test
+    fun `whoever comes back after a sign-out finds no echoes until the service has told of them again`() = runTest {
+        val app = App(this).start()
+        app.writes("Big task")
+        service.found = listOf(may)
+        app.comesToFront()
+        until { app.found == listOf("Task of $may") }
+
+        app.signOut()
+        service.status = 503
+        app.signIn()
+        app.hasAsked(2)
+        assertEquals(emptyList<String>(), app.found)
+
+        service.status = null
+        app.goesBehind()
+        app.comesToFront()
+        until { app.found == listOf("Task of $may") }
     }
 
     @Test

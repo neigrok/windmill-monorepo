@@ -79,18 +79,17 @@ impl Device {
 // What the log says of the routines and the movements. Until all of it is here it says nothing.
 #[uniffi::export]
 impl HeldGym {
-    // Of each movement that was ever lifted, all at once, since a list of movements names every one.
+    // Of each movement that was ever lifted, all at once, since a list of movements names every one. A log that is not read yet tells those of the open workout.
     pub fn last_sets(&self) -> Result<Vec<LastSetOut>, FailureOut> {
-        FailureOut::or_read("gym.last_sets", || match self.0.shown().logbook() {
-            Ok(logbook) => logbook.last_sets().iter().map(LastSetOut::from).collect(),
-            Err(_) => Vec::new(),
+        FailureOut::or_read("gym.last_sets", || {
+            self.0.shown().last_sets().iter().map(LastSetOut::from).collect()
         })
     }
 
     // The latest workouts of a routine that are over, the newest first.
     pub fn trainings(&self, routine: String) -> Result<Vec<TrainingOut>, FailureOut> {
         FailureOut::or_read("gym.trainings", || {
-            let Ok(logbook) = self.0.shown().logbook() else {
+            let Some(logbook) = self.0.shown().logbook() else {
                 return Vec::new();
             };
             let Ok(routine) = RoutineId::new(&routine) else {

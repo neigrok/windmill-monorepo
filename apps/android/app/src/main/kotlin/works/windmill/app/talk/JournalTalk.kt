@@ -104,13 +104,7 @@ class JournalTalk(
 
     override fun open(door: TalkDoor) {
         when (door) {
-            TalkDoor.SignIn -> {
-                val offer = when (signIn.account.whose) {
-                    is Whose.Persons -> SignInOffer.Again
-                    Whose.Phones, null -> SignInOffer.Talk
-                }
-                signIn.offer(offer) { isOwed = it == OfferTurn.SignedIn }
-            }
+            TalkDoor.SignIn -> signIn.offer(SignInOffer.Talk) { isOwed = it == OfferTurn.SignedIn }
             TalkDoor.TurnOn -> scope.launch { ask = aiAnswers.ask(AiUse.PRESS_TALK) }
             TalkDoor.Update -> {
                 tell(AppEvent.JournalTalkBand(TalkBandStep.UPDATE))

@@ -183,31 +183,37 @@ fun RoutineEditor(
                 )
             }
 
-            if (trainings.isNotEmpty()) {
-                item("history") {
-                    SectionHead(stringResource(R.string.routine_history), Modifier.animateItem(), voice = HeadVoice.Quiet)
-                }
-            }
+            when (program.logReach) {
+                // The history comes above the way to delete, so that waits for it, and nothing moves under a finger.
+                LogReach.NotReadYet -> Unit
+                LogReach.NotWhole, LogReach.Whole -> {
+                    if (trainings.isNotEmpty()) {
+                        item("history") {
+                            SectionHead(stringResource(R.string.routine_history), Modifier.animateItem(), voice = HeadVoice.Quiet)
+                        }
+                    }
 
-            itemsIndexed(trainings, key = { _, training -> "training ${training.workout}" }) { at, training ->
-                ListRow(
-                    RowWords(dates.full(training.day), training.words),
-                    Modifier.animateItem().padding(bottom = RowGap),
-                    voice = RowVoice.Body,
-                    place = RowPlace.at(at, trainings.size),
-                )
-            }
+                    itemsIndexed(trainings, key = { _, training -> "training ${training.workout}" }) { at, training ->
+                        ListRow(
+                            RowWords(dates.full(training.day), training.words),
+                            Modifier.animateItem().padding(bottom = RowGap),
+                            voice = RowVoice.Body,
+                            place = RowPlace.at(at, trainings.size),
+                        )
+                    }
 
-            if (!draft.isNew) {
-                item("delete") {
-                    ActRow(
-                        stringResource(R.string.delete_routine),
-                        Design.drawable.delete,
-                        RowPlace.Alone,
-                        acts.onDelete,
-                        Modifier.animateItem().padding(top = Space.side),
-                        destroys = true,
-                    )
+                    if (!draft.isNew) {
+                        item("delete") {
+                            ActRow(
+                                stringResource(R.string.delete_routine),
+                                Design.drawable.delete,
+                                RowPlace.Alone,
+                                acts.onDelete,
+                                Modifier.animateItem().padding(top = Space.side),
+                                destroys = true,
+                            )
+                        }
+                    }
                 }
             }
         }

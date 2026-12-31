@@ -173,9 +173,10 @@ impl Roadmaps {
     where
         A::Made: Clone,
     {
-        let written = self.store.write(plan, Acting::new(act))?;
+        let mut acting = Acting::new(act);
+        let written = self.store.write_through(&plan, &mut acting)?;
 
-        Ok(Acted::new(written))
+        Ok(Acted::new(written.with_answer(acting.into_answer())))
     }
 
     // Writes what acts left to write, as each reading is to find all of it. Every roadmap has its turn, and one that stays unfinished is told of once.

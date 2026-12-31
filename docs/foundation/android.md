@@ -1112,6 +1112,10 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **Whom Talk's microphone hears** no test can tell either, for each of these is one word to Android whose work only a
+  phone does. On the first real phone: a take with Bluetooth earbuds and one with LE ones, spoken from another room, so
+  that it is they who hear; one with a recorder running beside it, whose file must stay silent for as long as the take
+  lasts; and one in a noisy room, whose words come as they were spoken, without what Android does to a voice for a call.
 - **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
   has an x86_64 one, for which the tables are not made smaller, and on arm64 only gdb has read them (§11.5). So `node
   drive/probe.mjs --abi arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on
@@ -1147,7 +1151,7 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.75 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 8.08 MB until its tables were made smaller, 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 2 s signed out, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
@@ -1159,9 +1163,13 @@ Two open points, both *estimated* from an M-series Mac at eight times its time. 
 Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
 confirm them.
 
-- **The first reading of the gym as the app starts.** Beside 300 workouts of 20 sets a process reads the gym for the
-  first time in 0.3 to 0.5 s, and in 0.9 to 1.7 s for somebody signed out, of whose year nothing was ever sent. That is
-  a large part of the second above, and is to be looked at before the closed test opens (step 35).
+- **The first reading of the gym as the app starts.** Whoever is signed in sees the first of it, and its log is read right
+  after: a seventh to an eighth of the work. Beside three years, with 300 workouts of 20 sets in each, that is some
+  0.08 s, and 0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
+  took 9, 19, 75 and 175 ms, and a phone is reckoned at eight times that, not measured.
+  Where the open workout has a movement that none of the newest thirty had, as one lifted for the first time, the whole is
+  read at once and takes a fifth longer than it did. Somebody signed out waits for the whole still: of their gym nothing
+  was ever sent, and what is queued is not found by its type alone.
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
   8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
@@ -1323,7 +1331,10 @@ much:
 - an act 2.4 KB in Roadmap and 2.8 KB in the gym's Coach, most of it what the act decides. Until 2026-12-31 it was
   3.0 and 3.4 KB, since the end of `Acting::run`, which turns what was decided into what the store writes, was written out
   for each of the 72. All that differs there is what the act made. Parted from it, the end stands once in each product
-  (`Decision::drafted`), and the library holds 47 KB less;
+  (`Decision::drafted`), and the library holds 47 KB less. The same day the way around an act went the same path, and each
+  is 0.5 to 0.7 KB smaller again. The store and all below it know an act only as something that drafts (`Drafting`), and
+  what it answers stays with it (`Acting`): 21 KB less. What the door tells of an act was written out in each call's own
+  work, and is a function beside it now (`Door::told`): 23 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
@@ -1350,6 +1361,10 @@ Two ways were looked into on 2026-12-29 and left:
   and a phone has to confirm it. The figures are from before the tables got smaller.
 - **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
   of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
+
+A third is left since 2026-12-31: **the ordered maps in which `product_roadmap` gathers what is written**
+(`RecordWrites`), eight of them, each written out for its own record and built fast. They hold about 47 KB, and the speed
+of the sync is worth more.
 
 Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
 Coach in the library (2026-12-29).

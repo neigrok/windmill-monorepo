@@ -520,6 +520,73 @@ class GymRoomTest {
     }
 
     @Test
+    fun `the movements to choose from come with what the log tells of them, and nothing is said or announced before`() {
+        store = ProgramFake(
+            listOf(legs, arms),
+            foremost = listOf("back-squat"),
+            lastTrained = mapOf("legs" to LastTrained.DaysAgo(8), "arms" to LastTrained.Never),
+            lastSets = mapOf("back-squat" to LastSet(100.0, 5, LastTrained.DaysAgo(8))),
+            isLogRead = false,
+        )
+        val announces = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
+        inRoom {
+            onNode(hasText("Legs")).assert(hasText("3 movements · trained 8 days ago"))
+            onNode(hasText("Arms")).assert(hasText("1 movement · never trained"))
+
+            tap("Arms")
+            tapSymbol("Edit")
+            tap("Add movement")
+            onNode(hasSetTextAction()).assertIsDisplayed()
+            listOf("The six", "All movements", "Back Squat").forEach { onNodeWithText(it).assertDoesNotExist() }
+
+            store.isLogRead = true
+            waitForIdle()
+            onNodeWithText("The six").assertIsDisplayed()
+            onNode(hasText("Back Squat")).assert(hasText("Barbell · 100\u00A0×\u00A05 · 8 days ago"))
+            onNodeWithText("All movements").assertIsDisplayed()
+            onAllNodes(announces).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun `the history of a routine and the way to delete it come together, so that nothing moves under a finger`() {
+        val day = Training("late", LocalDate.of(2026, 10, 15), countOfSets = 13, countOfMovements = 4)
+        store = ProgramFake(listOf(arms), trainings = mapOf("arms" to listOf(day)), isLogRead = false)
+        inRoom {
+            tap("Arms")
+            tapSymbol("Edit")
+            onNodeWithText("Add movement").assertIsDisplayed()
+            listOf("History", "Delete routine").forEach { onNodeWithText(it).assertDoesNotExist() }
+
+            store.isLogRead = true
+            waitForIdle()
+            listOf("History", "Thu, Oct 15", "Delete routine").forEach { onNode(hasText(it)).assertIsDisplayed() }
+            onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertCountEquals(0)
+        }
+    }
+
+    @Test
+    fun `beside a log that is not whole every movement can be picked, without a last set, and a routine can be deleted`() {
+        store = ProgramFake(
+            listOf(arms),
+            lastSets = mapOf("back-squat" to LastSet(100.0, 5, LastTrained.DaysAgo(8))),
+            isWhole = false,
+        )
+        inRoom {
+            tap("Arms")
+            tapSymbol("Edit")
+            onNodeWithText("Delete routine").assertIsDisplayed()
+
+            tap("Add movement")
+            onNode(hasText("Back Squat")).assert(hasText("Barbell"))
+            tap("Back Squat")
+            tap("Add")
+            tap("Save")
+            assertEquals(arms.lines.map { it.movement } + "back-squat", store.saves.single().lines.map { it.movement })
+        }
+    }
+
+    @Test
     fun `a routine is deleted only after the question`() = inRoom {
         onNodeWithText("Legs").performTouchInput { longClick() }
         waitForIdle()

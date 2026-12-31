@@ -11,7 +11,7 @@ use sync_replica_sqlite::function::LentStore;
 use crate::catalogue::Catalogue;
 use crate::errors::ReadError;
 use crate::history::unsent::UnsentSets;
-use crate::records::HeldGym;
+use crate::records::GymView;
 use crate::rest::RestPreference;
 use crate::workout::log::HeldLog;
 use crate::workout::rack_set::RackSet;
@@ -65,11 +65,10 @@ pub struct WorkoutMovement {
 }
 
 impl WorkoutMovement {
-    // Beside every workout that is drawn, and the rest the person set for a movement that has none of its own.
+    // Beside the rest the person set for a movement that has none of its own.
     pub fn new(
         id: &MovementId,
         workout: &NotedWorkout,
-        workouts: &[NotedWorkout],
         catalogue: &Catalogue,
         preferred_rest: Option<RestSeconds>,
     ) -> WorkoutMovement {
@@ -81,7 +80,7 @@ impl WorkoutMovement {
             movement: catalogue.find(id).cloned(),
             line: line.cloned(),
             sets: workout.movement_sets(id).into_iter().cloned().collect(),
-            last_time: LastTime::new(id, workouts),
+            last_time: None,
             rest: own_rest.or(preferred_rest),
             dialled: None,
         }
@@ -211,9 +210,8 @@ impl OpenWorkout {
     // None where none is open. One that nobody touched for four hours has closed itself.
     pub fn read(
         store: &mut LentStore<'_, '_>,
-        gym: &HeldGym,
+        view: &GymView,
         log: &HeldLog,
-        workouts: &[NotedWorkout],
         catalogue: &Catalogue,
     ) -> Result<Option<OpenWorkout>, ReadError> {
         let Some(open) = log.open() else {
@@ -221,10 +219,9 @@ impl OpenWorkout {
         };
 
         let walk = Walk::read(store, open.workout().id())?;
-        let preferred_rest = RestPreference::shown(gym.drawn())?.rest();
+        let preferred_rest = RestPreference::shown(view)?.rest();
         Ok(Some(OpenWorkout::new(
             &log.drawn().noted(open.workout()),
-            workouts,
             walk,
             catalogue,
             preferred_rest,
@@ -233,7 +230,6 @@ impl OpenWorkout {
 
     pub fn new(
         workout: &NotedWorkout,
-        workouts: &[NotedWorkout],
         walk: Walk,
         catalogue: &Catalogue,
         preferred_rest: Option<RestSeconds>,
@@ -243,7 +239,7 @@ impl OpenWorkout {
         let movements = walk
             .order()
             .iter()
-            .map(|id| WorkoutMovement::new(id, workout, workouts, catalogue, preferred_rest))
+            .map(|id| WorkoutMovement::new(id, workout, catalogue, preferred_rest))
             .map(|movement| movement.with_dialled(walk.dialled(), &logged));
 
         OpenWorkout {
@@ -253,6 +249,19 @@ impl OpenWorkout {
             is_hidden: walk.is_hidden(),
             last_set: workout.sets().last().map(|noted| noted.set().clone()),
             unsent: UnsentSets::default(),
+        }
+    }
+
+    // With the last time of each movement among these workouts.
+    pub fn with_last_times(self, workouts: &[NotedWorkout]) -> OpenWorkout {
+        let movements = self.movements.into_iter().map(|movement| WorkoutMovement {
+            last_time: LastTime::new(&movement.id, workouts),
+            ..movement
+        });
+
+        OpenWorkout {
+            movements: movements.collect(),
+            ..self
         }
     }
 

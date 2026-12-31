@@ -6,6 +6,7 @@ use device_app::gym::{MadeMovement, TypedMovement, TypedRoutine};
 use device_app::report::CallName;
 use device_app::turn::{Answer, End, Turn};
 use device_gym::errors::Refused;
+use device_gym::history::logbook::LogReach;
 use device_gym::picture::GymPicture;
 use device_gym::refused_change::{RefusedChange, RefusedSet, WhyRefused};
 use device_gym::routine_save::RoutineSave;
@@ -177,12 +178,12 @@ pub fn takes_assistance(loading: MovementLoading) -> Result<bool, FailureOut> {
 #[uniffi::export]
 impl Device {
     pub fn gym(&self) -> GymReadOut {
-        let (gym, turn) = self.0.gym_picture();
+        GymReadOut::from(self.0.gym_picture())
+    }
 
-        GymReadOut {
-            gym: gym.map(|gym| Arc::new(HeldGym(gym))),
-            turn: TurnOut::from(&turn),
-        }
+    // What a person sees of it first, in a fraction of the time. Where its log is not read yet, the whole is asked for next.
+    pub fn first_gym(&self) -> GymReadOut {
+        GymReadOut::from(self.0.first_gym_picture())
     }
 
     pub fn save_routine(&self, gym: Arc<HeldGym>, routine: TypedRoutineIn) -> GymAnswerOut {
@@ -238,6 +239,36 @@ pub struct GymReadOut {
     pub turn: TurnOut,
 }
 
+impl From<(Option<Held<GymPicture>>, Turn)> for GymReadOut {
+    fn from((gym, turn): (Option<Held<GymPicture>>, Turn)) -> Self {
+        GymReadOut {
+            gym: gym.map(|gym| Arc::new(HeldGym(gym))),
+            turn: TurnOut::from(&turn),
+        }
+    }
+}
+
+// How much of its log a gym can tell. Until that is all of it, nobody may say that there is none.
+#[derive(Debug, PartialEq, uniffi::Enum)]
+#[uniffi(name = "LogReach")]
+pub enum LogReachOut {
+    // It is read next.
+    NotReadYet,
+    // More is still to come from the account, or a record of it is one that this build cannot read.
+    NotWhole,
+    Whole,
+}
+
+impl From<LogReach> for LogReachOut {
+    fn from(reach: LogReach) -> Self {
+        match reach {
+            LogReach::NotReadYet => LogReachOut::NotReadYet,
+            LogReach::NotWhole => LogReachOut::NotWhole,
+            LogReach::Whole => LogReachOut::Whole,
+        }
+    }
+}
+
 // An id for what an editor makes before it is saved, or none where the gym gave none.
 #[derive(uniffi::Record)]
 #[uniffi(name = "MintedId")]
@@ -271,6 +302,13 @@ impl HeldGym {
         FailureOut::or_read("gym.is_whole", || self.0.shown().is_whole())
     }
 
+    // How much its log can tell: the last sets, the trainings of a routine and the foremost movements.
+    pub fn log_reach(&self) -> Result<LogReachOut, FailureOut> {
+        FailureOut::or_read("gym.log_reach", || {
+            LogReachOut::from(self.0.shown().log_reach())
+        })
+    }
+
     // The one trained last first, once the whole log is here.
     pub fn routines(&self) -> Result<Vec<ListedRoutineOut>, FailureOut> {
         FailureOut::or_read("gym.routines", || {
@@ -297,7 +335,7 @@ impl HeldGym {
     // The few that a person most likely looks for, by their latest workouts. None where the log cannot be read.
     pub fn foremost(&self) -> Result<Vec<MovementOut>, FailureOut> {
         FailureOut::or_read("gym.foremost", || {
-            let Ok(logbook) = self.0.shown().logbook() else {
+            let Some(logbook) = self.0.shown().logbook() else {
                 return Vec::new();
             };
             let foremost = logbook.foremost(self.0.shown().program().catalogue()).into_iter();

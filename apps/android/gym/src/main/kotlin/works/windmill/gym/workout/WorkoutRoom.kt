@@ -39,6 +39,7 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.Equipment
+import works.windmill.gym.routines.LogReach
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementForm
 import works.windmill.gym.routines.MovementPicker
@@ -91,7 +92,10 @@ internal class WorkoutPlace(
 
     // Whoever has neither a routine nor a workout yet may have a program on paper. Nobody can say so before all is here.
     val offersToBuild
-        get() = asksCoach && program.isWhole && program.routines.isEmpty() && program.movements.all { program.lastSet(it.id) == null }
+        get() = asksCoach && program.routines.isEmpty() && when (program.logReach) {
+            LogReach.NotReadYet, LogReach.NotWhole -> false
+            LogReach.Whole -> program.movements.all { program.lastSet(it.id) == null }
+        }
 
     // Whether the bar over the tabs stands for one. It does too where none could be read, for there may be one.
     val isUnderWay = workouts.open != null || !workouts.isRead

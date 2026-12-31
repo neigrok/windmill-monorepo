@@ -27,7 +27,7 @@ use crate::history::unsent::{ReadUnsent, ReadUnsentSets, UnsentSets, UnsentWorko
 use crate::holding::{GymHolding, ReadHolding};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
-use crate::picture::{GymPicture, ReadGym};
+use crate::picture::{GymPicture, ReadGym, Reading};
 use crate::proposals::board::{ProposalBoard, ReadProposals};
 use crate::records::GymScope;
 use crate::seeds::SeedList;
@@ -60,8 +60,9 @@ impl Gym {
     pub fn picture(
         &self,
         now: EpochMillis,
+        reading: Reading,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
-        self.store.read(ReadGym::new(&self.seeds, now))
+        self.store.read(ReadGym::new(&self.seeds, now, reading))
     }
 
     pub fn holding(&self) -> Result<Result<Option<GymHolding>, Unreadable>, StoreError> {
@@ -184,9 +185,10 @@ impl Gym {
         A: CoachAct,
         A::Made: Clone,
     {
-        let written = self.store.write(plan, Acting::new(act))?;
+        let mut acting = Acting::new(act);
+        let written = self.store.write_through(&plan, &mut acting)?;
 
-        Ok(Acted::new(written))
+        Ok(Acted::new(written.with_answer(acting.into_answer())))
     }
 
     pub fn seeds(&self) -> &Seeds {
@@ -394,7 +396,7 @@ mod tests {
         }
 
         fn held(&self) -> Held<GymPicture> {
-            let read = self.gym.picture(EpochMillis::new(self.now)).unwrap();
+            let read = self.gym.picture(EpochMillis::new(self.now), Reading::Whole).unwrap();
             read.into_parts().0.unwrap()
         }
 
@@ -483,7 +485,7 @@ mod tests {
         assert_eq!(phone.act(delete.clone()), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Big day", "Other day"]);
 
-        let shown = phone.gym.picture(EpochMillis::new(phone.now)).unwrap();
+        let shown = phone.gym.picture(EpochMillis::new(phone.now), Reading::Whole).unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
         assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!phone.gym.store().outdates(shown.watch()));

@@ -7,12 +7,22 @@ use product_gym::movement::Movement;
 use product_gym::reads::last_time::LastSet;
 use product_gym::reads::program::LastTrainings;
 use product_gym::time::EpochMillis;
-use product_gym::workout::{LoggedWorkout, NotedWorkout};
+use product_gym::workout::{LoggedWorkout, NotedWorkout, Workout};
 
 use crate::catalogue::Catalogue;
 use crate::errors::Unreadable;
 use crate::history::weigh_ins::WeighIns;
 use crate::records::GymView;
+
+// How much of the log a picture of the gym is told by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LogReach {
+    // The phone may hold more of it than was read.
+    NotReadYet,
+    // More is still to come from the account, or a record of it is one that nobody can read.
+    NotWhole,
+    Whole,
+}
 
 // Every workout and every weigh-in that one reading of the gym found. Nothing is worked out of them until a screen asks, so a set is logged as fast beside a long log as beside a short one.
 #[derive(Clone, Debug, PartialEq)]
@@ -84,11 +94,16 @@ impl Logbook {
         self.is_whole
     }
 
-    // By the workouts that are finished, for the one a person is in is no training yet, and by the link of the history, as a routine's own history is listed.
     pub fn last_trainings(&self) -> LastTrainings {
-        let workouts = self.workouts.iter().map(NotedWorkout::workout);
-        let trainings: Vec<(&RoutineId, EpochMillis)> = workouts
-            .filter(|workout| !workout.is_open())
+        let workouts: Vec<&Workout> = self.workouts.iter().map(NotedWorkout::workout).collect();
+
+        Logbook::latest_trainings(&workouts)
+    }
+
+    // By the workouts that are finished, for the one a person is in is no training yet, and by the link of the history, as a routine's own history is listed.
+    pub fn latest_trainings(workouts: &[&Workout]) -> LastTrainings {
+        let finished = workouts.iter().filter(|workout| !workout.is_open());
+        let trainings: Vec<(&RoutineId, EpochMillis)> = finished
             .filter_map(|workout| Some((workout.history_routine()?, workout.started_at())))
             .collect();
 
@@ -159,7 +174,7 @@ impl Logbook {
 #[cfg(test)]
 mod tests {
     use product_gym::ids::WorkoutId;
-    use product_gym::workout::{Finish, Workout};
+    use product_gym::workout::Finish;
 
     use super::*;
     use crate::history::samples::SampleLog;
