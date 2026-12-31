@@ -140,9 +140,13 @@ class KeptJournalTest {
     fun `the note on how to begin stands once on a phone, though nobody has written yet`() = played { app ->
         val nextStart = StoredJournal(phoneDevice(folder.root))
         val tonight = { checkNotNull(runBlocking { nextStart.read() }).tonight(LocalDate.of(2026, 10, 4)) }
+        // Whoever comes to write lifts the note, which may be before it was written out.
+        runOnIdle { app.asksToWrite = false }
+
         app.scope.launch { app.account.resume() }
         waitUntilSo { isAsked() }
         onNode(hasText("Leave off") and hasClickAction()).performClick()
+
         waitUntilSo { !tonight().showsNote }
         assertEquals(Writing.FirstOpen.NoteStands, app.journal.open?.writing?.firstOpen)
         assertTrue(tonight().isFirstOpen)
