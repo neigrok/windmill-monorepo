@@ -166,7 +166,8 @@ does come along is a **restore key**, a WebAuthn key that Google Play services m
 half with the session that was signed in when it was made.
 
 - **`PUT /v1/me/restore-key`** `{ "answer" }` keeps the key a phone has just made: `204`, also when it is sent again. `answer`
-  is the registration that Google's services gave, as they wrote it. A session keeps one key, the last. It is
+  is the registration that Google's services gave, as they wrote it. A session keeps one key, the last: each that they make has
+  an id of its own, so the one before opens nothing from then on. It is
   `400 restore-key-unfit` if the key is not for this app by one of its certificates, not for `windmill.works`, not of P-256, or
   kept by another session, and `401` signed out.
 - **`POST /v1/auth/restore/challenge`** gives `201 { "challenge", "expiresAt" }`, good for 15 minutes and one sign-in.

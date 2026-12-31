@@ -34,8 +34,8 @@ class Key:
         self.point = openssl("pkey", "-in", self.file, "-pubout", "-outform", "DER")[-64:]
 
     def client(self, kind, challenge):
-        return json.dumps({"type": kind, "challenge": challenge, "origin": self.origin,
-                           "androidPackageName": "works.windmill.app"}).encode()
+        named = {"androidPackageName": "works.windmill.app"} if kind == "webauthn.create" else {}
+        return json.dumps({"type": kind, "challenge": challenge, "origin": self.origin, **named}).encode()
 
     def answer(self, client, **parts):
         response = {"clientDataJSON": client, **parts}
@@ -44,14 +44,14 @@ class Key:
 
     @property
     def made(self):
-        authenticator = (self.domain + b"\x59" + bytes(4) + bytes(16) + b"\x00\x20" + self.id + b"\xa5\x01\x02\x03\x26\x20\x01"
+        authenticator = (self.domain + b"\x49" + bytes(4) + bytes(16) + b"\x00\x20" + self.id + b"\xa5\x01\x02\x03\x26\x20\x01"
                          + b"\x21\x58\x20" + self.point[:32] + b"\x22\x58\x20" + self.point[32:])
         attestation = (b"\xa3\x63fmt\x64none\x67attStmt\xa0\x68authData\x58" + bytes([len(authenticator)]) + authenticator)
         return self.answer(self.client("webauthn.create", "the-phones-own"), attestationObject=attestation)
 
     def signed(self, challenge, by=None):
         client = self.client("webauthn.get", challenge)
-        authenticator = self.domain + b"\x19" + bytes(4)
+        authenticator = self.domain + b"\x09" + bytes(4)
         signature = openssl("dgst", "-sha256", "-sign", (by or self).file,
                             given=authenticator + hashlib.sha256(client).digest())
         return self.answer(client, authenticatorData=authenticator, signature=signature)

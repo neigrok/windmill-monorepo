@@ -67,6 +67,7 @@ impl RestoreKeys {
         let client = self.client_data(answer, "webauthn.get")?;
         let mut signed = Self::part(answer, "authenticatorData")?;
         Self::check_domain(&signed)?;
+        // Its flags are left unread: a restore key signs with nobody at the phone, so they say nothing of a person.
         signed.extend_from_slice(digest(&SHA256, &client.bytes).as_ref());
 
         Ok(SignedChallenge {
@@ -87,6 +88,7 @@ impl RestoreKeys {
         if !self.origins.iter().any(|origin| said["origin"] == *origin) {
             return Err(UnfitAnswer("origin"));
         }
+        // Google's services name the app as they make a key, and no more as they sign with it.
         if said.get("androidPackageName").is_some_and(|name| name != Self::PACKAGE) {
             return Err(UnfitAnswer("app"));
         }
@@ -301,7 +303,7 @@ mod tests {
 
         fn authenticator(&self, domain: &str) -> Vec<u8> {
             let mut data = digest(&SHA256, domain.as_bytes()).as_ref().to_vec();
-            data.extend([0x59, 0, 0, 0, 0]);
+            data.extend([0x49, 0, 0, 0, 0]);
             data.extend([0; 16]);
             data.extend([0, 32]);
             data.extend(&self.id);
@@ -334,7 +336,7 @@ mod tests {
 
         fn signed(&self, client: &Value) -> Value {
             let mut authenticator = digest(&SHA256, b"windmill.works").as_ref().to_vec();
-            authenticator.extend([0x19, 0, 0, 0, 0]);
+            authenticator.extend([0x09, 0, 0, 0, 0]);
             let mut over = authenticator.clone();
             over.extend(digest(&SHA256, client.to_string().as_bytes()).as_ref());
             let signature = self.key.sign(&SystemRandom::new(), &over).unwrap();
@@ -352,12 +354,16 @@ mod tests {
 
     fn client(kind: &str, certificate: u8) -> Value {
         let fingerprint = BASE64_URL_SAFE_NO_PAD.encode([certificate; 32]);
-        json!({
+        let mut said = json!({
             "type": kind,
             "challenge": "a-challenge-of-ours",
             "origin": format!("android:apk-key-hash:{fingerprint}"),
-            "androidPackageName": "works.windmill.app",
-        })
+        });
+        if kind == "webauthn.create" {
+            said["androidPackageName"] = json!("works.windmill.app");
+        }
+
+        said
     }
 
     #[test]
@@ -376,6 +382,50 @@ mod tests {
         assert_eq!(signed.challenge, Digest::new("a-challenge-of-ours"));
         assert!(our_keys().is_signed_by(&made.public_half, &signed));
         assert!(!our_keys().is_signed_by(&made.public_half, &foreign.unwrap()));
+    }
+
+    // What Google Play services said on an emulator, of a build signed by a certificate of its own: a key made on one phone, and its signature on the next.
+    #[test]
+    fn a_key_of_googles_services_opens_on_the_phone_they_copied_it_to() {
+        let certificate = "2C:AE:51:43:B6:C2:1C:93:FE:9A:2C:D5:10:01:F4:77:58:2C:C3:66:7F:C3:E5:47:6F:D1:82:2A:A6:89:04:51";
+        let made = json!({
+            "id": "VRO6ZNXbxPSdbMpHDTNZevGBcOy5lGkrGLTCcWt4yR0",
+            "rawId": "VRO6ZNXbxPSdbMpHDTNZevGBcOy5lGkrGLTCcWt4yR0",
+            "type": "public-key",
+            "authenticatorAttachment": "platform",
+            "response": {
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uY3JlYXRlIiwiY2hhbGxlbmdlIjoiWTJoaGJHeGxibWRsSUc5bUlHOW1abXhwYm1VdGJXRmtaU0FnSUNBZ0lDQSIsIm9yaWdpbiI6ImFuZHJvaWQ6YXBrLWtleS1oYXNoOkxLNVJRN2JDSEpQLW1pelZFQUgwZDFnc3cyWl93LVZIYjlHQ0txYUpCRkUiLCJhbmRyb2lkUGFja2FnZU5hbWUiOiJ3b3Jrcy53aW5kbWlsbC5hcHAifQ",
+                "attestationObject": "o2NmbXRkbm9uZWdhdHRTdG10oGhhdXRoRGF0YVikcOH9ziZlS9meGlpU4ONN7pqX2xGFDKUoCPiGsnLWJyFJAAAAAAAAAAAAAAAAAAAAAAAAAAAAIFUTumTV28T0nWzKRw0zWXrxgXDsuZRpKxi0wnFreMkdpQECAyYgASFYID_ExFHsACx9pCjz1Jl2dCSb43fckhLjrS3PN6Ude1glIlgga4AkxuPbFQWEL6jEmeReWmoPhtgLxLS71tMp5YUWeFc",
+                "transports": ["internal", "hybrid"],
+                "publicKeyAlgorithm": -7,
+                "publicKey": "pQECAyYgASFYID_ExFHsACx9pCjz1Jl2dCSb43fckhLjrS3PN6Ude1glIlgga4AkxuPbFQWEL6jEmeReWmoPhtgLxLS71tMp5YUWeFc",
+            },
+            "clientExtensionResults": {},
+        });
+        let signed = json!({
+            "id": "VRO6ZNXbxPSdbMpHDTNZevGBcOy5lGkrGLTCcWt4yR0",
+            "rawId": "VRO6ZNXbxPSdbMpHDTNZevGBcOy5lGkrGLTCcWt4yR0",
+            "type": "public-key",
+            "authenticatorAttachment": "platform",
+            "response": {
+                "clientDataJSON": "eyJ0eXBlIjoid2ViYXV0aG4uZ2V0IiwiY2hhbGxlbmdlIjoiWTJoaGJHeGxibWRsSUc5bUlHNWxkeTF3YUc5dVpTQWdJQ0FnSUNBZ0lDQSIsIm9yaWdpbiI6ImFuZHJvaWQ6YXBrLWtleS1oYXNoOkxLNVJRN2JDSEpQLW1pelZFQUgwZDFnc3cyWl93LVZIYjlHQ0txYUpCRkUifQ",
+                "authenticatorData": "cOH9ziZlS9meGlpU4ONN7pqX2xGFDKUoCPiGsnLWJyEJAAAAAA",
+                "signature": "MEQCIQDPGF_afVv9rtIE5oRlecLjsARYBzf34rpG9DTxmtFlyQIfAtrij4XKkWQLYABxkYJty3V5DZF1wg1jrEC66WOENg",
+                "userHandle": "am9obi1kb2UtMTIzNDU2Nzg",
+            },
+            "clientExtensionResults": {},
+        });
+
+        let keys = RestoreKeys::new(certificate).unwrap();
+        let made = keys.made(&made).unwrap();
+        let signed = keys.signed(&signed).unwrap();
+
+        assert_eq!(signed.key, made.id);
+        assert_eq!(
+            signed.challenge,
+            Digest::new("Y2hhbGxlbmdlIG9mIG5ldy1waG9uZSAgICAgICAgICA")
+        );
+        assert!(keys.is_signed_by(&made.public_half, &signed));
     }
 
     #[test]
