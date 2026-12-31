@@ -1741,6 +1741,10 @@ launch of `engineStart` (step 5's S).
   or a device row whose bytes are no record is kept as it stands, without the keys that would list it, and the start
   goes on (§8). An entry that does not decode answers `Corrupt` as anywhere, and leaves the mark to the build that
   does read it.
+- **A form moves as few keys as it can.** A record's id is random, so each key that moves is written at places far
+  apart: with every key of a queue of 18,000 sets moved, the start wrote the store many times over. So the records an
+  entry draws are found by the word the first form had for all it touches, `touched`, and only those it refers to by a
+  new one, `referred`.
 - **Bodies do not change,** so nothing is pulled again and nothing queued offline is lost. This is what a phone
   does on a store of the layout it knows whose keys a build with another registry made (engine.md §7.8
   Downgrades), and it refuses nobody.

@@ -252,7 +252,7 @@ fn a_store_whose_keys_have_the_first_form_is_keyed_again_wherever_a_start_over_i
     let made_today = host.store().clone();
 
     let mut host = DoorHost::new(&door);
-    let mut split_keys = BTreeSet::new();
+    let mut moved_keys = 0;
     for (table, record) in made_today.records() {
         let table = Table::named(table).unwrap();
         let body = match table == Table::DeviceMeta {
@@ -262,11 +262,9 @@ fn a_store_whose_keys_have_the_first_form_is_keyed_again_wherever_a_start_over_i
         let search_keys = record.search_keys().iter().map(|search_key| {
             let search_key = SearchKey::read(table, search_key).unwrap();
             let mut parts = search_key.parts();
-            for split in ["drawn", "referred"] {
-                if parts[0] == KeyPart::text(split) {
-                    split_keys.insert(split);
-                    parts[0] = KeyPart::text("touched");
-                }
+            if parts[0] == KeyPart::text("referred") {
+                parts[0] = KeyPart::text("touched");
+                moved_keys += 1;
             }
             Key::new(table, &parts).bytes().to_vec()
         });
@@ -277,7 +275,7 @@ fn a_store_whose_keys_have_the_first_form_is_keyed_again_wherever_a_start_over_i
         );
     }
     let kept = host.store().clone();
-    assert_eq!(split_keys, BTreeSet::from(["drawn", "referred"]));
+    assert_eq!(moved_keys, 1);
 
     for turns in 1..=4 {
         let mut cut = DoorHost::reopened(&door, kept.clone());

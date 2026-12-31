@@ -285,7 +285,7 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                             continue;
                         };
                         match &**kind {
-                            "drawn" => {
+                            "touched" => {
                                 assert!(own_deltas.contains(search_key));
                                 drawn += 1;
                             }
@@ -344,7 +344,7 @@ fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
                 return None;
             };
             let named = (scope.to_string(), type_name.to_string(), id.to_string());
-            ["drawn", "referred"].contains(&&**kind).then_some(named)
+            ["touched", "referred"].contains(&&**kind).then_some(named)
         });
         let touched: BTreeSet<(String, String, String)> = touched.collect();
 

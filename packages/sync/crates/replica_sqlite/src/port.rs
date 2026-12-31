@@ -428,7 +428,7 @@ mod tests {
 
         assert_eq!(
             (pool.len(), asked, found, stopped, met_again),
-            (442, 26_400, 85_852, 1_994, 13_403)
+            (442, 26_400, 86_222, 1_994, 13_529)
         );
     }
 

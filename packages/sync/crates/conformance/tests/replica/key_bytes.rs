@@ -171,5 +171,5 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
     }
 
     // A notice's position is a search key beside the gesture id it carries: its ranges are asked with the others, and a range that holds both keys of a notice meets it at each. A device row's kind is its one search key, so its ranges meet no record twice.
-    assert_eq!((ranges_asked, found, met_again), (105957, 361019, 16955));
+    assert_eq!((ranges_asked, found, met_again), (105957, 360964, 17890));
 }
