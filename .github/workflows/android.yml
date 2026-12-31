@@ -267,9 +267,9 @@ jobs:
           grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
           tail -500 said.log
 
-  # The probe keeps files of its own on a phone, so the release is looked at itself, and so is its twin, which the release drive
-  # installs in its place. That takes a build and an emulator more, and no request waits for it. The release speaks to the real
-  # services, and the drive cuts the emulator off from them first.
+  # The probe keeps files of its own on a phone, so the release is installed and looked at itself. That takes a build and an
+  # emulator more, and no request waits for it. The release speaks to the real services, and the drive cuts the emulator off from
+  # them first. Its twin, which stands for it wherever the services are our own, is only built here and held against it.
   release:
     if: github.event_name == 'schedule' || github.ref == 'refs/heads/android-app'
     runs-on: ubuntu-24.04
