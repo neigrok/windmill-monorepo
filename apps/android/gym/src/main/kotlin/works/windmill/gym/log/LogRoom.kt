@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,7 +62,7 @@ internal sealed interface LogRead {
 // Has the log of the newest moment read while somebody looks at it. Until that has come the one before it stays in sight.
 @Composable
 internal fun readLog(log: Log, isInSight: Boolean): LogRead {
-    var read by remember { mutableStateOf<LogRead>(LogRead.Waiting) }
+    var read by retain { mutableStateOf<LogRead>(LogRead.Waiting) }
 
     LaunchedEffect(log, isInSight) {
         if (isInSight) read = log.read()?.let(LogRead::Told) ?: LogRead.Unread

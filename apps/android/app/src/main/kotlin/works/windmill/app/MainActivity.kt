@@ -2,6 +2,7 @@ package works.windmill.app
 
 import android.content.Intent
 import android.os.Bundle
+import android.os.Parcel
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -14,6 +15,9 @@ import works.windmill.app.outside.Way
 import works.windmill.coach.field.TakenPhotos
 import works.windmill.design.bars.CloseButton
 import works.windmill.roadmap.cover.LinkedRoadmap
+
+// A quarter of what Android takes from an app at a time. It ends one that hands over more than all of it.
+private const val MOST_KEPT = 256 * 1024
 
 // The one activity. Android may end it with the whole app, and gives its pages back when a person returns.
 class MainActivity : ComponentActivity() {
@@ -99,6 +103,14 @@ class MainActivity : ComponentActivity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
+        // One that is made anew at once is handed this without Android in between, and nothing is too large for that.
+        if (!isChangingConfigurations) {
+            val parcel = Parcel.obtain()
+            parcel.writeBundle(outState)
+            if (parcel.dataSize() > MOST_KEPT) outState.clear()
+            parcel.recycle()
+        }
+
         way?.let { Way.keep(it, outState) }
     }
 }

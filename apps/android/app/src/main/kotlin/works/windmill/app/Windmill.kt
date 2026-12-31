@@ -60,6 +60,8 @@ fun Windmill(
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
+    // Above the pages, for a room that another one takes the place of has none.
+    val rooms = rememberRoomsAsLeft()
 
     fun enter(room: Room) {
         pages.replaceAll(Page.InRoom(room))
@@ -76,6 +78,7 @@ fun Windmill(
         if (account?.hasLeft != true) return@LaunchedEffect
 
         remembered.left()
+        rooms.forget()
         onLeft()
         if (!isDeleted) pages.replaceAll(Page.WhereToStart)
         account.followLeaving()
@@ -109,6 +112,7 @@ fun Windmill(
                         Page.BringingBack -> signIn?.let { KeptArrival(it, pages) }
                         is Page.InRoom -> InRoom(
                             page.room,
+                            rooms,
                             account,
                             isUpdateNeeded = signIn?.update?.isNeeded == true,
                             onRoom = ::enter,
@@ -229,6 +233,7 @@ private fun AndroidWears(appearance: Appearance) {
 @Composable
 private fun InRoom(
     room: Room,
+    rooms: RoomsAsLeft,
     account: AccountKeeper?,
     isUpdateNeeded: Boolean,
     onRoom: (Room) -> Unit,
@@ -247,9 +252,11 @@ private fun InRoom(
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }
 
-    when (room) {
-        Room.Journal -> journal(menu)
-        Room.Gym -> gym(menu)
-        Room.Roadmap -> roadmap(menu)
+    rooms.Standing(room) {
+        when (room) {
+            Room.Journal -> journal(menu)
+            Room.Gym -> gym(menu)
+            Room.Roadmap -> roadmap(menu)
+        }
     }
 }

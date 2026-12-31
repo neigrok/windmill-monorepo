@@ -108,15 +108,14 @@ internal fun WeighInSheet(
     acts: WeighInActs,
     snackbar: @Composable () -> Unit,
 ) {
-    val isChanged = draft.typed != draft.openedKg?.let(numbers::load).orEmpty()
-    val leave = asksBeforeLeaving(isOpen && isChanged, stringResource(R.string.discard_changes), acts.onClose)
+    val leave = asksBeforeLeaving(isOpen && draft.isChanged, stringResource(R.string.discard_changes), acts.onClose)
 
     BottomSheet(
         isOpen,
         acts.onClose,
         mayClose = {
-            if (isChanged) leave()
-            !isChanged
+            if (draft.isChanged) leave()
+            !draft.isChanged
         },
     ) { WeighInForm(draft, today, limits, numbers, isSaving, acts, leave, snackbar) }
 }

@@ -15,8 +15,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -352,7 +352,7 @@ internal fun FinishedPage(place: WorkoutPlace) {
     val work = place.work
     val isFinishing = work.underWay == Act.Finish
     val scope = rememberCoroutineScope()
-    var read by remember(id) { mutableStateOf<ReceiptRead>(ReceiptRead.Waiting) }
+    var read by retain(id) { mutableStateOf<ReceiptRead>(ReceiptRead.Waiting) }
 
     LaunchedEffect(id, isFinishing) {
         if (!isFinishing) read = work.store.receipt(id)?.let(ReceiptRead::Told) ?: ReceiptRead.Unread
