@@ -147,10 +147,10 @@ impl ViewPart {
     }
 }
 
-// What a view holds of one record: a record its type reads, or a row of a type the registry does not declare, as it came.
+// What a view holds of one record: a record its type reads, shared with the row it came from until something is joined, or a row of a type the registry does not declare, as it came.
 #[derive(Clone, Debug, PartialEq)]
 enum Drawn {
-    Read(Box<Record>),
+    Read(Arc<Record>),
     Unread(Json),
 }
 
@@ -165,7 +165,7 @@ impl ViewRecord {
     // A confirmed row as a view starts from it.
     pub fn new(row: &ConfirmedRow) -> Self {
         let drawn = match row.kept() {
-            Kept::Read(row) => Drawn::Read(Box::new(row.record().clone())),
+            Kept::Read(row) => Drawn::Read(Arc::clone(row.shared_record())),
             Kept::Unread { row, .. } => Drawn::Unread(row.clone()),
         };
 
@@ -179,7 +179,7 @@ impl ViewRecord {
     pub fn unconfirmed(name: &RecordName, type_decl: &Arc<TypeDecl>) -> Self {
         Self {
             name: name.clone(),
-            drawn: Drawn::Read(Box::new(Record::new(Lattices::new(type_decl)))),
+            drawn: Drawn::Read(Arc::new(Record::new(Lattices::new(type_decl)))),
         }
     }
 
@@ -243,7 +243,7 @@ impl ViewRecord {
         }
 
         Self {
-            drawn: Drawn::Read(Box::new(after)),
+            drawn: Drawn::Read(Arc::new(after)),
             ..self
         }
     }

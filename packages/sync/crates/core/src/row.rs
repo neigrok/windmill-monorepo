@@ -174,6 +174,11 @@ impl Row {
         &self.record
     }
 
+    // The same record for whoever goes on holding it, so that nothing of it is copied.
+    pub fn shared_record(&self) -> &Arc<Record> {
+        &self.record
+    }
+
     pub fn seq(&self) -> Seq {
         self.seq
     }
