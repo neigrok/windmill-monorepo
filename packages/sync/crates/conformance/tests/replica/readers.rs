@@ -487,8 +487,12 @@ fn over_every_corpus_device_the_spent_ids_and_the_device_rows_asked_for_are_thos
 fn a_reader_lacks_in_a_views_three_rounds_at_most_and_loads_what_it_was_asked_and_no_more() {
     let registry = load_probe_registry().unwrap();
     let rows = [card("card0001", "Big task"), card("card0002", "Small task")];
+    let held_board = r#"{"localId":"g_second/0","gestureId":"g_second","lineage":"John Doe","scope":"self/probe","state":"held",
+        "commitOrder":2,"releaseAt":9000,"stamp":"5000:0:r_aaaaaaaaaaaa",
+        "intent":{"scope":"self/probe","gestureId":"g_second",
+                  "d":[{"t":"board","id":"b_00000001","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"]}]}}"#;
     let parts = format!(
-        r#"{},"outbox":[{}],"spentIds":{{"self/probe":[{{"t":"card","id":"card0009","born":"800:0:r_aaaaaaaaaaaa"}}]}},
+        r#"{},"outbox":[{},{held_board}],"spentIds":{{"self/probe":[{{"t":"card","id":"card0009","born":"800:0:r_aaaaaaaaaaaa"}}]}},
             "device":{{"probe":{{"rack":{{"bar":20}},"picture:pictAAAA0001":"Big picture","picture:pictAAAA0002":"Small picture"}}}}"#,
         confirmed(&registry, "self/probe", &rows),
         held_create("g_first", "card0003"),
@@ -541,7 +545,7 @@ fn a_reader_lacks_in_a_views_three_rounds_at_most_and_loads_what_it_was_asked_an
         )
     );
 
-    // The cards alone: the one range their rows are, and the queue of their scope.
+    // The cards alone: the one range their rows are, and the one entry of the queue that touches a card.
     let (lacked, cards) = read(&StepCall::typed_records(&scope, ViewKind::Stored, "card"));
     assert_eq!(
         lacked,
