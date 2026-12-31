@@ -69,6 +69,16 @@
     <string name="continue_with_apple_again">Volver a continuar con Apple</string>
     <string name="continue_with_email">Continuar con correo</string>
     <string name="continue_with_google">Continuar con Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s ejercicio personalizado</item>
+        <item quantity="many">%1$s de ejercicios personalizados</item>
+        <item quantity="other">%1$s ejercicios personalizados</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s página</item>
+        <item quantity="many">%1$s de páginas</item>
+        <item quantity="other">%1$s páginas</item>
+    </plurals>
     <string name="could_not_charge">%1$s no pudo hacer el cargo a tu método de pago.</string>
     <string name="could_not_charge_yet">%1$s no pudo hacer el cargo a tu método de pago. Windmill One vuelve cuando se complete un cargo.</string>
     <string name="could_not_load">No se pudo cargar</string>
@@ -179,6 +189,8 @@
     <string name="keep_your_log_words">Solo existe en este teléfono. Inicia sesión para hacer una copia de seguridad y abrirla en la web.</string>
     <string name="keep_your_pages">Conserva tus páginas</string>
     <string name="keep_your_pages_words">Solo existen en este teléfono. Inicia sesión para hacer una copia de seguridad y verlo todo en la web.</string>
+    <string name="keep_your_routines">Conserva tus rutinas</string>
+    <string name="keep_your_routines_words">Tus rutinas solo existen en este teléfono. Inicia sesión para hacer una copia de seguridad y abrirlas en la web.</string>
     <string name="kept_changes">Los cambios que conservaste volverán cuando inicies sesión en la misma cuenta.</string>
     <string name="known_pages">páginas del diario</string>
     <string name="known_roadmaps">hojas de ruta</string>
@@ -261,7 +273,9 @@
     <string name="sign_out">Cerrar sesión</string>
     <string name="sign_out_question">¿Cerrar sesión?</string>
     <string name="signed_in_as">Sesión iniciada como %1$s</string>
+    <string name="signed_in_with_apple">SESIÓN INICIADA CON APPLE</string>
     <string name="signed_in_with_email">SESIÓN INICIADA CON CORREO</string>
+    <string name="signed_in_with_google">SESIÓN INICIADA CON GOOGLE</string>
     <string name="signing_in">Iniciando sesión…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
     <string name="skip">Omitir</string>

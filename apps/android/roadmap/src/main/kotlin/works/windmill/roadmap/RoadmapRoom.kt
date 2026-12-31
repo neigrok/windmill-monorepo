@@ -9,12 +9,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.PartsInSight
@@ -23,6 +22,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.over.rememberCopy
@@ -359,7 +359,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
 // What the open roadmap says of itself, once it is asked for, and again after each change.
 @Composable
 private fun about(asked: OpenRoadmap?): RoadmapAbout? {
-    var about by remember(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
+    var about by retain(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
     LaunchedEffect(asked) { about = asked?.about() }
 
     return about
@@ -389,7 +389,7 @@ private fun readings(
     pages: RoadmapPages,
     chats: ChatPlace?,
 ): MutableMap<String, BoardReading> {
-    val readings = remember { mutableMapOf<String, BoardReading>() }
+    val readings = retain { mutableMapOf<String, BoardReading>() }
 
     LaunchedEffect(stack.keys) {
         stack.keys.firstOrNull()?.let(pages::stay)
@@ -439,7 +439,7 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
     }
 
     pages.open.pasted?.let { pasted ->
-        var plan by remember(pasted.text) { mutableStateOf<Plan?>(null) }
+        var plan by retain(pasted.text) { mutableStateOf<Plan?>(null) }
         LaunchedEffect(pasted.text) {
             plan = work.read(pasted.text, pasted.roadmap)
             // The text of a long plan went with an app that was ended.
@@ -462,7 +462,7 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
 @Composable
 private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
     val answer = work.answer
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val refusal = when (answer) {
         is RoadmapWork.Answer.Refused -> refusalWords(answer.why)
         is RoadmapWork.Answer.NameRefused -> refusalWords(answer.why)
@@ -475,18 +475,18 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
 
         when (answer) {
             is RoadmapWork.Answer.StepsMade -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 answer.steps.firstOrNull()?.let(pages::reveal)
             }
 
             is RoadmapWork.Answer.RoadmapMade -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 pages.show(answer.roadmap)
                 work.remember(answer.roadmap)
             }
 
             RoadmapWork.Answer.FolderNamed -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 pages.closeFolderNaming()
                 pages.closeMoving()
             }

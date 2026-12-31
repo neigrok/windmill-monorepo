@@ -19,10 +19,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -86,11 +86,12 @@ fun NewRoadmapPage(
     var asks by rememberSaveable { mutableStateOf(false) }
 
     // The work holds what was read, so a page that comes back has it at once.
-    val plan by produceState<Plan?>(null, draft.planText) {
+    var plan by retain { mutableStateOf<Plan?>(null) }
+    LaunchedEffect(draft.planText) {
         val text = draft.planText
-        value = text?.let { work.read(it, into = null) }
+        plan = text?.let { work.read(it, into = null) }
         // The text of a long plan went with an app that was ended.
-        if (text != null && value == null) change(latest.withoutPlan())
+        if (text != null && plan == null) change(latest.withoutPlan())
     }
 
     LaunchedEffect(Unit) {

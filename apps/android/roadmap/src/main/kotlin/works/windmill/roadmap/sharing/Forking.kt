@@ -12,13 +12,14 @@ import kotlinx.coroutines.launch
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.SharingWish
+import works.windmill.roadmap.kept.Fork
 import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.RoadmapStore
 
 // A copy of somebody else's roadmap as it is being made, and what stood against it the last time.
 internal class Forking(val isUnderWay: Boolean, val trouble: Trouble?, val ask: () -> Unit) {
-    // `asks` tells one time from the next that a person was told the same.
-    data class Trouble(@param:StringRes val words: Int, val asks: Int)
+    // `asks` and `fork` tell one time from the next that a person was told the same.
+    data class Trouble(@param:StringRes val words: Int, val asks: Int, val fork: Fork?)
 }
 
 // The copy has its name before it is asked for. Whoever asks holds on to that, since a copy is made once under each.
@@ -43,7 +44,7 @@ internal fun forking(
                 work.leaveFork()
                 seat.onSignIn(SharingWish.Fork)
             }
-            ForkEnd.Refused, ForkEnd.Unknown, null -> Unit
+            ForkEnd.NoSource, ForkEnd.Refused, ForkEnd.Unknown, null -> Unit
         }
     }
 
@@ -68,8 +69,9 @@ internal fun forking(
     val trouble = when {
         isUnderWay -> null
         lacksNetwork -> R.string.forking_needs_connection
+        fork?.end == ForkEnd.NoSource -> R.string.cannot_be_opened
         fork != null -> R.string.not_forked
         else -> null
     }
-    return Forking(isUnderWay, trouble?.let { Forking.Trouble(it, asksOffline) }, ::ask)
+    return Forking(isUnderWay, trouble?.let { Forking.Trouble(it, asksOffline, fork) }, ::ask)
 }

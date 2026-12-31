@@ -41,6 +41,9 @@ sealed interface ForkEnd {
     // Only its person can go on, by signing in once more.
     data object SignedOut : ForkEnd
 
+    // There is no such roadmap, or this person may not open it, and asking once more changes nothing.
+    data object NoSource : ForkEnd
+
     // None is made under that name.
     data object Refused : ForkEnd
 
@@ -48,8 +51,9 @@ sealed interface ForkEnd {
     data object Unknown : ForkEnd
 }
 
-// A copy that was asked for, and what came of it. None as long as nothing has.
-data class Fork(val copyId: String, val end: ForkEnd? = null)
+// A copy that was asked for, and what came of it. None as long as nothing has. Two that say the same are two, and each is
+// heard, so this is no data class.
+class Fork(val copyId: String, val end: ForkEnd? = null)
 
 // The person who made a roadmap is to be blocked, or no longer.
 data class Block(val roadmap: String, val isBlocked: Boolean)

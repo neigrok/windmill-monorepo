@@ -15,7 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -76,8 +76,8 @@ fun LinkedSteps(
 
     // Those that were linked as the list was opened lead it, and stay there whatever is ticked.
     var leading by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    var offered by remember { mutableStateOf<Windows<ChoiceStep>?>(null) }
-    var looping by remember { mutableStateOf<Windows<PlacedStep>?>(null) }
+    var offered by retain { mutableStateOf<Windows<ChoiceStep>?>(null) }
+    var looping by retain { mutableStateOf<Windows<PlacedStep>?>(null) }
 
     LaunchedEffect(roadmap, step, words) {
         val page = step.page(roadmap) ?: return@LaunchedEffect onBack()

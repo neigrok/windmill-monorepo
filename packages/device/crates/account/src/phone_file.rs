@@ -59,6 +59,7 @@ impl PhoneFile {
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     const FIRST_ECHOES: &'static [u8] = b"journal/first_echoes";
+    const INK_SHOWN: &'static [u8] = b"journal/ink_shown";
     const TALK_LET_IN: &'static [u8] = b"journal/talk_let_in";
 
     // One row for each seat: the handle of its replica follows.
@@ -284,6 +285,17 @@ impl PhoneFile {
         Ok(true)
     }
 
+    // Whether the phone has shown how to begin a journal, whoever was signed in.
+    pub fn is_ink_shown(&self) -> Result<bool, StoreError> {
+        Ok(self.table.value(PhoneFile::INK_SHOWN)?.is_some())
+    }
+
+    pub fn keep_ink_shown(&self) -> Result<(), StoreError> {
+        let shown = Entry::new(PhoneFile::INK_SHOWN, PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(shown)])?)
+    }
+
     // Whether Talk's last check on this phone was this person's and let them in.
     pub fn is_let_in_to_talk(&self, account: &AccountId) -> Result<bool, StoreError> {
         let kept = self.table.value(PhoneFile::TALK_LET_IN)?;
@@ -484,11 +496,15 @@ mod tests {
     use std::{env, fs, process};
 
     use device_kit::day::EpochMillis;
+    use sync_replica::account_change::change::SignOutAnswer;
+    use sync_replica::account_change::stores::StoreName;
     use sync_replica::clock::ClockReading;
+    use sync_replica::model::counted::Counted;
     use sync_replica_sqlite::errors::{FileFault, OpenError};
 
     use super::*;
-    use crate::event_queue::{Event, EventSource};
+    use crate::ai_answers::{AiAnswer, AiFeature};
+    use crate::event_queue::{Event, EventSeat, EventSource};
     use crate::restore_key::KeyChallenge;
     use crate::shell::Opening;
 
@@ -686,6 +702,115 @@ mod tests {
         assert_eq!(table.value(b"shell/corner"), Ok(Some(b"left".to_vec())));
     }
 
+    // These rows lie on phones from the first upload on, at this place and beside this guard. A version that names one anew, or writes it in another form, reads the old one too.
+    #[test]
+    fn a_file_of_the_first_version_in_a_shop_is_read_whole() {
+        let folder = Folder::new("first_version");
+        fs::create_dir_all(folder.0.join("stores/phone")).unwrap();
+        fs::write(folder.0.join("phone.guard"), "first-guard").unwrap();
+        let table = KeyedTable::new(&folder.0.join("stores/phone/phone.db")).unwrap();
+        let written = [
+            ("guard", "first-guard"),
+            ("shell/introduction", "seen"),
+            ("shell/appearance", "dark"),
+            ("shell/last_room", "journal"),
+            ("roadmap/last_open", "t_000000000000000a"),
+            ("workout/notice_answered", "seen"),
+            ("workout/notice_off_in", "first-workout"),
+            (
+                "ai/answers",
+                r#"{"answers":{"coach":{"answer":"on","answeredAt":1000},"echoes":{"answer":"unasked","answeredAt":null},"talk":{"answer":"off","answeredAt":2000}},"givenSignedOut":["coach"],"pending":{"account":"John Doe","features":["talk"]}}"#,
+            ),
+            ("ai/account", "John Doe"),
+            ("journal/first_echoes", "seen"),
+            ("journal/ink_shown", "seen"),
+            ("journal/talk_let_in", "John Doe"),
+            ("journal/keep_declined/first-seat", "seen"),
+            ("gym/coach_setup/first-seat", "seen"),
+            (
+                "account/answered_sign_out",
+                r#"{"account":"John Doe","answer":"discard","counted":[{"store":"gym","work":["set:first"]}]}"#,
+            ),
+            (
+                "account/closing",
+                r#"{"account":"John Doe","stage":"asked"}"#,
+            ),
+            ("account/closed_until", "2000"),
+            (
+                "account/person",
+                r#"{"account":"John Doe","email":"john.doe@example.com","name":"John"}"#,
+            ),
+            (
+                "account/restore_key",
+                r#"{"account":"John Doe","stage":"kept"}"#,
+            ),
+            ("events/person/account", "John Doe"),
+            ("events/person/id", "first-id"),
+            (
+                "events/person/waiting/0000000000/first-event",
+                r#"{"id":"first-event"}"#,
+            ),
+        ];
+        let written = written.map(|(key, value)| Entry::new(key.as_bytes(), value.as_bytes()));
+        table.write(&written.map(EntryWrite::Put)).unwrap();
+
+        let phone = folder.opened();
+        let john = AccountId::new("John Doe").unwrap();
+        assert_eq!(
+            phone.shell(),
+            Ok(Shell::new(
+                true,
+                Appearance::Dark,
+                Some(Room::Journal),
+                false
+            ))
+        );
+        assert_eq!(
+            phone.last_roadmap(),
+            Ok(Some("t_000000000000000a".to_owned()))
+        );
+        let notice = WorkoutNotice::default().answered().switched_off_in("first-workout");
+        assert_eq!(phone.workout_notice(), Ok(notice));
+
+        let copy = phone.ai_copy().unwrap();
+        let answer = |is_on: bool, given_at: i64| AiAnswer::new(is_on, EpochMillis::new(given_at));
+        assert_eq!(
+            AiFeature::all().map(|feature| copy.answers().answer(feature)),
+            [Some(answer(true, 1000)), Some(answer(false, 2000)), None]
+        );
+        let waiting = copy.writes(&john).into_iter().map(|write| (write.feature(), write.answer()));
+        assert_eq!(
+            waiting.collect::<Vec<(AiFeature, AiAnswer)>>(),
+            [(AiFeature::Talk, answer(false, 2000))]
+        );
+        assert_eq!(phone.ai_account(), Ok(Some(john.clone())));
+
+        assert_eq!(phone.introduce_echoes(), Ok(false));
+        assert_eq!(phone.is_ink_shown(), Ok(true));
+        assert_eq!(phone.is_let_in_to_talk(&john), Ok(true));
+        assert_eq!(phone.is_keep_declined("first-seat"), Ok(true));
+        assert_eq!(phone.is_coach_setup_answered("first-seat"), Ok(true));
+
+        let counted = Counted::new(vec!["set:first".into()]);
+        let counted = vec![(StoreName::new("gym"), counted)];
+        let answered = AnsweredSignOut::new(john.clone(), SignOutAnswer::Discard, counted);
+        assert_eq!(
+            phone.answered_sign_out(),
+            Ok(KeptSignOut::Answered(answered))
+        );
+        assert_eq!(phone.closing(), Ok(KeptClosing::Asked(john.clone())));
+        assert_eq!(phone.closed_until(), Ok(Some(EpochMillis::new(2000))));
+        assert_eq!(phone.key_note(), Ok(KeyNote::Kept(john.clone())));
+        let batch = phone.events().batch(true, &SystemEntropy).unwrap().unwrap();
+        assert_eq!(batch.seat(), &EventSeat::Person(john.clone()));
+        assert_eq!(
+            batch.body(),
+            r#"{"events":[{"id":"first-event"}],"platform":"android","sessionKey":"first-id"}"#
+        );
+        let person = Person::new(john, "John", "john.doe@example.com");
+        assert_eq!(phone.person(), Ok(Some(person)));
+    }
+
     #[test]
     fn a_shut_door_outlives_the_process_and_only_the_last_answer_stands() {
         let folder = Folder::new("shut");
@@ -715,6 +840,19 @@ mod tests {
 
         folder.opened().forget_person().unwrap();
         assert_eq!(introduced(), Ok(false));
+    }
+
+    #[test]
+    fn how_to_begin_a_journal_is_shown_once_on_a_phone_and_on_none_that_was_set_up_from_it() {
+        let folder = Folder::new("ink");
+        assert_eq!(folder.opened().is_ink_shown(), Ok(false));
+
+        folder.opened().keep_ink_shown().unwrap();
+        folder.opened().forget_person().unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
+
+        fs::remove_file(folder.0.join("phone.guard")).unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
     }
 
     #[test]

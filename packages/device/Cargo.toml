@@ -22,6 +22,10 @@ redundant_else = "warn"
 manual_let_else = "warn"
 redundant_test_prefix = "warn"
 
+# kills::refused_words_are_carried_on_once_wherever_the_process_dies merges two long pages at every death: 20 s, and 144 s where this is not optimised.
+[profile.dev.package.sync_core]
+opt-level = 2
+
 # A panic unwinds, so a call that fails answers. The lines are for reading a crash: the app's build keeps them beside it.
 # A phone downloads this library, so it is built small (android.md, Budgets). What a person waits for over 5,000 steps is built fast, and each of those says which figure it holds: the time against a build that is fast throughout.
 [profile.release]

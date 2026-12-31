@@ -2,15 +2,14 @@ package works.windmill.roadmap.board
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.hapticfeedback.HapticFeedback
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.AccessibilityManager
 import androidx.compose.ui.platform.LocalAccessibilityManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
+import works.windmill.design.acts.Touch
+import works.windmill.design.acts.rememberTouch
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
@@ -70,7 +69,7 @@ class OwnStepActs(
     val work: RoadmapWork,
     val coach: CoachDoor?,
     private val scope: CoroutineScope,
-    private val haptics: HapticFeedback,
+    private val touch: Touch,
     private val patience: AccessibilityManager?,
 ) : StepActs {
     override val door get() = coach
@@ -83,7 +82,7 @@ class OwnStepActs(
     }
 
     fun complete(step: String) {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        touch.done()
         work.complete(roadmap.id, step, stands)
     }
 
@@ -97,7 +96,7 @@ class OwnStepActs(
     fun takeBack(step: String) = work.takeBack(roadmap.id, step)
 
     fun reset(step: String) {
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        touch.done()
         work.reset(roadmap.id, step)
     }
 
@@ -164,6 +163,6 @@ fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, room: Roadmap) = OwnStep
     room.work,
     room.coach?.let { CoachDoor(it, pages, roadmap.id) },
     rememberCoroutineScope(),
-    LocalHapticFeedback.current,
+    rememberTouch(),
     LocalAccessibilityManager.current,
 )

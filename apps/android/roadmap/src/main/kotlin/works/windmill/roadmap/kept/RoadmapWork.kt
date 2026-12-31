@@ -137,13 +137,14 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     // Of somebody else's roadmap, under the name that the copy is to have.
     fun fork(roadmap: String, copyId: String) {
-        val asked = Fork(copyId)
-        if (fork == asked) return
+        val last = fork
+        if (last?.copyId == copyId && last.end == null) return
 
+        val asked = Fork(copyId)
         fork = asked
         scope.launch {
             val end = store.shared.fork(roadmap, copyId)
-            if (fork == asked) fork = asked.copy(end = end)
+            if (fork == asked) fork = Fork(copyId, end)
         }
     }
 

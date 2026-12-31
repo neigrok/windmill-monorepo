@@ -127,6 +127,8 @@ class PicturesTest {
         notSaved("text-200", Phone(412, 839, textScale = 2f)),
         notSaved("full", Phone(412, 839), Saved.Full),
 
+        notRead("night", Phone(412, 839, night = true)),
+
         notBackedUp("night", Phone(412, 839, night = true)),
         notBackedUp("day", Phone(412, 839)),
         notBackedUp("german", Phone(360, 724, language = "de")),
@@ -221,6 +223,9 @@ class PicturesTest {
 
     private fun notBackedUp(name: String, phone: Phone) =
         Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
+
+    private fun notRead(name: String, phone: Phone) =
+        Picture("not-read", name, phone) { AtRest(tonight, nights, onReadAgain = {}) }
 
     private fun earlierNotBackedUp(name: String, phone: Phone) =
         Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(nights.last().day)) }
@@ -318,10 +323,10 @@ class PicturesTest {
     @Composable
     private fun FirstOpen(comesLater: Boolean) {
         val scope = rememberCoroutineScope()
-        val first = Tonight(tonight.copy(words = ""), offersHint = true, isFirstOpen = true)
+        val first = Tonight(tonight.copy(words = ""), offersHint = true, isFirstOpen = true, showsNote = true)
         val writing = remember {
             when {
-                comesLater -> Writing(first.copy(offersHint = false, isFirstOpen = false), NoPages(), scope).apply { invited(first) }
+                comesLater -> Writing(first.copy(offersHint = false, isFirstOpen = false, showsNote = false), NoPages(), scope).apply { invited(first) }
                 else -> Writing(first, NoPages(), scope)
             }
         }
@@ -338,16 +343,17 @@ class PicturesTest {
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
         service: Echoes = PlayedEchoes(),
+        onReadAgain: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
-            Writing(Tonight(page, offersHint = true, isFirstOpen = false), NoPages(saved), scope).apply {
+            Writing(Tonight(page, offersHint = true, isFirstOpen = false, showsNote = false), NoPages(saved), scope).apply {
                 typed(typed, composing = false)
                 save()
             }
         }
 
-        Page(writing, earlier, refusedDays, onKeep, service)
+        Page(writing, earlier, refusedDays, onKeep, service, onReadAgain)
     }
 
     @Composable
@@ -357,6 +363,7 @@ class PicturesTest {
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
         service: Echoes = PlayedEchoes(),
+        onReadAgain: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val deletion = remember { Deletion(NoPages(), scope) }
@@ -365,7 +372,7 @@ class PicturesTest {
         val window = checkNotNull(LocalActivity.current).window
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), lookingBack, window, refusedDays, onKeep, talk = talk) {
+            JournalPage(writing, deletion, Given(earlier), lookingBack, window, refusedDays, onKeep, talk = talk, onReadAgain = onReadAgain) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }
@@ -397,6 +404,9 @@ class PicturesTest {
 
     @Test
     fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
+
+    @Test
+    fun `a journal that could not be read again`() = pictures.assertUnchanged("not-read")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")

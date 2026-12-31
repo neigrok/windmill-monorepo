@@ -5,7 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import java.time.Clock
@@ -28,7 +28,7 @@ import works.windmill.roadmap.stepTitle
 fun StepHistory(step: String, roadmap: OpenRoadmap, clock: Clock, onBack: () -> Unit) {
     val dates = dates(clock)
     val days = activity(roadmap, step, dates.today)
-    var page by remember { mutableStateOf<StepPage?>(null) }
+    var page by retain { mutableStateOf<StepPage?>(null) }
     LaunchedEffect(roadmap) { roadmap.page(step)?.let { page = it } }
 
     RoomPage(

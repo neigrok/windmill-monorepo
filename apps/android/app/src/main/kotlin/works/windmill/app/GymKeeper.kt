@@ -30,6 +30,7 @@ import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.WorkoutRules
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
+import works.windmill.shell.SignInOffer
 
 // The gym while the app lives: read as a person comes to it, after each write and as the store changes by itself. It
 // outlives every screen, so what was being saved as the last one went is saved.
@@ -42,7 +43,7 @@ class GymKeeper(
     outside: GymOutside,
     private val sharing: () -> WorkoutSharing,
     private val scope: CoroutineScope,
-    private val onKeep: () -> (() -> Unit)? = { null },
+    private val wayToKeep: (SignInOffer) -> (() -> Unit)? = { null },
     private val coachCalls: () -> CoachCalls = { CoachCalls() },
 ) : ProgramStore, ProgramRules by rules, Training {
     private val newest = NewestGym(store, outside)
@@ -55,16 +56,16 @@ class GymKeeper(
     private val talkWork = TalkWork(coach, scope)
     private val coachWork = CoachWork(coach, scope)
 
-    // None until the gym is read for the first time. `onKeep` leads to an account for as long as nobody is signed in.
+    // None until the gym is read for the first time. A `wayToKeep` leads to an account for as long as nobody is signed in.
     val gym: Gym? by derivedStateOf {
         newest.moment?.let { now ->
-            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, onKeep())
+            val workouts = Workouts(newest.workout, workoutWork, newest.isWorkoutRead, wayToKeep(SignInOffer.KeepLog))
             Gym(
                 now.program,
                 work,
                 workouts,
                 Logs(newest.log, logWork, sharing()),
-                coach.talks?.let { Coach(it, talkWork, coachWork, coachCalls(), onKeep()) },
+                coach.talks?.let { Coach(it, talkWork, coachWork, coachCalls(), wayToKeep(SignInOffer.KeepRoutines)) },
                 NotTaken(now.notTaken.workouts, now.notTaken::trouble, notTakenWork),
                 now.refused,
                 closeRefused = { closeRefused(now) },

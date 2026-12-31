@@ -6,7 +6,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -14,6 +16,7 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.Person
@@ -33,6 +36,7 @@ import works.windmill.core.JoinChoice
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.Provider
 import works.windmill.core.UnsentCount
+import works.windmill.design.acts.rememberTouch
 import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
 import works.windmill.shell.AiServicesDoor
@@ -52,6 +56,7 @@ import works.windmill.shell.Paused
 import works.windmill.shell.PlanDoor
 import works.windmill.shell.ProviderInUse
 import works.windmill.shell.RemoveQuestion
+import works.windmill.shell.Room
 import works.windmill.shell.SignInDoors
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInSheet
@@ -59,12 +64,15 @@ import works.windmill.shell.SignInStand
 import works.windmill.shell.SignInWays
 import works.windmill.shell.SignOutQuestion
 import works.windmill.shell.UnfinishedSignIn
+import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // What of the way in stands over every page, and the steps from one of its pages to the next.
 @Composable
 fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     val account = signIn.account
+    val touch = rememberTouch()
+    val scope = rememberCoroutineScope()
 
     val page = pages.all.last()
     LaunchedEffect(page) { signIn.standOn(page) }
@@ -76,6 +84,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
             Reached.End -> {
                 pages.leaveSignIn()
                 if (account.standsBeforeItsEnd != null) pages.open(Page.You)
+                scope.launch { if (account.takesIn()) touch.done() }
             }
             null -> return@LaunchedEffect
         }
@@ -90,7 +99,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         SignInOffer.BlockPerson,
         SignInOffer.Again,
         -> AccountScreen.ROOM_SIGN_IN
-        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
+        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.KeepRoutines, SignInOffer.PickUp -> AccountScreen.KEEP
     }
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
@@ -304,6 +313,33 @@ internal fun LookAgain(account: AccountKeeper) = LifecycleStartEffect(account) {
     onStopOrDispose { looking.cancel() }
 }
 
+// While somebody is signed in the rooms are theirs, and nobody tells of what the phone holds.
+@Composable
+private fun CountAgain(account: AccountKeeper) = LifecycleStartEffect(account, account.whose) {
+    val counting = lifecycleScope.launch { if (account.whose == Whose.Phones) account.count() }
+    onStopOrDispose { counting.cancel() }
+}
+
+// Whoever is signed in, or on their way, is not asked to sign in again.
+private val SignInKeeper.wayBack: (() -> Unit)?
+    get() = when (account.whose) {
+        Whose.Phones, null -> ({ offer(SignInOffer.PickUp) }).takeIf { !account.isJoining }
+        is Whose.Persons -> null
+    }
+
+// The way into the rooms, with a word for whoever kept changes here as they signed out.
+@Composable
+fun KeptWhereToStart(signIn: SignInKeeper, onRoom: (Room) -> Unit) {
+    val account = signIn.account
+    CountAgain(account)
+
+    WhereToStart(
+        onRoom,
+        onSignIn = signIn.wayBack,
+        keptWork = account.whose == Whose.Phones && account.holdings?.isWorkKept == true,
+    )
+}
+
 @Composable
 fun KeptYou(
     signIn: SignInKeeper,
@@ -322,6 +358,7 @@ fun KeptYou(
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
     LookAgain(account)
+    CountAgain(account)
     if (plans != null && payer != null) {
         LifecycleStartEffect(plans, payer) {
             val reading = lifecycleScope.launch { plans.read(payer) }
@@ -354,6 +391,7 @@ fun KeptYou(
             )
             // One sign-in is brought to its end before another begins.
             Whose.Phones, null -> Owner.Phone(
+                account.holdings,
                 doors = signIn.doors(SignInOffer.PickUp) {
                     signIn.choose(AccountScreen.YOU, AccountAction.EMAIL)
                     pages.open(Page.EmailAddress)
@@ -411,7 +449,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             methods.open(person.account)
             onDispose(methods::leave)
         }
-        LaunchedEffect(methods.apple?.stand, methods.apple?.ended) { methods.hearApple() }
+        LaunchedEffect(methods.apple?.stop) { methods.hearApple() }
     }
     val opens = methods?.methods
 
@@ -437,7 +475,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             signIn.choose(AccountScreen.YOU, AccountAction.SIGN_OUT)
             isLeaving = true
         },
-        onDelete.takeIf { !person.isPaused },
+        onDelete,
         onBack = pages::back,
     )
 
@@ -496,6 +534,13 @@ internal fun List<UnsentCount>.inAll(): Int = sumOf { it.changes + it.refused + 
 
 internal val AccountKeeper.person: Person?
     get() = (whose as? Whose.Persons)?.person
+
+// Whether whoever went through a door comes in, be it after a question about their work or once the service answers.
+private suspend fun AccountKeeper.takesIn(): Boolean {
+    snapshotFlow { !isJoining || person?.isPaused == false }.first { it }
+
+    return person?.isPaused == false
+}
 
 // Why the sign-in that somebody began is not whole, and none where nobody began one.
 private val AccountKeeper.standsBeforeItsEnd: SignInStand?

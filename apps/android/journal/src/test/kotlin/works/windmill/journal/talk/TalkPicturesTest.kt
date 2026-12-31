@@ -116,7 +116,7 @@ class TalkPicturesTest {
     private fun Tonight(talk: PlayedTalk, words: String) {
         val scope = rememberCoroutineScope()
         val tonight = DayPage(LocalDate.of(2026, 9, 26), words)
-        val writing = remember { Writing(Tonight(tonight, offersHint = false, isFirstOpen = false), NothingSaved, scope) }
+        val writing = remember { Writing(Tonight(tonight, offersHint = false, isFirstOpen = false, showsNote = false), NothingSaved, scope) }
         val deletion = remember { Deletion(NothingSaved, scope) }
         val lookingBack = remember { LookingBack(PlayedEchoes(), scope) }
 

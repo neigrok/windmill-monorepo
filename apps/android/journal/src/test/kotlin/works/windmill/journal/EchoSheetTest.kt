@@ -37,6 +37,8 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.pressKey
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import java.time.LocalDate
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -95,7 +97,7 @@ class EchoSheetTest {
         words: String = "Big task",
         steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = runAndroidComposeUiTest<ComponentActivity> {
-        val writing = Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen = false), pages, scope)
+        val writing = Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen = false, showsNote = false), pages, scope)
         val deletion = Deletion(pages, scope)
         setContent {
             WindmillTheme(Palette.Journal) {
@@ -374,6 +376,23 @@ class EchoSheetTest {
         assertEquals(tonight, service.arrivedOn)
 
         mainClock.advanceTimeBy(1_500)
+        assertEquals(null, service.arrivedOn)
+    }
+
+    @Test
+    fun `new echoes stand brighter for three seconds in front of somebody, whose time away does not count`() = onPage {
+        val phone = activity!!.lifecycle as LifecycleRegistry
+        service.arrivedOn = tonight
+        waitForIdle()
+        mainClock.advanceTimeBy(2_500)
+        runOnUiThread { phone.currentState = Lifecycle.State.CREATED }
+        mainClock.advanceTimeBy(60_000)
+        assertEquals(tonight, service.arrivedOn)
+
+        runOnUiThread { phone.currentState = Lifecycle.State.RESUMED }
+        mainClock.advanceTimeBy(500)
+        assertEquals(tonight, service.arrivedOn)
+        mainClock.advanceTimeBy(1_000)
         assertEquals(null, service.arrivedOn)
     }
 }

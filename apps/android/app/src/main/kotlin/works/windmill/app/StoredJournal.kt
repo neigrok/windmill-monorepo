@@ -24,17 +24,23 @@ class StoredJournal(private val phone: PhoneDevice) : JournalStore {
         val read = lane.ask { it.journal() }
         phone.tell(read.turn)
 
-        return read.room?.let { Moment(it, read.offersKeep) }
+        return read.room?.let { Moment(it, read.offersKeep, read.showsInk) }
     }
 
+    override suspend fun keepNoteShown() = phone.tell(lane.ask { it.keepInkShown() })
+
     // A write goes to the journal that was on the screen, whoever has signed in since.
-    private inner class Moment(private val held: HeldJournal, override val offersKeep: Boolean) : JournalMoment {
+    private inner class Moment(
+        private val held: HeldJournal,
+        override val offersKeep: Boolean,
+        private val showsInk: Boolean,
+    ) : JournalMoment {
         override val refusedDays = held.refusedDays().map(LocalDate::parse).toSet()
 
         override fun tonight(today: LocalDate): Tonight {
             val tonight = checkNotNull(held.tonight(today.toString())) { "a day of Kotlin's is none of the journal's" }
 
-            return Tonight(DayPage(today, tonight.page.words), tonight.offersPlaceholder, tonight.isFirstOpen)
+            return Tonight(DayPage(today, tonight.page.words), tonight.offersPlaceholder, tonight.isFirstOpen, showsInk)
         }
 
         override fun earlier(before: LocalDate): EarlierPages {

@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,7 +143,7 @@ class PastedLinkTest {
         onNodeWithText("Forking…").assertIsNotEnabled()
         store.shared.held?.complete(Unit)
         wait(seconds = 1)
-        assertEquals(listOf(Fork("roadmap 1", ForkEnd.Made("roadmap 1"))), store.shared.asked)
+        assertEquals(listOf("roadmap 1" to ForkEnd.Made("roadmap 1")), store.shared.asked.map { it.copyId to it.end })
         stands("Forking…")
         isGone("Pasted link")
 
@@ -202,7 +203,7 @@ class PastedLinkTest {
     }
 
     @Test
-    fun `after no answer the same copy is asked for again, and after a refusal another one`() = inList {
+    fun `after no answer the same copy is asked for again, after a refusal another one, and nobody is told to try what cannot work`() = inList {
         paste("https://windmill.works/t/original")
         val failed = "Couldn’t fork this roadmap. Try again."
 
@@ -218,10 +219,15 @@ class PastedLinkTest {
         store.shared.end = ForkEnd.Refused
         tap("Fork roadmap")
         stands(failed)
-        store.shared.end = null
+        store.shared.end = ForkEnd.NoSource
         tap("Fork roadmap")
         isGone(failed)
-        assertEquals(listOf("roadmap 1", "roadmap 1", "roadmap 2"), store.shared.asked.map(Fork::copyId))
+        stands("This roadmap can’t be opened")
+
+        store.shared.end = null
+        tap("Fork roadmap")
+        isGone("This roadmap can’t be opened")
+        assertEquals(listOf("roadmap 1", "roadmap 1", "roadmap 2", "roadmap 2"), store.shared.asked.map(Fork::copyId))
     }
 
     @Test
@@ -247,6 +253,18 @@ class PastedLinkTest {
         assertEquals(listOf(SharingWish.Fork, SharingWish.Fork), signIns)
         stands("Fork roadmap")
         isGone("Couldn’t fork this roadmap. Try again.")
+    }
+
+    @Test
+    fun `a copy that failed as the last one did is told in a line of its own, which TalkBack says too`() = inList {
+        val failed = { onNodeWithText("Couldn’t fork this roadmap. Try again.").fetchSemanticsNode().id }
+        paste("https://windmill.works/t/original")
+        store.shared.end = ForkEnd.Unknown
+        tap("Fork roadmap")
+        val first = failed()
+
+        tap("Fork roadmap")
+        assertNotEquals(first, failed())
     }
 
     @Test

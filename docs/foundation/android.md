@@ -407,10 +407,16 @@ What Android does, and what the design makes of it:
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
-  screens is saved state too, by ids and never by values. What was typed of a step still to be made goes to *Set aside* once
-  its roadmap is deleted elsewhere, but not where Android had ended the app meanwhile: nobody can say any more whose it is.
-  One line is not kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step
-  once that is deleted elsewhere. The iPhone keeps it.
+  screens is saved state too, by ids and never by values. All of it is at most 256 KB, a quarter of what Android takes
+  from an app at a time, for Android ends an app that hands over more than it takes. Past that nothing is handed over,
+  and an app that was ended meanwhile begins in the last room, without those words. A routine of eight movements that
+  is being changed takes 11 KB, a usual new step 2 KB, one with 16,000 letters twice 32 KB, since its field keeps them
+  too. Only what is full to its limits goes past: 32 links as long as links may be in a new step are 150 KB more, and
+  fifty movements of twenty sets 200 KB. A plan of more than 20,000 letters stays with the room's work, and goes with
+  the process. What was typed of a step still to be made goes to *Set aside* once its roadmap is deleted elsewhere,
+  but not where Android had ended the app meanwhile: nobody can say any more whose it is. One line is not kept yet: a
+  link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is deleted
+  elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
@@ -441,6 +447,9 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
+  What happens is no value: an answer, a refusal or an end is an object of its own, never compared by what it says, for one
+  that comes back the same would look as if nothing had happened. A time that is meant for a person runs only while the
+  page stands in front of them.
 - **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, or the way in
   before one is chosen, and one part of `design` draws every stack: the system's Back takes the last page away, and its
   gesture shows the page beneath while the finger is still down. In the gym the log and Coach stand on the routines, so
@@ -451,6 +460,13 @@ What Android does, and what the design makes of it:
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
   out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
   stands until that is read, so the first page is the right one and as light as it should be.
+- **A room stands as it was left.** Whoever goes from Gym or Roadmap to another room, or is led there from outside, is
+  asked nothing, for nothing is lost: they find the page, the place in it and the half-typed word again, at the first
+  look. `RoomsAsLeft` in `app` holds of these two rooms what Android holds for an app it has ended, and beside it what
+  their pages had read, so nothing has to load before it is seen. What was deleted meanwhile closes as it does after such
+  an end, and a sign-out takes along what is held of every room. The journal is not held: it saves each word by itself
+  and opens at tonight, as on the iPhone. A page keeps what it read for itself with `retain`, and what a person did or
+  typed there with `rememberSaveable`.
 - **Light, dark, or as the phone is.** A person's choice is told to the outermost theme, and every theme within follows
   it. Android is told too, for what it draws itself: the clock and the buttons over a page and, from Android 12 on, the
   splash of the next start. A change of it, or the phone's own at dusk, starts no page anew. The ground of the page goes
@@ -466,6 +482,9 @@ What Android does, and what the design makes of it:
   later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back. Where Back would
   ask first, the gesture shows nothing beneath, since a preview promises a way out. A stock bottom sheet runs its
   preview by itself [S42], so one that asks, waits or steps down (RM-053, JO-16) is told so.
+- **What a hand feels** has five words, `Touch` in `design/acts`: done, refused, one step further, due, and what rises
+  over the page. One act is felt once, where its answer is taken, and Android's own setting for touches holds. Talk has
+  six of its own.
 - **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
   made smaller by hand never lose a word or a place.
 - **Everything has a name for TalkBack**, every gesture has a twin in a menu, and every screen is drawn at 200 % text.
@@ -909,6 +928,15 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
 - **The way up.** One workflow, started by hand, `android-release.yml`: build the bundle, check it (§11.2), upload it
   to the internal test. The first bundle goes up by hand, since Google's interface for programs only changes an app
   that exists [S25]. From the internal test a version is promoted, never built again.
+- **An update takes nothing away.** From the first upload on, whoever writes something the phone keeps in another form
+  has the new version read the form before it as well, and every one since the first, because a phone may skip versions.
+  That a person has to sign in again is a decision, and never what a change of form happened to do. It holds for the
+  file of credentials and the rows of `phone.db` as for the stores, and for each name by which the phone knows a part of
+  ours: the icon, the tile, the shortcuts, the notification's channel, the job, the key in the keystore. Tests hold the
+  first version's forms and names as they were written then (*of the first version*, *in the first version*). One that
+  turns red asks for a second form beside the first, and not for a new value in the test. The drive of §11.3 holds the
+  rest, over the version before and a real key. Nothing older was ever given out, so no code reads it. What stood open is
+  gone: Android ends an app's activities, and takes down its notifications, as it puts in a new version [S49].
 - **What Google Play asks before the first public version:** the privacy policy's address; whether there are ads
   (none); an account the reviewer can use, which `tools/reviewer-account` makes with a code that does not change,
   since a reviewer gets no mail; the audience's age; the content rating; which data is collected and why; the health
@@ -1024,6 +1052,14 @@ it, whose row says so.
   service, or lets the crash of a drive count as one that a person had.
 - The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
   step of §12.
+- **On an emulator first,** until a phone is on the cable and something was uploaded: `drive/grown.mjs`, which
+  `.github/workflows/android-grown.yml` runs by hand, and for a request that changes the drive itself. It meets the
+  services of `main` on throwaway databases. **Built:** 1 to 3. The version before is the first commit whose sessions this
+  version can open (#1259): one before it leaves everybody signed out. What was written on it with no network goes with it
+  into the new version, which sends it.
+- **Everything stands** means that the phone holds each record as its service does, to the byte, and has nothing unsent
+  and nothing refused. `stored_records`, an example of `packages/device/crates/testing`, reads a copy of the stores for
+  that, and stops where it cannot read one. A product of which no record was compared fails the drive.
 - **Eight flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
@@ -1289,11 +1325,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 3 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.15 MB.
+The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with the sale in, the
+library is forecast at about 8.12 MB.
 
 ## §12 The build order
 
@@ -1514,6 +1549,8 @@ Where it does not answer, the steps stand as they were planted. A mark that the 
 
 **Where a roadmap can't be opened the page does not say why,** since whoever has its address is not told that a private one is
 there. Signed out it offers *Sign in*, for it may be their own. An app that is too old says that it has to be updated.
+A fork of such a roadmap, asked for before the page has heard, says the same. The iPhone and the web still say *Couldn't fork
+this roadmap. Try again.* there, which never helps, and can follow once 1.0 is out.
 
 **Nobody is asked before a link is followed,** since nothing is lost by it: the page lies on those that were open, and what
 was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this
@@ -1899,7 +1936,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|
@@ -1951,3 +1988,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
 | S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |
+| S49 | At an update Android ends the app's activities with whatever state they had kept, and takes down its notifications; a job that waits stays | github.com/aosp-mirror/platform_frameworks_base: PackageFreezer, ActivityManagerService, RootWindowContainer, NotificationManagerService, JobSchedulerService |

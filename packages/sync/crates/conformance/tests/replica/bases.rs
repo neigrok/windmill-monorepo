@@ -24,6 +24,7 @@ use sync_replica::outcome::{Decided, DecidedAnswer, Moved};
 use sync_replica::queries::arguments::{ScopeNames, ScopePart};
 use sync_replica::queries::basis::{Basis, BasisPart};
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::kept_work::KeptWorkQuery;
 use sync_replica::queries::received::ReceivedQuery;
 use sync_replica::queries::typed_query::TypedQuery;
 use sync_replica::queries::whole::WholeQuery;
@@ -75,6 +76,7 @@ struct AskingHost<'h> {
 enum Question {
     Called(Box<StepCall>),
     Binding,
+    KeptWork,
     Whole(ScopeRef),
     Received(ScopeRef, Option<RecordName>),
 }
@@ -84,6 +86,7 @@ impl Question {
         match self {
             Self::Called(call) => call.name(),
             Self::Binding => BindingQuery::NAME,
+            Self::KeptWork => KeptWorkQuery::NAME,
             Self::Whole(_) => WholeQuery::NAME,
             Self::Received(_, _) => ReceivedQuery::NAME,
         }
@@ -92,7 +95,7 @@ impl Question {
     fn asked(&self) -> String {
         match self {
             Self::Called(call) => Canonical::new(call.args()).into_string(),
-            Self::Binding => String::new(),
+            Self::Binding | Self::KeptWork => String::new(),
             Self::Whole(scope) => scope.to_string(),
             Self::Received(scope, name) => format!("{scope} {name:?}"),
         }
@@ -116,6 +119,7 @@ impl Question {
                 Query::decode(registry, call.name(), call.args(), given).unwrap().basis()
             }
             Self::Binding => BindingQuery.basis(),
+            Self::KeptWork => KeptWorkQuery.basis(),
             Self::Whole(scope) => WholeQuery::new(scope.clone()).basis(),
             Self::Received(scope, name) => Question::received(scope, name).basis(),
         }
@@ -126,6 +130,7 @@ impl Question {
         let answer = match self {
             Self::Called(call) => host.query(call).map(Canonical::into_string),
             Self::Binding => host.read(&BindingQuery).map(|binding| format!("{binding:?}")),
+            Self::KeptWork => host.read(&KeptWorkQuery).map(|is_kept| is_kept.to_string()),
             Self::Whole(scope) => {
                 let is_whole = host.read(&WholeQuery::new(scope.clone()));
                 is_whole.map(|is_whole| is_whole.to_string())
@@ -166,7 +171,7 @@ impl AskingHost<'_> {
         let known = known.iter().map(|(scope, _)| ScopeRef::new(scope).unwrap());
         let mut questions: Vec<Question> =
             known.chain(scopes.clone()).map(Question::Whole).collect();
-        questions.push(Question::Binding);
+        questions.extend([Question::Binding, Question::KeptWork]);
 
         for scope in scopes {
             calls.push(StepCall::queued_commands(&scope));
@@ -324,6 +329,7 @@ fn over_every_step_of_the_corpus_an_answer_that_moved_was_made_from_what_the_ste
         [
             "binding",
             "deviceRows",
+            "keptWork",
             "lastPlace",
             "notices",
             "pendingRecords",
@@ -397,10 +403,12 @@ fn each_query_says_all_it_was_made_from() {
     // What a server gave, whose the replica is and whether a scope is here stand on no entry, so one that is only sent or answered moves none of them.
     let received = Question::Received(own.clone(), None).basis(&registry);
     let binding = Question::Binding.basis(&registry);
+    let kept_work = Question::KeptWork.basis(&registry);
     let whole = Question::Whole(own.clone()).basis(&registry);
     let arrival = BasisPart::Arrival(own.clone());
     assert_eq!(received, made_from(vec![BasisPart::Scope(own.clone())]));
     assert_eq!(binding, made_from(vec![BasisPart::Binding]));
+    assert_eq!(kept_work, made_from(vec![BasisPart::Store]));
     assert_eq!(whole, made_from(vec![BasisPart::Binding, arrival]));
 
     let unsent_writes = said(StepCall::unsent_writes(&own, named));

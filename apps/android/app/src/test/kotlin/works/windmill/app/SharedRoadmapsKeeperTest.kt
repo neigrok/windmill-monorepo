@@ -153,7 +153,10 @@ class SharedRoadmapsKeeperTest {
             val source = "t_0000000000000001"
             val copy = "t_0000000000000002"
             fun made(id: String) = ServiceAnswer(201, """{"data":{"id":"$id"}}""".toByteArray())
-            val network = PlayedAnswers(null, made(copy), made("t_0000000000000003"), ServiceAnswer(401, ByteArray(0)))
+            val noSource = ServiceAnswer(404, """{"code":"no-source"}""".toByteArray())
+            val moved = ServiceAnswer(409, """{"code":"source-moved"}""".toByteArray())
+            val signedOut = ServiceAnswer(401, ByteArray(0))
+            val network = PlayedAnswers(null, made(copy), made("t_0000000000000003"), noSource, moved, signedOut)
             val told = mutableListOf<AppEvent>()
             val vault = vault()
             vault.keep(Session("John Doe", Credential("John's session")))
@@ -164,16 +167,28 @@ class SharedRoadmapsKeeperTest {
             assertEquals(emptyList<String>(), network.asked)
 
             account = "John Doe"
-            val ends = List(4) { keeper.fork(source, copy) }
-            assertEquals(listOf(ForkEnd.Unknown, ForkEnd.Made(copy), ForkEnd.Made("t_0000000000000003"), ForkEnd.SignedOut), ends)
+            val ends = List(6) { keeper.fork(source, copy) }
+            assertEquals(
+                listOf(
+                    ForkEnd.Unknown,
+                    ForkEnd.Made(copy),
+                    ForkEnd.Made("t_0000000000000003"),
+                    ForkEnd.NoSource,
+                    ForkEnd.Refused,
+                    ForkEnd.SignedOut,
+                ),
+                ends,
+            )
 
             val call = """POST /v1/trees/$source/fork John's session {"id":"$copy","requestId":"$copy"}"""
-            assertEquals(List(4) { call }, network.asked)
+            assertEquals(List(6) { call }, network.asked)
             val failures = told.map { it as AppEvent.ApiRequestFailed }.map { Triple(it.operation, it.failure, it.status?.toInt()) }
             assertEquals(
                 listOf(
                     Triple(ApiOperation.FORK_ROADMAP, ApiFailure.TRANSPORT, null),
                     Triple(ApiOperation.FORK_ROADMAP, ApiFailure.DECODE, 201),
+                    Triple(ApiOperation.FORK_ROADMAP, ApiFailure.HTTP, 404),
+                    Triple(ApiOperation.FORK_ROADMAP, ApiFailure.HTTP, 409),
                     Triple(ApiOperation.FORK_ROADMAP, ApiFailure.HTTP, 401),
                 ),
                 failures,

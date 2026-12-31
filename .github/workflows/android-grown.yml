@@ -1,0 +1,196 @@
+name: Android's release drive
+
+# The app as a person has it who comes back to it after a year (docs/foundation/android.md §11.3): our own services on
+# throwaway databases, an account with a year of work, the version before of the app, and the new version over it, on one
+# emulator. It takes close to an hour, so it is started by hand, and by a pull request that changes the drive itself. No other
+# request waits for it. Its jobs come one after another, and one run at a time: it never takes a second machine.
+#
+# The services are those of `main`, since they are what an app that ships meets. The app and the drive are the request's.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/android-grown.yml'
+      - 'apps/android/drive/grown*.mjs'
+      - 'packages/device/crates/testing/examples/stored_records.rs'
+      - 'tools/release-e2e/grown.mjs'
+      - 'tools/release-e2e/release_stack.py'
+
+concurrency:
+  group: android-grown
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  services:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      # Said before anything else, so that a red run can be read once `main` has gone on.
+      - name: Which services
+        run: |
+          echo "::notice title=The services::those of main at $(git log -1 --format='%H, %s')"
+
+      - name: Build them
+        env:
+          CARGO_INCREMENTAL: 0
+          CARGO_PROFILE_DEV_STRIP: symbols
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          mkdir programs
+          for service in accounts ai roadmap gym journal agents-gateway; do
+            (cd "services/$service" && rustup toolchain install && cargo build --locked --bin "windmill-$service")
+            cp "target/debug/windmill-$service" programs/
+          done
+          echo "took: the services $SECONDS s"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: services
+          path: programs
+          retention-days: 3
+          if-no-files-found: error
+
+  apps:
+    needs: services
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      # The first commit whose sessions this version can still open (#1259): one before it leaves everybody signed out. It has no
+      # twin, so its probe stands for it. A later commit here can be one.
+      BEFORE: d068f343b9418cc8060050f4013955b90ceac8b5
+      # The key of both apps lies here, for Android puts no app over one with another key.
+      ANDROID_USER_HOME: ${{ github.workspace }}/before/home
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - uses: actions/cache@v5
+        id: kept
+        with:
+          path: before
+          key: grown-before-${{ env.BEFORE }}
+
+      - if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ env.BEFORE }}
+          path: older
+
+      - name: The version before
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p "$ANDROID_USER_HOME"
+          (cd older/packages/device && rustup toolchain install && rustup target add x86_64-linux-android)
+          (cd older/apps/android && ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1)
+          cp older/apps/android/app/build/outputs/apk/probe/app-probe.apk before/app.apk
+          rm -rf older
+          echo "took: the version before $SECONDS s"
+
+      - name: The new version's twin, and the eye that looks at both
+        working-directory: apps/android
+        run: |
+          ./gradlew :app:assembleTwin :eye:assembleDebug -Pwindmill.abis=x86_64
+          echo "took: the new version $SECONDS s"
+
+      - name: What reads the stores of a phone
+        working-directory: packages/device
+        run: cargo build --locked -p device_testing --example stored_records
+
+      - name: Side by side
+        run: |
+          mkdir apps-built
+          cp before/app.apk apps-built/older.apk
+          cp apps/android/app/build/outputs/apk/twin/app-twin.apk apps-built/newer.apk
+          cp apps/android/eye/build/outputs/apk/debug/eye-debug.apk packages/device/target/debug/examples/stored_records apps-built/
+          for app in older newer; do
+            "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "apps-built/$app.apk" | grep -m1 SHA-256 | tee "$app.key"
+          done
+          cmp older.key newer.key
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: apps
+          path: apps-built
+          retention-days: 3
+          if-no-files-found: error
+
+  drive:
+    needs: apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: services
+          path: programs
+      - uses: actions/download-artifact@v4
+        with:
+          name: apps
+          path: apps-built
+
+      # An artifact keeps no mark of a file that may be run.
+      - name: Put them where they are looked for
+        run: |
+          chmod +x programs/* apps-built/stored_records
+          mkdir -p apps/android/eye/build/outputs/apk/debug
+          mv apps-built/eye-debug.apk apps/android/eye/build/outputs/apk/debug/
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          package-manager-cache: false
+
+      # The account is filled through the web's own engine and domain.
+      - name: The web's libraries
+        working-directory: web
+        run: npm ci --ignore-scripts
+
+      # The stack speaks to it through its socket in /tmp, as whoever runs the stack.
+      - name: Start PostgreSQL
+        run: |
+          bin=/usr/lib/postgresql/16/bin
+          "$bin/initdb" -D "$RUNNER_TEMP/postgres" -U "$(whoami)" -A trust --encoding UTF8 --locale C.UTF-8 >/dev/null
+          "$bin/pg_ctl" -D "$RUNNER_TEMP/postgres" -l "$RUNNER_TEMP/postgres.log" -o '-k /tmp -c fsync=off' -w start
+          psql -h /tmp -d postgres -Atc 'select version()'
+
+      - name: Start the emulator
+        timeout-minutes: 10
+        working-directory: apps/android
+        run: ./drive/start-emulator.sh 'system-images;android-37.2;google_apis_ps16k;x86_64' 180
+
+      - name: Fill the account, and go
+        run: |
+          here=$PWD
+          cat >command.json <<JSON
+          ["node", "apps/android/drive/grown.mjs", "--abi", "x86_64",
+           "--older", "$here/apps-built/older.apk", "--newer", "$here/apps-built/newer.apk", "--reader", "$here/apps-built/stored_records"]
+          JSON
+          mkdir stack
+          tail -F stack/fill.log stack/suite.log 2>/dev/null &
+          python3 tools/release-e2e/release_stack.py --programs programs --scratch stack --workouts 300 --command-file command.json \
+            --suite-seconds 3600
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-release-drive-showed
+          path: |
+            apps/android/build/drive
+            stack/*.log
+          if-no-files-found: ignore

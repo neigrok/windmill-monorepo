@@ -18,7 +18,9 @@ data class OpenNotTaken(
     val workout: String? = null,
     val fix: OpenFix? = null,
     val isDiscardAsked: Boolean = false,
-)
+) {
+    val holdsWords get() = fix != null && (fix.isChanged || fix.set?.isChanged == true)
+}
 
 // The form of one of them: how it was opened, how it stands, and what lies over it.
 @Serializable
@@ -110,6 +112,11 @@ class NotTakenPages(kept: OpenNotTaken = OpenNotTaken()) {
 
     fun closeList() {
         open = open.copy(isList = false)
+    }
+
+    // Down to the log, for something that is asked for from outside the app. Words that are typed stay.
+    fun closePages() {
+        if (!open.holdsWords) open = OpenNotTaken()
     }
 
     // The uppermost page alone, so that Back leads to the one it was opened from.

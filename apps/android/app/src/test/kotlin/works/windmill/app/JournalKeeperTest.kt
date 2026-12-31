@@ -46,10 +46,13 @@ class JournalKeeperTest {
             return if (opens) Moment(pages.toSortedMap(), offersKeep) else null
         }
 
+        override suspend fun keepNoteShown() = Unit
+
         inner class Moment(private val held: Map<LocalDate, String>, override val offersKeep: Boolean) : JournalMoment {
             override val refusedDays = this@Store.refusedDays
 
-            override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
+            override fun tonight(today: LocalDate) =
+                Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false, showsNote = false)
 
             override fun earlier(before: LocalDate) = object : EarlierPages {
                 private val days = held.filterKeys { it < before }.map { (day, words) -> DayPage(day, words) }
@@ -186,6 +189,24 @@ class JournalKeeperTest {
         look(keeper)
         assertFalse(keeper.isShut)
         assertEquals(DayPage(store.today, ""), keeper.open?.writing?.given)
+    }
+
+    @Test
+    fun `a journal that could not be read again stands as it was and is behind until it is read`() = runTest {
+        store.pages[store.today] = "Big task"
+        val keeper = keeper()
+        assertFalse(keeper.isBehind)
+
+        store.opens = false
+        store.pages[store.today] = "Big task, done"
+        keeper.readAgain()
+        assertEquals(true to false, keeper.isBehind to keeper.isShut)
+        assertEquals("Big task", keeper.open?.writing?.words)
+
+        store.opens = true
+        look(keeper)
+        assertFalse(keeper.isBehind)
+        assertEquals("Big task, done", keeper.open?.writing?.words)
     }
 
     @Test

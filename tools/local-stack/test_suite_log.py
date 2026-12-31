@@ -59,6 +59,13 @@ class SuiteLogTest(unittest.TestCase):
         self.assertEqual((lines.summary(), lines.unrun()), ("5 run, 2 failed, 1 skipped", []))
         self.assertEqual((signs.summary(), signs.unrun()), ("0 run, 0 failed, 2 skipped", ["the suite ran no case"]))
 
+    def test_what_a_drive_of_a_phone_saw_counts_line_by_line(self):
+        told = SuiteLog(["node", "drive/page.mjs"], "\nA page\n  ok    a page is written\n         kept as fail-1\n  FAIL  and stands\ntook: page.mjs 9 s\n")
+        idle = SuiteLog(["node", "drive/page.mjs"], "Waiting for a phone on the cable, with debugging allowed on it.\n")
+
+        self.assertEqual((told.summary(), told.unrun()), ("2 run, 1 failed, 0 skipped", []))
+        self.assertEqual((idle.summary(), idle.unrun()), ("0 run, 0 failed, 0 skipped", ["the suite ran no case"]))
+
 
 class RunSuiteTest(unittest.TestCase):
     def setUp(self):

@@ -109,6 +109,7 @@ class SharedRoadmapsKeeper(
         return when (end) {
             is StoredForkEnd.Made -> ForkEnd.Made(end.id)
             StoredForkEnd.SignedOut -> ForkEnd.SignedOut
+            StoredForkEnd.NoSource -> ForkEnd.NoSource
             StoredForkEnd.Refused -> ForkEnd.Refused
             StoredForkEnd.Unknown -> ForkEnd.Unknown
         }

@@ -418,6 +418,7 @@ val SignInOffer.wish: AppleWish
     get() = when (this) {
         SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
         SignInOffer.KeepLog -> AppleWish.KEEP_LOG
+        SignInOffer.KeepRoutines -> AppleWish.KEEP_ROUTINES
         SignInOffer.PickUp -> AppleWish.PICK_UP
         SignInOffer.Talk -> AppleWish.TALK
         SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP
@@ -432,6 +433,7 @@ val AppleWish.offer: SignInOffer?
     get() = when (this) {
         AppleWish.KEEP_PAGES -> SignInOffer.KeepPages
         AppleWish.KEEP_LOG -> SignInOffer.KeepLog
+        AppleWish.KEEP_ROUTINES -> SignInOffer.KeepRoutines
         AppleWish.PICK_UP -> SignInOffer.PickUp
         AppleWish.TALK -> SignInOffer.Talk
         AppleWish.SHARE_ROADMAP -> SignInOffer.ShareRoadmap

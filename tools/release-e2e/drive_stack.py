@@ -1,15 +1,12 @@
 #!/usr/bin/env python3
-# The build that ships, over an account that holds a year of work, on the local stack (tools/local-stack/local_stack.py):
-# grown.mjs fills the account through the web's own engine and domain, and the suite, the iPhone's `ReleaseFlowTests` over a
-# Release build, signs in to it on a fresh install, opens the app again after an end, signs out and signs in again. With the
-# app of an earlier build (`--older`) the suite takes the update a phone takes too: the older app fills its store through its
-# own screens, most of it away from the server, and the app under test is installed over it. Run before every TestFlight
-# upload: no other suite launches the app optimised, where alone a fault of the optimiser stands, and none opens a store an
-# earlier build wrote.
+# The iPhone's build that ships, over an account that holds a year of work, on the stack that any phone's drive stands on
+# (release_stack.py): the suite, the iPhone's `ReleaseFlowTests` over a Release build, signs in to it on a fresh install,
+# opens the app again after an end, signs out and signs in again. With the app of an earlier build (`--older`) the suite takes
+# the update a phone takes too: the older app fills its store through its own screens, most of it away from the server, and
+# the app under test is installed over it. Run before every TestFlight upload: no other suite launches the app optimised,
+# where alone a fault of the optimiser stands, and none opens a store an earlier build wrote.
 import filecmp
-import http.server
 import json
-import os
 from pathlib import Path
 import plistlib
 import random
@@ -20,17 +17,15 @@ import sys
 import urllib.parse
 import zlib
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "coach-e2e"))
+from release_stack import GROWN, PhoneOrigin, ReleaseStack
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
-from doors import ROOT  # noqa: E402
-import gym_stack  # noqa: E402
 from local_stack import SIGN_IN_CODE, LocalStack  # noqa: E402
-from origin import Origin, route  # noqa: E402
+from origin import route  # noqa: E402
 
 APP = "works.windmill.app"
-# The account that holds a year of work, and another person's, whose unsent page the phone keeps beside it.
-GROWN, NEIGHBOUR = "grown@example.com", "neighbour@example.com"
-FILL_SECONDS = 20 * 60
+# Another person's account, whose unsent page the phone keeps beside the one that holds a year of work.
+NEIGHBOUR = "neighbour@example.com"
 PHOTO_EDGE = 1180
 
 
@@ -71,22 +66,6 @@ def photo():
     return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", header) + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b"")
 
 
-# The phone's origin, which the suite takes away as a phone's connection goes: every request is closed unanswered and every
-# socket ended, until the suite gives it back.
-class PhoneOrigin(Origin):
-    def forward(self):
-        if self.server.stack.away:
-            self.close_connection = True
-            return
-        super().forward()
-
-    def carry(self):
-        if self.server.stack.away:
-            self.close_connection = True
-            return
-        super().carry()
-
-
 # The address built into the apps, where the suite's own launches never go: a request here is of an app that was started
 # without arguments. It is answered as at the origin, and counted.
 class BuiltInOrigin(PhoneOrigin):
@@ -103,76 +82,27 @@ class BuiltInOrigin(PhoneOrigin):
         self.server.stack.log("built-in", self.command, route(self.path))
 
 
-# Coach's provider, which answers every question in the same words and tells the stack the question and how many pictures
-# came with it.
-class Provider(gym_stack.Provider):
-    def do_POST(self):
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))))
-        if self.path.endswith("count_tokens"):
-            return self.json({"input_tokens": 10})
-        question, _ = gym_stack.first_content(body)
-        pictures = sum(1 for block in body["messages"][0]["content"] if block.get("type") == "image")
-        self.server.stack.asked.append({"question": question, "pictures": pictures})
-        self.server.stack.log("provider", "round")
-
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.send_header("Connection", "close")
-        self.end_headers()
-        self.events([{"type": "message_start", "message": {"id": "msg_local", "role": "assistant", "content": [],
-            "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}])
-        self.said(["One small task a day is enough."])
-
-
-# The listener the suite's test process calls, on a port the stack tells the suite alone.
-class Control(http.server.BaseHTTPRequestHandler):
-    def log_message(self, *args):
-        pass
-
-    def do_POST(self):
-        stack = self.server.stack
-        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", 0))) or b"{}")
-        acts = {"/older": stack.install_older, "/newer": stack.install_newer, "/away": stack.go_away, "/back": stack.come_back,
-                "/held": stack.held, "/asked": lambda: {"questions": stack.asked}}
-        try:
-            self.answer(200, acts[self.path](**body))
-        except (KeyError, TypeError, OSError, subprocess.SubprocessError, SystemExit) as error:
-            self.answer(500, {"error": str(error)})
-
-    def answer(self, code, value):
-        data = json.dumps(value).encode()
-        self.send_response(code)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(data)))
-        self.end_headers()
-        self.wfile.write(data)
-
-
-class DriveStack(LocalStack):
-    ORIGIN = PhoneOrigin
-
+class DriveStack(ReleaseStack):
     # An app that would leave this machine ends the run here, before it is on the phone.
     def __init__(self, args):
         self.built_in_ports = {built_in_port(app) for app in (args.app, args.older) if app}
         super().__init__(args)
-        self.away = False
-        # The questions Coach's provider was asked, in order.
-        self.asked = []
         # The requests of an app the suite did not start.
         self.unasked = 0
 
     def start(self):
         self.simctl("bootstatus", "-b", seconds=600)
         self.clear()
-        self.serve(Provider, "provider")
-        self.serve(Control, "control")
         for port in self.built_in_ports:
             self.ports["built-in"] = port
             self.serve(BuiltInOrigin, "built-in")
-        super().start(providers={"AI_ANTHROPIC_KEY": "local-fixture", "AI_ANTHROPIC_URL": "http://" + self.address("provider")})
+        super().start()
         if self.args.older:
             self.give_photo()
         self.fill()
+
+    def acts(self):
+        return {**super().acts(), "/older": self.install_older, "/newer": self.install_newer}
 
     def simctl(self, act, *arguments, seconds=120):
         return subprocess.run(["xcrun", "simctl", act, self.args.simulator, *arguments], check=True, capture_output=True, text=True,
@@ -192,12 +122,6 @@ class DriveStack(LocalStack):
     def clear(self):
         self.simctl("uninstall", APP)
         self.simctl("keychain", "reset")
-
-    def fill(self):
-        account = {"WM_GROWN_ORIGIN": self.origin, "WM_GROWN_EMAIL": GROWN, "WM_GROWN_CODE": SIGN_IN_CODE}
-        fill = self.start_process(["node", "tools/release-e2e/grown.mjs"], {"PATH": os.environ["PATH"], "TZ": "UTC", **account}, "fill", ROOT)
-        if fill.wait(timeout=FILL_SECONDS) != 0:
-            raise SystemExit("the account could not be filled; see " + str(self.scratch / "fill.log"))
 
     # Whether the app on the phone is `app`, by its program.
     def stands(self, app):
@@ -220,22 +144,6 @@ class DriveStack(LocalStack):
         size = sum(file.stat().st_size for file in kept.rglob("*") if file.is_file())
         self.simctl("install", str(self.args.app))
         return {"megabytes": size / 1_000_000}
-
-    def go_away(self):
-        self.away = True
-        self.network.close()
-        return {}
-
-    def come_back(self):
-        self.away = False
-        return {}
-
-    # The records a product's service holds for an account, each as the text a pull carries.
-    def held(self, product, email):
-        account = self.sql(self.databases["server"], "SELECT id FROM users WHERE email = '" + email + "'")
-        rows = self.sql(self.databases[product], "SELECT coalesce(json_agg(convert_from(wire, 'UTF8')), '[]') FROM sync.rows "
-                        "JOIN sync.scopes ON scopes.id = scope_id WHERE owner = '" + account + "' AND rows.state = 'present'")
-        return {"records": json.loads(rows)}
 
     def values(self):
         update = {"WM_RELEASE_NEIGHBOUR": NEIGHBOUR, "WM_RELEASE_CONTROL": "http://" + self.address("control")} if self.args.older else {}

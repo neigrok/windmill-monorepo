@@ -840,9 +840,11 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
     the registry for it, as `Request::decode` does. `anchorPlace` (`AnchorPlaceQuery`) answers the key a
     commit would give a record dropped below another, and `pulled` (`PulledQuery`) a `PulledScope`, how far a scope was
-    pulled. Two questions only a host in Rust asks, and each stands on less: `received` (`ReceivedQuery`, a `ScopePart`)
-    is what a server gave of its records and draws none, so an entry that is only sent or answered does not move it, and
-    `whole` (`WholeQuery`, a scope) is whether all of it is here, which asks nothing of what governs it.
+    pulled. Three questions only a host in Rust asks. `received` (`ReceivedQuery`, a `ScopePart`) is what a server gave of
+    its records and draws none, so an entry that is only sent or answered does not move it, and `whole` (`WholeQuery`, a
+    scope) is whether all of it is here, which asks nothing of what governs it: each stands on less than a view.
+    `keptWork` (`KeptWorkQuery`) is whether an account that signed out left changes here, those nobody answered and those
+    that were refused and nobody dismissed; no scope names them, so it stands on the whole store.
     `undoOffers` (`UndoOffersQuery`) answers a scope's
     gestures that can still be taken back. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.
@@ -858,7 +860,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     out a delta of another, whose confirmed row was not read. `ViewSource::read` is the reading from a slice, in
     three levels: the replicas' metas, which name the active replica; the scope's cursor and the queue's writings
     for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
-    range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
+    range of keys, `KeySet::typed_rows`, which ends with the type's name whole, and in a product's scope the
+    writings are those that touch the type; one tree of many is asked for its own. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
     the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
     and a host in Rust reads by its type: the two views of the names asked, folded from one source, beside its

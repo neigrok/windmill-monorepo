@@ -74,7 +74,7 @@ class TalkTest {
 
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val deletion = Deletion(KeptPages, scope)
-    private val writing = Writing(Tonight(DayPage(tonight, "Big task"), offersHint = false, isFirstOpen = false), KeptPages, scope)
+    private val writing = Writing(Tonight(DayPage(tonight, "Big task"), offersHint = false, isFirstOpen = false, showsNote = false), KeptPages, scope)
 
     @Before
     fun `the empty activity is known`() {
