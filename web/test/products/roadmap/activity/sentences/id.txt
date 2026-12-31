@@ -1,0 +1,140 @@
+Big laptop nambah langkah Big task
+Langkah baru: Big task
+
+Big laptop ngehapus Big task
+Big task dihapus
+
+Big laptop ganti nama Big task
+Nama baru: Big task
+
+Big laptop ngubah deskripsi Big task
+Deskripsi Big task diubah
+
+Big laptop ganti warna Big task
+Warna baru: Big task
+
+Big laptop nyambungin Big task → Small task
+Sambungan baru: Big task → Small task
+
+Big laptop ngehapus sambungan Big task → Small task
+Sambungan Big task → Small task dihapus
+
+Big laptop nambah jenis Build
+Jenis baru: Build
+
+Big laptop ngehapus jenis Build
+Jenis Build dihapus
+
+Big laptop ngubah jenis Build (nama)
+Jenis Build diubah (nama)
+
+Big laptop nambah jenis Emas
+Jenis baru: Emas
+
+Big laptop ngubah panduan
+Panduan diubah
+
+Big laptop ganti nama roadmap jadi Big plan
+Nama roadmap sekarang Big plan
+
+Big laptop nambah 2 langkah
+2 langkah baru
+
+Big laptop nambah 5 langkah
+5 langkah baru
+
+Big laptop nambah 21 langkah
+21 langkah baru
+
+Big laptop ngehapus 2 langkah
+2 langkah dihapus
+
+Big laptop ngehapus 5 langkah
+5 langkah dihapus
+
+Big laptop ngehapus 21 langkah
+21 langkah dihapus
+
+Big laptop ganti nama 2 langkah
+Nama 2 langkah diganti
+
+Big laptop ganti nama 5 langkah
+Nama 5 langkah diganti
+
+Big laptop ganti nama 21 langkah
+Nama 21 langkah diganti
+
+Big laptop ngubah 2 deskripsi
+2 deskripsi diubah
+
+Big laptop ngubah 5 deskripsi
+5 deskripsi diubah
+
+Big laptop ngubah 21 deskripsi
+21 deskripsi diubah
+
+Big laptop ganti warna 2 langkah
+Warna 2 langkah diganti
+
+Big laptop ganti warna 5 langkah
+Warna 5 langkah diganti
+
+Big laptop ganti warna 21 langkah
+Warna 21 langkah diganti
+
+Big laptop nambah 2 sambungan
+2 sambungan baru
+
+Big laptop nambah 5 sambungan
+5 sambungan baru
+
+Big laptop nambah 21 sambungan
+21 sambungan baru
+
+Big laptop ngehapus 2 sambungan
+2 sambungan dihapus
+
+Big laptop ngehapus 5 sambungan
+5 sambungan dihapus
+
+Big laptop ngehapus 21 sambungan
+21 sambungan dihapus
+
+Big laptop nambah 2 jenis
+2 jenis baru
+
+Big laptop ngehapus 2 jenis
+2 jenis dihapus
+
+Big laptop ngubah 2 jenis
+2 jenis diubah
+
+Big laptop ngubah Big task (nama dan deskripsi)
+Big task diubah (nama dan deskripsi)
+
+Big laptop · Big task diubah (nama, deskripsi, dan warna) · Sambungan baru: Small task → Big task
+Big task diubah (nama, deskripsi, dan warna) · Sambungan baru: Small task → Big task
+
+Big laptop ngubah jenis Build (nama, deskripsi, dan warna)
+Jenis Build diubah (nama, deskripsi, dan warna)
+
+Big laptop · Nama baru: Big task · Deskripsi Small task diubah
+Nama baru: Big task · Deskripsi Small task diubah
+
+Big laptop · Nama baru: Big task · 2 deskripsi diubah
+Nama baru: Big task · 2 deskripsi diubah
+
+Big laptop ngubah 2 jenis
+2 jenis diubah
+
+Big laptop ganti nama roadmap jadi Roadmap belum ada judul
+Nama roadmap sekarang Roadmap belum ada judul
+
+Big laptop · Langkah baru: Big task · Deskripsi Big task diubah · Sambungan baru: Small task → Big task
+Langkah baru: Big task · Deskripsi Big task diubah · Sambungan baru: Small task → Big task
+
+Big laptop · Langkah baru: Big task · 2 deskripsi diubah · 3 sambungan baru
+Langkah baru: Big task · 2 deskripsi diubah · 3 sambungan baru
+
+Big laptop · Big task dihapus · Deskripsi Small task diubah · Panduan diubah
+Big task dihapus · Deskripsi Small task diubah · Panduan diubah

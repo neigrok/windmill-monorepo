@@ -84,7 +84,7 @@ export function StepPanel(props) {
   return <EditorStep {...props} />;
 }
 
-function EditorStep({ node, roadmap, state, prerequisites, completedAt, history = [], workspace = EMPTY_WORKSPACE, legend = [], onOpenLegend = noop, onRename, onLeave, onPreviewKind, onRestoreKind, onSetKind, onMarkComplete, onReset, onReveal, deletable = true, onDelete, onPreviewDeleteCost, onClearDeleteCost, onClose, onAddSubtask = noop, onToggleSubtask = noop, onEditSubtask = noop, onDeleteSubtask = noop, onSetNote = noop, onAddLink = noop, onDeleteLink = noop }) {
+function EditorStep({ node, roadmap, state, prerequisites, completedAt, history = [], nodesById, workspace = EMPTY_WORKSPACE, legend = [], onOpenLegend = noop, onRename, onLeave, onPreviewKind, onRestoreKind, onSetKind, onMarkComplete, onReset, onReveal, deletable = true, onDelete, onPreviewDeleteCost, onClearDeleteCost, onClose, onAddSubtask = noop, onToggleSubtask = noop, onEditSubtask = noop, onDeleteSubtask = noop, onSetNote = noop, onAddLink = noop, onDeleteLink = noop }) {
   const name = useStepName({ node, onRename, onLeave });
   const openTree = useTreeDoor(node, 'dock');
 
@@ -208,7 +208,7 @@ function EditorStep({ node, roadmap, state, prerequisites, completedAt, history 
           <div className="st-step-heading">{STEP_DETAIL.sections.history}</div>
           <div className="st-step-history">
             {history.map((event) => (
-              <EventRow key={event.id} event={event} node={node} now={Date.now()} onReveal={onReveal} />
+              <EventRow key={event.id} event={event} nodesById={nodesById} now={Date.now()} onReveal={onReveal} />
             ))}
           </div>
         </div>

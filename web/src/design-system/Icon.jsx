@@ -72,6 +72,8 @@ import {
   RotateCcw,
   ArrowLeft,
   ArrowRight,
+  Link,
+  Unlink,
   Keyboard,
 } from 'lucide-react';
 
@@ -125,6 +127,8 @@ const REGISTRY = {
   'paint-roller': PaintRoller,
   paintbrush: Paintbrush,
   plug: Plug,
+  link: Link,
+  unlink: Unlink,
   'shopping-cart': ShoppingCart,
   speaker: Speaker,
   sun: Sun,

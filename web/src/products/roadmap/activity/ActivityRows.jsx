@@ -12,13 +12,13 @@ export function ActivityRows({ groups, nodesById, onOpenStep }) {
         <React.Fragment key={group.label}>
           <div className="st-daysep"><span>{group.label}</span></div>
           {group.events.map((event) => {
-            const node = nodesById.get(event.nodeId) ?? null;
-            const Row = node ? 'button' : 'div';
+            const step = event.standingStep(nodesById);
+            const Row = step ? 'button' : 'div';
             return (
-              <Row key={event.id} className={`st-event${node ? '' : ' st-event--static'}`}
-                {...(node ? { type: 'button', onClick: () => onOpenStep(event.nodeId) } : {})}>
+              <Row key={event.id} className={`st-event${step ? '' : ' st-event--static'}`}
+                {...(step ? { type: 'button', onClick: () => onOpenStep(step.id) } : {})}>
                 <ActorAvatar event={event} />
-                <span className="st-event-text"><EventSentence event={event} node={node} /></span>
+                <span className="st-event-text"><EventSentence event={event} nodesById={nodesById} /></span>
                 <span className="st-event-time">{relativeTime(event.at, now)}</span>
               </Row>
             );

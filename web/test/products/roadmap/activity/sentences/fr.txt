@@ -1,0 +1,140 @@
+Étape Big task ajoutée par Big laptop
+Étape Big task ajoutée
+
+Étape Big task supprimée par Big laptop
+Étape Big task supprimée
+
+Étape Big task renommée par Big laptop
+Étape Big task renommée
+
+Description de l’étape Big task changée par Big laptop
+Description de l’étape Big task changée
+
+Couleur de l’étape Big task changée par Big laptop
+Couleur de l’étape Big task changée
+
+Lien Big task → Small task ajouté par Big laptop
+Lien Big task → Small task ajouté
+
+Lien Big task → Small task supprimé par Big laptop
+Lien Big task → Small task supprimé
+
+Type Build ajouté par Big laptop
+Type Build ajouté
+
+Type Build enlevé par Big laptop
+Type Build enlevé
+
+Type Build modifié par Big laptop (nom)
+Type Build modifié (nom)
+
+Type Or ajouté par Big laptop
+Type Or ajouté
+
+Guide modifié par Big laptop
+Guide modifié
+
+Roadmap renommée en Big plan par Big laptop
+Roadmap renommée en Big plan
+
+2 étapes ajoutées par Big laptop
+2 étapes ajoutées
+
+5 étapes ajoutées par Big laptop
+5 étapes ajoutées
+
+21 étapes ajoutées par Big laptop
+21 étapes ajoutées
+
+2 étapes supprimées par Big laptop
+2 étapes supprimées
+
+5 étapes supprimées par Big laptop
+5 étapes supprimées
+
+21 étapes supprimées par Big laptop
+21 étapes supprimées
+
+2 étapes renommées par Big laptop
+2 étapes renommées
+
+5 étapes renommées par Big laptop
+5 étapes renommées
+
+21 étapes renommées par Big laptop
+21 étapes renommées
+
+2 descriptions changées par Big laptop
+2 descriptions changées
+
+5 descriptions changées par Big laptop
+5 descriptions changées
+
+21 descriptions changées par Big laptop
+21 descriptions changées
+
+Couleur de 2 étapes changée par Big laptop
+Couleur de 2 étapes changée
+
+Couleur de 5 étapes changée par Big laptop
+Couleur de 5 étapes changée
+
+Couleur de 21 étapes changée par Big laptop
+Couleur de 21 étapes changée
+
+2 liens ajoutés par Big laptop
+2 liens ajoutés
+
+5 liens ajoutés par Big laptop
+5 liens ajoutés
+
+21 liens ajoutés par Big laptop
+21 liens ajoutés
+
+2 liens supprimés par Big laptop
+2 liens supprimés
+
+5 liens supprimés par Big laptop
+5 liens supprimés
+
+21 liens supprimés par Big laptop
+21 liens supprimés
+
+2 types ajoutés par Big laptop
+2 types ajoutés
+
+2 types enlevés par Big laptop
+2 types enlevés
+
+2 types modifiés par Big laptop
+2 types modifiés
+
+Étape Big task modifiée par Big laptop (nom et description)
+Étape Big task modifiée (nom et description)
+
+Big laptop · Étape Big task modifiée (nom, description et couleur) · Lien Small task → Big task ajouté
+Étape Big task modifiée (nom, description et couleur) · Lien Small task → Big task ajouté
+
+Type Build modifié par Big laptop (nom, description et couleur)
+Type Build modifié (nom, description et couleur)
+
+Big laptop · Étape Big task renommée · Description de l’étape Small task changée
+Étape Big task renommée · Description de l’étape Small task changée
+
+Big laptop · Étape Big task renommée · 2 descriptions changées
+Étape Big task renommée · 2 descriptions changées
+
+2 types modifiés par Big laptop
+2 types modifiés
+
+Roadmap renommée en Roadmap sans nom par Big laptop
+Roadmap renommée en Roadmap sans nom
+
+Big laptop · Étape Big task ajoutée · Description de l’étape Big task changée · Lien Small task → Big task ajouté
+Étape Big task ajoutée · Description de l’étape Big task changée · Lien Small task → Big task ajouté
+
+Big laptop · Étape Big task ajoutée · 2 descriptions changées · 3 liens ajoutés
+Étape Big task ajoutée · 2 descriptions changées · 3 liens ajoutés
+
+Big laptop · Étape Big task supprimée · Description de l’étape Small task changée · Guide modifié
+Étape Big task supprimée · Description de l’étape Small task changée · Guide modifié

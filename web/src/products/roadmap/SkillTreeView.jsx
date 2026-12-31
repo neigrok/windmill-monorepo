@@ -742,7 +742,7 @@ export function SkillTreeView({ treeId, demo = false }) {
           {ticker.map((event) => (
             <div className="st-ticker-item" key={event.id}>
               <ActorAvatar event={event} size={20} />
-              <span><EventSentence event={event} node={nodesById.get(event.nodeId) ?? null} /></span>
+              <span><EventSentence event={event} nodesById={nodesById} /></span>
             </div>
           ))}
         </div>

@@ -81,8 +81,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Debt` is what it owes), `progress` (with `ShownProgress`, the marks a `Reader` is shown: the owner his own, anyone
   else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
   as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
-  feed's `since` and `limit`, and `ActivityEvent`, a row told to a `Reader` by the roadmap as it stands now: each deed in its
-  own sentence, several of one verb counted and one step changed in several ways named once, and the agent that did it named to the row's actor alone), `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  feed's `since` and `limit`, and `ActivityEvent`, a row told to a `Reader` by the roadmap as it stands now: a `Change` for each
+  verb it did, with how many and the first `MOST_NAMED` of them, which the web words, and the agent that did it named to the row's actor alone), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those
   roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s

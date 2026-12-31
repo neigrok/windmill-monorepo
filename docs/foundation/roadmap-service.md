@@ -315,8 +315,14 @@ and a fork's death does not carry its meta.
     and the web reads them from the tree.
   - Later intents of one gesture, by the same agent or by the person as the first was, fold into its row, which
     moves to the latest seq and its time.
-  - `GET /v1/trees/{id}/activity` reads one index range. Its wire shape is the one the web renders
-    today, and any verb the web no longer renders is dropped.
+  - `GET /v1/trees/{id}/activity` reads one index range. An event is its `changes`, one for each verb
+    the row did, in the order it tells them: `{verb, count, named}`, where `named` holds the first 50 of
+    the steps, links or kinds as `{nodeId, from, kindId, label, kind}`, and `from` is the step a link
+    comes from. The web words them in the reader's language. One change's own fields and `summary`, the
+    whole row in one English sentence, stay beside them for the pages opened before.
+  - A row says once what it did to one thing: the last of several deeds of one verb, and nothing of a step
+    or a kind it removed. A name or a hue given to what it added is part of adding it; a new description and
+    a link are told. A removed step is named as it was last.
 - **`roadmap.forks`** `(fork, source, owner)`, primary key `fork`, indexed by source and by owner.
   - Projected from a pure `domain::ForkChange` of the committed records: `Came { fork, source }` from
     a meta born with `forkedFrom`, and `Went { fork }` from a tree record's death, which deletes the

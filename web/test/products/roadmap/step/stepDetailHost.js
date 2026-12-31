@@ -20,6 +20,7 @@ import { useInlineStepEditor } from '/src/products/roadmap/step/InlineStepEditor
 import { DocumentDataScope } from '/src/shell/auth/documentDataScope.js';
 import { useStepAddress, stepIsStale } from '/src/products/roadmap/step/stepAddress.js';
 import { SkillTree } from '/src/products/roadmap/model/SkillTree.js';
+import { ActivityEvent } from '/src/products/roadmap/activity/ActivityLog.js';
 import { deletable } from '/src/products/roadmap/board/acts.js';
 import { Openings } from '/src/products/roadmap/model/Opening.js';
 import { TreeDoor } from '/src/products/roadmap/room/useTreeVisit.js';
@@ -120,7 +121,7 @@ window.openRoom = ({ nodes, completed, editable = true, workspaces = {}, kinds =
             (window.writes ??= []).push({ action, nodeId, value });
             setSpaces((current) => ({ ...current, [nodeId]: workspaceActs[operation](current[nodeId] ?? emptyWorkspace(), value) }));
           }])),
-        history, kindLabel: kindNames[tree.nodesById.get(address.id).color],
+        history: history.map((event) => new ActivityEvent(event)), kindLabel: kindNames[tree.nodesById.get(address.id).color],
         inlineEditor: editingEnabled ? inlineEditor : null,
         onOpenStep: (id, door = 'step') => address.open(id, door),
         onBack: address.back,

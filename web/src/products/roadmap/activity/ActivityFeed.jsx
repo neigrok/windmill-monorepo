@@ -23,9 +23,9 @@ export function ActivityFeed({ groups, count, nodesById, now, hoveredId, newIds,
                 <EventRow
                   key={event.id}
                   event={event}
-                  node={nodesById.get(event.nodeId) ?? null}
+                  nodesById={nodesById}
                   now={now}
-                  related={hoveredId != null && event.nodeId === hoveredId}
+                  related={hoveredId != null && event.names(hoveredId)}
                   isNew={newIds?.has(event.id)}
                   onHover={onHoverNode}
                   onLeave={onLeaveNode}

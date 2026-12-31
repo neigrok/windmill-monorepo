@@ -24,24 +24,74 @@ pub enum Deed {
     Unlinked { from: StepId, to: StepId },
 }
 
+// A step or a kind a deed is about.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Subject {
+    Step(StepId),
+    Kind(KindId),
+}
+
 impl Deed {
-    // A row is told by its first deed, so a changed title, guide or description comes before what could hide it.
+    // The order a row tells its deeds in: its steps, the links between them, its kinds, the roadmap itself.
     pub fn feed_rank(&self) -> usize {
         match self {
-            Deed::RoadmapRenamed { .. } => 0,
-            Deed::GuideChanged => 1,
-            Deed::StepDescribed { .. } => 2,
-            Deed::StepAdded { .. } => 3,
-            Deed::StepRemoved { .. } => 4,
-            Deed::KindAdded { .. } => 5,
-            Deed::KindRemoved { .. } => 6,
-            Deed::KindRecolored { .. } => 7,
-            Deed::KindRenamed { .. } => 8,
-            Deed::KindDescribed { .. } => 9,
-            Deed::StepRenamed { .. } => 10,
-            Deed::StepRecolored { .. } => 11,
-            Deed::Linked { .. } => 12,
-            Deed::Unlinked { .. } => 13,
+            Deed::StepAdded { .. } => 0,
+            Deed::StepRemoved { .. } => 1,
+            Deed::StepRenamed { .. } => 2,
+            Deed::StepDescribed { .. } => 3,
+            Deed::StepRecolored { .. } => 4,
+            Deed::Linked { .. } => 5,
+            Deed::Unlinked { .. } => 6,
+            Deed::KindAdded { .. } => 7,
+            Deed::KindRemoved { .. } => 8,
+            Deed::KindRenamed { .. } => 9,
+            Deed::KindDescribed { .. } => 10,
+            Deed::KindRecolored { .. } => 11,
+            Deed::GuideChanged => 12,
+            Deed::RoadmapRenamed { .. } => 13,
+        }
+    }
+
+    // Both steps of a link; nothing where the deed is about the roadmap itself.
+    pub fn subjects(&self) -> Vec<Subject> {
+        match self {
+            Deed::StepAdded { step, .. }
+            | Deed::StepRemoved { step }
+            | Deed::StepRenamed { step, .. }
+            | Deed::StepDescribed { step }
+            | Deed::StepRecolored { step, .. } => vec![Subject::Step(step.clone())],
+            Deed::Linked { from, to } | Deed::Unlinked { from, to } => {
+                vec![Subject::Step(from.clone()), Subject::Step(to.clone())]
+            }
+            Deed::KindAdded { kind, .. }
+            | Deed::KindRemoved { kind }
+            | Deed::KindRenamed { kind, .. }
+            | Deed::KindDescribed { kind }
+            | Deed::KindRecolored { kind, .. } => vec![Subject::Kind(kind.clone())],
+            Deed::GuideChanged | Deed::RoadmapRenamed { .. } => vec![],
+        }
+    }
+
+    // Whether a row that adds or removes what this deed is about tells it by that already. What a step added since says,
+    // and where it is linked, no other deed tells.
+    pub fn is_told_by(&self, added: &BTreeSet<Subject>, removed: &BTreeSet<Subject>) -> bool {
+        let any_in = |known: &BTreeSet<Subject>| {
+            self.subjects().iter().any(|subject| known.contains(subject))
+        };
+
+        match self {
+            Deed::StepAdded { .. }
+            | Deed::KindAdded { .. }
+            | Deed::StepDescribed { .. }
+            | Deed::KindDescribed { .. }
+            | Deed::Linked { .. }
+            | Deed::Unlinked { .. } => any_in(removed),
+            Deed::StepRemoved { .. } | Deed::KindRemoved { .. } => any_in(added),
+            Deed::StepRenamed { .. }
+            | Deed::StepRecolored { .. }
+            | Deed::KindRenamed { .. }
+            | Deed::KindRecolored { .. } => any_in(added) || any_in(removed),
+            Deed::GuideChanged | Deed::RoadmapRenamed { .. } => false,
         }
     }
 }
@@ -52,15 +102,54 @@ pub struct Deeds {
 }
 
 impl Deeds {
-    // In feed order whoever tells them, a row stored in another one too; a deed told again is told once.
-    pub fn new(mut deeds: Vec<Deed>) -> Deeds {
-        deeds.sort_by_key(Deed::feed_rank);
-        deeds.dedup();
+    // In feed order whoever tells them, a row stored in another one too. Told as it happened: a deed told again stands as it
+    // was last, and a step or a kind that came and went, or went and came, as it was left.
+    pub fn new(deeds: Vec<Deed>) -> Deeds {
+        let mut added = BTreeSet::new();
+        let mut removed = BTreeSet::new();
+        for deed in &deeds {
+            match deed {
+                Deed::StepAdded { .. } | Deed::KindAdded { .. } => {
+                    for subject in deed.subjects() {
+                        removed.remove(&subject);
+                        added.insert(subject);
+                    }
+                }
+                Deed::StepRemoved { .. } | Deed::KindRemoved { .. } => {
+                    for subject in deed.subjects() {
+                        added.remove(&subject);
+                        removed.insert(subject);
+                    }
+                }
+                Deed::StepRenamed { .. }
+                | Deed::StepDescribed { .. }
+                | Deed::StepRecolored { .. }
+                | Deed::Linked { .. }
+                | Deed::Unlinked { .. }
+                | Deed::KindRenamed { .. }
+                | Deed::KindDescribed { .. }
+                | Deed::KindRecolored { .. }
+                | Deed::GuideChanged
+                | Deed::RoadmapRenamed { .. } => {}
+            }
+        }
 
-        Deeds { deeds }
+        let mut told = BTreeSet::new();
+        let mut kept: Vec<Deed> = deeds
+            .into_iter()
+            .rev()
+            .filter(|deed| {
+                !deed.is_told_by(&added, &removed)
+                    && told.insert((deed.feed_rank(), deed.subjects()))
+            })
+            .collect();
+        kept.reverse();
+        kept.sort_by_key(Deed::feed_rank);
+
+        Deeds { deeds: kept }
     }
 
-    // What one commit's records tell, in feed order: of a new roadmap its steps alone, of a new step that it was added.
+    // What one commit's records tell, in feed order: of a new roadmap its steps and their links.
     pub fn derived(
         meta: Option<&Touched<Meta>>,
         steps: &[Touched<Step>],
@@ -116,16 +205,12 @@ impl Deeds {
             }
         }
 
-        let mut arrived = BTreeSet::new();
         for touched in steps {
             match touched.life_change() {
-                LifeChange::Came(after) => {
-                    arrived.insert(after.id());
-                    deeds.push(Deed::StepAdded {
-                        step: after.id().clone(),
-                        label: after.label().to_owned(),
-                    });
-                }
+                LifeChange::Came(after) => deeds.push(Deed::StepAdded {
+                    step: after.id().clone(),
+                    label: after.label().to_owned(),
+                }),
                 LifeChange::Went(before) => deeds.push(Deed::StepRemoved {
                     step: before.id().clone(),
                 }),
@@ -155,8 +240,6 @@ impl Deeds {
 
         for touched in edges {
             match touched.life_change() {
-                LifeChange::Came(edge) | LifeChange::Went(edge)
-                    if arrived.contains(edge.from()) || arrived.contains(edge.to()) => {}
                 LifeChange::Came(after) => deeds.push(Deed::Linked {
                     from: after.from().clone(),
                     to: after.to().clone(),
@@ -353,6 +436,7 @@ mod tests {
             Touched::new(None, Some(edge("Big task", "Small task"))),
             Touched::new(None, Some(edge("New task", "Big task"))),
             Touched::new(Some(edge("Small task", "Old task")), None),
+            Touched::new(Some(edge("Small task", "Big task")), None),
         ];
 
         let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &edges);
@@ -362,13 +446,6 @@ mod tests {
         assert_eq!(
             deeds.deeds(),
             [
-                Deed::RoadmapRenamed {
-                    title: "Big plan".to_owned(),
-                },
-                Deed::GuideChanged,
-                Deed::StepDescribed {
-                    step: step_id("Big task"),
-                },
                 Deed::StepAdded {
                     step: step_id("New task"),
                     label: "New task".to_owned(),
@@ -376,27 +453,12 @@ mod tests {
                 Deed::StepRemoved {
                     step: step_id("Old task"),
                 },
-                Deed::KindAdded {
-                    kind: kind_id("learn"),
-                    hue: Hue::Brick,
-                },
-                Deed::KindRemoved {
-                    kind: kind_id("milestone"),
-                },
-                Deed::KindRecolored {
-                    kind: kind_id("build"),
-                    hue: Hue::Gold,
-                },
-                Deed::KindRenamed {
-                    kind: kind_id("build"),
-                    label: "Make".to_owned(),
-                },
-                Deed::KindDescribed {
-                    kind: kind_id("build"),
-                },
                 Deed::StepRenamed {
                     step: step_id("Big task"),
                     label: "Bigger task".to_owned(),
+                },
+                Deed::StepDescribed {
+                    step: step_id("Big task"),
                 },
                 Deed::StepRecolored {
                     step: step_id("Big task"),
@@ -406,34 +468,166 @@ mod tests {
                     from: step_id("Big task"),
                     to: step_id("Small task"),
                 },
+                Deed::Linked {
+                    from: step_id("New task"),
+                    to: step_id("Big task"),
+                },
                 Deed::Unlinked {
                     from: step_id("Small task"),
-                    to: step_id("Old task"),
+                    to: step_id("Big task"),
+                },
+                Deed::KindAdded {
+                    kind: kind_id("learn"),
+                    hue: Hue::Brick,
+                },
+                Deed::KindRemoved {
+                    kind: kind_id("milestone"),
+                },
+                Deed::KindRenamed {
+                    kind: kind_id("build"),
+                    label: "Make".to_owned(),
+                },
+                Deed::KindDescribed {
+                    kind: kind_id("build"),
+                },
+                Deed::KindRecolored {
+                    kind: kind_id("build"),
+                    hue: Hue::Gold,
+                },
+                Deed::GuideChanged,
+                Deed::RoadmapRenamed {
+                    title: "Big plan".to_owned(),
                 },
             ]
         );
     }
 
     #[test]
-    fn a_new_roadmap_tells_its_steps_alone() {
+    fn a_row_leaves_out_what_adding_or_removing_a_step_says_already_and_tells_each_deed_once_as_it_was_last()
+     {
+        let step_id = |id: &str| StepId::new(id).unwrap();
+        let kind_id = |id: &str| KindId::new(id).unwrap();
+        let described = |id: &str| Deed::StepDescribed { step: step_id(id) };
+        let renamed = |id: &str, label: &str| Deed::StepRenamed {
+            step: step_id(id),
+            label: label.to_owned(),
+        };
+        let linked = |from: &str, to: &str| Deed::Linked {
+            from: step_id(from),
+            to: step_id(to),
+        };
+        let added = Deed::StepAdded {
+            step: step_id("new"),
+            label: "New task".to_owned(),
+        };
+        let removed = Deed::StepRemoved {
+            step: step_id("old"),
+        };
+        let kind_added = Deed::KindAdded {
+            kind: kind_id("learn"),
+            hue: Hue::Brick,
+        };
+
+        let of_new_and_old = Deeds::new(vec![
+            described("old"),
+            added.clone(),
+            renamed("new", "Newer task"),
+            described("new"),
+            linked("big", "new"),
+            linked("big", "small"),
+            linked("new", "old"),
+            Deed::Unlinked {
+                from: step_id("old"),
+                to: step_id("small"),
+            },
+            removed.clone(),
+            kind_added.clone(),
+            Deed::KindDescribed {
+                kind: kind_id("learn"),
+            },
+        ]);
+        let told_again = Deeds::new(vec![
+            described("big"),
+            renamed("big", "Bigger task"),
+            described("small"),
+            described("big"),
+            renamed("big", "Biggest task"),
+        ]);
+
+        let gone_again = Deed::StepRemoved {
+            step: step_id("new"),
+        };
+        let came_and_went = Deeds::new(vec![
+            added.clone(),
+            linked("big", "new"),
+            gone_again.clone(),
+        ]);
+        let went_and_came = Deeds::new(vec![
+            gone_again.clone(),
+            added.clone(),
+            linked("big", "new"),
+        ]);
+
+        assert_eq!(
+            of_new_and_old.deeds(),
+            [
+                added.clone(),
+                removed.clone(),
+                described("new"),
+                linked("big", "new"),
+                linked("big", "small"),
+                kind_added,
+                Deed::KindDescribed {
+                    kind: kind_id("learn"),
+                },
+            ]
+        );
+        assert_eq!(
+            told_again.deeds(),
+            [
+                renamed("big", "Biggest task"),
+                described("small"),
+                described("big")
+            ]
+        );
+        assert_eq!(came_and_went.deeds(), [gone_again]);
+        assert_eq!(went_and_came.deeds(), [added, linked("big", "new")]);
+    }
+
+    #[test]
+    fn a_new_roadmap_tells_its_steps_and_their_links() {
         let guided = Meta::new("Original".to_owned()).with_guide("Slowly.".to_owned());
         let meta = Touched::new(None, Some(guided));
         let described = step("Big task", Hue::Terracotta).with_description("Do it".to_owned());
-        let steps = [Touched::new(None, Some(described))];
+        let steps = [
+            Touched::new(None, Some(described)),
+            Touched::new(None, Some(step("Small task", Hue::Olive))),
+        ];
+        let edges = [Touched::new(None, Some(edge("Big task", "Small task")))];
         let kinds = [
             Touched::new(None, Some(kind("build", Hue::Terracotta))),
             Touched::new(None, Some(kind("learn", Hue::Olive))),
             Touched::new(None, Some(kind("milestone", Hue::Gold))),
         ];
 
-        let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &[]);
+        let deeds = Deeds::derived(Some(&meta), &steps, &kinds, &edges);
 
         assert_eq!(
             deeds.deeds(),
-            [Deed::StepAdded {
-                step: StepId::new("Big task").unwrap(),
-                label: "Big task".to_owned(),
-            }]
+            [
+                Deed::StepAdded {
+                    step: StepId::new("Big task").unwrap(),
+                    label: "Big task".to_owned(),
+                },
+                Deed::StepAdded {
+                    step: StepId::new("Small task").unwrap(),
+                    label: "Small task".to_owned(),
+                },
+                Deed::Linked {
+                    from: StepId::new("Big task").unwrap(),
+                    to: StepId::new("Small task").unwrap(),
+                },
+            ]
         );
     }
 
@@ -450,14 +644,16 @@ mod tests {
         );
         let renamed = Deeds::derived(
             None,
-            &[Touched::new(
-                Some(step("Big task", Hue::Sky)),
-                Some(
-                    step("Big task", Hue::Sky)
-                        .with_label("Bigger task".to_owned())
-                        .with_description("Do it slowly".to_owned()),
+            &[
+                Touched::new(
+                    Some(step("Big task", Hue::Sky)),
+                    Some(step("Big task", Hue::Sky).with_label("Bigger task".to_owned())),
                 ),
-            )],
+                Touched::new(
+                    Some(step("Small task", Hue::Sky)),
+                    Some(step("Small task", Hue::Sky).with_label("Smaller task".to_owned())),
+                ),
+            ],
             &[],
             &[],
         );
@@ -493,18 +689,14 @@ mod tests {
         let other_agent = first.fold(agents);
         let ungestured = row(tree, 5, None, added, 1000).fold(row(tree, 6, None, renamed, 2000));
 
-        let big_task = StepId::new("Big task").unwrap();
         let told = Deeds::new(vec![
-            Deed::StepDescribed {
-                step: big_task.clone(),
-            },
             Deed::StepAdded {
-                step: big_task.clone(),
+                step: StepId::new("Big task").unwrap(),
                 label: "Big task".to_owned(),
             },
             Deed::StepRenamed {
-                step: big_task,
-                label: "Bigger task".to_owned(),
+                step: StepId::new("Small task").unwrap(),
+                label: "Smaller task".to_owned(),
             },
         ]);
         assert_eq!(folded, Ok(row(tree, 6, Some(gesture), told, 2000)));

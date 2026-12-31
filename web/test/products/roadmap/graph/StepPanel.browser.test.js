@@ -15,11 +15,14 @@ import '/src/products/roadmap/skilltree.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { StepPanel } from '/src/products/roadmap/graph/StepPanel.jsx';
+import { ActivityEvent } from '/src/products/roadmap/activity/ActivityLog.js';
 const call = (name) => (...args) => window.calls.push([name, ...args]);
 window.calls = [];
 createRoot(document.getElementById('root')).render(React.createElement('div', { style: { width: 360 } }, React.createElement(StepPanel, {
   node: { id: 'wind', label: 'Read the wind', color: 'sky' }, state: 'available', prerequisites: [],
   legend: [{ id: 'build', hue: 'terracotta', label: 'Build' }, { id: 'learn', hue: 'olive', label: 'Learn' }, { id: 'milestone', hue: 'gold', label: 'Milestone' }],
+  history: JSON.parse(new URLSearchParams(location.search).get('history') ?? '[]').map((event) => new ActivityEvent(event)),
+  nodesById: new Map([['wind', { id: 'wind', label: 'Read the wind', color: 'sky' }], ['long', { id: 'long', label: 'Tie the longest knot anybody at the harbour has ever tied by hand', color: 'plum' }]]),
   onRename: call('rename'), onPreviewKind: call('preview'), onRestoreKind: call('restore'), onSetKind: call('set'), onOpenLegend: call('legend'),
   onAddSubtask: call('addSubtask'), onMarkComplete: call('complete'), onReset: call('reset'), onDelete: call('delete'), onPreviewDeleteCost: call('previewDelete'), onClearDeleteCost: call('clearDelete'), onClose: call('close'),
 })));
@@ -159,4 +162,40 @@ test('Chromium: the add menu says Subtask, and its row asks for one by the drawn
   } finally {
     await page.close();
   }
+});
+
+test('Chromium: a long name gives way in the history to what was done to it, in French too, and one change keeps the row one line', async () => {
+  await start();
+  const renamed = (id, nodeId) => ({ id, actor: 'Big laptop', at: null, changes: [{ verb: 'renamed', count: 1, named: [{ nodeId, label: 'As it was', kind: 'sky' }] }] });
+  const several = { id: 'several', actor: 'Big laptop', at: null, changes: [
+    { verb: 'renamed', count: 1, named: [{ nodeId: 'long', label: 'As it was', kind: 'sky' }] },
+    { verb: 'linked', count: 1, named: [{ nodeId: 'long', from: { nodeId: 'wind', label: 'As it was', kind: 'sky' }, label: 'As it was', kind: 'sky' }] },
+  ] };
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 }, locale: 'fr-FR' });
+  try {
+    await withBrowserErrors(page, async () => {
+      const history = JSON.stringify([renamed('short', 'wind'), renamed('long', 'long'), several]);
+      await page.goto(`${origin}/step-panel-test?history=${encodeURIComponent(history)}`);
+      await page.locator('.st-step-history .st-event').nth(2).waitFor();
+      const rows = await page.locator('.st-step-history .st-event').evaluateAll((all) => all.map((row) => {
+        const text = row.querySelector('.st-event-text');
+        const edge = text.getBoundingClientRect();
+        const said = [...text.childNodes].filter((node) => node.nodeType === Node.TEXT_NODE && node.data.includes('renommée'));
+        const range = document.createRange();
+        range.setStart(said[0], said[0].data.indexOf('renommée'));
+        range.setEnd(said[0], said[0].data.indexOf('renommée') + 'renommée'.length);
+        const shown = range.getBoundingClientRect();
+        return { said: text.textContent, whole: shown.right <= edge.right && shown.bottom <= edge.bottom, height: row.getBoundingClientRect().height };
+      }));
+
+      const long = 'Tie the longest knot anybody at the harbour has ever tied by hand';
+      assert.deepEqual(rows.map(({ said, whole }) => [said, whole]), [
+        ['Étape Read the wind renommée par Big laptop', true],
+        [`Étape ${long} renommée par Big laptop`, true],
+        [`Big laptop · Étape ${long} renommée · Lien Read the wind → ${long} ajouté`, true],
+      ]);
+      assert.equal(rows[1].height, rows[0].height);
+      assert.ok(rows[2].height > rows[1].height);
+    });
+  } finally { await page.close(); }
 });

@@ -314,8 +314,8 @@ mod tests {
                 step: step("big-task"),
             },
             Deed::StepAdded {
-                step: step("big-task"),
-                label: "Big task".to_owned(),
+                step: step("new-task"),
+                label: "New task".to_owned(),
             },
             Deed::StepRemoved {
                 step: step("old-task"),
@@ -352,13 +352,14 @@ mod tests {
             },
             Deed::Unlinked {
                 from: step("small-task"),
-                to: step("old-task"),
+                to: step("other-task"),
             },
         ]);
 
         let stored = PgActivity::deeds_json(&deeds);
         let unknown = PgActivity::stored_deeds(r#"[{"deed":"tidied","label":"Big task"}]"#);
 
+        assert_eq!(deeds.deeds().len(), 14);
         assert_eq!(PgActivity::stored_deeds(&stored), Ok(deeds));
         assert_eq!(
             unknown.map_err(|error| error.to_string()),

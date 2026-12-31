@@ -14,14 +14,15 @@ import { flushSync } from 'react-dom';
 import '/src/styles/global.css';
 import '/src/products/roadmap/skilltree.css';
 import { ActivitySheet } from '/src/products/roadmap/activity/ActivityRows.jsx';
+import { ActivityEvent } from '/src/products/roadmap/activity/ActivityLog.js';
 const root = createRoot(document.getElementById('root'));
 window.mount = (options = {}) => {
   window.dismissed = [];
   window.opened = [];
-  const groups = options.empty ? [] : [{ label: 'Today', events: [
+  const groups = options.empty ? [] : [{ label: 'Today', events: (options.events ?? [
     { id: 'completed', actor: 'You', verb: 'completed', nodeId: 'wind', label: 'Read the wind', kind: 'sky', at: 0 },
     { id: 'removed', actor: 'You', verb: 'removed', nodeId: 'removed', label: 'An old step', kind: 'sky', at: 0 },
-  ] }];
+  ]).map((event) => new ActivityEvent(event)) }];
   const nodesById = new Map([['wind', { id: 'wind', label: 'Read the wind', color: 'sky' }]]);
   function Room() {
     const [open, setOpen] = useState(false);
@@ -132,6 +133,45 @@ test('Chromium: an Activity row hands its step on, and the sheet leaves with it'
       await activity.getByRole('button').filter({ hasText: 'Read the wind' }).click();
       await activity.waitFor({ state: 'detached' });
       assert.deepEqual(await page.evaluate(() => ({ dismissed: window.dismissed, opened: window.opened })), { dismissed: [], opened: ['wind'] });
+    });
+  } finally { await page.close(); }
+});
+
+test('Chromium: a row shows every change it holds and every name whole at 320px, and opens a step that still stands', async () => {
+  const wind = { nodeId: 'wind', label: 'Read the wind', kind: 'sky' };
+  const gone = { nodeId: 'gone', label: 'Tie the longest knot anybody at the harbour has ever tied by hand', kind: 'plum' };
+  const events = [
+    { id: 'one', actor: 'Big laptop', at: 0, changes: [{ verb: 'added', count: 1, named: [wind] }] },
+    { id: 'several', actor: 'Big laptop', at: 0, changes: [
+      { verb: 'removed', count: 1, named: [gone] },
+      { verb: 'described', count: 3, named: [wind] },
+      { verb: 'linked', count: 1, named: [{ ...wind, from: gone }] },
+      { verb: 'changed-guide', count: 1, named: [{ label: '', kind: '' }] },
+    ] },
+    { id: 'long', actor: 'Big laptop', at: 0, changes: [{ verb: 'removed', count: 1, named: [{ ...gone, label: `https://harbour.example/${'knot'.repeat(30)}` }] }] },
+  ];
+  const page = await open({ events }, 320);
+  try {
+    await withBrowserErrors(page, async () => {
+      const rows = page.locator('.st-roadmap-activity-rows .st-event');
+      const drawn = await rows.evaluateAll((all) => all.map((row) => {
+        const text = row.querySelector('.st-event-text');
+        const box = row.getBoundingClientRect();
+        const inner = text.getBoundingClientRect();
+        return { height: box.height, uncut: inner.top >= box.top && inner.bottom <= box.bottom && text.scrollHeight <= text.clientHeight && text.scrollWidth <= text.clientWidth };
+      }));
+      assert.deepEqual(drawn.map(({ height, uncut }) => [height > 48, uncut]), [[false, true], [true, true], [true, true]]);
+      assert.equal(drawn[0].height, 48);
+
+      const gap = await rows.nth(0).locator('.st-event-obj').evaluate((name) => {
+        const letters = document.createRange();
+        letters.selectNodeContents(name.lastChild);
+        return Math.round(letters.getClientRects()[0].left - name.querySelector('i').getBoundingClientRect().right);
+      });
+      assert.equal(gap, 3);
+
+      await rows.nth(1).click();
+      assert.deepEqual(await page.evaluate(() => window.opened), ['wind']);
     });
   } finally { await page.close(); }
 });

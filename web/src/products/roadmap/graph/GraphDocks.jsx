@@ -38,6 +38,7 @@ export function GraphDocks({
     prerequisites,
     completedAt: progress.completedAt[selectedId],
     history: activity.selectedHistory,
+    nodesById,
     workspace: workspaceByNode[selectedId] ?? emptyWorkspace(),
     legend,
     onReveal: (id) => sceneRef.current?.revealNode(id),

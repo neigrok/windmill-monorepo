@@ -1,0 +1,140 @@
+Big laptop একটা ধাপ যোগ করেছে: Big task
+নতুন ধাপ: Big task
+
+Big laptop সরিয়েছে: Big task
+সরানো হয়েছে: Big task
+
+Big laptop নাম বদলেছে: Big task
+নাম বদলেছে: Big task
+
+Big laptop বর্ণনা বদলেছে: Big task
+বর্ণনা বদলেছে: Big task
+
+Big laptop রং বদলেছে: Big task
+রং বদলেছে: Big task
+
+Big laptop লিংক যোগ করেছে: Big task → Small task
+নতুন লিংক: Big task → Small task
+
+Big laptop লিংক সরিয়েছে: Big task → Small task
+লিংক সরানো হয়েছে: Big task → Small task
+
+Big laptop একটা ধরন যোগ করেছে: Build
+নতুন ধরন: Build
+
+Big laptop একটা ধরন সরিয়েছে: Build
+ধরন সরানো হয়েছে: Build
+
+Big laptop একটা ধরন বদলেছে: Build (নাম)
+ধরন বদলেছে: Build (নাম)
+
+Big laptop একটা ধরন যোগ করেছে: সোনালি
+নতুন ধরন: সোনালি
+
+Big laptop গাইড বদলেছে
+গাইড বদলেছে
+
+Big laptop রোডম্যাপের নাম বদলেছে: Big plan
+রোডম্যাপের নাম বদলেছে: Big plan
+
+Big laptop 2টা ধাপ যোগ করেছে
+2টা নতুন ধাপ
+
+Big laptop 5টা ধাপ যোগ করেছে
+5টা নতুন ধাপ
+
+Big laptop 21টা ধাপ যোগ করেছে
+21টা নতুন ধাপ
+
+Big laptop 2টা ধাপ সরিয়েছে
+2টা ধাপ সরানো হয়েছে
+
+Big laptop 5টা ধাপ সরিয়েছে
+5টা ধাপ সরানো হয়েছে
+
+Big laptop 21টা ধাপ সরিয়েছে
+21টা ধাপ সরানো হয়েছে
+
+Big laptop 2টা ধাপের নাম বদলেছে
+2টা ধাপের নাম বদলেছে
+
+Big laptop 5টা ধাপের নাম বদলেছে
+5টা ধাপের নাম বদলেছে
+
+Big laptop 21টা ধাপের নাম বদলেছে
+21টা ধাপের নাম বদলেছে
+
+Big laptop 2টা ধাপের বর্ণনা বদলেছে
+2টা ধাপের বর্ণনা বদলেছে
+
+Big laptop 5টা ধাপের বর্ণনা বদলেছে
+5টা ধাপের বর্ণনা বদলেছে
+
+Big laptop 21টা ধাপের বর্ণনা বদলেছে
+21টা ধাপের বর্ণনা বদলেছে
+
+Big laptop 2টা ধাপের রং বদলেছে
+2টা ধাপের রং বদলেছে
+
+Big laptop 5টা ধাপের রং বদলেছে
+5টা ধাপের রং বদলেছে
+
+Big laptop 21টা ধাপের রং বদলেছে
+21টা ধাপের রং বদলেছে
+
+Big laptop 2টা লিংক যোগ করেছে
+2টা নতুন লিংক
+
+Big laptop 5টা লিংক যোগ করেছে
+5টা নতুন লিংক
+
+Big laptop 21টা লিংক যোগ করেছে
+21টা নতুন লিংক
+
+Big laptop 2টা লিংক সরিয়েছে
+2টা লিংক সরানো হয়েছে
+
+Big laptop 5টা লিংক সরিয়েছে
+5টা লিংক সরানো হয়েছে
+
+Big laptop 21টা লিংক সরিয়েছে
+21টা লিংক সরানো হয়েছে
+
+Big laptop 2টা ধরন যোগ করেছে
+2টা নতুন ধরন
+
+Big laptop 2টা ধরন সরিয়েছে
+2টা ধরন সরানো হয়েছে
+
+Big laptop 2টা ধরন বদলেছে
+2টা ধরন বদলেছে
+
+Big laptop ধাপ বদলেছে: Big task (নাম এবং বর্ণনা)
+ধাপ বদলেছে: Big task (নাম এবং বর্ণনা)
+
+Big laptop · ধাপ বদলেছে: Big task (নাম, বর্ণনা এবং রং) · নতুন লিংক: Small task → Big task
+ধাপ বদলেছে: Big task (নাম, বর্ণনা এবং রং) · নতুন লিংক: Small task → Big task
+
+Big laptop একটা ধরন বদলেছে: Build (নাম, বর্ণনা এবং রং)
+ধরন বদলেছে: Build (নাম, বর্ণনা এবং রং)
+
+Big laptop · নাম বদলেছে: Big task · বর্ণনা বদলেছে: Small task
+নাম বদলেছে: Big task · বর্ণনা বদলেছে: Small task
+
+Big laptop · নাম বদলেছে: Big task · 2টা ধাপের বর্ণনা বদলেছে
+নাম বদলেছে: Big task · 2টা ধাপের বর্ণনা বদলেছে
+
+Big laptop 2টা ধরন বদলেছে
+2টা ধরন বদলেছে
+
+Big laptop রোডম্যাপের নাম বদলেছে: নাম ছাড়া রোডম্যাপ
+রোডম্যাপের নাম বদলেছে: নাম ছাড়া রোডম্যাপ
+
+Big laptop · নতুন ধাপ: Big task · বর্ণনা বদলেছে: Big task · নতুন লিংক: Small task → Big task
+নতুন ধাপ: Big task · বর্ণনা বদলেছে: Big task · নতুন লিংক: Small task → Big task
+
+Big laptop · নতুন ধাপ: Big task · 2টা ধাপের বর্ণনা বদলেছে · 3টা নতুন লিংক
+নতুন ধাপ: Big task · 2টা ধাপের বর্ণনা বদলেছে · 3টা নতুন লিংক
+
+Big laptop · সরানো হয়েছে: Big task · বর্ণনা বদলেছে: Small task · গাইড বদলেছে
+সরানো হয়েছে: Big task · বর্ণনা বদলেছে: Small task · গাইড বদলেছে

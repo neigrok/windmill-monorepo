@@ -91,9 +91,9 @@ test('Chromium: History says the step’s deeds newest first by day, alike ones 
   // Noon, so two hours ago is today whenever the test runs.
   const now = new Date(2026, 10, 18, 12).getTime();
   const history = [
-    { id: 'e1', nodeId: 'wind', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Read the wind', at: now - 3 * HOUR },
-    { id: 'e2', nodeId: 'wind', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Read the wind', at: now - 2 * HOUR },
-    { id: 'e3', nodeId: 'dock', actor: 'You', verb: 'edited', summary: 'edited the description', label: 'Leave the dock', at: now - HOUR },
+    { id: 'e1', nodeId: 'wind', actor: 'You', verb: 'described', label: 'Read the wind', at: now - 3 * HOUR },
+    { id: 'e2', nodeId: 'wind', actor: 'You', verb: 'described', label: 'Read the wind', at: now - 2 * HOUR },
+    { id: 'e3', nodeId: 'dock', actor: 'You', verb: 'described', label: 'Leave the dock', at: now - HOUR },
     ...Array.from({ length: 11 }, (_, index) => ({ id: `r${index}`, nodeId: 'wind', actor: 'You', verb: 'renamed', label: `Name ${index}`, at: now - (30 + index) * 24 * HOUR })),
   ];
   const page = await openRoom({ viewport: { width: 1440, height: 960 }, history, start: '#/app/sail?step=wind', clock: now }, errors);
@@ -102,7 +102,7 @@ test('Chromium: History says the step’s deeds newest first by day, alike ones 
     assert.deepEqual(await line(page), ['Requires1', 'Opens1', 'Branch', 'History13']);
     await page.getByRole('button', { name: /^History/ }).click();
     const shown = await rows();
-    assert.deepEqual([shown.length, shown[0], await page.locator('.st-step-history-day h5').first().textContent()], [10, 'Y You edited the description · 2 times 2h', 'Today']);
+    assert.deepEqual([shown.length, shown[0], await page.locator('.st-step-history-day h5').first().textContent()], [10, 'Y You changed the description of Read the wind · 2 times 2h', 'Today']);
     assert.deepEqual(await page.locator('.st-step-history-row time').first().evaluate((time) => getComputedStyle(time).fontVariantNumeric), 'tabular-nums');
     await page.getByRole('button', { name: 'Show all', exact: true }).click();
     assert.deepEqual([(await rows()).length, await page.getByRole('button', { name: 'Show all', exact: true }).count()], [12, 0]);
