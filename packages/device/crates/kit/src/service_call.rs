@@ -61,6 +61,14 @@ impl ServiceCall {
         }
     }
 
+    // One that was written before.
+    pub fn with_text(self, body: &Secret) -> ServiceCall {
+        ServiceCall {
+            body: Some(body.clone()),
+            ..self
+        }
+    }
+
     pub fn method(&self) -> CallMethod {
         self.method
     }

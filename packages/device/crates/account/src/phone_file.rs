@@ -15,6 +15,7 @@ use crate::ai_answers::AiPhoneCopy;
 use crate::closing::KeptClosing;
 use crate::event_queue::EventQueue;
 use crate::person::Person;
+use crate::restore_key::KeyNote;
 use crate::shell::{Appearance, Room, Shell};
 use crate::shut_door::ShutDoor;
 use crate::workout_notice::{NoticeQuestion, WorkoutNotice};
@@ -68,6 +69,7 @@ impl PhoneFile {
     const CLOSING: &'static [u8] = b"account/closing";
     const CLOSED_UNTIL: &'static [u8] = b"account/closed_until";
     const PERSON: &'static [u8] = b"account/person";
+    const RESTORE_KEY: &'static [u8] = b"account/restore_key";
 
     const SEEN: &'static [u8] = b"seen";
 
@@ -79,7 +81,7 @@ impl PhoneFile {
         Ok(PhoneFile { table, is_copied })
     }
 
-    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, what was said of its notifications, and whom Talk let in there. The guard outside is written first, so a process that dies between the two finds a copy again. It answers whether the file was copied.
+    // A file whose guard is not the one that lies outside every backup was copied here from another phone, which goes on with what is of that phone alone: the ids its events go under, those it has not sent, what was said of its notifications, and whom Talk let in there. Of its key the copy notes whether it may open this one. The guard outside is written first, so a process that dies between the two finds a copy again. It answers whether the file was copied.
     fn keep_guard(table: &KeyedTable, outside: &GuardFile) -> Result<bool, StoreError> {
         let kept = table.value(PhoneFile::GUARD)?;
         let here = outside.read()?;
@@ -99,6 +101,9 @@ impl PhoneFile {
                 PhoneFile::TALK_LET_IN,
             ];
             writes = EventQueue::new(table).forgotten_phone()?;
+            writes.push(PhoneFile::key_write(
+                &PhoneFile::key_note_in(table)?.copied(),
+            ));
             writes.extend(of_that_phone.map(|key| EntryWrite::Delete { key: key.to_vec() }));
         }
 
@@ -413,6 +418,32 @@ impl PhoneFile {
         Ok(self.table.empty_log()?)
     }
 
+    pub(crate) fn key_note(&self) -> Result<KeyNote, StoreError> {
+        PhoneFile::key_note_in(&self.table)
+    }
+
+    pub(crate) fn keep_key_note(&self, note: &KeyNote) -> Result<(), StoreError> {
+        Ok(self.table.write(&[PhoneFile::key_write(note)])?)
+    }
+
+    fn key_note_in(table: &KeyedTable) -> Result<KeyNote, StoreError> {
+        let kept = table.value(PhoneFile::RESTORE_KEY)?;
+
+        Ok(kept.map_or(KeyNote::Nothing, |note| KeyNote::parse(&note)))
+    }
+
+    fn key_write(note: &KeyNote) -> EntryWrite {
+        let key = PhoneFile::RESTORE_KEY;
+
+        match note.to_json() {
+            Some(kept) => {
+                let text = Canonical::new(&kept).into_string();
+                EntryWrite::Put(Entry::new(key, text.as_bytes()))
+            }
+            None => EntryWrite::Delete { key: key.to_vec() },
+        }
+    }
+
     pub fn events(&self) -> EventQueue<'_> {
         EventQueue::new(&self.table)
     }
@@ -427,7 +458,7 @@ impl PhoneFile {
         Ok(self.table.write(&answered)?)
     }
 
-    // What names a person and their own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return.
+    // What names a person and their own things goes as they leave, the room they were in, and the events of theirs that were not sent. How the phone looks stays, and so does what was answered under a seat's handle, which is there again when they return. A key of theirs may be here until the phone let go of it.
     pub fn forget_person(&self) -> Result<(), StoreError> {
         let theirs = [
             PhoneFile::PERSON,
@@ -440,6 +471,7 @@ impl PhoneFile {
         ];
         let mut forgotten = self.events().forgotten_person()?;
         forgotten.extend(theirs.map(|key| EntryWrite::Delete { key: key.to_vec() }));
+        forgotten.push(PhoneFile::key_write(&KeyNote::Loose));
 
         self.table.write(&forgotten)?;
         Ok(self.table.empty_log()?)
@@ -457,6 +489,7 @@ mod tests {
 
     use super::*;
     use crate::event_queue::{Event, EventSource};
+    use crate::restore_key::KeyChallenge;
     use crate::shell::Opening;
 
     // A folder of the test's own, which goes with it.
@@ -513,6 +546,7 @@ mod tests {
         assert_eq!(keys(&old), ["guard"]);
         let person = AccountId::new("first-account").unwrap();
         old.keep_let_in_to_talk(Some(&person)).unwrap();
+        old.keep_key_note(&KeyNote::Kept(person.clone())).unwrap();
         old.keep_person(&Person::new(person, "John Doe", "john.doe@example.com")).unwrap();
         old.keep_appearance(Appearance::Dark).unwrap();
         let notice = WorkoutNotice::default().asking_in("first-workout").answered();
@@ -527,7 +561,14 @@ mod tests {
         let guard = DataPlace::new(&folder.0, &folder.0).guard("phone");
         fs::write(&guard, "the guard that the first process wrote").unwrap();
         let new = folder.opened();
-        assert_eq!(keys(&new), ["account/person", "guard", "shell/appearance"]);
+        let copied = [
+            "account/person",
+            "account/restore_key",
+            "guard",
+            "shell/appearance",
+        ];
+        assert_eq!(keys(&new), copied);
+        assert_eq!(new.key_note(), Ok(KeyNote::CameAlong));
         let kept = new.table.value(b"guard").unwrap().unwrap();
         assert_eq!(fs::read(&guard).unwrap(), kept);
         assert_eq!(new.workout_notice(), Ok(WorkoutNotice::default()));
@@ -537,10 +578,8 @@ mod tests {
         fs::remove_file(&guard).unwrap();
         assert!(opened(&new));
         let newer = folder.opened();
-        assert_eq!(
-            keys(&newer),
-            ["account/person", "guard", "shell/appearance"]
-        );
+        assert_eq!(keys(&newer), copied);
+        assert_eq!(newer.key_note(), Ok(KeyNote::CameAlong));
         assert_ne!(newer.table.value(b"guard").unwrap().unwrap(), kept);
     }
 
@@ -667,6 +706,33 @@ mod tests {
         folder.opened().keep_let_in_to_talk(Some(&john)).unwrap();
         folder.opened().forget_person().unwrap();
         assert_eq!(let_in(), [false, false]);
+    }
+
+    #[test]
+    fn what_is_noted_of_a_key_outlives_the_process_and_names_nobody_who_left() {
+        let folder = Folder::new("key");
+        let noted = || folder.opened().key_note();
+        assert_eq!(noted(), Ok(KeyNote::Nothing));
+
+        let begun = KeyNote::Begun(KeyChallenge::new("own-words"));
+        let kept = KeyNote::Kept(AccountId::new("John Doe").unwrap());
+        for note in [KeyNote::CameAlong, KeyNote::Loose, begun, kept] {
+            folder.opened().keep_key_note(&note).unwrap();
+            assert_eq!(noted(), Ok(note));
+        }
+
+        folder.opened().forget_person().unwrap();
+        let left = folder.table().value(b"account/restore_key").unwrap().unwrap();
+        assert_eq!(String::from_utf8(left).unwrap(), r#"{"stage":"loose"}"#);
+        folder.opened().keep_key_note(&KeyNote::Nothing).unwrap();
+        assert_eq!(folder.table().value(b"account/restore_key"), Ok(None));
+
+        // What another build wrote may be of any key, and opens nothing.
+        for unread in ["", "{}", r#"{"stage":"kept"}"#, r#"{"stage":"lent"}"#] {
+            let written = Entry::new(b"account/restore_key", unread.as_bytes());
+            folder.table().write(&[EntryWrite::Put(written)]).unwrap();
+            assert_eq!(noted(), Ok(KeyNote::Loose), "{unread}");
+        }
     }
 
     #[test]

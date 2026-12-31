@@ -310,6 +310,26 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   process (`resumed`), which goes on at the same step. Any app may open such a link: an `error` is a word to whoever waits,
   and a code the service does not take leaves the walk waiting for its own. Whether a code is late is the service's to
   say; the phone's clock only clears away what nobody came back for.
+- **The restore key** (`restore_key.rs`) opens the account on its person's next phone (android.md §7.2). Google's services make
+  it, hold one for the app and carry it over. What they are asked, in WebAuthn's words, and what is read of their answers is
+  in this file alone, and nothing of it is ever said to the person.
+  - **The note** (`KeyNote`) in `phone.db` says what of a key has been here: none; one that came along with a copy of the
+    file, before any session has been here; a loose one, which no session here stands behind; one that is begun; one that is
+    kept beside the session that is here. `KeyNote::duty` goes by that note, by who is named here and by whether they have a
+    session, and is the one place that decides what is to be done: make a key, open the account by it, or let go of it.
+  - **AccountDesk::key_task** says so wherever the account is at rest. It is asked again after each task, and after a kill it
+    answers from the same note.
+  - **KeyMaking**: a key begins with its challenge in the note, in the place of whatever the note said before, since the
+    phone loses its last key as it makes the next. Only the service's `204` to that very key makes it *kept*. So a phone that
+    dies at any step makes another, and an answer that comes after the next sign-in, whose session keeps none, notes nothing.
+  - **RestoreDoor**: the way in, a step at a time. The key first signs words of the phone's own, which says without any
+    service whether one is here and whose. Only the key of the person who is named asks for a challenge and is shown to the
+    service. A refused one becomes loose; after anything else that goes wrong the next start tries again. The session comes
+    out of `end_restore` alone: to sign in by as any other, or to be ended where its person was quicker by hand.
+  - **A phone comes in by a key once.** Every sign-in makes the note loose before a store hears of it. So a phone whose
+    session is refused lets go of its key and asks no service. A session that was saved as the phone died is taken up at the
+    next start, where the note still says *came along*. A copy of the file may come in only by a key that was kept, or that
+    had come along and opened nothing yet.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
@@ -905,7 +925,7 @@ the load changes (`load_steps`).
 | Crate | May depend on |
 |---|---|
 | `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
-| `device_account` | `device_kit`, `sync_replica_sqlite` |
+| `device_account` | `device_kit`, `sync_replica_sqlite`, `sync_replica`, `sync_core`; `base64`, for the words of a restore key |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; `base64`, for a picture's row |
 | `device_graph` | nothing |
