@@ -73,6 +73,7 @@ import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.KnownPlan
+import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
@@ -120,6 +121,21 @@ class WindmillApplicationTest {
 
         phone.newIntent(Way.WriteTonight.intent(app))
         waitUntilSo { !app.gym.isWorkoutInFront }
+        phone.close()
+    }
+
+    @Test
+    fun `the way to keep a workout and the one to keep what Coach made each ask in their own words`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        app.gym.look()
+        waitUntilSo { app.gym.gym?.coach != null }
+        val gym = checkNotNull(app.gym.gym)
+
+        val asked = listOf(gym.workouts?.onKeep, gym.coach?.onKeep).map { keep ->
+            checkNotNull(keep).invoke()
+            app.signIn.offer
+        }
+        assertEquals(listOf(SignInOffer.KeepLog, SignInOffer.KeepRoutines), asked)
         phone.close()
     }
 
@@ -171,18 +187,26 @@ class WindmillApplicationTest {
     }
 
     @Test
-    fun `the way to keep a workout and the one to keep what Coach made each ask in their own words`() = runEmptyComposeUiTest {
-        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
-        app.gym.look()
-        waitUntilSo { app.gym.gym?.coach != null }
-        val gym = checkNotNull(app.gym.gym)
-
-        val asked = listOf(gym.workouts?.onKeep, gym.coach?.onKeep).map { keep ->
-            checkNotNull(keep).invoke()
-            app.signIn.offer
+    fun `Android is told that the app is drawn once the room it opens in has what is kept there, and not its bar alone`() = runEmptyComposeUiTest {
+        fun holdsContent(room: Room) = when (room) {
+            Room.Journal -> app.journal.open != null
+            Room.Gym -> app.gym.gym != null
+            Room.Roadmap -> app.roadmap.roadmap != null
         }
-        assertEquals(listOf(SignInOffer.KeepLog, SignInOffer.KeepRoutines), asked)
-        phone.close()
+
+        waitUntilSo { app.remembered.firstPage != null }
+        val told = mutableListOf<Pair<Room, Boolean>>()
+        for (room in Room.entries) {
+            app.remembered.entered(room)
+            val phone = Robolectric.buildActivity(MainActivity::class.java)
+            phone.get().fullyDrawnReporter.addOnReportDrawnListener { told += room to holdsContent(room) }
+            phone.setup()
+
+            waitUntilSo { told.any { it.first == room } }
+            phone.close()
+        }
+
+        assertEquals(Room.entries.map { it to true }, told)
     }
 
     private fun link(address: String) =

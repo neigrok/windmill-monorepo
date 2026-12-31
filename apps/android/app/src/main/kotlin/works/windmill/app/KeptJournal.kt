@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import android.view.Window
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,7 @@ fun KeptJournal(
     menu: @Composable () -> Unit,
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { journal.look() }
+    ReportDrawnWhen { journal.open != null }
 
     val open = journal.open
     when {
