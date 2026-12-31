@@ -92,6 +92,10 @@ class SignInKeeperTest {
     }
 
     @Test
+    fun `whoever comes back from Apple is offered what they went there for`() =
+        assertEquals(SignInOffer.entries, SignInOffer.entries.map { it.wish.offer })
+
+    @Test
     fun `a refusal is of the code it came to, and is over with the first digit that changes`() = played { server, signIn ->
         signIn.types("654321")
         server.answers(410)
