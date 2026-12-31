@@ -1,7 +1,7 @@
 use product_roadmap::ids::{StepId, TreeId};
-use product_roadmap::records::{Hue, Link};
-
-use crate::step::draft::{DraftLine, LineTarget, StepDraft, Typed};
+use product_roadmap::records::{Hue, Life, Link};
+use product_roadmap::roadmap::Roadmap;
+use sync_core::json::{Json, ObjectBuilder};
 
 // A step that is still to be made, with what was chosen of its places so far: its kind, the steps on both of its sides, the roadmap it opens and its links.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -73,46 +73,63 @@ impl NewStep {
         &self.links
     }
 
-    // What a person typed of it, its links among that. The kind and the places that they chose are no words.
-    pub fn draft(&self, name: &str, description: &str) -> StepDraft {
-        let typed = |text: &str| {
-            let is_blank = text.trim().is_empty();
-            (!is_blank).then(|| Typed::new(text.to_owned(), String::new()))
-        };
-        let links = self.links.iter().flat_map(|link| [link.label(), link.url()]);
-        let links = links.filter_map(typed).map(|words| DraftLine::new(LineTarget::NewLink, words));
-
-        StepDraft::default()
-            .with_new(true)
-            .with_name(typed(name))
-            .with_description(typed(description))
-            .with_waiting(links.collect())
+    // Whether the person has chosen nothing of it. The steps before it are no choice of theirs: the menu of the first of them began it.
+    pub fn is_blank(&self) -> bool {
+        self.hue == NewStep::HUE
+            && self.opens.is_empty()
+            && self.roadmap.is_none()
+            && self.links.is_empty()
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+    // Beside the steps that stand, as the roadmap holds them now.
+    pub fn standing_in(mut self, roadmap: &Roadmap) -> NewStep {
+        let stands = |step: &StepId| roadmap.step(step).is_some_and(Life::present);
+        self.requires.retain(stands);
+        self.opens.retain(stands);
+        self
+    }
 
-    #[test]
-    fn what_was_typed_of_a_step_is_its_texts_and_those_of_its_links() {
-        let step = NewStep::new(StepId::new("new-step").unwrap());
-        assert!(step.draft(" ", "\n").is_empty());
+    // What of its row can be read: it is the phone's own, and nothing is refused for its sake.
+    pub fn from_row(id: StepId, row: &Json) -> NewStep {
+        let text = |member: &str| row.get(member).and_then(Json::as_str);
+        let steps = |member: &str| {
+            let steps = row.get(member).and_then(Json::as_array).unwrap_or_default().iter();
+            steps.filter_map(|step| StepId::new(step.as_str()?).ok()).collect()
+        };
+        let hue = Hue::palette().into_iter().find(|hue| Some(hue.name()) == text("hue"));
+        let links = row.get("links").and_then(Json::as_array).unwrap_or_default().iter();
+        let links = links.filter_map(|link| {
+            let text = |member: &str| Some(link.get(member)?.as_str()?.to_owned());
+            Some(Link::new(text("url")?, text("label")?))
+        });
 
-        let first = Link::new(
-            "https://example.com/one".to_owned(),
-            "First page".to_owned(),
-        );
-        let second = Link::new("https://example.com/two".to_owned(), String::new());
-        let draft = step.with_links(vec![first, second]).draft("New task", "");
-        assert_eq!(
-            draft.words(),
-            [
-                "New task",
-                "First page",
-                "https://example.com/one",
-                "https://example.com/two",
-            ]
-        );
+        NewStep {
+            id,
+            hue: hue.unwrap_or(NewStep::HUE),
+            requires: steps("requires"),
+            opens: steps("opens"),
+            roadmap: text("roadmap").and_then(|roadmap| TreeId::new(roadmap).ok()),
+            links: links.collect(),
+        }
+    }
+
+    pub fn row(&self) -> Json {
+        let steps = |steps: &[StepId]| {
+            let steps = steps.iter().map(|step| Json::String(step.as_str().into()));
+            Json::Array(steps.collect())
+        };
+        let links = self.links.iter().map(|link| {
+            ObjectBuilder::new().str("url", link.url()).str("label", link.label()).object()
+        });
+
+        let row = ObjectBuilder::new()
+            .str("hue", self.hue.name())
+            .json("requires", steps(&self.requires))
+            .json("opens", steps(&self.opens))
+            .json("links", Json::Array(links.collect()));
+        match self.roadmap {
+            Some(roadmap) => row.str("roadmap", &roadmap.text()).object(),
+            None => row.object(),
+        }
     }
 }

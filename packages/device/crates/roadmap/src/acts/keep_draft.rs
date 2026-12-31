@@ -8,7 +8,7 @@ use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 use crate::step::draft::{StepDraft, StepDrafts};
 
-// Keeps what is typed on a step's page until it is saved, on this phone alone. Words that are all gone leave nothing kept, and so does a step that its person has deleted here.
+// Keeps what is typed on a step's page until it is saved, on this phone alone. Words that are all gone leave nothing kept, and so does a step that its person has deleted here, or made by now from the form that was typed in.
 #[derive(Clone)]
 pub struct KeepDraft {
     tree: TreeId,
@@ -37,7 +37,9 @@ impl RoadmapAct for KeepDraft {
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ActError> {
         let mut reading = RoadmapReading::new(desk.store())?;
-        if reading.has_deleted(self.tree, &self.step)? {
+        let is_made = self.draft.new_step().is_some()
+            && reading.step(self.tree, &self.step)?.step().is_some();
+        if is_made || reading.has_deleted(self.tree, &self.step)? {
             return Ok(Decision::new((), None));
         }
 

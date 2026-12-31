@@ -85,7 +85,7 @@ class RoadmapGraphTest {
         assertEquals("Original roadmap, Done, Terracotta", marked.said().first())
         assertEquals("the earlier moment stands", said, first.said())
 
-        val step = checkNotNull(keeper.newStepId(id))
+        val step = keeper.newStepId(id)
         keeper.create(NewStep(step, id, "Other task", requires = listOf(start)))
         val grown = keeper.graph(id, marked)
         assertNotSame(first.seats, grown.seats)

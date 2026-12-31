@@ -82,14 +82,27 @@ async function logSet(number) {
   say(await walk.shows(`Set ${number}, logged`), `set ${number} is logged`);
 }
 
+// Android's transport may not stand yet when it is asked for the first time. Then nothing is copied, and the answer says so
+// without a word of the app: whatever the app itself did wrong is told beside its name.
+async function backUp() {
+  for (let asked = 1; asked <= 3; asked += 1) {
+    if (asked > 1) await sleep(5_000);
+
+    const answer = phone(`bmgr backupnow ${APP}`);
+    console.log(answer.replace(/^/gm, '         '));
+    if (answer.includes(`${APP} with result: `)) return answer;
+  }
+
+  throw new Error('Android has not come to copy the app, three times over, so nothing is known of its copies');
+}
+
 // Android copies an app that nobody looks at, and ends it for that. One that was stopped from its settings it leaves out.
 async function copy(parameters) {
   phone('input keyevent KEYCODE_HOME');
   await sleep(2_000);
   phone(`settings put secure backup_local_transport_parameters '${parameters}'`);
   phone(`bmgr wipe ${LOCAL} ${APP}`);
-  const answer = phone(`bmgr backupnow ${APP}`);
-  console.log(answer.replace(/^/gm, '         '));
+  const answer = await backUp();
 
   const kept = filesKept();
   sayWhatIsKept(kept);

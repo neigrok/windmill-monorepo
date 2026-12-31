@@ -54,7 +54,7 @@ pub trait Service {
     // Where it tells of changes as they are made. None of a service that keeps no sockets.
     fn live(&self) -> Option<&dyn LiveService>;
 
-    // Every record it holds, as `scope type id`, in order.
+    // Every record that stands there, as `scope type id`, in order.
     fn records(&self) -> Vec<String>;
 }
 
@@ -192,12 +192,12 @@ where
         Some(self)
     }
 
-    // One that was deleted leaves a row with no record in it.
+    // One that was deleted leaves a row with a record that stands no more, or with none.
     fn records(&self) -> Vec<String> {
         let tables = self.engine.store().snapshot().unwrap();
         let records = tables.rows().all().filter_map(|write| {
             let stored = write.stored_row();
-            let row = stored.row().unwrap()?;
+            let row = stored.row().unwrap().filter(|row| row.record().is_alive())?;
             let scope = stored.address().scope().as_str();
             let type_name = row.type_decl().name();
             Some(format!(

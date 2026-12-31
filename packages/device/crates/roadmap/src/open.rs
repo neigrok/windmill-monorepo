@@ -23,6 +23,7 @@ use crate::details::RoadmapDetails;
 use crate::export::ExportedRoadmap;
 use crate::graph::{RoadmapGraph, Unseated};
 use crate::held::Outstanding;
+use crate::landed::Landed;
 use crate::opened_roadmap::OpenedRoadmap;
 use crate::owners_progress::OwnersProgress;
 use crate::read_plan::PastedSteps;
@@ -34,6 +35,14 @@ use crate::step::draft::StepDrafts;
 use crate::step::new_step::NewStep;
 use crate::step::page::StepPage;
 use crate::step::workspace::Workspaces;
+
+// What stands beside a roadmap's steps for its own person: what they keep there, what they typed on the pages and have not saved, and what of theirs met what another device did.
+#[derive(Default)]
+pub struct Beside {
+    pub workspaces: Workspaces,
+    pub drafts: StepDrafts,
+    pub landed: Vec<Landed>,
+}
 
 // What came of asking for a roadmap: there is none that stands, it is still on its way and waits for something, or here it is.
 pub enum Asked {
@@ -48,8 +57,7 @@ impl Asked {
         account: Account,
         names: RoadmapNames,
         tree: TreeId,
-        workspaces: Workspaces,
-        drafts: StepDrafts,
+        beside: Beside,
         outstanding: Outstanding,
     ) -> Asked {
         match account.standing(tree) {
@@ -61,7 +69,7 @@ impl Asked {
             Standing::Stands { .. } => {
                 match OpenRoadmap::new(account, &names, tree, outstanding.unlisted().is_none()) {
                     Some(open) => {
-                        let open = open.with_beside(workspaces, drafts);
+                        let open = open.with_beside(beside);
                         Asked::Open(Box::new(Held::new(binding, open)))
                     }
                     None => Asked::OnItsWay(outstanding.unread()),
@@ -151,8 +159,7 @@ pub struct OpenRoadmap {
     rows: Vec<Arc<BoardRow>>,
     names: RoadmapNames,
     is_list_whole: bool,
-    workspaces: Workspaces,
-    drafts: StepDrafts,
+    beside: Beside,
 }
 
 impl OpenRoadmap {
@@ -174,8 +181,7 @@ impl OpenRoadmap {
             rows,
             names: names.clone(),
             is_list_whole,
-            workspaces: Workspaces::default(),
-            drafts: StepDrafts::default(),
+            beside: Beside::default(),
         })
     }
 
@@ -206,13 +212,8 @@ impl OpenRoadmap {
         ))
     }
 
-    // What the person keeps beside its steps, and what they typed on their pages and have not saved.
-    pub fn with_beside(self, workspaces: Workspaces, drafts: StepDrafts) -> OpenRoadmap {
-        OpenRoadmap {
-            workspaces,
-            drafts,
-            ..self
-        }
+    pub fn with_beside(self, beside: Beside) -> OpenRoadmap {
+        OpenRoadmap { beside, ..self }
     }
 
     // What it and all that was read with it are called, for when one of them is gone.
@@ -256,6 +257,11 @@ impl OpenRoadmap {
         }
     }
 
+    // What of the person's own met what another device did, and they have yet to be told.
+    pub fn landed(&self) -> &[Landed] {
+        &self.beside.landed
+    }
+
     // None of a step that is not there.
     pub fn page(&self, step: &StepId) -> Option<StepPage> {
         let row = self.row(step)?;
@@ -265,7 +271,7 @@ impl OpenRoadmap {
 
         let requires = self.linked(&graph, step, Side::Requires);
         let opens = self.linked(&graph, step, Side::Opens);
-        let draft = self.drafts.draft(step).cloned().unwrap_or_default();
+        let draft = self.beside.drafts.draft(step).cloned().unwrap_or_default();
         let effects = Effects::new(&graph, slice::from_ref(step));
         Some(
             StepPage::new(Arc::clone(row))
@@ -273,7 +279,7 @@ impl OpenRoadmap {
                 .with_neighbours(self.rows_of(&requires), self.rows_of(&opens))
                 .with_relocks(effects.relocks().len())
                 .with_set_aside(effects.set_aside().map(|steps| steps.len()))
-                .with_workspace(self.workspaces.step(step).clone())
+                .with_workspace(self.beside.workspaces.step(step).clone())
                 .with_draft(draft),
         )
     }
@@ -1001,8 +1007,7 @@ mod tests {
                 account,
                 RoadmapNames::default(),
                 id,
-                Workspaces::default(),
-                StepDrafts::default(),
+                Beside::default(),
                 Outstanding::new(is_list_whole, Awaits::Network),
             ) {
                 Asked::Missing => "missing",

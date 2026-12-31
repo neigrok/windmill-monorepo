@@ -5,18 +5,10 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
-import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,8 +19,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -41,15 +31,14 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Hold
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
-import works.windmill.design.bars.Foot
-import works.windmill.design.bars.WideAct
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuHead
 import works.windmill.design.over.MenuItem
-import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
 import works.windmill.roadmap.R
+import works.windmill.roadmap.board.FootCapsule
 import works.windmill.roadmap.board.FootDoor
+import works.windmill.roadmap.board.LeadingFoot
 import works.windmill.roadmap.board.MenuWidth
 import works.windmill.roadmap.board.RestingFoot
 import works.windmill.roadmap.board.RowMenuItems
@@ -148,28 +137,19 @@ private fun NextButton(graph: Graph, onStep: (StepRow) -> Unit) {
 
 // The foot while a step is selected: the step, which opens at a tap, and the round door beside it.
 @Composable
-internal fun ChosenFoot(row: StepRow, state: StepState, acts: StepActs) {
-    val door = acts.door
-
-    Foot {
-        if (door == null) StepButton(row, state, acts, Modifier.fillMaxWidth()) else WideAct({ StepButton(row, state, acts) }) { door.Round(row.id) }
-    }
-}
+internal fun ChosenFoot(row: StepRow, state: StepState, acts: StepActs) = LeadingFoot(acts.door, row.id) { StepButton(row, state, acts) }
 
 @Composable
-private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier: Modifier = Modifier) {
+private fun StepButton(row: StepRow, state: StepState, acts: StepActs) {
     var isMenuOpen by rememberSaveable(row.id) { mutableStateOf(false) }
     val menu = acts.menu(row, state)
     val said = saidOf(row, state)
     val openMenu = { isMenuOpen = true }.takeIf { menu.all.isNotEmpty() }
     val takesBack = stringResource(R.string.done_and_reset)
 
-    Box(modifier) {
-        Row(
+    Box {
+        FootCapsule(
             Modifier
-                .fillMaxWidth()
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
                 .combinedClickable(
                     role = Role.Button,
                     onLongClickLabel = stringResource(R.string.open_menu).takeIf { openMenu != null },
@@ -179,11 +159,7 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
                 .semantics {
                     contentDescription = said
                     if (acts.mark(row.id) == true) stateDescription = takesBack
-                }
-                .heightIn(min = 56.dp)
-                .padding(horizontal = Space.group, vertical = Space.close),
-            horizontalArrangement = Arrangement.spacedBy(Space.close),
-            verticalAlignment = Alignment.CenterVertically,
+                },
         ) {
             StateSymbol(state, row.kind.hue.colour, Modifier.size(24.dp))
             Text(
@@ -193,12 +169,6 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
                 overflow = TextOverflow.Ellipsis,
                 maxLines = if (largeText) 2 else 1,
                 style = MaterialTheme.typography.titleMedium,
-            )
-            Icon(
-                painterResource(Design.drawable.chevron_right),
-                contentDescription = null,
-                Modifier.size(20.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
 

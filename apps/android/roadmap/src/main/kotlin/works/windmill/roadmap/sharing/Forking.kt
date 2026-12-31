@@ -57,7 +57,7 @@ internal fun forking(
 
         scope.launch {
             val lastId = copyId.takeUnless { fork?.end == ForkEnd.Refused }
-            val name = lastId ?: work.minted(RoadmapStore::newRoadmapId) ?: return@launch
+            val name = lastId ?: work.begun(RoadmapStore::newRoadmapId) ?: return@launch
 
             onAsked(name)
             work.fork(roadmap, name)
