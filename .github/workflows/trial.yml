@@ -1,0 +1,52 @@
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        android: ['28', '31', '33', '34', '35', '36', '36.1', '37.2']
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: The app
+        working-directory: apps/android
+        run: |
+          timeout 900 ./gradlew --no-daemon -q -p "$GITHUB_WORKSPACE/.github/restore-probe" assembleDebug
+          find "$GITHUB_WORKSPACE/.github/restore-probe/build/outputs" -name '*.apk'
+
+      - name: Start the emulator
+        working-directory: apps/android
+        timeout-minutes: 12
+        run: |
+          sed -i 's/dataPartition.size=4G/dataPartition.size=6G/' drive/start-emulator.sh
+          ./drive/start-emulator.sh 'system-images;android-${{ matrix.android }};google_apis_playstore;x86_64' 240
+
+      - name: Google's services and the key
+        timeout-minutes: 20
+        run: |
+          .github/restore-probe/probe.sh .github/restore-probe/build/outputs/apk/debug/*.apk
+
+      - name: What the services said
+        if: always()
+        run: |
+          timeout 60 "$ANDROID_HOME/platform-tools/adb" logcat -d 2>/dev/null | grep -iE 'restorecred|RestoreCredential|CredMan|CredentialManager|works.windmill.app|D2dTransport|BlockStore' | grep -viE 'privateKey|auth_backup' | cut -c1-260 | tail -80 || true
