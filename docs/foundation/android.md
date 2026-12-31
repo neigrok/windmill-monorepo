@@ -1072,6 +1072,11 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
+  has an x86_64 one, for which the tables are not made smaller, and on arm64 only gdb has read them (§11.5). So `node
+  drive/probe.mjs --abi arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on
+  purpose in a call from Kotlin, and wants the whole way there by name, from Kotlin's bridge to the line. If a name is
+  missing, the three flags are taken back.
 - **A new phone** is played by the emulator's drive (`drive/new-phone.mjs`) through the transport that Android has for
   trials: straight from phone to phone, through an encrypted cloud copy and through one that is not. That of Android 11
   can only play the last, where nothing goes, so its list is proven for the other two by reading it alone. That nothing
@@ -1100,7 +1105,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.08 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 7.75 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 8.08 MB until its tables were made smaller, 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1207,12 +1212,45 @@ by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of i
   1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
   to 0.92.
 
-With all of this the library is 6,361,592 bytes, and 6,688,432 with Coach in the gym (step 27). On 2026-12-29 it was 7.0
-MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB,
-sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+**The tables that a panic unwinds by hold only what a call needs,** since 2026-12-31. Every function has a line in them,
+which says how its frame lies in memory. A panic that passes through reads it, and so does Android where it writes down
+a crash. They were 1.39 MB of the 8.01. Three flags beside the two for Rust's own library, in
+`apps/android/core/build.gradle.kts`, make them smaller, each measured on top of the one before. A compiler that does
+not know one of them stops the build.
+
+| Flag | What it does | Less, bytes |
+|---|---|---|
+| `-Zuse-sync-unwind=yes` | Says how a frame lies as it stands at a call, and not after each step by which a function lets go of its frame. Promised by nobody, as the other two of `-Z` | 180,608 |
+| `-Cllvm-args=-outliner-benefit-threshold=32` | LLVM lifts a piece of code that stands in several functions out into one of its own, where a crate is built at `z`. It did so for a gain of four bytes, and never counted that each piece takes 28 in the tables. Now a piece has to save 32. 1,503 of 5,467 are left, so there are fewer jumps too | 78,592 |
+| `-fno-asynchronous-unwind-tables -funwind-tables` | The first, for SQLite, which is C. Each of its 1,606 functions keeps its line, so a panic could pass through it too. None does today: SQLite calls nothing of ours back but in tests | 31,616 |
+
+- **What it costs** is in a crash of native code, and never in a panic, which passes through calls alone. A crash in the
+  few steps in which a function takes its frame can show the function's caller twice. Once it has loaded back what its
+  caller held, the caller is missing. The line itself and all above it stand in both. In the arm64 library less than 4 %
+  of the instructions are such steps, and none of them is where a call comes back: the 15,408 functions of 17,871 that
+  both builds lay out alike were compared, instruction by instruction.
+- **They do something on arm64 alone.** For x86_64 LLVM writes the same with them and without, so the library in the
+  emulator that CI runs is as large to the byte, and says nothing about them.
+- **They were tried on arm64 on 2026-12-31,** in a Linux container on a Mac: the code that is built for a phone, linked
+  with Android's own C library and unwinder into one program. 400 tests of `packages/device` pass there, those of a
+  panic among them; two that load a library into the running program cannot run so. gdb stopped the program at 536
+  places in the products' rules, without the flags and with them: at 535 the whole way there was the same, function by
+  function, and at one the caller was missing. Of five crashes four read the same, and one, where the stack ran over as
+  a function took its frame, showed the caller twice.
+- **To do without it,** take the flag out of `smallTables` or `smallTablesOfSqlite` and raise the budget by what the
+  table says.
+
+With the small sort alone, on 2026-12-30, the library was 6,361,592 bytes, and 6,688,432 with Coach in the gym (step
+27). On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of
+the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
+much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
-  of what it decides;
+  of what it decides. A call on a smaller object, as on a door of the account, takes 0.3 to 1.2 KB. The restore key (§7.2) has
+  four of the one and six of the other, and took 30 KB with its rules, its tables and its names;
+- a call that changes the account nothing beyond that. Until 2026-12-31 the whole change was written out for each of the
+  twelve, since what is said to the desk was a type of its own. Now it goes on in a box (`Device::carry_change`), the
+  questions of all the stores go one way as those of one store do, and the library holds 60 KB less;
 - a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
   since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
   asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
@@ -1245,7 +1283,7 @@ Two more ways were looked into on 2026-12-29 and left:
   instructions. Now that a row is read quicker, 400 keeps every measured program within 1.05 of the cycles it took before
   that, the nearest being sixty workouts pushed at 1.050 (in time), Coach's reads at 1.049 and the Board at 1.041. That
   is no margin, since an M-series Mac foresees jumps better than a cheap phone does. So it is a reserve that is measured,
-  and a phone has to confirm it.
+  and a phone has to confirm it. The figures are from before the tables got smaller.
 - **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
   of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
 
@@ -1320,15 +1358,20 @@ microphone is Kotlin alone.
 The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
 to it, and the limit falls by the other 54.
 
+On 2026-12-31 the restore key was found to have taken 30 KB of that air without a word, since there was room for it. So the
+limit is now what `android-app` weighs with the smaller tables, and 20 KB of air for small mends.
+
 **A step that comes raises the limit by its own part, in the request that brings it, and says why where it takes more.** So
-growth that nobody planned still stops the work. The parts, each by what a like step took:
+growth that nobody planned still stops the work. The `app` check says what the library weighs, what it weighed in the last green
+run of `android-app`, and what is left. The parts, each by what a like step took:
 
 | Still to come | KB | Like |
 |---|---|---|
+| The restore key's way through Google's services (§7.2) | 3 | its four events and calls, an estimate |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with the sale in, the
-library is forecast at about 8.12 MB.
+That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+all of it in, the library is forecast at about 7.77 MB.
 
 ## §12 The build order
 

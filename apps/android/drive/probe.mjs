@@ -126,21 +126,24 @@ class KeptNames {
     return frames(event).map((frame) => this.#classes.get(frame.module) ?? frame.module);
   }
 
-  // Where in Rust the frames stand. A function that is inlined has a frame of its own here, by its short name.
-  rustPlaces(event) {
+  // The way to where a crash stands, outermost first: by its places in our library, and by the file of any other.
+  // A function that is inlined has a place of its own here, by its short name.
+  nativeWay(event) {
     const buildId = /Build ID: (\w+)/.exec(this.#run('llvm-readelf', ['--notes', this.#library]))[1];
     const library = event.debug_meta.images.find((image) => image.code_id === buildId);
-    if (!library) return [];
+    if (!library) return '';
 
     const first = BigInt(library.image_addr);
     const last = first + BigInt(library.image_size);
-    const addresses = frames(event)
-      .map((frame) => BigInt(frame.instruction_addr))
-      .filter((address) => address >= first && address < last)
-      .map((address) => `0x${(address - first).toString(16)}`);
-    const named = this.#run('llvm-symbolizer', [`--obj=${this.#library}`, '--output-style=JSON', ...addresses]);
-    const places = named.trim().split('\n').flatMap((line) => JSON.parse(line)).flatMap((address) => address.Symbol);
-    return places.map((place) => `${place.FunctionName} in ${place.FileName}:${place.Line}`);
+    const places = frames(event).flatMap((frame) => {
+      const address = BigInt(frame.instruction_addr);
+      if (address < first || address >= last) return [(frame.package ?? 'no file').split(/[/!]/).at(-1)];
+
+      const words = [`--obj=${this.#library}`, '--output-style=JSON', `0x${(address - first).toString(16)}`];
+      const [named] = JSON.parse(this.#run('llvm-symbolizer', words));
+      return named.Symbol.map((place) => `${place.FunctionName} in ${place.FileName}:${place.Line}`).reverse();
+    });
+    return places.join(' > ');
   }
 
   forget() {
@@ -286,8 +289,10 @@ const failures = [
   {
     way: 'native',
     told: (event) => event.exception?.values.some((exception) => exception.type === 'SIGABRT'),
-    places: (event) => names.rustPlaces(event),
-    where: (place) => /(?:^|::)crash in .*crates\/android\/src\/probe\.rs:\d+$/.test(place),
+    places: (event) => [names.nativeWay(event)],
+    // From Kotlin's bridge through our exported function to the line: each frame is found by the tables of the one above it.
+    where: (place) =>
+      /libjnidispatch\.so > uniffi_device_android_fn_method_probe_crash in .*\bcrash in \S*crates\/android\/src\/probe\.rs:\d+ > /.test(place),
   },
 ];
 adb('logcat', '-c');
