@@ -446,7 +446,7 @@ class CoachTurnsTest {
         val running = checkNotNull(app.asksGym("Big task"))
         val conversation = checkNotNull(running.findConversation())
         suspend fun untilItSays(words: String) =
-            withTimeout(30_000) { while (app.gymAnswer(conversation) != words to Standing.Working(latest = null)) delay(10) }
+            withTimeout(10_000) { while (app.gymAnswer(conversation) != words to Standing.Working(latest = null)) delay(10) }
         untilItSays("Big plan")
         more.complete(text(4, " for tonight"))
         untilItSays("Big plan for tonight")
