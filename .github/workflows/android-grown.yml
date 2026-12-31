@@ -3,7 +3,9 @@ name: Android's release drive
 # The app as a person has it who comes back to it after a year (docs/foundation/android.md §11.3): our own services on
 # throwaway databases, an account with a year of work, the version before of the app, and the new version over it, on one
 # emulator. It takes close to an hour, so it is started by hand, and by a pull request that changes the drive itself. No other
-# request waits for it. Its jobs come one after another, and one run at a time: it never takes a second machine.
+# request waits for it. Its jobs come one after another, and one run at a time: it never takes a second machine. Runs that
+# come meanwhile wait in line, where GitHub would otherwise cancel the one that waits for the one that came after it. Cancel
+# one of your own that a later push has made useless: nothing does it for you.
 #
 # The services are those of `main`, since they are what an app that ships meets. The app and the drive are the request's.
 
@@ -19,7 +21,7 @@ on:
 
 concurrency:
   group: android-grown
-  cancel-in-progress: false
+  queue: max
 
 permissions:
   contents: read
