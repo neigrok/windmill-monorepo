@@ -9,6 +9,10 @@ import android.provider.MediaStore
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -220,6 +224,12 @@ class SignInTest {
             scope,
         )
         val remembered = remembersNothing()
+        val felt = mutableListOf<HapticFeedbackType>()
+        val haptics = object : HapticFeedback {
+            override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+                felt += hapticFeedbackType
+            }
+        }
 
         // The services take the credential no more, for as long as it `isRefused`.
         var isRefused = true
@@ -246,7 +256,9 @@ class SignInTest {
                 KeptJournal(app.journal, app.lookingBack, app.activity.get().window, keep, menu = menu)
             }
             val gym = @Composable { menu: @Composable () -> Unit -> GymRoom(menu, app.gym.gym) }
-            Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, signInMethods = app.methods, onLeft = app.gym::forgetQuestions)
+            CompositionLocalProvider(LocalHapticFeedback provides app.haptics) {
+                Windmill(pages, app.remembered, journal, gym, { RoadmapRoom(it) }, signIn = app.signIn, signInMethods = app.methods, onLeft = app.gym::forgetQuestions)
+            }
         }
         waitUntilSo { app.account.progress != null }
 
@@ -287,9 +299,12 @@ class SignInTest {
             waitForIdle()
             assertEquals(1, onAllNodes(hasText(WRONG)).fetchSemanticsNodes().size)
             assertEquals(listOf(Page.WhereToStart, Page.EmailAddress, Page.EmailCode("john@example.com")), pages.all.toList())
+            assertEquals(emptyList<HapticFeedbackType>(), app.felt)
 
             typeCode("123456")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            waitForIdle()
+            assertEquals(listOf(HapticFeedbackType.Confirm), app.felt)
             assertEquals(Whose.Persons(Person("John Doe", "John", "john@example.com", isPaused = false)), app.account.whose)
             assertEquals(0, onAllNodes(hasText("Sign in")).fetchSemanticsNodes().size)
 
@@ -354,6 +369,7 @@ class SignInTest {
             waitUntilSo { onAllNodes(hasText("Continue with email")).fetchSemanticsNodes().isNotEmpty() }
             assertEquals(Whose.Phones, app.account.whose)
             assertEquals("Big task", app.words())
+            assertEquals(emptyList<HapticFeedbackType>(), app.felt)
             waitUntilSo { "/v1/auth/logout" in app.server.asked }
 
             val choices = app.told.filterIsInstance<AppEvent.FirstRunChoice>().map { it.screen to it.action }
@@ -868,6 +884,7 @@ class SignInTest {
             tap("Keep")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals("", app.words())
+            waitUntilSo { count(KEPT_CHANGES) == 1 }
 
             signIn(app, pages)
             assertEquals("Big task", app.words())
@@ -876,8 +893,27 @@ class SignInTest {
             tap("Sign out")
             tap("Discard")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            waitUntilSo { app.account.holdings?.isWorkKept == false }
+            waitForIdle()
+            assertEquals(0, count(KEPT_CHANGES))
+
             signIn(app, pages)
             assertEquals("", app.words())
+        }
+
+    @Test
+    fun `You counts what a phone holds that nobody is signed in on, each time a person comes to it`() =
+        played(Page.WhereToStart) { app, pages ->
+            runOnIdle { pages.open(Page.You) }
+            waitUntilSo { app.account.holdings != null }
+            waitForIdle()
+            assertEquals(listOf(1, 0), listOf(count("Not signed in"), count("Only on this phone")))
+
+            runOnIdle { pages.back() }
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.You) }
+            waitUntilSo { count("Only on this phone") == 1 }
+            assertEquals(listOf(0, 1), listOf(count("Not signed in"), count("1\u00A0page")))
         }
 
     @Test
@@ -921,7 +957,7 @@ class SignInTest {
             waitUntilSo { onAllNodes(hasText("Syncing paused")).fetchSemanticsNodes().isNotEmpty() }
 
             tap("John")
-            assertEquals(0, onAllNodes(hasText("john@example.com")).fetchSemanticsNodes().size)
+            assertEquals(0, count("john@example.com"))
             tap("Sign out")
             tap("Cancel")
             runOnIdle { pages.back() }
@@ -1103,7 +1139,11 @@ class SignInTest {
             typeCode("123456")
             keepsWorking(app, times = 2)
         }
-        played(Page.InRoom(Room.Journal), isAhead = rooms) { app, _ -> keepsWorking(app) }
+        played(Page.InRoom(Room.Journal), isAhead = rooms) { app, _ ->
+            keepsWorking(app)
+            onNode(hasContentDescription("Journal")).performClick()
+            waitUntilSo { count("Syncing paused") == 1 }
+        }
     }
 
     @Test
@@ -1122,12 +1162,19 @@ class SignInTest {
         waitUntilSo { app.update.isAsked }
         waitForIdle()
         assertEquals(0, count("Update required"))
+
+        runOnIdle { app.signIn.lowerOffer() }
+        tap("Keep working on this phone")
+        onNode(hasContentDescription("Gym")).performClick()
+        waitForIdle()
+        assertEquals(1 to 0, count("Roadmap") to count("Syncing paused"))
     }
 
     private companion object {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
         const val NOT_FINISHED = "Couldn’t continue with Apple. Try again, or use email instead."
+        const val KEPT_CHANGES = "Changes you kept will return when you sign in to the same account."
         const val NOT_NOW = "Can’t complete sign-in right now. Your writing is still on this phone."
         const val EMAIL_ALONE = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""

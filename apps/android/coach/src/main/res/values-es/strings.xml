@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Tu cuenta está cambiando</string>
     <string name="add_photo">Añadir foto</string>
+    <string name="allowance_held">Tus solicitudes de IA anteriores retienen el resto de tu cupo de IA hasta que se confirme su costo, como mucho 10 minutos después de que empezara cada una.</string>
     <string name="allowance_lacks_room">Tu cupo de IA no alcanza para esta solicitud.</string>
+    <string name="allowance_too_small">Esta solicitud necesita más capacidad de IA de la que te queda en tu cupo.</string>
     <string name="allowance_used">Has usado todo tu cupo de IA.</string>
     <string name="allowance_used_sign_in">Has usado todo tu cupo de IA. Inicia sesión para continuar.</string>
     <string name="allowance_used_until">Has usado todo tu cupo de IA. Se renueva el %1$s.</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach todavía está respondiendo en Gimnasio. Envía esto cuando termine.</string>
     <string name="coach_answers_in_roadmap">Coach todavía está respondiendo en Hoja de ruta. Envía esto cuando termine.</string>
-    <string name="coach_capacity_used">El cupo de IA de Coach no está disponible ahora.</string>
     <string name="coach_comes_back_on">%1$s Vuelve el %2$s.</string>
     <string name="coach_did_not_answer">Coach no respondió. Vuelve a intentarlo en un momento.</string>
     <string name="coach_is_thinking">Coach está pensando</string>
@@ -65,6 +66,8 @@
     <string name="question_is_kept">Tu pregunta se guarda aquí.</string>
     <string name="question_not_kept">No se pudo guardar tu borrador. Vuelve a intentarlo.</string>
     <string name="question_not_read">No se pudo leer tu borrador.</string>
+    <string name="question_places_taken">Tus solicitudes de IA anteriores ocupan todas tus plazas. Cada una se libera cuando se confirma su costo, como mucho 10 minutos después de que empezara.</string>
+    <string name="reconnecting">Reconectando…</string>
     <string name="reject">Rechazar</string>
     <string name="remove_photo">Quitar foto</string>
     <string name="report_answer">Reportar respuesta</string>
@@ -72,6 +75,8 @@
     <string name="review">Revisar</string>
     <string name="select_text">Seleccionar texto</string>
     <string name="send_to_coach">Preguntar a Coach</string>
+    <string name="shared_day_used">La capacidad gratuita y compartida de IA de Coach no está disponible hoy. Iniciar sesión no evita este límite.</string>
+    <string name="shared_month_used">La capacidad gratuita y compartida de IA de Coach no está disponible este mes. Iniciar sesión no evita este límite.</string>
     <string name="stop_response">Detener respuesta</string>
     <string name="stopped">Detenida</string>
     <plurals name="suggested_changes">

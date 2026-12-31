@@ -41,6 +41,7 @@ import works.windmill.core.HelloAnswer
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.PhoneHoldings
 import works.windmill.core.RestoreDoor
 import works.windmill.core.RestoreOutcome
 import works.windmill.core.Restored
@@ -111,7 +112,10 @@ class AccountKeeper(
 
     // Whoever is on their way in since this process, for as long as it may have to be begun again.
     private var opened: OpenedSession? = null
-    private var signInDoor = SignInDoor.EMAIL
+
+    // The way that the last sign-in of this process came by.
+    var signInDoor: SignInDoor? = null
+        private set
 
     // Whether the stores and the file of the credentials have said who is here, with no change of account under way.
     private val isSettled = MutableStateFlow(false)
@@ -134,6 +138,10 @@ class AccountKeeper(
 
     // Whether the account has all that was made on this phone, and none until the stores have said so.
     var isBackedUp by mutableStateOf<Boolean?>(null)
+        private set
+
+    // What the phone holds that nobody is signed in on, and none until that was counted since the last person was here.
+    var holdings by mutableStateOf<PhoneHoldings?>(null)
         private set
 
     // The last sign-out came to nothing, and its person is still signed in.
@@ -208,7 +216,7 @@ class AccountKeeper(
         signInDoor = door
         if (!vault.keep(Session(session.account, session.credential))) {
             tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
-            tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
+            tell(AppEvent.AuthSignedIn(door, SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
             return null
         }
@@ -230,8 +238,7 @@ class AccountKeeper(
 
     // Whoever is on their way in is the last whose credential was saved. Where it is gone already nothing holds the sign-in up.
     fun turnAway() {
-        if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.CANCELLED))
-        isSigningIn = false
+        endSignIn(SignInOutcome.CANCELLED)
 
         carry { device, kept ->
             kept.lastOrNull()?.let { account -> device.cancelSignIn(account, kept) } ?: device.resumeAccount(kept)
@@ -292,6 +299,13 @@ class AccountKeeper(
         if (before is Whose.Persons && found is Whose.Persons && whose === before) whose = found
     }
 
+    // The rooms fill behind the pages that tell of them, so each of these counts anew as it comes to the front.
+    suspend fun count() {
+        val counted = lane.ask(Device::holdings)
+        phone.tell(counted.turn)
+        holdings = counted.holdings
+    }
+
     // Whatever waits is tried again.
     fun goOnAsBefore() {
         carry { device, kept -> device.resumeAccount(kept) }
@@ -345,6 +359,7 @@ class AccountKeeper(
                 // Nothing is waited for between these, so no page sees that nobody is here before it is told that somebody left.
                 val wasHere = whose is Whose.Persons || isKnown != null && until != null
                 whose = found
+                if (found is Whose.Persons) holdings = null
                 closedUntil = until
                 if (wasHere && found == Whose.Phones) hasLeft = true
 
@@ -387,11 +402,16 @@ class AccountKeeper(
         return found.signedIn
     }
 
+    private fun endSignIn(outcome: SignInOutcome) {
+        val door = signInDoor
+        if (isSigningIn && door != null) tell(AppEvent.AuthSignedIn(door, outcome))
+        isSigningIn = false
+    }
+
     // A sign-in is told once it is whole, and what holds up either change as it stands.
     private fun told(reached: AccountProgress) = when (reached) {
         is AccountProgress.Rests -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.OK))
-            isSigningIn = false
+            endSignIn(SignInOutcome.OK)
             rested()
         }
         is AccountProgress.Shut, is AccountProgress.Failed -> {
@@ -405,8 +425,7 @@ class AccountKeeper(
         }
         is AccountProgress.NotClosed -> tellDeletionFailed()
         is AccountProgress.Waits, is AccountProgress.Taken -> {
-            if (isSigningIn) tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
-            isSigningIn = false
+            endSignIn(SignInOutcome.FAILED)
         }
         is AccountProgress.Asks,
         is AccountProgress.AsksToLeave,

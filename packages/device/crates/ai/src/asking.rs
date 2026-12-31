@@ -145,6 +145,11 @@ impl Asking {
         self.is_asking_again
     }
 
+    // Whether an answer was lost on its way, and none has begun to arrive since. A refusal that is waited out is no such loss.
+    pub fn is_reconnecting(&self) -> bool {
+        self.is_asking_again && self.waited.is_none()
+    }
+
     // Whether the words were ever sent, or there are none to send.
     pub fn has_left(&self) -> bool {
         match self.errand {
@@ -454,6 +459,34 @@ mod tests {
             | Asked::Failed(_)
             | Asked::GaveUp(_) => None,
         }
+    }
+
+    #[test]
+    fn an_answer_is_fetched_again_from_its_loss_to_the_next_event_and_not_while_a_refusal_is_waited_out()
+     {
+        let asking = || {
+            let mut asking = Asking::new(CallId::drawn(1), Words::new("{}".to_owned()), &[], 0);
+            asking.hear(ServiceHeard::PassReady, 0);
+            asking.leave(TurnedOn::asked(&On).unwrap(), 0);
+            asking
+        };
+
+        let mut lost = asking();
+        assert!(!lost.is_reconnecting());
+        lost.hear(ServiceHeard::Lost, 0);
+        assert!(lost.is_reconnecting());
+        lost.wake(1_000);
+        lost.hear(ServiceHeard::PassReady, 1_000);
+        lost.leave(TurnedOn::asked(&On).unwrap(), 1_000);
+        assert!(lost.is_reconnecting());
+        lost.hear(text(1, "Big "), 1_000);
+        assert!(!lost.is_reconnecting());
+
+        let mut refused = asking();
+        refused.hear(ServiceHeard::Refused(CallRefusal::Busy), 0);
+        assert!(refused.is_asking_again());
+        assert!(!refused.is_reconnecting());
+        assert!(Asking::reading(CallId::drawn(1), 0).is_reconnecting());
     }
 
     #[test]

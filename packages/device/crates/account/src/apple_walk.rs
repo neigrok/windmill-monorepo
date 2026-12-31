@@ -15,6 +15,7 @@ use crate::sign_in_methods::SignInMethods;
 pub enum AppleWish {
     KeepPages,
     KeepLog,
+    KeepRoutines,
     PickUp,
     // What a press of Talk needs.
     Talk,
@@ -354,6 +355,7 @@ impl AppleWalk {
                 }
                 AppleWish::KeepPages
                 | AppleWish::KeepLog
+                | AppleWish::KeepRoutines
                 | AppleWish::PickUp
                 | AppleWish::Talk
                 | AppleWish::ShareRoadmap
@@ -384,6 +386,7 @@ impl AppleWalk {
                 AppleWish::Add
                 | AppleWish::KeepPages
                 | AppleWish::KeepLog
+                | AppleWish::KeepRoutines
                 | AppleWish::PickUp
                 | AppleWish::Talk
                 | AppleWish::ShareRoadmap
@@ -508,9 +511,10 @@ impl AppleWalk {
 }
 
 impl AppleWish {
-    const ALL: [AppleWish; 10] = [
+    const ALL: [AppleWish; 11] = [
         AppleWish::KeepPages,
         AppleWish::KeepLog,
+        AppleWish::KeepRoutines,
         AppleWish::PickUp,
         AppleWish::Talk,
         AppleWish::ShareRoadmap,
@@ -525,6 +529,7 @@ impl AppleWish {
         match self {
             AppleWish::KeepPages => "keep-pages",
             AppleWish::KeepLog => "keep-log",
+            AppleWish::KeepRoutines => "keep-routines",
             AppleWish::PickUp => "pick-up",
             AppleWish::Talk => "talk",
             AppleWish::ShareRoadmap => "share-roadmap",

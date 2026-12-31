@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.Person
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.app.ai.AllowanceReader
 import works.windmill.app.ai.AskedTurn
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.RunningTurn
@@ -35,16 +36,19 @@ import works.windmill.system.SessionVault
 class CoachSeat(
     val person: Person?,
     val isChanging: Boolean,
+    val isOffline: Boolean,
     val onSignIn: () -> Unit,
     val onUpdate: () -> Unit,
 )
 
-// Asks one product's Coach, from the tap to the end of the answer, and knows why the last question was not taken. The first one waits for a person's word about the AI service. It outlives the screen, on the main thread.
+// Asks one product's Coach, from the tap to the end of the answer, and knows why the last question was not taken and whether the
+// next one would be. The first one waits for a person's word about the AI service. It outlives the screen, on the main thread.
 class CoachCallsKeeper(
     private val product: LaneName,
     private val store: CoachQuestions,
     private val turns: CoachTurns,
     private val aiAnswers: AiAnswersKeeper,
+    private val allowances: AllowanceReader,
     private val doors: AccountDoors,
     private val vault: SessionVault,
     private val scope: CoroutineScope,
@@ -89,12 +93,14 @@ class CoachCallsKeeper(
             stands,
             isSignedIn = person != null,
             isPaused,
-            own?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites) },
+            own?.let { AwaitedAnswer(it.conversation, it.isStopping, it.textWrites, it.isReconnecting) },
+            seat.isOffline,
             when (notTaken) {
                 is NotTaken.ByService -> shownRefusal(notTaken.refusal)
                 is NotTaken.HeldUp -> others?.takeIf { it === notTaken.by }?.let { answersElsewhere(it.lane) }
                 null -> null
             },
+            onOpen = { if (!isPaused && !seat.isOffline) lookAhead(person?.account) },
             onSend = { field, conversation ->
                 if (isPaused) refuse(person.account, CoachAccess.SIGN_IN) else send(person?.account, field, conversation)
             },
@@ -122,6 +128,19 @@ class CoachCallsKeeper(
         scope.launch { refused = turn.findEnd().refusal?.let { Refused(account, NotTaken.ByService(it)) } }
 
         return turn.findConversation()
+    }
+
+    // What holds the next question up is known before it is typed. The AI service is asked for nothing until its person has
+    // turned Coach on.
+    private suspend fun lookAhead(account: String?) {
+        val before = refused
+        val stands = (before?.why as? NotTaken.ByService)?.refusal?.why
+        if (stands?.mayBeOver == false || turns.running != null || aiAnswers.ask(AiUse.SEND_TO_COACH) != null) return
+
+        val left = allowances.read(account) ?: return
+        if (refused !== before || turns.running != null) return
+
+        refused = left.refusal?.let { Refused(account, NotTaken.ByService(it)) }
     }
 
     private fun refuse(account: String?, why: CoachAccess): String? {
@@ -176,9 +195,18 @@ private val TurnOver.refusal: TurnRefusal?
 
 private val CoachAccess.lasts: Boolean
     get() = when (this) {
-        CoachAccess.ALLOWANCE_USED, CoachAccess.ALLOWANCE_LACKS_ROOM, CoachAccess.CAPACITY_USED, CoachAccess.SIGN_IN, CoachAccess.UPDATE,
-        CoachAccess.SWITCHED_OFF -> true
-        CoachAccess.BUSY, CoachAccess.OFFLINE, CoachAccess.LOG_ARRIVING, CoachAccess.DID_NOT_ANSWER -> false
+        CoachAccess.ALLOWANCE_USED, CoachAccess.ALLOWANCE_HELD, CoachAccess.ALLOWANCE_TOO_SMALL, CoachAccess.ALLOWANCE_LACKS_ROOM,
+        CoachAccess.DAY_USED, CoachAccess.MONTH_USED, CoachAccess.SIGN_IN, CoachAccess.UPDATE, CoachAccess.SWITCHED_OFF -> true
+        CoachAccess.PLACES_TAKEN, CoachAccess.BUSY, CoachAccess.OFFLINE, CoachAccess.LOG_ARRIVING, CoachAccess.DID_NOT_ANSWER -> false
+    }
+
+// Whether what is left of an allowance can say that it holds no more.
+private val CoachAccess.mayBeOver: Boolean
+    get() = when (this) {
+        CoachAccess.ALLOWANCE_USED, CoachAccess.ALLOWANCE_HELD, CoachAccess.ALLOWANCE_TOO_SMALL, CoachAccess.ALLOWANCE_LACKS_ROOM,
+        CoachAccess.DAY_USED, CoachAccess.MONTH_USED, CoachAccess.PLACES_TAKEN, CoachAccess.OFFLINE -> true
+        CoachAccess.BUSY, CoachAccess.SIGN_IN, CoachAccess.UPDATE, CoachAccess.SWITCHED_OFF, CoachAccess.LOG_ARRIVING,
+        CoachAccess.DID_NOT_ANSWER -> false
     }
 
 private fun answersElsewhere(product: LaneName): CoachRefusal = when (product) {
@@ -190,8 +218,12 @@ private fun answersElsewhere(product: LaneName): CoachRefusal = when (product) {
 internal fun shownRefusal(refusal: TurnRefusal): CoachRefusal {
     val why = when (refusal.why) {
         CoachAccess.ALLOWANCE_USED -> CoachRefusal.Why.AllowanceUsed
+        CoachAccess.ALLOWANCE_HELD -> CoachRefusal.Why.AllowanceHeld
+        CoachAccess.ALLOWANCE_TOO_SMALL -> CoachRefusal.Why.AllowanceTooSmall
         CoachAccess.ALLOWANCE_LACKS_ROOM -> CoachRefusal.Why.AllowanceLacksRoom
-        CoachAccess.CAPACITY_USED -> CoachRefusal.Why.CapacityUsed
+        CoachAccess.DAY_USED -> CoachRefusal.Why.DayUsed
+        CoachAccess.MONTH_USED -> CoachRefusal.Why.MonthUsed
+        CoachAccess.PLACES_TAKEN -> CoachRefusal.Why.PlacesTaken
         CoachAccess.BUSY -> CoachRefusal.Why.Busy
         // Where Coach is off for whoever has no account, an account is what it needs.
         CoachAccess.SIGN_IN, CoachAccess.SWITCHED_OFF -> CoachRefusal.Why.SignIn

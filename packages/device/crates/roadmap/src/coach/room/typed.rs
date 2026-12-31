@@ -25,14 +25,17 @@ impl ReadTyped {
         reading: &mut RoadmapReading<'_, '_, '_>,
     ) -> Result<ChatField<Chat>, ReadingError> {
         let mut reading = CoachReading::new(reading);
-        let kept = reading.drafts(&self.chat)?.chat(self.chat.step());
+        let drafts = reading.drafts(&self.chat)?;
+        let left = reading.left_steps(&self.chat, &drafts)?;
+        let kept = drafts.chat(self.chat.step());
+        let is_due = !left.is_empty() || kept.is_due();
 
         let picture = match kept.typed().and_then(ChatDraft::picture) {
             Some(picture) => reading.picture(picture)?,
             None => None,
         };
         let typed = kept.typed().cloned().map(|draft| TypedQuestion::new(draft, picture));
-        Ok(ChatField::new(self.chat, typed, kept.is_due()))
+        Ok(ChatField::new(self.chat, typed, is_due))
     }
 }
 

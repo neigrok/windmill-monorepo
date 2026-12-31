@@ -578,6 +578,7 @@
     <string name="reading_roadmaps">Lecture de tes parcours…</string>
     <string name="reading_some_steps">Lecture de quelques étapes…</string>
     <string name="review_links">Vérifier les liens</string>
+    <string name="asking_needs_connection">Poser une question nécessite une connexion.</string>
     <string name="roadmap_coach_needs_sign_in">Ce téléphone est lié à un compte. Connecte-toi pour interroger Coach.</string>
     <string name="roadmap_still_readable">Tu peux toujours lire ton parcours.</string>
     <string name="search_of_roadmap">Une recherche dans ton parcours</string>

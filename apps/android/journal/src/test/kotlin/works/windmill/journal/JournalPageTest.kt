@@ -17,6 +17,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.WindowInfo
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -37,6 +40,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.Insets
@@ -66,6 +70,9 @@ class JournalPageTest {
 
     private var keepsPages = false
     private var refusedDays by mutableStateOf(emptySet<LocalDate>())
+    private var onReadAgain by mutableStateOf<(() -> Unit)?>(null)
+    private var isNoteShown = false
+    private val felt = mutableListOf<HapticFeedbackType>()
     private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
         override val maxBytes = 20
@@ -86,7 +93,7 @@ class JournalPageTest {
     private var shown by mutableStateOf(listOf(DayPage(yesterday, "Small task")))
 
     private fun writing(words: String, isFirstOpen: Boolean = false) =
-        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen), pages, scope)
+        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen, showsNote = isFirstOpen), pages, scope)
 
     private class Given(private val pages: List<DayPage>) : EarlierPages {
         override val count = pages.size
@@ -109,12 +116,23 @@ class JournalPageTest {
     ) = runAndroidComposeUiTest<ComponentActivity> {
         shown = earlier
         setContent {
-            WindmillTheme(Palette.Journal) {
-                JournalPage(writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep) {}
+            CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
+                WindmillTheme(Palette.Journal) {
+                    JournalPage(
+                        writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep,
+                        onNoteShown = { isNoteShown = true }, onReadAgain = onReadAgain,
+                    ) {}
+                }
             }
         }
         waitForIdle()
         steps()
+    }
+
+    private inner class Touches : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
     }
 
     private val AndroidComposeUiTest<ComponentActivity>.field: EditText
@@ -227,6 +245,21 @@ class JournalPageTest {
         screen.isWindowFocused = true
         keyboardGlides(300)
         keyboardGlides(0)
+        assertFalse(field.isFocused)
+    }
+
+    @Test
+    fun `a page that is pulled down onto the keyboard ends the writing, and one that is only read back does not`() = onPage {
+        runOnUiThread { field.requestFocus() }
+        keyboardGlides(300)
+        val foot = list.fetchSemanticsNode().size.height.toFloat()
+
+        list.performTouchInput { swipeDown(startY = foot / 2, endY = foot - 10) }
+        waitForIdle()
+        assertTrue(field.isFocused)
+
+        list.performTouchInput { swipeDown(startY = foot / 2, endY = foot + 100) }
+        waitForIdle()
         assertFalse(field.isFocused)
     }
 
@@ -411,6 +444,16 @@ class JournalPageTest {
     }
 
     @Test
+    fun `TalkBack has a name for tonight's page, beside its words and in the place of them`() = onPage {
+        fun told() = field.createAccessibilityNodeInfo().let { Triple(it.text.toString(), it.hintText.toString(), it.isShowingHintText) }
+        assertEquals(Triple("Big task", "Today’s page", false), told())
+
+        runOnUiThread { field.text.clear() }
+        waitForIdle()
+        assertEquals("Start anywhere." to Triple("Today’s page", "Today’s page", true), field.hint?.toString() to told())
+    }
+
+    @Test
     fun `a page that could not be deleted is said under the last line until it is closed`() {
         val earlier = (1L..40L).map { DayPage(yesterday.minusDays(40 - it), "Small task $it") }
         keepsPages = true
@@ -454,6 +497,7 @@ class JournalPageTest {
         onPage(earlier = emptyList(), first) {
             assertEquals("Start anywhere.", field.hint.toString())
             assertEquals(Writing.FirstOpen.NoteStands, first.firstOpen)
+            assertTrue(isNoteShown)
 
             list.performTouchInput { click(Offset(200f, 300f)) }
             waitForIdle()
@@ -463,12 +507,47 @@ class JournalPageTest {
     }
 
     @Test
+    fun `a note that the window is too low for was not shown`() {
+        RuntimeEnvironment.setQualifiers("en-w712dp-h320dp-land-mdpi")
+
+        onPage(earlier = emptyList(), writing("", isFirstOpen = true)) { assertFalse(isNoteShown) }
+    }
+
+    @Test
+    fun `the first page of a journal is felt once, as it is kept`() {
+        fun write(first: Writing, words: String) {
+            first.typed(words, composing = false)
+            first.save()
+        }
+
+        val first = writing("", isFirstOpen = true)
+        onPage(earlier = emptyList(), first) {
+            runOnUiThread { write(first, " ") }
+            waitForIdle()
+            assertEquals(emptyList<HapticFeedbackType>(), felt)
+
+            runOnUiThread { write(first, "Big task") }
+            waitForIdle()
+            runOnUiThread { write(first, "Big task, done") }
+            waitForIdle()
+            assertEquals(listOf(HapticFeedbackType.Confirm), felt)
+        }
+
+        onPage(writing = first) { assertEquals(listOf(HapticFeedbackType.Confirm), felt) }
+        onPage {
+            runOnUiThread { write(writing, "Small task") }
+            waitForIdle()
+            assertEquals(listOf(HapticFeedbackType.Confirm), felt)
+        }
+    }
+
+    @Test
     fun `a note that comes later leaves the first line where a finger may be on its way to it`() {
-        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true)
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true, showsNote = true)
 
         for (window in listOf("en-w412dp-h839dp-mdpi", "en-w360dp-h724dp-mdpi")) {
             RuntimeEnvironment.setQualifiers(window)
-            val page = Writing(first.copy(offersHint = false, isFirstOpen = false), pages, scope)
+            val page = Writing(first.copy(offersHint = false, isFirstOpen = false, showsNote = false), pages, scope)
 
             onPage(earlier = emptyList(), page) {
                 val place = { IntArray(2).also(field::getLocationInWindow).toList() }
@@ -543,6 +622,34 @@ class JournalPageTest {
         onNodeWithText("Try again").performClick()
         waitForIdle()
         onNodeWithText(sentence).assertDoesNotExist()
+    }
+
+    @Test
+    fun `a journal that could not be read again says so until it is, unless the page itself could not be saved`() = onPage {
+        val sentence = "Couldn’t read the journal. Your current writing is kept here; try again."
+        var asked = 0
+        refusedDays = setOf(tonight)
+        onReadAgain = { asked++ }
+        waitForIdle()
+        onNodeWithText(sentence).assertIsDisplayed()
+        onNodeWithText("Try again").performClick()
+        assertEquals(1, asked)
+
+        saved = { Saved.NotWritten }
+        runOnUiThread {
+            field.append(", done")
+            writing.save()
+        }
+        waitForIdle()
+        onNodeWithText(sentence).assertDoesNotExist()
+        onNodeWithText("This page couldn’t be saved. Your writing stays in the editor.").assertIsDisplayed()
+
+        saved = Saved::Made
+        onReadAgain = null
+        onNodeWithText("Try again").performClick()
+        waitForIdle()
+        onNodeWithText("Your writing is still on this phone. This page hasn’t been backed up.").assertIsDisplayed()
+        assertEquals(1, asked)
     }
 
     @Test

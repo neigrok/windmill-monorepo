@@ -66,10 +66,11 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **Synced** (`door.rs`): a product whose store asks its service by itself. A step of it that fails, or panics, orders to be
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
-- **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, whole or the first of it, a routine saved or deleted, a movement saved by itself, and the
-  ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
-  does not make it again.
+- **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted, and whether the note on how to begin
+  comes with the room. It stands once on a phone, from the moment the app says that it was seen.
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, whole or the first of it, a routine saved or deleted,
+  a movement saved by itself, and the ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open
+  over a routine that is gone since does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
   its workout, so one that was meant for a workout since ended changes nothing. The account deletes no open workout, so
   discarding one finishes it first, in two turns; a phone that dies between them is left with a finished one. `now` is the
@@ -111,6 +112,9 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
     take. `PhoneAtTalk` answers it from the stores. The lock on Talk is taken before those of the stores, after the account's.
   - `was_let_in`: whoever was let in at the last check is heard from the touch on, and nothing they say leaves the phone
     before the service listens. It is kept in `phone.db` and goes with its person.
+- **PhoneHoldings** (`holdings.rs`): what a phone holds that nobody is signed in on, a count for each room, for You to tell,
+  and whether an account that signed out left changes on it, for *Where to start?* to say that they come back. A store that
+  does not say counts for nothing: what is told of here is told nowhere as a promise.
 - **The roadmaps' calls** (`roadmap.rs`): the list, one roadmap, what a delete takes with it, and the acts. The ids of a new
   roadmap and a new step are handed out before the act that uses them, so what is asked twice under one id is made once,
   and the second time refused as taken. The roadmap last open is kept in `phone.db`, and is no roadmap's own. Both readings
@@ -270,6 +274,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   workout alone, and the workout whose notification they swiped away.
 - **Coach's setup** is a row for each seat, by the handle of its replica: that the person answered Coach's first words in an
   empty gym, or sent them away.
+- **The journal's note** on how to begin is a row for the phone: that it was seen. It goes with a copy of the phone and stays
+  when a person leaves, for it teaches the app and tells of nobody.
 - **ShutDoor** (`shut_door.rs`): that signed-out AI was answered `anonymous_ai_unavailable`, by the day of UTC and the
   version it was answered to. While both are the same nobody asks again (D-21).
 - **AiPhoneCopy** (`ai_answers.rs`): whether Coach, Talk and Echoes may use an AI service, by the rules and the shared cases
@@ -360,7 +366,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   closes the account by a `200` alone, and says what the person can do where there is none (`NotClosed`). Whoever's session
   has ended on the way counts as one whom a service refused (`AccountDesk::signed_in`), and signs in again.
 - **PhoneStores** (`phone_stores.rs`): the three stores by the names of their products, the seat first, and what the desk
-  asks of one. All three open before anything is changed; the app names the one that does not.
+  asks of one. All three open before anything is changed; the app names the one that does not. `is_work_kept` asks each of
+  them for changes that an account which signed out left here, those nobody answered and those that were refused.
 - **SigningOut** (`signing_out.rs`): a sign-out until its answer is kept: what was counted in each store, and whether that
   is still all there is.
 - **JoinQuestion** and **SignOutQuestion** (`questions.rs`): the one question of a sign-in, with what it is asked of and what
@@ -532,6 +539,8 @@ A deletion is asked about before it is made and has no Undo here, so none is hel
 act too.
 
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+- **GymHolding** (`holding.rs`): what the gym holds in one count of one kind: its workouts, the one under way
+  among them, and where there is none the first of its routines, weigh-ins, notes and own movements that there is.
 - **WorkoutLink** (`workout_link.rs`): what anybody reads one workout by. The gym's service makes it and ends it, so here are
   the two calls and what the answers to them say. The phone keeps none: a workout has one at a time, and asked for again it
   is the same one.
@@ -620,8 +629,8 @@ They answer `MovementProgress` and `ProgressRecords` of `training-reads.json`, a
 
 The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
 `HeldGym` (`records.rs`) takes what is drawn from the view the engine keeps between its turns, so a set costs what moved
-and not all that waits to be sent. The first whole reading after a start goes through all of it, and so is the second view, of what stands
-without what may still be undone, while there is such a thing. `WorkoutLog`
+and not all that waits to be sent. The first whole reading after a start goes through all of it, and so does the second view,
+of what stands without what may still be undone, while there is such a thing. `WorkoutLog`
 keeps each workout's sets beside it, so none is looked for among all. With 6,000 unsent sets of 300 workouts a set takes
 3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the
 new snapshot, 11 ms. A test tells the first two, and no phone has. The

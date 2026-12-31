@@ -204,6 +204,13 @@ impl GymView {
         names.cloned().collect()
     }
 
+    // How many of one type it shows.
+    pub fn count(&self, type_name: &str) -> usize {
+        let shown = self.of_type(type_name).records().iter().filter(|shown| shown.is_visible());
+
+        shown.filter(|shown| shown.name().type_name() == type_name).count()
+    }
+
     pub fn shows_any(&self, type_names: &[&str]) -> bool {
         type_names.iter().any(|type_name| {
             let mut shown = self.of_type(type_name).records().iter();

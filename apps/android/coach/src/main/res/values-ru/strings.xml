@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Аккаунт меняется</string>
     <string name="add_photo">Добавить фото</string>
+    <string name="allowance_held">Остаток твоего лимита ИИ занят предыдущими запросами, пока не подтвердится их стоимость, — не дольше 10 минут после начала каждого.</string>
     <string name="allowance_lacks_room">В твоём лимите ИИ нет места для этого запроса.</string>
+    <string name="allowance_too_small">Этому запросу нужно больше ресурса ИИ, чем осталось в твоём лимите.</string>
     <string name="allowance_used">Твой лимит ИИ исчерпан.</string>
     <string name="allowance_used_sign_in">Твой лимит ИИ исчерпан. Войди, чтобы продолжить.</string>
     <string name="allowance_used_until">Твой лимит ИИ исчерпан. Он обновится %1$s.</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach ещё отвечает в «Тренировках». Отправь, когда закончит.</string>
     <string name="coach_answers_in_roadmap">Coach ещё отвечает в «Карте». Отправь, когда закончит.</string>
-    <string name="coach_capacity_used">Лимит ИИ для Coach сейчас недоступен.</string>
     <string name="coach_comes_back_on">%1$s Снова заработает %2$s.</string>
     <string name="coach_did_not_answer">Ответа от Coach нет. Попробуй ещё раз чуть позже.</string>
     <string name="coach_is_thinking">Coach думает</string>
@@ -66,6 +67,8 @@
     <string name="question_is_kept">Твой вопрос сохранён здесь.</string>
     <string name="question_not_kept">Черновик не сохранился. Попробуй ещё раз.</string>
     <string name="question_not_read">Не удалось прочитать черновик.</string>
+    <string name="question_places_taken">Все твои слоты заняты предыдущими запросами ИИ. Каждый освобождается, когда подтверждается его стоимость, — не дольше 10 минут после начала.</string>
+    <string name="reconnecting">Переподключаемся…</string>
     <string name="reject">Отклонить</string>
     <string name="remove_photo">Убрать фото</string>
     <string name="report_answer">Пожаловаться на ответ</string>
@@ -73,6 +76,8 @@
     <string name="review">Посмотреть</string>
     <string name="select_text">Выделить текст</string>
     <string name="send_to_coach">Спросить Coach</string>
+    <string name="shared_day_used">Общий бесплатный ресурс ИИ для Coach на сегодня недоступен. Вход в аккаунт этот лимит не обходит.</string>
+    <string name="shared_month_used">Общий бесплатный ресурс ИИ для Coach в этом месяце недоступен. Вход в аккаунт этот лимит не обходит.</string>
     <string name="stop_response">Остановить ответ</string>
     <string name="stopped">Остановлено</string>
     <plurals name="suggested_changes">

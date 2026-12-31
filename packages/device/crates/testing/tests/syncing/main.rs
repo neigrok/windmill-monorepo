@@ -9,6 +9,7 @@ mod coach_shares;
 mod first_picture;
 mod following;
 mod forgetting;
+mod holdings;
 mod hours_without_a_service;
 mod kept_readings;
 mod kills;

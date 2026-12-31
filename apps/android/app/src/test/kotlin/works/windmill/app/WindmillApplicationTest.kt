@@ -170,6 +170,21 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    @Test
+    fun `the way to keep a workout and the one to keep what Coach made each ask in their own words`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        app.gym.look()
+        waitUntilSo { app.gym.gym?.coach != null }
+        val gym = checkNotNull(app.gym.gym)
+
+        val asked = listOf(gym.workouts?.onKeep, gym.coach?.onKeep).map { keep ->
+            checkNotNull(keep).invoke()
+            app.signIn.offer
+        }
+        assertEquals(listOf(SignInOffer.KeepLog, SignInOffer.KeepRoutines), asked)
+        phone.close()
+    }
+
     private fun link(address: String) =
         Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
 
@@ -358,7 +373,7 @@ class WindmillApplicationTest {
         waitUntilSo { answer != null }
 
         fun report(words: String, person: Person? = null, of: String? = answer): ReportTrouble? {
-            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onUpdate = {})
+            val seat = CoachSeat(person, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
             val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(of), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
@@ -402,7 +417,7 @@ class WindmillApplicationTest {
         assertEquals("Big task", field?.words?.text?.toString())
 
         // As where the account has changed before the turn has said how it ended.
-        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onUpdate = {})
+        val nextSeat = CoachSeat(person = null, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
         assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
 
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }

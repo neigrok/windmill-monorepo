@@ -25,6 +25,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import works.windmill.core.SignInDoor
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.rows.ListRow
@@ -37,9 +38,10 @@ import works.windmill.design.theme.Space
 // One room as it comes back from the account: how many of how many are here.
 data class RoomBack(val room: Room, val landed: Int, val total: Int, val isWhole: Boolean)
 
-// A new phone gets what its person has in their account. It leads to `opening` by itself, so there is nothing to tap.
+// A new phone gets what its person has in their account, whom a `door` let in where that is known. It leads to `opening` by
+// itself, so there is nothing to tap.
 @Composable
-fun BringingBack(opening: Room, rooms: List<RoomBack>) {
+fun BringingBack(opening: Room, rooms: List<RoomBack>, door: SignInDoor?) {
     BoxWithConstraints(
         Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface).safeDrawingPadding(),
         Alignment.TopCenter,
@@ -49,22 +51,29 @@ fun BringingBack(opening: Room, rooms: List<RoomBack>) {
             contentPadding = PaddingValues(Space.side, top = maxOf(40.dp, maxHeight * 0.26f), Space.side, Space.side),
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
-            item { Head(stringResource(opening.title)) }
+            item { Head(stringResource(opening.title), door) }
             itemsIndexed(rooms) { at, room -> BackRow(room, RowPlace.at(at, rooms.size)) }
         }
     }
 }
 
 @Composable
-private fun Head(opening: String) {
+private fun Head(opening: String, door: SignInDoor?) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val type = MaterialTheme.typography
+    val signedIn = when (door) {
+        SignInDoor.EMAIL -> R.string.signed_in_with_email
+        SignInDoor.GOOGLE -> R.string.signed_in_with_google
+        SignInDoor.APPLE -> R.string.signed_in_with_apple
+        // The key that came along from the last phone let them in, and they chose no way.
+        SignInDoor.RESTORE_KEY, null -> null
+    }
 
     Column(
         Modifier.padding(start = Space.close, end = Space.close, bottom = Space.side).semantics(mergeDescendants = true) { heading() },
         verticalArrangement = Arrangement.spacedBy(Space.close),
     ) {
-        Text(stringResource(R.string.signed_in_with_email), color = quiet, style = type.labelMedium)
+        if (signedIn != null) Text(stringResource(signedIn), color = quiet, style = type.labelMedium)
         Text(stringResource(R.string.bringing_it_back), color = MaterialTheme.colorScheme.onSurface, style = type.headlineMediumEmphasized)
         Text(stringResource(R.string.opening_once_ready, opening), color = quiet, style = type.bodyLarge)
     }

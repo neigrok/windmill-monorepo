@@ -258,6 +258,16 @@ class ProposalTest {
     }
 
     @Test
+    fun `what was applied without a connection says that the account does not have it yet`() {
+        val applied = heavy.copy(standing = ProposalStanding.Decided(Verdict.Apply))
+
+        inTalk(CoachRig(listOf(applied.copy(isUnanswered = true)))) {
+            assertShows("3 changes\nOn this phone, not yet on your account.")
+        }
+        inTalk(CoachRig(listOf(applied))) { assertShows("3 changes") }
+    }
+
+    @Test
     fun `a set that the account did not take is named over a proposal's review, and still once it is decided`() {
         val lost = RefusedChange("1", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
         val rig = CoachRig(listOf(heavy), refused = lost)

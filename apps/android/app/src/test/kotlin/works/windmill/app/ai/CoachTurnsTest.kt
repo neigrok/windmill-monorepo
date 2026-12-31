@@ -102,8 +102,9 @@ class CoachTurnsTest {
         val turns = CoachTurns(phone, lane, server, passes, calls, vault, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, ::rests, own)
         private val doors = AccountDoors(server) { }
-        val gym = CoachCallsKeeper(LaneName.GYM, storedGymCoach, turns, answers, doors, vault, own)
-        val roadmap = CoachCallsKeeper(LaneName.ROADMAP, TypedInRoadmap(), turns, answers, doors, vault, own)
+        private val allowances = AllowanceReader(server, passes) { told += it }
+        val gym = CoachCallsKeeper(LaneName.GYM, storedGymCoach, turns, answers, allowances, doors, vault, own)
+        val roadmap = CoachCallsKeeper(LaneName.ROADMAP, TypedInRoadmap(), turns, answers, allowances, doors, vault, own)
         val stays = mutableListOf<String>()
 
         // What we are told of the calls to our services.
@@ -161,10 +162,10 @@ class CoachTurnsTest {
             return answer.text to answer.standing
         }
 
-        fun calls(keeper: CoachCallsKeeper, whose: String? = null): CoachCalls {
+        fun calls(keeper: CoachCallsKeeper, whose: String? = null, isOffline: Boolean = false): CoachCalls {
             val person = whose?.let { Person(it, name = "", email = "john@example.com", isPaused = false) }
 
-            return keeper.calls(CoachSeat(person, isChanging = false, onSignIn = { }, onUpdate = { }))
+            return keeper.calls(CoachSeat(person, isChanging = false, isOffline, onSignIn = { }, onUpdate = { }))
         }
 
         suspend fun sends(keeper: CoachCallsKeeper, whose: String? = null) = checkNotNull(calls(keeper, whose).onSend)(FieldKey(), null)
@@ -482,10 +483,65 @@ class CoachTurnsTest {
 
         app.asks("Big task")
         until { server.asked.lastOrNull().orEmpty().startsWith("result?after=2") }
+        until { app.turns.running?.isReconnecting == true }
         app.turns.stop()
         withTimeout(30_000) { app.turns.finish() }
         assertEquals("stopped", app.chat().last())
         assertEquals(1, server.bodies.size)
+        app.dies()
+    }
+
+    // It costs a call of its own, so nobody is asked about before they have turned Coach on.
+    @Test
+    fun `whoever comes to a conversation hears what holds their question up, and that it no longer does`() = runBlocking {
+        val server = PlayedAiService()
+        val app = Process(folder.root, server, this)
+        fun why() = app.calls(app.roadmap).refusal?.why
+        suspend fun opens(isOffline: Boolean = false) = checkNotNull(app.calls(app.roadmap, isOffline = isOffline).onOpen)()
+
+        server.allowance = allowance(used = "0.15", held = "0.1")
+        opens()
+        assertEquals(emptyList<String>() to null, server.asked to why())
+
+        app.turnsCoachOn()
+        app.turns.finish()
+        opens(isOffline = true)
+        assertEquals(null, why())
+        opens()
+        assertEquals(CoachRefusal.Why.AllowanceHeld, why())
+
+        server.allowance = null
+        opens()
+        assertEquals(CoachRefusal.Why.AllowanceHeld, why())
+
+        server.allowance = allowance(used = "0.15", remaining = "0.1")
+        opens()
+        assertEquals(null, why())
+        app.dies()
+    }
+
+    @Test
+    fun `what an allowance says nothing of stands though something is left, and nothing is asked while an answer comes`() = runBlocking {
+        val server = PlayedAiService()
+        server.allowance = allowance(used = "0", remaining = "0.25")
+        server.says += refusal(403, "device_bound")
+        server.says += events(isLeftOpen = true) { started(it) + text(2, "Big ") }
+        val app = Process(folder.root, server, this)
+        fun why() = app.calls(app.roadmap).refusal?.why
+        suspend fun opens() = checkNotNull(app.calls(app.roadmap).onOpen)()
+        app.turnsCoachOn()
+        app.types("Big task")
+
+        app.sends(app.roadmap)
+        until { why() == CoachRefusal.Why.SignIn }
+        opens()
+        assertEquals(CoachRefusal.Why.SignIn, why())
+
+        server.allowance = allowance(used = "0.25")
+        app.sends(app.roadmap)
+        until { app.chat()[1] == "Big " }
+        opens()
+        assertEquals(null, why())
         app.dies()
     }
 

@@ -20,17 +20,25 @@ impl Device {
         let (room, read) = self.0.journal_room();
         let (offers_keep, asked) =
             room.as_ref().map_or((false, Turn::default()), |room| self.0.offers_keep(room));
+        let (shows_ink, looked) =
+            room.as_ref().map_or((false, Turn::default()), |room| self.0.shows_ink(room));
 
         JournalReadOut {
             room: room.map(|room| Arc::new(HeldJournal(room))),
             offers_keep,
-            turn: TurnOut::from(&read.followed_by(asked)),
+            shows_ink,
+            turn: TurnOut::from(&read.followed_by(asked).followed_by(looked)),
         }
     }
 
     // The person sent away the offer to keep these pages in an account.
     pub fn decline_keep(&self, room: Arc<HeldJournal>) -> TurnOut {
         TurnOut::from(&self.0.decline_keep(&room.0))
+    }
+
+    // The ink note stands before the person.
+    pub fn keep_ink_shown(&self) -> TurnOut {
+        TurnOut::from(&self.0.keep_ink_shown())
     }
 
     // Whether the phone shows its first echoes now, which is so once.
@@ -75,6 +83,8 @@ pub struct JournalReadOut {
     pub room: Option<Arc<HeldJournal>>,
     // Whether to offer an account that keeps its pages.
     pub offers_keep: bool,
+    // Whether a page that is opened now says how to begin.
+    pub shows_ink: bool,
     pub turn: TurnOut,
 }
 

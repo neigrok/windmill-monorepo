@@ -137,6 +137,7 @@ impl AppleWalk {
 pub enum AppleWishIo {
     KeepPages,
     KeepLog,
+    KeepRoutines,
     PickUp,
     Talk,
     ShareRoadmap,
@@ -153,6 +154,7 @@ impl From<AppleWishIo> for AppleWish {
         match wish {
             AppleWishIo::KeepPages => AppleWish::KeepPages,
             AppleWishIo::KeepLog => AppleWish::KeepLog,
+            AppleWishIo::KeepRoutines => AppleWish::KeepRoutines,
             AppleWishIo::PickUp => AppleWish::PickUp,
             AppleWishIo::Talk => AppleWish::Talk,
             AppleWishIo::ShareRoadmap => AppleWish::ShareRoadmap,
@@ -170,6 +172,7 @@ impl From<AppleWish> for AppleWishIo {
         match wish {
             AppleWish::KeepPages => AppleWishIo::KeepPages,
             AppleWish::KeepLog => AppleWishIo::KeepLog,
+            AppleWish::KeepRoutines => AppleWishIo::KeepRoutines,
             AppleWish::PickUp => AppleWishIo::PickUp,
             AppleWish::Talk => AppleWishIo::Talk,
             AppleWish::ShareRoadmap => AppleWishIo::ShareRoadmap,

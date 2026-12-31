@@ -11,6 +11,7 @@
     <string name="echoes_open">খোলা</string>
     <string name="from_your_journal">আপনার জার্নাল থেকে</string>
     <string name="from_your_voice_note">আপনার ভয়েস নোট থেকে</string>
+    <string name="journal_not_read">জার্নাল পড়া যায়নি। আপনার এখনকার লেখা এখানে রাখা আছে; আবার চেষ্টা করুন।</string>
     <string name="just_start_typing">শুধু লিখতে শুরু করুন</string>
     <string name="just_start_typing_on_two_lines">শুধু লিখতে\nশুরু করুন</string>
     <string name="microphone_gone">মাইক্রোফোন বিচ্ছিন্ন হয়ে গেছে, তাই Talk থেমে গেছে।</string>
@@ -64,6 +65,7 @@
     <string name="talk_ten_minutes">Talk দশ মিনিটে থেমে যায়। চালিয়ে যেতে Talk-এ ট্যাপ করুন।</string>
     <string name="talk_writes">আপনি যা বলেন, তা আজকের পাতায় লিখে দেয়।</string>
     <string name="time_left">%1$s বাকি</string>
+    <string name="todays_page">আজকের পাতা</string>
     <string name="tonight">আজ রাত</string>
     <string name="too_long_for_a_page">এক পাতার জন্য এটা বেশি লম্বা, তাই কিছুই যোগ হয়নি।</string>
     <string name="update">আপডেট করুন</string>

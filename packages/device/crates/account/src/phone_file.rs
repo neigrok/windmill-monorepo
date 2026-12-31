@@ -59,6 +59,7 @@ impl PhoneFile {
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     const FIRST_ECHOES: &'static [u8] = b"journal/first_echoes";
+    const INK_SHOWN: &'static [u8] = b"journal/ink_shown";
     const TALK_LET_IN: &'static [u8] = b"journal/talk_let_in";
 
     // One row for each seat: the handle of its replica follows.
@@ -282,6 +283,17 @@ impl PhoneFile {
         let introduced = Entry::new(PhoneFile::FIRST_ECHOES, PhoneFile::SEEN);
         self.table.write(&[EntryWrite::Put(introduced)])?;
         Ok(true)
+    }
+
+    // Whether the phone has shown how to begin a journal, whoever was signed in.
+    pub fn is_ink_shown(&self) -> Result<bool, StoreError> {
+        Ok(self.table.value(PhoneFile::INK_SHOWN)?.is_some())
+    }
+
+    pub fn keep_ink_shown(&self) -> Result<(), StoreError> {
+        let shown = Entry::new(PhoneFile::INK_SHOWN, PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(shown)])?)
     }
 
     // Whether Talk's last check on this phone was this person's and let them in.
@@ -711,6 +723,7 @@ mod tests {
             ),
             ("ai/account", "John Doe"),
             ("journal/first_echoes", "seen"),
+            ("journal/ink_shown", "seen"),
             ("journal/talk_let_in", "John Doe"),
             ("journal/keep_declined/first-seat", "seen"),
             ("gym/coach_setup/first-seat", "seen"),
@@ -773,6 +786,7 @@ mod tests {
         assert_eq!(phone.ai_account(), Ok(Some(john.clone())));
 
         assert_eq!(phone.introduce_echoes(), Ok(false));
+        assert_eq!(phone.is_ink_shown(), Ok(true));
         assert_eq!(phone.is_let_in_to_talk(&john), Ok(true));
         assert_eq!(phone.is_keep_declined("first-seat"), Ok(true));
         assert_eq!(phone.is_coach_setup_answered("first-seat"), Ok(true));
@@ -826,6 +840,19 @@ mod tests {
 
         folder.opened().forget_person().unwrap();
         assert_eq!(introduced(), Ok(false));
+    }
+
+    #[test]
+    fn how_to_begin_a_journal_is_shown_once_on_a_phone_and_on_none_that_was_set_up_from_it() {
+        let folder = Folder::new("ink");
+        assert_eq!(folder.opened().is_ink_shown(), Ok(false));
+
+        folder.opened().keep_ink_shown().unwrap();
+        folder.opened().forget_person().unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
+
+        fs::remove_file(folder.0.join("phone.guard")).unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
     }
 
     #[test]

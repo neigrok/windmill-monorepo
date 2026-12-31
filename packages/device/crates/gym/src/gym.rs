@@ -24,6 +24,7 @@ use crate::coach::room::setup::{ReadSetup, SetupPicture};
 use crate::coach::room::typed::{ReadSentPicture, ReadTyped};
 use crate::errors::{Refused, Unreadable};
 use crate::history::unsent::{ReadUnsent, ReadUnsentSets, UnsentSets, UnsentWorkouts};
+use crate::holding::{GymHolding, ReadHolding};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
 use crate::picture::{GymPicture, ReadGym, Reading};
@@ -62,6 +63,10 @@ impl Gym {
         reading: Reading,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
         self.store.read(ReadGym::new(&self.seeds, now, reading))
+    }
+
+    pub fn holding(&self) -> Result<Result<Option<GymHolding>, Unreadable>, StoreError> {
+        Ok(self.store.read(ReadHolding)?.into_parts().0)
     }
 
     // The workouts that something keeps on this phone. While nothing does, no record is read for it.

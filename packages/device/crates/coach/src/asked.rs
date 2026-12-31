@@ -90,7 +90,7 @@ pub struct ChatField<C> {
     chat: C,
     // None where nothing is typed.
     typed: Option<TypedQuestion>,
-    // Whether nothing is, and something waits to stand there.
+    // Whether something waits to stand there and may.
     is_due: bool,
 }
 
@@ -188,6 +188,22 @@ impl ChatRow {
             }
         }
         self
+    }
+
+    // With what was typed in a chat that is no more. It goes on after what stands in this field, but where each holds a picture it waits with its own.
+    pub fn taking_over(self, left: ChatRow) -> ChatRow {
+        let (typed, held_back) = match (self.typed, left.typed) {
+            (Some(typed), Some(left)) if typed.picture.is_some() && left.picture.is_some() => {
+                (Some(typed), Some(left))
+            }
+            (Some(typed), Some(left)) => (Some(typed.followed_by(left)), None),
+            (typed, left) => (typed.or(left), None),
+        };
+
+        ChatRow {
+            typed,
+            waiting: self.waiting.into_iter().chain(held_back).chain(left.waiting).collect(),
+        }
     }
 
     // The members of its row. None where nothing is kept.
@@ -361,5 +377,26 @@ mod tests {
         let nameless = ObjectBuilder::new().str("id", "picture-2").object();
         let kept = [pictures[0].json(), nameless, pictures[1].json()];
         assert_eq!(SentPicture::listed(&Json::Array(kept.into())), pictures);
+    }
+
+    #[test]
+    fn a_field_goes_on_with_the_words_of_another_and_holds_one_picture() {
+        let row = |text: &str| ChatRow::from_row(&Json::parse(text.as_bytes()).unwrap());
+        let taken = |stood: &str, left: &str| {
+            let fields = row(stood).taking_over(row(left)).fields().unwrap();
+            fields.object()
+        };
+        let parsed = |text: &str| Json::parse(text.as_bytes()).unwrap();
+
+        let words = r#"{"text":"Big task?","waiting":[{"text":"Last task?"}]}"#;
+        let pictured =
+            r#"{"text":"Small task?","picture":"photo-two","waiting":[{"text":"Next task?"}]}"#;
+        let expected = r#"{"text":"Big task? Small task?","picture":"photo-two","waiting":[{"text":"Last task?"},{"text":"Next task?"}]}"#;
+        assert!(taken(words, pictured) == parsed(expected));
+        assert!(taken("{}", pictured) == parsed(pictured));
+
+        let stood = r#"{"text":"Big task?","picture":"photo-one"}"#;
+        let expected = r#"{"text":"Big task?","picture":"photo-one","waiting":[{"text":"Small task?","picture":"photo-two"},{"text":"Next task?"}]}"#;
+        assert!(taken(stood, pictured) == parsed(expected));
     }
 }
