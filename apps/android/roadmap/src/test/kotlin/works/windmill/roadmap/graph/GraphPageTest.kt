@@ -2,8 +2,12 @@ package works.windmill.roadmap.graph
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.toPixelMap
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -56,6 +60,7 @@ import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.OpenedRoadmap
+import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
 
@@ -86,10 +91,22 @@ class GraphPageTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
     }
 
+    private val felt = mutableListOf<HapticFeedbackType>()
+
+    private inner class Touches : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
+
     private fun onGraph(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
-            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) } }
+            restoration.setContent {
+                CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
+                    WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work)) }
+                }
+            }
             waitForIdle()
             tapSymbol("Graph")
             steps(restoration)
@@ -409,6 +426,24 @@ class GraphPageTest {
         onAllNodes(hasContentDescription("New step")).onFirst().performClick()
         waitForIdle()
         assertEquals(1, onAllNodes(hasText("Create") and hasClickAction()).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a hand feels the step it finds, the question before a deletion, what is done and what is not`() = onGraph {
+        touch { click(place("Second task")) }
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
+
+        onNode(onMap("Second task")).performCustomAccessibilityActionWithLabel("Delete step")
+        waitForIdle()
+        assertEquals(HapticFeedbackType.LongPress, felt.last())
+        onNode(hasText("Delete step") and hasClickAction()).performClick()
+        waitForIdle()
+        assertEquals(HapticFeedbackType.Confirm, felt.last())
+
+        store.refusal = Refusal.ChangedElsewhere
+        onNode(onMap("First task")).performCustomAccessibilityActionWithLabel("Complete")
+        waitForIdle()
+        assertEquals(HapticFeedbackType.Reject, felt.last())
     }
 
     @Test

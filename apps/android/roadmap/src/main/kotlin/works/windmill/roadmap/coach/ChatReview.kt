@@ -4,12 +4,11 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.read
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.whileOpen
 import works.windmill.roadmap.R
@@ -55,7 +54,7 @@ internal fun AnsweredProposals(open: OpenCoach?, place: ChatPlace) {
     val work = place.coach.proposals
     val outcome = work.outcome
     val view = LocalView.current
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val scope = rememberCoroutineScope()
 
     val told = when (val end = outcome?.end) {
@@ -70,7 +69,7 @@ internal fun AnsweredProposals(open: OpenCoach?, place: ChatPlace) {
 
         val id = outcome.act.proposal
         val isReviewed = open?.review == id
-        haptics.performHapticFeedback(if (outcome.isDone) HapticFeedbackType.Confirm else HapticFeedbackType.Reject)
+        if (outcome.isDone) touch.done() else touch.refused()
         if (outcome.isDone) {
             if (isReviewed) place.pages.leaveChat()
             (outcome.act as? ProposalWork.Act.Apply)?.let { place.pages.showFirstOf(it.open.read) }
