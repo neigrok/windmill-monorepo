@@ -7,7 +7,7 @@ BUILD="${1:?usage: check-app.sh <release|probe> [processors]}"
 
 # The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets). The
 # probe's holds the shared cases and calls of its own, and goes to nobody, so its size is only told.
-LIBRARY_BUDGET=8082000
+LIBRARY_BUDGET=7748000
 
 # What an app may ask of the system, exactly. The first says when there is a network again, and the second reaches it. The last is the build's own, by which no other app reaches its receivers.
 PERMISSIONS='android.permission.ACCESS_NETWORK_STATE
@@ -113,8 +113,14 @@ while IFS= read -r processor; do
   fi
 
   size="$(wc -c <"$library" | tr -d ' ')"
-  echo "check-app.sh: the library for $processor is $size bytes"
-  [[ "$BUILD" == probe ]] || (( size <= LIBRARY_BUDGET )) || fail "the library for $processor is $size bytes, over its budget of $LIBRARY_BUDGET"
+  told="the library for $processor is $size bytes"
+  if [[ "$BUILD" == probe ]]; then
+    echo "check-app.sh: $told"
+  elif (( size <= LIBRARY_BUDGET )); then
+    echo "check-app.sh: $told, on android-app ${LIBRARY_BEFORE:-not known}, and $((LIBRARY_BUDGET - size)) are left of its budget"
+  else
+    fail "$told, on android-app ${LIBRARY_BEFORE:-not known}, over its budget of $LIBRARY_BUDGET"
+  fi
 
   if folder="$(strings "$library" | grep -m1 -oE "$MACHINE_PATHS.{0,60}")"; then
     fail "the library for $processor names a folder of the machine that built it: $folder"
