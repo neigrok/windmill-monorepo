@@ -8,11 +8,13 @@ import android.media.AudioRecord
 import android.media.AudioRecordingConfiguration
 import android.media.MediaRecorder.AudioSource
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -61,9 +63,12 @@ class PhoneMicrophoneTest {
         heard += "${sound.size} of ${sound.distinct()}"
     }
 
-    // As Android tells of it where another app has the microphone, or it is off for every app.
-    private fun mute() {
-        val muted = shadowOf(audio).createActiveRecordingConfiguration(0, AudioSource.VOICE_RECOGNITION, app.packageName)
+    // A microphone that goes on where it is to end is waited for no longer than this.
+    private fun played(test: suspend CoroutineScope.() -> Unit) = runBlocking { withTimeout(10_000) { test() } }
+
+    // As Android tells of it where another app has the microphone, or it is off for every app. Our own recording has no number here.
+    private fun mute(recording: Int = 0) {
+        val muted = shadowOf(audio).createActiveRecordingConfiguration(recording, AudioSource.VOICE_RECOGNITION, app.packageName)
         ReflectionHelpers.setField(AudioRecordingConfiguration::class.java, muted, "mClientSilenced", true)
         shadowOf(audio).setActiveRecordingConfigurations(listOf(muted), false)
     }
@@ -77,7 +82,7 @@ class PhoneMicrophoneTest {
     }
 
     @Test
-    fun `each tenth of a second is given whole and in its order, until the microphone breaks`() = runBlocking {
+    fun `each tenth of a second is given whole and in its order, until the microphone breaks`() = played {
         ShadowAudioRecord.setSource(Room(lasts = 3))
         val end = microphone.listen(::hear)
 
@@ -86,8 +91,10 @@ class PhoneMicrophoneTest {
     }
 
     @Test
-    fun `other apps are silent while it is open, and are given the sound back as nobody listens any more`() = runBlocking {
-        ShadowAudioRecord.setSource(Room())
+    fun `other apps are silent while it is open, and have the sound and the microphone again as nobody listens any more`() = played {
+        val room = Room()
+        val records = mutableSetOf<AudioRecord>()
+        ShadowAudioRecord.setSourceProvider { record -> room.also { records += record } }
         val isHeard = CompletableDeferred<Unit>()
         val listening = launch {
             microphone.listen {
@@ -99,13 +106,15 @@ class PhoneMicrophoneTest {
         val asked = shadowOf(audio).lastAudioFocusRequest
         assertEquals(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE, asked.durationHint)
         assertNull(shadowOf(audio).lastAbandonedAudioFocusRequest)
+        assertEquals(AudioRecord.STATE_INITIALIZED, records.single().state)
 
         listening.cancelAndJoin()
         assertEquals(asked.audioFocusRequest, shadowOf(audio).lastAbandonedAudioFocusRequest)
+        assertEquals(AudioRecord.STATE_UNINITIALIZED, records.single().state)
     }
 
     @Test
-    fun `a call that goes on or a microphone that is off for every app lets nobody be heard`() = runBlocking {
+    fun `a call that goes on or a microphone that is off for every app lets nobody be heard`() = played {
         ShadowAudioRecord.setSource(Room())
         shadowOf(audio).setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
         val inCall = microphone.listen(::hear)
@@ -118,27 +127,29 @@ class PhoneMicrophoneTest {
     }
 
     @Test
-    fun `an app that takes the microphone or the sound ends it, and one that only wants others lower does not`() = runBlocking {
+    fun `an app that takes the microphone or the sound ends it, and one that is muted itself or only wants others lower does not`() = played {
         ShadowAudioRecord.setSource(Room())
         val taken = microphone.listen {
             hear(it)
-            if (heard.size == 2) mute()
+            if (heard.size == 1) mute(recording = 7) else mute()
         }
         assertEquals(listOf("4800 of [1]", "4800 of [2]") to MicrophoneEnd.Taken, heard to taken)
 
-        heard.clear()
-        shadowOf(audio).setActiveRecordingConfigurations(emptyList(), false)
-        ShadowAudioRecord.setSource(Room())
-        val rung = microphone.listen {
-            hear(it)
-            val change = if (heard.size == 1) AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK else AudioManager.AUDIOFOCUS_LOSS_TRANSIENT
-            shadowOf(audio).lastAudioFocusRequest.listener.onAudioFocusChange(change)
+        for (loss in listOf(AudioManager.AUDIOFOCUS_LOSS, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT)) {
+            heard.clear()
+            shadowOf(audio).setActiveRecordingConfigurations(emptyList(), false)
+            ShadowAudioRecord.setSource(Room())
+            val rung = microphone.listen {
+                hear(it)
+                val change = if (heard.size == 1) AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK else loss
+                shadowOf(audio).lastAudioFocusRequest.listener.onAudioFocusChange(change)
+            }
+            assertEquals(listOf("4800 of [1]", "4800 of [2]") to MicrophoneEnd.Taken, heard to rung)
         }
-        assertEquals(listOf("4800 of [1]", "4800 of [2]") to MicrophoneEnd.Taken, heard to rung)
     }
 
     @Test
-    fun `whoever wears earbuds is heard by them, and they are let go of at the end`() = runBlocking {
+    fun `whoever wears earbuds is heard by them, and they are let go of at the end`() = played {
         ShadowAudioRecord.setSource(Room(lasts = 1))
         val speaker = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER).build()
         val earbuds = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
@@ -152,8 +163,16 @@ class PhoneMicrophoneTest {
     }
 
     @Test
+    @Config(shadows = [LostEarbuds::class])
+    fun `whoever loses the earbuds they spoke into is not heard by the phone`() = played {
+        val end = microphone.listen(::hear)
+
+        assertEquals(listOf("4800 of [1]") to MicrophoneEnd.Gone, heard to end)
+    }
+
+    @Test
     @Config(shadows = [ContraryAudio::class])
-    fun `earbuds that Android refuses, or does not take back, cost a take nothing`() = runBlocking {
+    fun `earbuds that Android refuses, or does not take back, cost a take nothing`() = played {
         val contrary = Shadow.extract<ContraryAudio>(audio)
         val earbuds = AudioDeviceInfoBuilder.newBuilder().setType(AudioDeviceInfo.TYPE_BLUETOOTH_SCO).build()
         contrary.setAvailableCommunicationDevices(listOf(earbuds))
@@ -189,5 +208,31 @@ class ContraryAudio : ShadowAudioManager() {
     public override fun clearCommunicationDevice() {
         asked += "none"
         throw SecurityException("not for this app")
+    }
+}
+
+// Earbuds hear the first tenth of a second and are gone, and the phone's own microphone would go on.
+@Implements(AudioRecord::class)
+class LostEarbuds {
+    private var given = 0
+
+    @Implementation
+    fun native_start(event: Int, session: Int) = AudioRecord.SUCCESS
+
+    @Implementation
+    fun native_read_in_byte_array(sound: ByteArray, from: Int, size: Int, waits: Boolean): Int {
+        given += 1
+        sound.fill(given.toByte(), from, from + size)
+        return size
+    }
+
+    @Implementation
+    fun getRoutedDevice(): AudioDeviceInfo {
+        val type = if (given == 1) AudioDeviceInfo.TYPE_BLUETOOTH_SCO else AudioDeviceInfo.TYPE_BUILTIN_MIC
+        val device = AudioDeviceInfoBuilder.newBuilder().setType(type).build()
+        val port = ReflectionHelpers.getField<Any>(device, "mPort")
+
+        ReflectionHelpers.setField(ReflectionHelpers.getField<Any>(port, "mHandle"), "mId", given)
+        return device
     }
 }

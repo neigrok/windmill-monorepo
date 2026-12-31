@@ -59,6 +59,7 @@ import works.windmill.roadmap.coach.proposal.ProposedDetails
 import works.windmill.roadmap.coach.proposal.WordsBefore
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Mark
+import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.StepState
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
@@ -172,8 +173,11 @@ class RoadmapCoachKeeperTest {
     private fun proposes(roadmap: String, step: String): Said {
         val renames = """{"op":"rename","nodeId":"$step","label":"Bigger roadmap"}"""
         val adds = """{"op":"add_step","ref":"new:small","label":"Small task","prerequisites":["$step"]}"""
-        return calls("propose_roadmap_change", """{"treeId":"$roadmap","changes":[$renames,$adds]}""")
+        return proposes(roadmap, listOf(renames, adds))
     }
+
+    private fun proposes(roadmap: String, changes: List<String>) =
+        calls("propose_roadmap_change", """{"treeId":"$roadmap","changes":$changes}""")
 
     private fun calls(ability: String, input: String) = events { call ->
         val message = """{"role":"assistant","parts":[{"toolCall":{"id":"one","name":"$ability","input":$input}}],"carry":"wm-carry.v1.one"}"""
@@ -270,6 +274,31 @@ class RoadmapCoachKeeperTest {
 
             coach.proposals.reject(conversation, card.id)
             assertEquals(ProposalEnd.Stands(ProposalStanding.Applied), told())
+        }
+    }
+
+    @Test
+    fun `the map of a proposal shows what stays, what changes and what goes`() {
+        val server = PlayedAiService()
+
+        inApp(server) {
+            val roadmap = opens()
+            val start = this.roadmap.idOf(roadmap, "Big roadmap")
+            val (big, small) = listOf("Big task", "Small task").map { title ->
+                val step = NewStep(checkNotNull(this.roadmap.newStepId(roadmap)), roadmap, title, requires = listOf(start))
+                assertEquals(done, this.roadmap.create(step))
+                step.id
+            }
+
+            val renames = """{"op":"rename","nodeId":"$big","label":"Bigger task"}"""
+            val removes = """{"op":"remove_step","nodeId":"$small"}"""
+            server.says += proposes(roadmap, listOf(renames, removes))
+            server.says += whole()
+            val conversation = checkNotNull(asks("Big question", FieldKey(roadmap)))
+            turns.finish()
+
+            val marks = checkNotNull(read(conversation).graph()).marks
+            assertEquals(listOf(Mark.Stays, Mark.Changes, Mark.Goes) to listOf(Mark.Stays, Mark.Goes), marks.steps to marks.links)
         }
     }
 
