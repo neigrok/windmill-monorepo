@@ -19,6 +19,7 @@ android {
         versionName = "0.1.0"
 
         buildConfigField("boolean", "OFFERS_APPLE", providers.gradleProperty("windmill.offersApple").get())
+        buildConfigField("boolean", "RESTORE_KEY", providers.gradleProperty("windmill.restoreKey").get())
         buildConfigField("String", "GOOGLE_CLIENT", "\"${providers.gradleProperty("windmill.googleClient").get()}\"")
 
         ndk {

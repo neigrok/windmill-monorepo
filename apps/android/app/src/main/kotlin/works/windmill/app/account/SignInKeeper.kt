@@ -23,6 +23,7 @@ import works.windmill.core.AppleWish
 import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.QuestionRefusal
+import works.windmill.core.RestoreDoor
 import works.windmill.core.SignInDoor
 import works.windmill.core.WalkHint
 import works.windmill.shell.AppleQuestion
@@ -203,6 +204,11 @@ class SignInKeeper(
         if (unkept != null) receipt = null
     }
 
+    // The key from the last phone may have opened the account. Whoever was about to sign in by hand is done then, and nobody else is told.
+    suspend fun signInByKey(door: RestoreDoor) {
+        if (account.signIn(door) && (isOffering || standing?.isOfSignIn == true)) finish()
+    }
+
     // What went wrong on one page is over on the next. A phone that is turned shows the same page, and what went wrong on it.
     fun standOn(page: Page) {
         if (page == standing) return
@@ -349,10 +355,15 @@ class SignInKeeper(
         if (account.lastRest == AccountProgress.Waits(AccountWaiting.UPDATE)) update.refuseSignIn()
 
         if (receipt != null) delay(RECEIPT_STANDS)
+        finish()
+        return null
+    }
+
+    // Whoever made the offer hears of it, and the pages of the sign-in are left.
+    private fun finish() {
         lowerOffer()
         onTurn(OfferTurn.SignedIn)
         reached = Reached.End
-        return null
     }
 
     private fun countDown() {

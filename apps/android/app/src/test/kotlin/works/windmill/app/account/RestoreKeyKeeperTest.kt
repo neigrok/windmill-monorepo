@@ -1,0 +1,364 @@
+package works.windmill.app.account
+
+import java.io.File
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.job
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.rules.Timeout
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import works.windmill.app.ArrivalKeeper
+import works.windmill.app.BrokenStores
+import works.windmill.app.NoTraining
+import works.windmill.app.Page
+import works.windmill.app.ServiceCalls
+import works.windmill.app.StoredArrival
+import works.windmill.app.UpdateKeeper
+import works.windmill.app.phoneDevice
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.core.AccountProgress
+import works.windmill.core.AppEvent
+import works.windmill.core.LeaveAnswer
+import works.windmill.core.SignInDoor
+import works.windmill.core.SignInOutcome
+import works.windmill.shell.SignInOffer
+import works.windmill.system.Credential
+import works.windmill.system.MadeKey
+import works.windmill.system.Method
+import works.windmill.system.Network
+import works.windmill.system.PhoneKeys
+import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
+import works.windmill.system.ServiceRequest
+import works.windmill.system.ServiceSocket
+import works.windmill.system.Session
+import works.windmill.system.SessionVault
+
+// The stores and the products' services are real here. Google's services on the phone and the accounts service's doors for a key are played.
+@RunWith(RobolectricTestRunner::class)
+@Config(application = android.app.Application::class)
+class RestoreKeyKeeperTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    @get:Rule
+    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
+
+    private class Key(val id: String, val handle: String)
+
+    // Google's services of one phone, and the one key that they hold there.
+    private class PlayedGoogle(var key: Key? = null, private val isInCloud: Boolean = true) : PhoneKeys {
+        val asked = mutableListOf<String>()
+        var isThere = true
+        private var timesMade = 0
+
+        // Until when they do not say that it is done.
+        var ends: CompletableDeferred<Unit>? = null
+
+        override suspend fun make(request: String): MadeKey? {
+            asked += "make"
+            ends?.await()
+            if (!isThere) return null
+
+            timesMade += 1
+            val made = Key("key $timesMade", JSONObject(request).getJSONObject("user").getString("id"))
+            key = made
+            return MadeKey("""{"id":"${made.id}","response":{}}""", isInCloud)
+        }
+
+        override suspend fun sign(request: String): String? {
+            asked += "sign"
+            ends?.await()
+
+            return key?.let { """{"id":"${it.id}","response":{"userHandle":"${it.handle}"}}""" }
+        }
+
+        override suspend fun forget(): Boolean {
+            asked += "forget"
+            ends?.await()
+
+            key = null
+            return true
+        }
+    }
+
+    // The accounts service keeps the last key of each session, and lets nobody in by the key of one that has ended.
+    private class Server(origin: String) : Network {
+        private val services = PlainNetwork(origin, lostAnswers = 0)
+        private val keys = mutableMapOf<String, String>()
+        val ended = mutableListOf<String>()
+
+        // The session that a key opens.
+        var session = "session of John Doe"
+        var isThere = true
+        var hasDoors = true
+
+        val opens: List<String> get() = keys.values.toList()
+
+        override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (!isThere) return null
+            if (!request.path.startsWith("/v1/")) return services.send(request)
+            if (request.path == "/v1/auth/logout") {
+                val left = checkNotNull(request.credential).token
+                ended += left
+                keys -= left
+                return answer(204)
+            }
+            if (!hasDoors) return answer(404)
+
+            return when (request.path) {
+                "/v1/me/restore-key" -> {
+                    assertEquals(Method.PUT, request.method)
+                    keys[checkNotNull(request.credential).token] = key(request)
+                    answer(204)
+                }
+                "/v1/auth/restore/challenge" -> answer(201, """{"challenge":"first-words"}""")
+                "/v1/auth/restore" -> {
+                    if (key(request) !in keys.values) return answer(401, """{"code":"restore-key-refused"}""")
+
+                    answer(200, """{"user":{"id":"John Doe","name":"John","email":"john@example.com"},"session":"$session"}""")
+                }
+                else -> throw AssertionError("nobody asks for ${request.path} here")
+            }
+        }
+
+        override suspend fun open(path: String, credential: Credential): ServiceSocket? = null
+
+        private fun key(request: ServiceRequest) = JSONObject(checkNotNull(request.body)).getJSONObject("answer").getString("id")
+
+        private fun answer(status: Int, body: String = "") = ServiceAnswer(status, body.toByteArray())
+    }
+
+    private object NoSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = closed
+    }
+
+    // The app of one process, as far as an account and its key go.
+    private inner class App(server: Server, scope: CoroutineScope, google: PlayedGoogle, root: File = folder.root) {
+        val told = mutableListOf<AppEvent>()
+        private val phone = phoneDevice(root)
+        private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
+        val account: AccountKeeper = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { key.look() }, scope)
+        val signIn = SignInKeeper(
+            AccountDoors(server) { },
+            account,
+            UpdateKeeper(phone, NoTraining(), { }, scope),
+            ArrivalKeeper(StoredArrival(phone), { }, scope),
+            { },
+            scope,
+        )
+        val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn::signInByKey, scope)
+
+        val isSignedIn: Boolean get() = (account.whose as? Whose.Persons)?.person?.isPaused == false
+
+        suspend fun starts() = account.resume()
+
+        suspend fun signsIn() = assertTrue(account.signIn(OpenedSession("John Doe", Credential("session of John Doe"), "John", "john@example.com")))
+
+        suspend fun signsOut(scope: CoroutineScope) {
+            val asks = scope.async { account.askToLeave("John Doe") }
+            until { account.progress is AccountProgress.AsksToLeave }
+            account.answer(LeaveAnswer.DISCARD)
+            asks.await()
+        }
+
+        suspend fun sessions() = vault.sessions()?.map(Session::account)
+
+        fun signIns() = told.filterIsInstance<AppEvent.AuthSignedIn>().map { it.door to it.outcome }
+    }
+
+    private suspend fun until(isSo: () -> Boolean) = withTimeout(20_000) {
+        while (!isSo()) delay(20)
+    }
+
+    private fun played(test: suspend CoroutineScope.(Server) -> Unit) = runBlocking {
+        ServicesOnLoopback(emptyList()).use { services -> test(Server(services.origin)) }
+        coroutineContext.job.cancelChildren()
+    }
+
+    // The app is over on the phone, and what Android copies of it stands on another one.
+    private suspend fun CoroutineScope.newPhone(): File {
+        coroutineContext.job.children.forEach { it.cancelAndJoin() }
+
+        val copied = folder.newFolder()
+        File(folder.root, "backed_up/stores").copyRecursively(File(copied, "backed_up/stores"))
+        return copied
+    }
+
+    @Test
+    fun `a phone keeps a key for whoever signs in, and their next phone opens signed in by it`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        until { old.told.lastOrNull() == AppEvent.RestoreKeyKept(isInCloud = true) }
+        assertEquals(listOf("make"), google.asked)
+
+        val carried = PlayedGoogle(google.key, isInCloud = false)
+        val new = App(server, this, carried, newPhone())
+        new.starts()
+        assertFalse(new.isSignedIn)
+        until { new.told.lastOrNull() == AppEvent.RestoreKeyKept(isInCloud = false) }
+        assertTrue(new.isSignedIn)
+        assertEquals(listOf("John Doe"), new.sessions())
+        assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.OK), new.signIns())
+
+        // Its own key takes the place of the one that came along.
+        assertEquals(listOf("sign", "sign", "make"), carried.asked)
+        assertEquals(emptyList<String>(), server.ended)
+    }
+
+    @Test
+    fun `a sheet that offers the account goes down as the key opens it, and nobody else hears of the key`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        until { server.opens.isNotEmpty() }
+
+        val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
+        val new = App(server, this, carried, newPhone())
+        new.starts()
+        until { carried.asked == listOf("sign") }
+        val turns = mutableListOf<OfferTurn>()
+        new.signIn.standOn(Page.You)
+        new.signIn.offer(SignInOffer.Again, turns::add)
+        carried.ends?.complete(Unit)
+        until { new.isSignedIn && !new.signIn.isOffering }
+        assertEquals(listOf(OfferTurn.SignedIn), turns)
+        assertEquals(Reached.End, new.signIn.reached)
+    }
+
+    @Test
+    fun `whoever is quicker by hand stays, and the session that the key opened is ended`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        until { server.opens.isNotEmpty() }
+
+        server.session = "a second session"
+        val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
+        val new = App(server, this, carried, newPhone())
+        new.starts()
+        until { carried.asked == listOf("sign") }
+        new.signsIn()
+        assertTrue(new.isSignedIn)
+        assertEquals(listOf("sign"), carried.asked)
+
+        carried.ends?.complete(Unit)
+        until { server.ended == listOf("a second session") }
+        until { server.opens == listOf("key 1") }
+        assertEquals(listOf("sign", "sign", "make"), carried.asked)
+        assertTrue(new.isSignedIn)
+        assertEquals(listOf(SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())
+    }
+
+    @Test
+    fun `a key that is still let go of is gone before its person's new one is made`() = played { server ->
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { server.opens.isNotEmpty() }
+
+        google.ends = CompletableDeferred()
+        app.signsOut(this)
+        until { google.asked == listOf("make", "forget") }
+        until { server.ended == listOf("session of John Doe") }
+        app.signsIn()
+        assertTrue(app.isSignedIn)
+        delay(300)
+        assertEquals(listOf("make", "forget"), google.asked)
+
+        google.ends?.complete(Unit)
+        until { server.opens == listOf("key 2") }
+        assertEquals(listOf("make", "forget", "make"), google.asked)
+        assertEquals("key 2", google.key?.id)
+    }
+
+    @Test
+    fun `a key that is ready after its person has left is kept nowhere, and let go of`() = played { server ->
+        val google = PlayedGoogle().apply { ends = CompletableDeferred() }
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { google.asked == listOf("make") }
+
+        app.signsOut(this)
+        assertEquals(Whose.Phones, app.account.whose)
+        assertEquals(listOf("make"), google.asked)
+
+        google.ends?.complete(Unit)
+        until { google.asked == listOf("make", "forget") }
+        until { google.key == null }
+        assertEquals(emptyList<String>(), server.opens)
+    }
+
+    @Test
+    fun `a phone without Google's services signs in and out as any other, and is never told of a key`() = played { server ->
+        val google = PlayedGoogle().apply { isThere = false }
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { google.asked == listOf("make") }
+
+        app.signsOut(this)
+        until { google.asked == listOf("make", "forget") }
+        assertEquals(emptyList<String>(), server.opens)
+        assertEquals(listOf(SignInDoor.EMAIL to SignInOutcome.OK), app.signIns())
+        assertEquals(emptyList<AppEvent>(), app.told.filterIsInstance<AppEvent.ApiRequestFailed>())
+    }
+
+    @Test
+    fun `a key that found no service is made again as the network comes back, and one that was turned away waits for a start`() = played { server ->
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { server.opens == listOf("key 1") }
+
+        val next = App(server, this, google)
+        next.starts()
+        until { next.isSignedIn }
+        next.key.hearNetworkBack()
+        delay(300)
+        assertEquals(listOf("make"), google.asked)
+
+        server.hasDoors = false
+        next.signsIn()
+        until { google.asked.size == 2 }
+        until { next.told.lastOrNull() is AppEvent.ApiRequestFailed }
+        next.key.hearNetworkBack()
+        delay(300)
+        assertEquals(listOf("make", "make"), google.asked)
+
+        server.hasDoors = true
+        server.isThere = false
+        next.key.look()
+        until { google.asked.size == 3 }
+        until { next.told.count { it is AppEvent.ApiRequestFailed } == 2 }
+        server.isThere = true
+        next.key.hearNetworkBack()
+        until { server.opens == listOf("key 4") }
+    }
+}

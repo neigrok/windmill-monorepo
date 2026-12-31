@@ -73,7 +73,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email, and
 `-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
-([android.md](../../docs/foundation/android.md), §7.1).
+([android.md](../../docs/foundation/android.md), §7.1). `-Pwindmill.restoreKey=true` builds an app that keeps the key for
+its person's next phone (§7.2), and holds Google's half for it too.
 
 ## The oldest Android
 
