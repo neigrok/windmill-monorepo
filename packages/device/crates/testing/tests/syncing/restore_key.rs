@@ -1,4 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
 
 use device_account::account_call::AccountCall;
 use device_account::account_desk::Standstill;
@@ -273,7 +274,7 @@ fn a_phone_that_dies_while_it_makes_a_key_makes_another_until_the_service_keeps_
     assert_eq!(cuts.collect::<Vec<_>>(), expected);
 }
 
-// The answer to the first key comes once its person signed in again, whose session keeps no key.
+// The answer to the first key comes once its person signed in again, whose session keeps no key, and once more after another key was begun.
 #[test]
 fn an_answer_that_comes_after_another_sign_in_notes_no_key() {
     let services = Services::new();
@@ -286,10 +287,14 @@ fn an_answer_that_comes_after_another_sign_in_notes_no_key() {
     let first = service.open_session();
     let late = make_key(&phone, &mut keys, &mut service, &first, 2);
     phone.signs_in("John Doe");
-    let kept = ServiceAnswer::new(Some((204, b"")));
-    assert_eq!(phone.device.hear_key_kept(&late, kept).1, None);
+    let kept = || ServiceAnswer::new(Some((204, b"")));
+    assert_eq!(phone.device.hear_key_kept(&late, kept()).1, None);
 
     let second = service.open_session();
+    make_key(&phone, &mut keys, &mut service, &second, 1);
+    assert_eq!(phone.device.hear_key_kept(&late, kept()).1, None);
+    assert_eq!(task(&phone), "makes");
+
     make_key(&phone, &mut keys, &mut service, &second, 3);
     assert_eq!(task(&phone), "rests");
 }
@@ -397,6 +402,10 @@ fn a_lost_phone_whose_session_was_ended_never_lets_itself_in_again() {
     let by_hand = service.open_session();
     make_key(&next, &mut keys, &mut service, &by_hand, 3);
     assert_eq!(task(&next), "rests");
+
+    // That the key before is gone is heard once more, and says nothing of the one that is kept now.
+    assert_eq!(next.device.key_let_go(&next.credentials).reports(), []);
+    assert_eq!(task(&next), "rests");
 }
 
 // The old phone was signed out before the new one was opened, and its key ended with its session.
@@ -449,6 +458,16 @@ fn whoever_signed_in_by_hand_first_stays_and_the_session_of_the_key_is_ended() {
         panic!("the session of the key is wanted: {restored:?}");
     };
     assert_eq!(ended.credential.as_str(), of_the_key);
+
+    // Nor does anybody come in where a store does not say whether they are awaited.
+    let shut_folder = Folder::new("in_by_hand_shut");
+    let shut_gym = shut_folder.path().join("stores/gym");
+    fs::create_dir_all(&shut_gym).unwrap();
+    fs::write(shut_gym.join("gym.db"), "Original entity ".repeat(100)).unwrap();
+    let shut = WholePhone::new(&shut_folder, &services);
+    let (restored, turn) = shut.device.end_restore(&door, &[]);
+    assert!(matches!(restored, Restored::EndsSession(_)), "{restored:?}");
+    assert_eq!(turn.reports().len(), 1);
 }
 
 #[test]
