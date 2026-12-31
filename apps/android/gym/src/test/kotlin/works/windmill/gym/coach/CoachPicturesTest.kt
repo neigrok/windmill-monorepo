@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsPropertyKey
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasText
@@ -160,6 +161,13 @@ class CoachPicturesTest {
             waitFor(photo)
             act(photo)
             waitFor(photo and hasNoClickAction())
+        },
+        talk("photo-near", day, folder = "coach-over", showsPhoto = false) {
+            waitFor(photo)
+            act(photo)
+            waitFor(photo and hasNoClickAction())
+            onNode(photo).performTouchInput { doubleClick() }
+            waitForIdle()
         },
         history("night", night),
         history("day", day),

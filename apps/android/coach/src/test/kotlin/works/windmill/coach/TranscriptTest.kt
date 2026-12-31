@@ -28,6 +28,27 @@ class TranscriptTest {
     }
 
     @Test
+    fun `a conversation is read from its newest answer on, and from its end while that is awaited, written or without words`() {
+        val asked = question("q1", "One", "2030-06-15T10:00:00")
+        val answer = answered<Nothing>("a1", "First\n\nSecond", "2030-06-15T10:00:10")
+        val again = question("q2", "Two", "2030-06-15T10:20:00")
+        val late = answered<Nothing>("a2", "Third", "2030-06-15T10:20:10")
+
+        fun begins(vararg messages: Message<Nothing>): String {
+            val talk = TalkFake("Big talk", messages.toList())
+            val items = Transcript().items(talk, size = 16, selecting = null, canSignIn = false).orEmpty()
+
+            return items[items.readFrom(talk.newestAnswer)].key
+        }
+        assertEquals("answer a1 0", begins(asked, answer))
+        assertEquals("answer a2 0", begins(asked, answer, again, late))
+        assertEquals("answer a2 0", begins(asked, answer, again, late.copy(standing = Standing.CutShort)))
+        assertEquals("question q2", begins(asked, answer, again))
+        assertEquals("standing a2", begins(asked, answer, again, late.copy(standing = Standing.Working(latest = null))))
+        assertEquals("standing a2", begins(asked, answer, again, late.copy(text = "", standing = Standing.Stopped)))
+    }
+
+    @Test
     fun `an account is offered under the last answer alone`() {
         val talk = TalkFake(
             "Big talk",

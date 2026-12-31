@@ -19,8 +19,8 @@ data class OpenTalk(
     val selecting: String? = null,
     val photo: String? = null,
 
-    // The person came to write. The keyboard comes by itself then, and only once.
-    val wantsKeyboard: Boolean = false,
+    // What the person came for, until the page has seen to it once.
+    val purpose: Purpose? = null,
 
     // What another page has given the person to ask, until it stands in the field.
     val brought: BroughtWords? = null,
@@ -50,7 +50,16 @@ data class OpenTalk(
 
     // One page at a time, from the top.
     fun back() = if (photo != null) copy(photo = null) else copy(isHistory = false)
+
+    companion object {
+        // An old conversation is opened to be read, and a new one to be written.
+        fun opened(conversation: String?) =
+            OpenTalk(conversation, purpose = if (conversation == null) Purpose.Write else Purpose.Read)
+    }
 }
+
+// Whoever writes has the keyboard, and whoever reads begins at Coach's last answer.
+enum class Purpose { Write, Read }
 
 // Words that a page brings to Coach. Those that `areAsked` are sent as they come into an empty field.
 @Serializable

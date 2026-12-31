@@ -18,6 +18,7 @@ import works.windmill.coach.CoachWords
 import works.windmill.coach.Conversation
 import works.windmill.coach.HistoryButton
 import works.windmill.coach.HistoryPage
+import works.windmill.coach.OpenTalk
 import works.windmill.coach.OverField
 import works.windmill.coach.OverTalk
 import works.windmill.coach.Read
@@ -65,8 +66,8 @@ internal class CoachPlace(
     val reader: ProposalReader,
     val isWorkoutOpen: Boolean,
 
-    // Whether the gym holds nothing yet that Coach could build on, or nobody is signed in.
-    private val isNew: Boolean,
+    // Whether Coach says first who it is.
+    val greets: Boolean,
 
     // Begins a routine without Coach. None while one is being edited.
     val onBuildOwn: (() -> Unit)?,
@@ -76,7 +77,15 @@ internal class CoachPlace(
 ) {
     val open = pages.open
     val talks = coach.talks
-    val greets = open.talk.conversation == null && isNew
+}
+
+// Coach says who it is until something was asked, to whoever is not signed in or has no routine yet.
+@Composable
+internal fun greets(coach: Coach, talk: OpenTalk, hasRoutines: Boolean, isInSight: Boolean): Boolean {
+    val isNew = talk.conversation == null && (!coach.calls.isSignedIn || !hasRoutines)
+    val asked = read(coach.talks, "greeting", isInSight && isNew) { conversations() }.told
+
+    return isNew && asked?.isWhole == true && asked.count == 0
 }
 
 // What Coach's pages say of the gym.
@@ -186,6 +195,7 @@ internal fun CoachReviewPage(place: CoachPlace) {
             onReadAgain = place.talk.work::readAgain,
             onBack = pages::goBack,
         ),
+        place.isWorkoutOpen,
         place.talk.snackbar,
     )
 

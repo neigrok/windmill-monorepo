@@ -55,7 +55,14 @@ internal class ReviewActs(
 
 // All that a proposal changes, and under it whether it shall be so.
 @Composable
-internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: ProposalReader, acts: ReviewActs, snackbar: @Composable () -> Unit) {
+internal fun ProposalPage(
+    id: ProposalId,
+    read: Read<Proposals>,
+    reader: ProposalReader,
+    acts: ReviewActs,
+    isWorkoutOpen: Boolean,
+    snackbar: @Composable () -> Unit,
+) {
     val proposals = (read as? Read.Told)?.value
     val proposal = proposals?.find(id)
 
@@ -72,7 +79,7 @@ internal fun ProposalPage(id: ProposalId, read: Read<Proposals>, reader: Proposa
     ) { inside ->
         Box(Modifier.fillMaxSize().padding(inside), Alignment.Center) {
             when {
-                proposal != null -> WholeProposal(proposal, reader, Modifier.align(Alignment.TopStart))
+                proposal != null -> WholeProposal(proposal, reader, isWorkoutOpen, Modifier.align(Alignment.TopStart))
                 read == Read.Waiting -> LoadingPage()
                 proposals == null -> NotRead(acts.onReadAgain)
                 proposals.isWhole -> StatePage(StateSymbol.Gone, stringResource(OfCoach.string.proposal_gone))
@@ -115,7 +122,7 @@ private fun Decisions(proposal: Proposal, acts: ReviewActs) {
 }
 
 @Composable
-private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: Modifier) {
+private fun WholeProposal(proposal: Proposal, reader: ProposalReader, isWorkoutOpen: Boolean, modifier: Modifier) {
     val changes = proposal.shownChanges(reader)
     val isDimmed = proposal.standing is ProposalStanding.Outdated
 
@@ -133,7 +140,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
             }
         }
 
-        SectionHead(proposal.heading(changes.size), voice = HeadVoice.Quiet)
+        SectionHead(proposal.heading(changes.size, isWorkoutOpen), voice = HeadVoice.Quiet)
         Card { ChangeLines(changes, isDimmed) }
         if (proposal.unchanged > 0) {
             Text(
@@ -147,8 +154,13 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
 }
 
 @Composable
-private fun Proposal.heading(shown: Int): String =
-    if (isRemoval) stringResource(R.string.remove_a_routine) else counted(OfCoach.plurals.count_of_changes, countOfChanges ?: shown)
+private fun Proposal.heading(shown: Int, isWorkoutOpen: Boolean): String {
+    if (isRemoval) return stringResource(R.string.remove_a_routine)
+
+    val count = counted(OfCoach.plurals.count_of_changes, countOfChanges ?: shown)
+    val begins = if (standing == ProposalStanding.Waiting) begins(isWorkoutOpen) else null
+    return listOfNotNull(count, begins).joinToString(" · ")
+}
 
 // What a person is asked before their routine goes.
 @Composable

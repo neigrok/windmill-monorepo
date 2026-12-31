@@ -12,6 +12,7 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -172,6 +173,7 @@ class CoachTest {
         tap("Answer ready")
         onNodeWithText("Begin with Next task.").assertIsDisplayed()
         assertEquals(FieldKey("big") to "big-talk", coach.seen.last())
+        field("Ask or make a change…").assertIsNotFocused()
         goBack()
         onNodeWithText("Ask Coach").assertIsDisplayed()
 

@@ -15,6 +15,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,6 +30,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.content.IntentCompat
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Before
 import org.junit.Test
@@ -40,7 +43,9 @@ import works.windmill.coach.AwaitedAnswer
 import works.windmill.coach.CoachCalls
 import works.windmill.coach.CoachRefusal
 import works.windmill.coach.CoachStands
+import works.windmill.coach.FieldFake
 import works.windmill.coach.FieldKey
+import works.windmill.coach.KeptPicture
 import works.windmill.coach.Standing
 import works.windmill.coach.field.attachTakenPhotos
 import works.windmill.coach.field.pictureBytes
@@ -50,6 +55,7 @@ import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.answer
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
+import works.windmill.pictures.waitFor
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -118,7 +124,7 @@ class CoachFieldTest {
     }
 
     @Test
-    fun `Coach says what it can do, and the ways to begin stand over the field`() = inCoach(CoachRig(emptyList())) {
+    fun `Coach says what it can do, and the ways to begin stand over the field`() = inCoach(CoachRig(emptyList(), hasTalk = false)) {
         val greeting = listOf(
             "Hi, I’m Coach. I can help you with:",
             "Build — a program from a screenshot or your own words.",
@@ -134,6 +140,26 @@ class CoachFieldTest {
 
         // Nothing takes a question yet, so nothing offers to.
         assertNoButton("Ask Coach", "Stop response")
+
+        type("Big goal")
+        assertGone("Add screenshot", "Build my own")
+    }
+
+    @Test
+    fun `Coach says who it is only while nothing was asked, which nobody knows until every conversation is here`() {
+        val rig = CoachRig(emptyList())
+        inCoach(rig) {
+            assertGone("Hi, I’m Coach. I can help you with:", "Add screenshot")
+
+            rig.talks.isWhole = false
+            runBlocking { rig.talks.delete("big") }
+            waitForIdle()
+            assertGone("Hi, I’m Coach. I can help you with:", "Add screenshot")
+
+            rig.talks.isWhole = true
+            waitForIdle()
+            assertShows("Hi, I’m Coach. I can help you with:", "Add screenshot")
+        }
     }
 
     @Test
@@ -141,7 +167,6 @@ class CoachFieldTest {
         val rig = CoachRig(emptyList())
         inCoach(rig) {
             type("Big goal")
-            assertGone("Add screenshot", "Build my own")
 
             openTalk()
             assertEquals("", typed())
@@ -297,7 +322,7 @@ class CoachFieldTest {
 
     @Test
     fun `whatever keeps a question back says so, and offers what helps`() {
-        val rig = CoachRig(emptyList())
+        val rig = CoachRig(emptyList(), hasTalk = false)
         val back = LocalDate.parse("2030-11-01")
         inCoach(rig) {
             val said = CoachRefusal.Why.entries.associateWith { why ->
@@ -340,7 +365,7 @@ class CoachFieldTest {
     }
 
     @Test
-    fun `while an answer is written here Stop stands where the arrow was, and elsewhere the next question waits`() {
+    fun `while an answer is written here Stop stands where the arrow was, and the next question is typed and waits`() {
         val rig = CoachRig(emptyList())
         var stops = 0
         rig.calls = CoachCalls(onSend = { _, _ -> null }, onStop = { stops += 1 })
@@ -354,6 +379,9 @@ class CoachFieldTest {
             tapSymbol("Stop response")
             assertEquals(1, stops)
 
+            type("Big goal\nSmall steps")
+            assertEquals("Big goal\nSmall steps", rig.talks.typed.getValue(FieldKey("big")).text)
+
             rig.calls = CoachCalls(awaited = AwaitedAnswer("big", isStopping = true), onSend = { _, _ -> null }, onStop = { stops += 1 })
             waitForIdle()
             onNodeWithContentDescription("Stop response").assertIsNotEnabled()
@@ -363,12 +391,17 @@ class CoachFieldTest {
             waitForIdle()
             assertNoButton("Stop response")
             onNodeWithContentDescription("Ask Coach").assertIsNotEnabled()
+
+            rig.talks.tell("big", answer("a1", "Rest a week.", "2030-06-15T10:00:10"))
+            waitForIdle()
+            onNodeWithContentDescription("Ask Coach").assertIsEnabled()
+            assertEquals("Big goal\nSmall steps", typed())
         }
     }
 
     @Test
     fun `an allowance that is used says when it is back, or what gives more`() {
-        val rig = CoachRig(emptyList())
+        val rig = CoachRig(emptyList(), hasTalk = false)
         var asked = ""
         inCoach(rig) {
             rig.calls = CoachCalls(refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = { asked += "sign in " })
@@ -430,7 +463,7 @@ class CoachFieldTest {
 
     @Test
     fun `an empty gym opens on Coach, until the person begins without it`() {
-        val rig = CoachRig(emptyList(), hasRoutines = false)
+        val rig = CoachRig(emptyList(), hasRoutines = false, hasTalk = false)
         rig.talks.offersSetup = true
         runAndroidComposeUiTest<ComponentActivity> {
             setContent { rig.Room() }
@@ -443,7 +476,7 @@ class CoachFieldTest {
         }
 
         runAndroidComposeUiTest<ComponentActivity> {
-            val other = CoachRig(emptyList(), hasRoutines = false)
+            val other = CoachRig(emptyList(), hasRoutines = false, hasTalk = false)
             setContent { other.Room() }
             waitForIdle()
             assertGone("Hi, I’m Coach. I can help you with:")
@@ -474,6 +507,22 @@ class CoachFieldTest {
             openTalk()
             tapSymbol("Remove photo")
             assertEquals(null, rig.talks.typed.getValue(FieldKey("big")).picture)
+        }
+    }
+
+    @Test
+    fun `a photo that is not sent yet opens large, and Back leads to what is typed beside it`() {
+        val rig = CoachRig(emptyList())
+        rig.talks.typed[FieldKey("big")] = FieldFake("Big goal", KeptPicture("goal", pictureBytes()))
+        inCoach(rig) {
+            openTalk()
+            waitFor(hasContentDescription("Photo"))
+            tapSymbol("Photo")
+            waitFor(hasContentDescription("Photo") and hasNoClickAction())
+            assertGone("This would suit you.")
+
+            tapSymbol("Back")
+            assertEquals("Big goal", typed())
         }
     }
 

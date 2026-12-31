@@ -51,7 +51,7 @@ class BroughtWordsTest {
             talk = talk.change()
         }
 
-        override fun show(conversation: String?) = turn { OpenTalk(conversation) }
+        override fun show(conversation: String?) = turn { OpenTalk.opened(conversation) }
 
         override fun begun(field: FieldKey, conversation: String) = turn { begun(conversation) }
     }

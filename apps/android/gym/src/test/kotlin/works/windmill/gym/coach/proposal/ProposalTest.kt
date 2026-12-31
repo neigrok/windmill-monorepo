@@ -148,6 +148,9 @@ class ProposalTest {
                 "Reject", "Review",
             )
             assertEquals(expected, spokenCard())
+
+            tap("Review")
+            assertShows("1 change · next time")
         }
     }
 

@@ -72,8 +72,8 @@ private fun FootOf(
 
     val isAnswering = newest?.isUnderWay == true
     val isFree = !isAnswering && calls.awaited == null && calls.stands == CoachStands.Open
-    val isReady = question.stands == TypedQuestion.Stands.Here && !question.isEmpty && question.photo !is TypedPhoto.Preparing
-    val isOpen = question.stands == TypedQuestion.Stands.Here && newest !is Standing.Working
+    val isOpen = question.stands == TypedQuestion.Stands.Here
+    val isReady = isOpen && !question.isEmpty && question.photo !is TypedPhoto.Preparing
     val focus = remember { FocusRequester() }
     val send = calls.onSend?.let { sent -> { work.send(field, conversation, sent) } }
     val maySend = isReady && tooLongBy == 0 && isFree
@@ -82,10 +82,11 @@ private fun FootOf(
         if (isFree) send?.invoke()
     }
 
-    LaunchedEffect(isOpen && place.open.wantsKeyboard) {
-        if (!isOpen || !place.open.wantsKeyboard) return@LaunchedEffect
+    val wantsKeyboard = isOpen && place.open.purpose == Purpose.Write
+    LaunchedEffect(wantsKeyboard) {
+        if (!wantsKeyboard) return@LaunchedEffect
 
-        place.pages.turn { copy(wantsKeyboard = false) }
+        place.pages.turn { copy(purpose = null) }
         focus.requestFocus()
     }
 
@@ -94,7 +95,7 @@ private fun FootOf(
         if (!isOpen || brought == null) return@LaunchedEffect
 
         val isAsked = brought.areAsked && question.isEmpty
-        place.pages.turn { copy(brought = null, wantsKeyboard = !isAsked) }
+        place.pages.turn { copy(brought = null, purpose = Purpose.Write.takeUnless { isAsked }) }
         if (isAsked) ask(brought.words) else question.putAbove(brought.words)
     }
 
@@ -121,6 +122,7 @@ private fun FootOf(
                 isStopping = calls.awaited?.isStopping == true,
                 maySend,
                 choose,
+                onEnlarge = { photo -> place.pages.turn { copy(photo = photo) } },
                 send,
                 calls.onStop,
             ),
