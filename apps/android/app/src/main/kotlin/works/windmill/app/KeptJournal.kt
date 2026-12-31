@@ -26,7 +26,7 @@ import works.windmill.journal.JournalRoom
 import works.windmill.journal.LookingBack
 import works.windmill.shell.StoreShut
 
-// The journal's page over what is kept. Until that is read the room's bar stands alone, and where it cannot be read the
+// The journal's page over what is kept. Until that is read the room loads, and where it cannot be read the
 // room says so. The page opens with the question about echoes, and waits for its answer. `asksToWrite` is a person who came
 // from outside the app to write tonight.
 @Composable
