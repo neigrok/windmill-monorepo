@@ -77,7 +77,7 @@ impl StoredCount {
         };
 
         // The walk meets a record at one search key for all the entries that touch it, one after another.
-        let lives_in = KeyPart::text(&scope.to_string());
+        let lives_in = KeyPart::scope(scope);
         let mut touched: Vec<&SearchKey> =
             met_at.iter().filter(|met_at| met_at.parts().last() == Some(&lives_in)).collect();
         touched.dedup();

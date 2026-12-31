@@ -5,12 +5,9 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +19,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -31,9 +27,6 @@ import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import works.windmill.coach.R
-import works.windmill.design.bars.BackButton
-import works.windmill.design.pages.whileOpen
-import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.Space
 
 private val Side = 132.dp
@@ -48,7 +41,7 @@ internal sealed interface Shown {
 
 // A picture that was sent stays on the phone that sent it, and another one says that it has none.
 @Composable
-private fun shown(id: String, talks: Talks<*>, side: Int): Shown {
+internal fun shown(id: String, talks: Talks<*>, side: Int): Shown {
     val shown by produceState<Shown>(Shown.Waiting, id, side) {
         value = when (val sent = talks.sentPicture(id)) {
             is SentPicture.Here -> decoded(sent.bytes, side)
@@ -91,29 +84,11 @@ internal fun SentPhoto(id: String, talks: Talks<*>, onOpen: () -> Unit) {
 }
 
 @Composable
-private fun NoPhoto() {
+internal fun NoPhoto() {
     Text(
         stringResource(R.string.photo_unavailable),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.bodyMedium,
     )
-}
-
-// The whole of it, as large as the window lets it be.
-@Composable
-fun PhotoPage(place: TalkPlace<*>) {
-    val id = whileOpen(place.open.photo) ?: return
-    val window = LocalWindowInfo.current.containerSize
-
-    Surface(Modifier.fillMaxSize()) {
-        Box(Modifier.systemBarsPadding()) {
-            when (val shown = shown(id, place.talks, minOf(window.width, window.height))) {
-                is Shown.Here -> Image(shown.picture, stringResource(R.string.photo), Modifier.fillMaxSize(), contentScale = ContentScale.Fit)
-                Shown.Waiting -> LoadingPage()
-                Shown.Absent -> Box(Modifier.fillMaxSize(), Alignment.Center) { NoPhoto() }
-            }
-            Box(Modifier.padding(Space.hair)) { BackButton { place.pages.turn(OpenTalk::back) } }
-        }
-    }
 }

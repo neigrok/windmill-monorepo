@@ -96,8 +96,17 @@ sealed interface Way {
             }
         }
 
-        // One that is not followed yet as the activity is made anew goes with it.
-        fun kept(state: Bundle): Way? = state.getBundle(KEPT)?.let { decodeFromSavedState(serializer(), it) }
+        // One that is not followed yet as the activity is made anew goes with it. An older version of the app may have kept one
+        // that is gone, which is not followed.
+        fun kept(state: Bundle): Way? {
+            val kept = state.getBundle(KEPT) ?: return null
+
+            return try {
+                decodeFromSavedState(serializer(), kept)
+            } catch (_: IllegalArgumentException) {
+                null
+            }
+        }
 
         fun keep(way: Way, state: Bundle) = state.putBundle(KEPT, encodeToSavedState(serializer(), way))
     }

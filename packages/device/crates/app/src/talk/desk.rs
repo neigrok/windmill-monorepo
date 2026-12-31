@@ -1509,6 +1509,34 @@ mod tests {
         );
     }
 
+    // INV-3 of journal-talk.md, for a press that has come to no take yet.
+    #[test]
+    fn a_press_whose_person_leaves_while_it_is_looked_into_comes_to_nothing_whatever_answers_later()
+    {
+        let mut reading = Play::new("");
+        reading.press();
+        reading.hear(TalkHeard::LeftFront);
+        assert!(!reading.shown.is_checking);
+        reading.let_in(1, 2);
+        reading.wait(15_000);
+        assert_eq!(
+            reading.orders,
+            ["ReadPlan(1)", "Read(2)", "LetGo(1)", "LetGo(2)"]
+        );
+
+        let mut asking = Play::new("");
+        asking.hear(TalkHeard::Pressed {
+            is_microphone_allowed: false,
+        });
+        asking.let_in(1, 2);
+        asking.hear(TalkHeard::LeftFront);
+        assert!(!asking.shown.is_checking);
+        asking.hear(TalkHeard::MicrophoneAnswered { is_allowed: true });
+        assert_eq!(asking.orders, ["ReadPlan(1)", "Read(2)", "AskMicrophone"]);
+
+        assert_eq!([reading.shown.answer, asking.shown.answer], [None, None]);
+    }
+
     // INV-3 of journal-talk.md. Whoever leaves the app, or the phone, takes back what waits; what they said before another end still goes.
     #[test]
     fn once_a_take_is_stopped_nothing_that_is_heard_leaves_and_the_microphone_is_closed() {

@@ -139,6 +139,27 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    @Test
+    fun `whoever declines to keep their pages is asked no more, and who only went elsewhere is`() = runEmptyComposeUiTest {
+        app.journal.look()
+        waitUntilSo { app.journal.open != null }
+        checkNotNull(app.journal.open).writing.run {
+            typed("Big task", composing = false)
+            save()
+        }
+        waitUntilSo { app.journal.offersKeep }
+
+        app.keepPages()
+        app.signIn.standOn(Page.You)
+        val looked = app.scope.async { app.journal.comeToToday() }
+        waitUntilSo { looked.isCompleted }
+        assertEquals(true, app.journal.offersKeep)
+
+        app.keepPages()
+        app.signIn.declineOffer()
+        waitUntilSo { !app.journal.offersKeep }
+    }
+
     // Until the accounts service has the doors for it (android.md §7.2).
     @Test
     fun `a build that keeps no key has nobody who asks Google's services or ours for one`() = runEmptyComposeUiTest {

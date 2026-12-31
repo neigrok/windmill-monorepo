@@ -113,12 +113,17 @@ private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlac
         transcript.items(conversation, open.messages, open.selecting, canSignIn = calls.onSignIn != null)
     }
 
+    val newest = remember(conversation) { conversation.newestAnswer }
+    val isJustOpened = open.purpose == Purpose.Read && !items.isNullOrEmpty()
+    LaunchedEffect(isJustOpened) { if (isJustOpened) pages.turn { copy(purpose = null) } }
+
     when {
         items == null -> NotReadHere(place)
         items.isEmpty() -> if (!conversation.isWhole) NotAllHere(place, Modifier.padding(Space.side))
         else -> TranscriptList(
             conversation,
             items,
+            beginsAt = if (isJustOpened) items.readFrom(newest) else null,
             open.selecting,
             place.talks,
             place.dates,
@@ -138,7 +143,7 @@ private fun <P : AnswerPart> Talk(conversation: Conversation<P>, place: TalkPlac
     }
 
     place.inSight.Follow(items.orEmpty(), scroll)
-    remember(conversation) { conversation.newestAnswer }?.let { SaysItsEnd(it, items.orEmpty()) }
+    newest?.let { SaysItsEnd(it, items.orEmpty()) }
 
     val answer = whileOpen(open.steps) ?: return
     val steps = read(place.talks, answer, open.steps != null) { conversation.steps(answer) }

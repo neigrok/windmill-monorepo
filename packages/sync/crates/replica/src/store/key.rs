@@ -1,3 +1,6 @@
+use std::borrow::Cow;
+use std::ffi::CStr;
+use std::fmt;
 use std::sync::Arc;
 
 use sync_core::id::{GestureId, RecordId, ReplicaId, ScopeRef};
@@ -185,22 +188,53 @@ pub enum PartKind {
     Text,
 }
 
-// One part of a key. A number orders before any text, and a text by its UTF-8 bytes, in every store.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum KeyPart {
-    Number(u64),
-    Text(Box<str>),
+impl PartKind {
+    // What stands there, as a refusal says it.
+    fn names(self) -> &'static str {
+        match self {
+            Self::Handle => "a replica's handle",
+            Self::Scope => "a scope",
+            Self::Number => "a whole number",
+            Self::Text => "a text",
+        }
+    }
+
+    fn holds(self, part: &KeyPart<'_>) -> bool {
+        match (self, part) {
+            (Self::Handle, KeyPart::Text(text)) => ReplicaId::new(text).is_ok(),
+            (Self::Scope, KeyPart::Text(text)) => ScopeRef::new(text).is_ok(),
+            (Self::Number, KeyPart::Number(_)) | (Self::Text, KeyPart::Text(_)) => true,
+            (Self::Handle | Self::Scope | Self::Text, KeyPart::Number(_))
+            | (Self::Number, KeyPart::Text(_)) => false,
+        }
+    }
 }
 
-impl KeyPart {
+// One part of a key. A number orders before any text, and a text by its UTF-8 bytes, in every store.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum KeyPart<'k> {
+    Number(u64),
+    Text(Cow<'k, str>),
+}
+
+impl<'k> KeyPart<'k> {
     // The byte a part's kind is written as, a number's below a text's.
     pub const NUMBER: u8 = 0x01;
     pub const TEXT: u8 = 0x02;
     // The byte no part begins with and no text holds: written after a key's bytes, it orders past every key they begin.
     pub const PAST: u8 = 0xFF;
 
-    pub fn text(text: &str) -> Self {
+    pub fn text(text: &'k str) -> Self {
         Self::Text(text.into())
+    }
+
+    // An id as keys hold it: its canonical text, so that ids order in a key as rows order.
+    pub fn id(id: &'k RecordId) -> Self {
+        Self::text(id.canonical().as_str())
+    }
+
+    pub fn scope(scope: &ScopeRef) -> Self {
+        Self::Text(scope.to_string().into())
     }
 
     // Written after the parts before it, as a store orders it: its kind, then a number as eight bytes, the greatest first, or a text as its UTF-8 bytes.
@@ -225,61 +259,92 @@ impl KeyPart {
         }
     }
 
-    // The parts as a store orders them, under the number of the table whose key or search key they are.
-    fn write_all(table: Table, parts: &[Self]) -> Vec<u8> {
-        let mut bytes = vec![table.number()];
-        for part in parts {
-            part.write(&mut bytes);
+    // How many bytes it is written as, but for the zero bytes that its text holds.
+    fn length(&self) -> usize {
+        match self {
+            Self::Number(_) => 1 + size_of::<u64>(),
+            Self::Text(text) => text.len() + 2,
         }
+    }
 
+    // Parts one after another, after the bytes that stand before them.
+    fn write_all(before: &[u8], parts: &[KeyPart<'_>]) -> Vec<u8> {
+        let length: usize = parts.iter().map(KeyPart::length).sum();
+        let mut bytes = Vec::with_capacity(before.len() + length);
+
+        bytes.extend_from_slice(before);
+        parts.iter().for_each(|part| part.write(&mut bytes));
         bytes
     }
 
-    // The parts that follow the table's number in the bytes of a key or of a search key.
-    fn read_all(bytes: &[u8]) -> Result<Vec<Self>, KeyBytesError> {
-        let mut parts = Vec::new();
-        let mut at = 1;
-        while let Some(kind) = bytes.get(at) {
-            let rest = &bytes[at + 1..];
-
-            if *kind == Self::NUMBER {
-                let eight = rest.first_chunk::<8>().ok_or(KeyBytesError::new(at))?;
-                parts.push(Self::Number(u64::from_be_bytes(*eight)));
-                at += 1 + eight.len();
-                continue;
-            }
-
-            if *kind != Self::TEXT {
-                return Err(KeyBytesError::new(at));
-            }
-
-            // The text runs to the first zero byte that the byte after it does not make part of the text.
-            let mut text = Vec::new();
-            let mut read = 0;
-            loop {
-                let zero = rest[read..].iter().position(|byte| *byte == 0);
-                let zero = read + zero.ok_or(KeyBytesError::new(at))?;
-                text.extend_from_slice(&rest[read..zero]);
-
-                if rest.get(zero + 1) != Some(&Self::PAST) {
-                    read = zero;
-                    break;
+    // The place after the part written at a place: a text runs to the first zero byte that the byte after it does not make part of the text.
+    fn end(bytes: &[u8], at: usize) -> Option<usize> {
+        match *bytes.get(at)? {
+            Self::NUMBER => Some(at + 1 + size_of::<u64>()).filter(|end| *end <= bytes.len()),
+            Self::TEXT => {
+                let mut from = at + 1;
+                loop {
+                    let held = CStr::from_bytes_until_nul(bytes.get(from..)?).ok()?;
+                    let zero = from + held.count_bytes();
+                    if bytes.get(zero + 1) != Some(&Self::PAST) {
+                        return Some(zero + 1);
+                    }
+                    from = zero + 2;
                 }
-                text.push(0);
-                read = zero + 2;
             }
+            _ => None,
+        }
+    }
 
-            let text = String::from_utf8(text).map_err(|_| KeyBytesError::new(at))?;
-            parts.push(Self::Text(text.into()));
-            at += 1 + read + 1;
+    // The part written at a place of some bytes, and the place after it.
+    fn read(bytes: &'k [u8], at: usize) -> Result<(Self, usize), KeyBytesError> {
+        let not_a_part = KeyBytesError::new(at);
+        let end = Self::end(bytes, at).ok_or(not_a_part)?;
+
+        if let Some((&Self::NUMBER, number)) = bytes[at..end].split_first() {
+            let number = number.iter().fold(0, |number, byte| number << 8 | u64::from(*byte));
+            return Ok((Self::Number(number), end));
+        }
+
+        // Its text is borrowed where it holds no zero byte.
+        let held = &bytes[at + 1..end - 1];
+        if !held.contains(&0) {
+            let text = str::from_utf8(held).map_err(|_| not_a_part)?;
+            return Ok((Self::Text(Cow::Borrowed(text)), end));
+        }
+
+        let mut text = Vec::with_capacity(held.len());
+        for (place, piece) in held.split(|byte| *byte == 0).enumerate() {
+            match place {
+                0 => text.extend_from_slice(piece),
+                _ => {
+                    text.push(0);
+                    text.extend_from_slice(&piece[1..]);
+                }
+            }
+        }
+        let text = String::from_utf8(text).map_err(|_| not_a_part)?;
+        Ok((Self::Text(Cow::Owned(text)), end))
+    }
+
+    // Every part from a place to the last byte.
+    fn read_all(bytes: &'k [u8], mut at: usize) -> Result<Vec<Self>, KeyBytesError> {
+        let mut parts = Vec::new();
+        while at < bytes.len() {
+            let (part, after) = Self::read(bytes, at)?;
+            parts.push(part);
+            at = after;
         }
 
         Ok(parts)
     }
 
-    // An id as keys hold it: its canonical text, so that ids order in a key as rows order.
-    pub fn id(id: &RecordId) -> Self {
-        Self::text(id.canonical().as_str())
+    // The parts of bytes that were read before, or that parts were written as.
+    fn written(bytes: &'k [u8], at: usize) -> Vec<Self> {
+        let Ok(parts) = Self::read_all(bytes, at) else {
+            unreachable!("bytes written as parts read back as them");
+        };
+        parts
     }
 
     // The part as a canonical device names a member by it: a text as it is, a number in decimal.
@@ -291,20 +356,25 @@ impl KeyPart {
     }
 }
 
-// Where one body is kept: its table and the parts that name it there, composed by the entity it holds. A copy shares them. The bytes stand first, so two keys are told apart by one comparison of bytes, and in the order a store holds them.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+// Where one body is kept: its table and the parts that name it there, composed by the entity it holds. It is held as a store holds it, so two keys are told apart by one comparison of bytes, and a part is read where one is asked. A copy shares the bytes.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Key {
     bytes: Arc<[u8]>,
     table: Table,
-    parts: Arc<[KeyPart]>,
+}
+
+// Printed by its parts, which its bytes do not tell a reader.
+impl fmt::Debug for Key {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_tuple("Key").field(&self.table).field(&self.parts()).finish()
+    }
 }
 
 impl Key {
-    pub fn new(table: Table, parts: Vec<KeyPart>) -> Self {
+    pub fn new(table: Table, parts: &[KeyPart<'_>]) -> Self {
         Self {
-            bytes: KeyPart::write_all(table, &parts).into(),
+            bytes: KeyPart::write_all(&[table.number()], parts).into(),
             table,
-            parts: parts.into(),
         }
     }
 
@@ -313,10 +383,14 @@ impl Key {
         let numbered = bytes.first().and_then(|number| Table::numbered(*number));
         let table = numbered.ok_or(KeyBytesError::new(0))?;
 
+        let mut at = 1;
+        while at < bytes.len() {
+            (_, at) = KeyPart::read(bytes, at)?;
+        }
+
         Ok(Self {
             bytes: bytes.into(),
             table,
-            parts: KeyPart::read_all(bytes)?.into(),
         })
     }
 
@@ -324,8 +398,17 @@ impl Key {
         self.table
     }
 
-    pub fn parts(&self) -> &[KeyPart] {
-        &self.parts
+    pub fn parts(&self) -> Vec<KeyPart<'_>> {
+        KeyPart::written(&self.bytes, 1)
+    }
+
+    fn part(&self, part: usize) -> Option<KeyPart<'_>> {
+        let mut at = 1;
+        for _ in 0..part {
+            at = KeyPart::end(&self.bytes, at)?;
+        }
+
+        KeyPart::read(&self.bytes, at).ok().map(|(part, _)| part)
     }
 
     // The key as a store holds and orders it: its table's number, then each part. The order of two keys is the order of their bytes.
@@ -335,19 +418,16 @@ impl Key {
 
     // Held against its table: each part what the table's keys hold in its place, and no part after the last. No body is read under a key that fails here.
     pub fn judge(&self) -> Result<(), KeyError> {
+        let parts = self.parts();
         let kinds = self.table.key_parts();
         for (part, kind) in kinds.iter().enumerate() {
-            let held = match kind {
-                PartKind::Handle => self.handle().map(|_| ()),
-                PartKind::Scope => self.scope(part).map(|_| ()),
-                PartKind::Number => self.number(part, "a whole number").map(|_| ()),
-                PartKind::Text => self.text(part, "a text").map(|_| ()),
-            };
-            held?;
+            if !parts.get(part).is_some_and(|held| kind.holds(held)) {
+                return Err(KeyError::new(self.table, part, kind.names()));
+            }
         }
 
-        if self.parts.len() > kinds.len() {
-            let past_the_last = kinds.len();
+        let past_the_last = kinds.len();
+        if parts.len() > past_the_last {
             return Err(KeyError::new(
                 self.table,
                 past_the_last,
@@ -360,42 +440,43 @@ impl Key {
 
     // The key of the same record in another replica's part of its table: every part after the handle stands.
     pub fn under(&self, handle: &Handle) -> Self {
-        let named = self.parts.iter().skip(1).cloned();
+        let named = self.parts().into_iter().skip(1);
         let parts = [KeyPart::text(handle.as_str())].into_iter().chain(named);
-        Self::new(self.table, parts.collect())
+        Self::new(self.table, &parts.collect::<Vec<KeyPart<'_>>>())
     }
 
     // How many parts two keys begin alike with: the place of the first in which they differ.
     pub fn shared_parts(&self, other: &Self) -> usize {
-        let parts = self.parts.iter().zip(&*other.parts);
+        let parts = self.parts().into_iter().zip(other.parts());
         parts.take_while(|(one, another)| one == another).count()
     }
 
-    pub fn text(&self, part: usize, names: &'static str) -> Result<&str, KeyError> {
-        match self.parts.get(part) {
+    pub fn text(&self, part: usize, names: &'static str) -> Result<Cow<'_, str>, KeyError> {
+        match self.part(part) {
             Some(KeyPart::Text(text)) => Ok(text),
             Some(KeyPart::Number(_)) | None => Err(KeyError::new(self.table, part, names)),
         }
     }
 
     pub fn number(&self, part: usize, names: &'static str) -> Result<u64, KeyError> {
-        match self.parts.get(part) {
-            Some(KeyPart::Number(number)) => Ok(*number),
+        match self.part(part) {
+            Some(KeyPart::Number(number)) => Ok(number),
             Some(KeyPart::Text(_)) | None => Err(KeyError::new(self.table, part, names)),
         }
     }
 
     // The handle every key of a replica's body begins with.
     pub fn handle(&self) -> Result<Handle, KeyError> {
-        let text = self.text(0, "a replica's handle")?;
-        let created_as =
-            ReplicaId::new(text).map_err(|_| KeyError::new(self.table, 0, "a replica's handle"))?;
+        let text = self.text(0, PartKind::Handle.names())?;
+        let created_as = ReplicaId::new(&text)
+            .map_err(|_| KeyError::new(self.table, 0, PartKind::Handle.names()))?;
         Ok(Handle::new(&created_as))
     }
 
     pub fn scope(&self, part: usize) -> Result<ScopeRef, KeyError> {
-        let text = self.text(part, "a scope")?;
-        ScopeRef::new(text).map_err(|_| KeyError::new(self.table, part, "a scope"))
+        let names = PartKind::Scope.names();
+        let text = self.text(part, names)?;
+        ScopeRef::new(&text).map_err(|_| KeyError::new(self.table, part, names))
     }
 }
 
@@ -429,26 +510,41 @@ impl RowSet {
     }
 
     // What every key of the set begins with.
-    pub fn parts(&self) -> Vec<KeyPart> {
-        vec![
+    pub fn parts(&self) -> [KeyPart<'_>; 3] {
+        [
             KeyPart::text(self.handle.as_str()),
-            KeyPart::text(&self.scope.to_string()),
+            KeyPart::scope(&self.scope),
             KeyPart::Number(self.generation),
         ]
     }
 }
 
-// One way a body is looked for besides its key. Each kind begins with its own name, so no two kinds share a range.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct SearchKey(Vec<KeyPart>);
+// One way a body is looked for besides its key, held as its parts are written. Each kind begins with its own name, so no two kinds share a range.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SearchKey(Vec<u8>);
+
+// Printed by its parts, which its bytes do not tell a reader.
+impl fmt::Debug for SearchKey {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.debug_tuple("SearchKey").field(&self.parts()).finish()
+    }
+}
 
 impl SearchKey {
+    fn new(kind: &str, parts: &[KeyPart<'_>]) -> Self {
+        let kind = KeyPart::write_all(&[], &[KeyPart::text(kind)]);
+        Self(KeyPart::write_all(&kind, parts))
+    }
+
+    pub fn then(mut self, part: KeyPart<'_>) -> Self {
+        part.write(&mut self.0);
+        self
+    }
+
     // What the places of one list begin with: an order field of a type, in a row set.
     pub fn list(row_set: &RowSet, type_name: &str, field: &str) -> Self {
-        let mut parts = vec![KeyPart::text("place")];
-        parts.extend(row_set.parts());
-        parts.extend([KeyPart::text(type_name), KeyPart::text(field)]);
-        Self(parts)
+        let list = Self::new("place", &row_set.parts());
+        list.then(KeyPart::text(type_name)).then(KeyPart::text(field))
     }
 
     // A record's place in a list. Members with equal keys keep the order of their own keys, which is the rows'.
@@ -458,9 +554,15 @@ impl SearchKey {
 
     // What the places the queue writes in one list begin with: an order field of a type, in the scope an entry writes.
     pub fn queued_list(handle: &Handle, scope: &ScopeRef, type_name: &str, field: &str) -> Self {
-        let scope = scope.to_string();
-        let parts = ["placed", handle.as_str(), &scope, type_name, field].map(KeyPart::text);
-        Self(parts.to_vec())
+        Self::new(
+            "placed",
+            &[
+                KeyPart::text(handle.as_str()),
+                KeyPart::scope(scope),
+                KeyPart::text(type_name),
+                KeyPart::text(field),
+            ],
+        )
     }
 
     pub fn queued_place(
@@ -470,45 +572,36 @@ impl SearchKey {
         field: &str,
         key: &OrderKey,
     ) -> Self {
-        Self::queued_list(handle, scope, type_name, field).then(KeyPart::text(key.as_str()))
+        let list = Self::queued_list(handle, scope, type_name, field);
+        list.then(KeyPart::text(key.as_str()))
     }
 
     // The children of one type that name a parent.
     pub fn parent(row_set: &RowSet, child_type: &str, parent: &RecordId) -> Self {
-        let mut parts = vec![KeyPart::text("parent")];
-        parts.extend(row_set.parts());
-        parts.extend([KeyPart::text(child_type), KeyPart::id(parent)]);
-        Self(parts)
+        let children = Self::new("parent", &row_set.parts());
+        children.then(KeyPart::text(child_type)).then(KeyPart::id(parent))
     }
 
     // What the queue's keys for the records of one type and id begin with, which then name the scope each lives in.
     pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
-        Self(vec![
-            KeyPart::text("touched"),
-            KeyPart::text(handle.as_str()),
-            KeyPart::text(type_name),
-            KeyPart::id(id),
-        ])
+        let of_type = Self::new("touched", &[handle.as_str(), type_name].map(KeyPart::text));
+        of_type.then(KeyPart::id(id))
     }
 
     // A record an entry's writing names or refers to, and last the scope that record lives in.
     pub fn touched(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
-        Self::touching(handle, type_name, id).then(KeyPart::text(&scope.to_string()))
+        Self::touching(handle, type_name, id).then(KeyPart::scope(scope))
     }
 
     // A scope an entry writes, whether or not its writing names a record there.
     pub fn written(handle: &Handle, scope: &ScopeRef) -> Self {
-        let scope = scope.to_string();
-        Self(["written", handle.as_str(), &scope].map(KeyPart::text).to_vec())
+        let handle = KeyPart::text(handle.as_str());
+        Self::new("written", &[handle, KeyPart::scope(scope)])
     }
 
     // What the standings of one state begin with, which then order as they were committed.
     pub fn state(handle: &Handle, state: &str) -> Self {
-        Self(vec![
-            KeyPart::text("standing"),
-            KeyPart::text(handle.as_str()),
-            KeyPart::text(state),
-        ])
+        Self::new("standing", &[handle.as_str(), state].map(KeyPart::text))
     }
 
     pub fn standing(handle: &Handle, state: &str, commit_order: u64) -> Self {
@@ -517,7 +610,7 @@ impl SearchKey {
 
     // What a replica's holds begin with, which then order by their deadlines.
     pub fn holds(handle: &Handle) -> Self {
-        Self(vec![KeyPart::text("due"), KeyPart::text(handle.as_str())])
+        Self::new("due", &[KeyPart::text(handle.as_str())])
     }
 
     pub fn due(handle: &Handle, release_at: u64) -> Self {
@@ -526,10 +619,7 @@ impl SearchKey {
 
     // What the positions of a replica's notices begin with, which then order as the notices were written.
     pub fn positions(handle: &Handle) -> Self {
-        Self(vec![
-            KeyPart::text("position"),
-            KeyPart::text(handle.as_str()),
-        ])
+        Self::new("position", &[KeyPart::text(handle.as_str())])
     }
 
     pub fn position(handle: &Handle, position: u64) -> Self {
@@ -538,36 +628,30 @@ impl SearchKey {
 
     // The device rows of one kind, which is the name their product declares them under: a pattern of keys is no range of them.
     pub fn kind(handle: &Handle, product: &str, kind: &str) -> Self {
-        Self(["kind", handle.as_str(), product, kind].map(KeyPart::text).to_vec())
+        Self::new("kind", &[handle.as_str(), product, kind].map(KeyPart::text))
     }
 
     // A gesture id a body holds, without the handle: an id is taken on the device, whichever replica holds it.
     pub fn gesture(gesture: &GestureId) -> Self {
-        Self(vec![
-            KeyPart::text("gesture"),
-            KeyPart::text(gesture.as_str()),
-        ])
+        Self::new("gesture", &[KeyPart::text(gesture.as_str())])
     }
 
     // A record a journaled act read before it wrote: the scope it was read in, then the record.
     pub fn preimage(handle: &Handle, scope: &ScopeRef, type_name: &str, id: &RecordId) -> Self {
-        let scope = scope.to_string();
-        let parts = ["preimage", handle.as_str(), &scope, type_name].map(KeyPart::text);
-        Self(parts.to_vec()).then(KeyPart::id(id))
+        let read_in = Self::new(
+            "preimage",
+            &[KeyPart::text(handle.as_str()), KeyPart::scope(scope)],
+        );
+        read_in.then(KeyPart::text(type_name)).then(KeyPart::id(id))
     }
 
-    pub fn then(mut self, part: KeyPart) -> Self {
-        self.0.push(part);
-        self
-    }
-
-    pub fn parts(&self) -> &[KeyPart] {
-        &self.0
+    pub fn parts(&self) -> Vec<KeyPart<'_>> {
+        KeyPart::written(&self.0, 0)
     }
 
     // The search key as a store's index holds and orders it, under the number of the table whose record it finds.
     pub fn bytes(&self, table: Table) -> Vec<u8> {
-        KeyPart::write_all(table, &self.0)
+        [&[table.number()], self.0.as_slice()].concat()
     }
 
     // A search key from the bytes a table's index hands back with a record it met there. Bytes under another table's number are no search key of this one.
@@ -576,48 +660,67 @@ impl SearchKey {
             return Err(KeyBytesError::new(0));
         }
 
-        Ok(Self(KeyPart::read_all(bytes)?))
+        KeyPart::read_all(bytes, 1)?;
+        Ok(Self(bytes[1..].to_vec()))
     }
 }
 
-// A run of keys or of search keys: each that begins with `within`, its next parts after `after` and up to `through`.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+// A run of keys or of search keys: each that begins with `within`, its next parts after `after` and up to `through`. It is held as the least bytes one of them may have and the least that order past them all, which both begin with `within`.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Range {
-    within: Vec<KeyPart>,
-    after: Option<Vec<KeyPart>>,
-    through: Option<Vec<KeyPart>>,
+    within: usize,
+    lower: Vec<u8>,
+    upper: Vec<u8>,
+}
+
+// Printed by its parts, which its bytes do not tell a reader.
+impl fmt::Debug for Range {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut printed = formatter.debug_struct("Range");
+        printed.field("within", &self.within());
+        printed.field("after", &self.after()).field("through", &self.through());
+        printed.finish()
+    }
 }
 
 impl Range {
-    pub fn new(within: Vec<KeyPart>) -> Self {
+    pub fn new(within: &[KeyPart<'_>]) -> Self {
+        Self::beginning(KeyPart::write_all(&[], within))
+    }
+
+    // Every search key that begins with another.
+    pub fn search_keys(within: SearchKey) -> Self {
+        Self::beginning(within.0)
+    }
+
+    fn beginning(within: Vec<u8>) -> Self {
         Self {
-            within,
-            after: None,
-            through: None,
+            within: within.len(),
+            upper: [within.as_slice(), &[KeyPart::PAST]].concat(),
+            lower: within,
         }
     }
 
-    pub fn with_after(self, after: Vec<KeyPart>) -> Self {
-        Self {
-            after: Some(after),
-            ..self
-        }
+    // Past `after`, the least bytes order past every key it begins.
+    pub fn with_after(mut self, after: &[KeyPart<'_>]) -> Self {
+        self.lower.truncate(self.within);
+        self.lower = KeyPart::write_all(&self.lower, after);
+        self.lower.push(KeyPart::PAST);
+        self
     }
 
-    pub fn with_through(self, through: Vec<KeyPart>) -> Self {
-        Self {
-            through: Some(through),
-            ..self
-        }
+    pub fn with_through(mut self, through: &[KeyPart<'_>]) -> Self {
+        self.upper.truncate(self.within);
+        self.upper = KeyPart::write_all(&self.upper, through);
+        self.upper.push(KeyPart::PAST);
+        self
     }
 
     // The run narrowed to the keys whose next part is a text that goes on from another: past that one, and through the same with the greatest character behind it. It leaves out a text that goes on with that character, which no id and no scope does.
     pub fn with_text_beginning(self, beginning: &str) -> Self {
-        Self {
-            after: Some(vec![KeyPart::text(beginning)]),
-            through: Some(vec![KeyPart::text(&format!("{beginning}\u{10FFFF}"))]),
-            ..self
-        }
+        let greatest = format!("{beginning}\u{10FFFF}");
+        let past = self.with_after(&[KeyPart::text(beginning)]);
+        past.with_through(&[KeyPart::text(&greatest)])
     }
 
     // The run narrowed to the keys whose next part is the id of a string that begins with a text, which is how that id's canonical form opens.
@@ -629,48 +732,46 @@ impl Range {
         self.with_text_beginning(opening)
     }
 
-    pub fn within(&self) -> &[KeyPart] {
-        &self.within
+    pub fn within(&self) -> Vec<KeyPart<'_>> {
+        KeyPart::written(&self.lower[..self.within], 0)
     }
 
-    pub fn after(&self) -> Option<&[KeyPart]> {
-        self.after.as_deref()
-    }
-
-    pub fn through(&self) -> Option<&[KeyPart]> {
-        self.through.as_deref()
-    }
-
-    pub fn holds(&self, parts: &[KeyPart]) -> bool {
-        let Some(rest) = parts.strip_prefix(self.within.as_slice()) else {
-            return false;
-        };
-        let leading = |bound: &[KeyPart]| &rest[..rest.len().min(bound.len())];
-
-        let past_after = self.after.as_deref().is_none_or(|after| leading(after) > after);
-        let up_to_through =
-            self.through.as_deref().is_none_or(|through| leading(through) <= through);
-        past_after && up_to_through
-    }
-
-    // The least bytes a key of the range may have, among a table's keys or its search keys. Past `after`, they order past every key it begins.
-    pub fn lower(&self, table: Table) -> Vec<u8> {
-        let mut bytes = KeyPart::write_all(table, &self.within);
-        if let Some(after) = &self.after {
-            after.iter().for_each(|part| part.write(&mut bytes));
-            bytes.push(KeyPart::PAST);
+    pub fn after(&self) -> Option<Vec<KeyPart<'_>>> {
+        if self.lower.len() == self.within {
+            return None;
         }
 
-        bytes
+        let past = self.lower.len() - 1;
+        Some(KeyPart::written(&self.lower[..past], self.within))
+    }
+
+    // None where it ends with the last key that begins with `within`.
+    pub fn through(&self) -> Option<Vec<KeyPart<'_>>> {
+        let past = self.upper.len() - 1;
+        let through = KeyPart::written(&self.upper[..past], self.within);
+        Some(through).filter(|through| !through.is_empty())
+    }
+
+    pub fn holds(&self, key: &Key) -> bool {
+        self.is_between(&key.bytes[1..])
+    }
+
+    pub fn meets(&self, search_key: &SearchKey) -> bool {
+        self.is_between(&search_key.0)
+    }
+
+    fn is_between(&self, parts: &[u8]) -> bool {
+        *self.lower <= *parts && *parts < *self.upper
+    }
+
+    // The least bytes a key of the range may have, among a table's keys or its search keys.
+    pub fn lower(&self, table: Table) -> Vec<u8> {
+        [&[table.number()], self.lower.as_slice()].concat()
     }
 
     // The bytes every key of the range orders below, and no other key that orders at or above `lower`.
     pub fn upper(&self, table: Table) -> Vec<u8> {
-        let mut bytes = KeyPart::write_all(table, &self.within);
-        self.through.iter().flatten().for_each(|part| part.write(&mut bytes));
-        bytes.push(KeyPart::PAST);
-
-        bytes
+        [&[table.number()], self.upper.as_slice()].concat()
     }
 }
 
@@ -681,7 +782,7 @@ mod tests {
     use super::*;
 
     // Parts chosen to break an order of bytes: an empty text, texts that begin one another, zero bytes, the ends of each UTF-8 length.
-    fn breaking_parts() -> Vec<KeyPart> {
+    fn breaking_parts() -> Vec<KeyPart<'static>> {
         let texts = [
             "",
             "\0",
@@ -717,24 +818,24 @@ mod tests {
         let of_two = parts
             .iter()
             .flat_map(|first| parts.iter().map(move |second| vec![first.clone(), second.clone()]));
-        let lists: Vec<Vec<KeyPart>> = iter::once(Vec::new()).chain(of_one).chain(of_two).collect();
+        let lists: Vec<Vec<KeyPart<'_>>> =
+            iter::once(Vec::new()).chain(of_one).chain(of_two).collect();
 
         let tables = [Table::DeviceRow, Table::ReversibleAct];
-        let keys = tables
-            .iter()
-            .flat_map(|table| lists.iter().map(move |parts| Key::new(*table, parts.clone())));
+        let keys =
+            tables.iter().flat_map(|table| lists.iter().map(move |parts| Key::new(*table, parts)));
         keys.collect()
     }
 
     #[test]
     fn a_key_is_its_tables_number_and_each_part_under_its_kind_and_reads_back_as_itself() {
-        let parts = vec![
+        let parts = [
             KeyPart::text("rp"),
             KeyPart::text(""),
             KeyPart::Number(258),
             KeyPart::text("a\0b"),
         ];
-        let key = Key::new(Table::DeviceRow, parts);
+        let key = Key::new(Table::DeviceRow, &parts);
 
         let bytes = key.bytes();
 
@@ -748,6 +849,7 @@ mod tests {
         ];
         assert_eq!(bytes, written);
         assert_eq!(Key::read(bytes), Ok(key.clone()));
+        assert_eq!(key.parts(), parts);
         assert_eq!(
             Table::ALL.map(Table::number),
             [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -770,7 +872,8 @@ mod tests {
                 }
 
                 // A key begins another where its bytes begin the other's and a part follows them: `PAST` there is a zero byte inside a text.
-                let begins = key.table() == other.table() && other.parts().starts_with(key.parts());
+                let begins =
+                    key.table() == other.table() && other.parts().starts_with(&key.parts());
                 let followed = other_bytes.strip_prefix(*bytes);
                 if begins != followed.is_some_and(|rest| rest.first() != Some(&KeyPart::PAST)) {
                     begun_otherwise.push((key, other));
@@ -791,7 +894,7 @@ mod tests {
         assert_eq!(read_otherwise.collect::<Vec<_>>(), [] as [&Key; 0]);
 
         let gesture = SearchKey::gesture(&GestureId::new("g_0001"));
-        let as_a_key = Key::new(Table::Notice, gesture.parts().to_vec());
+        let as_a_key = Key::new(Table::Notice, &gesture.parts());
         let in_the_notices_index = gesture.bytes(Table::Notice);
         assert_eq!(in_the_notices_index, as_a_key.bytes());
 
@@ -824,7 +927,7 @@ mod tests {
             vec![KeyPart::text("a\0")],
             vec![KeyPart::Number(u64::MAX)],
         ];
-        let bounds: Vec<Option<Vec<KeyPart>>> = iter::once(None)
+        let bounds: Vec<Option<Vec<KeyPart<'_>>>> = iter::once(None)
             .chain(iter::once(Some(Vec::new())))
             .chain(parts.iter().map(|part| Some(vec![part.clone()])))
             .collect();
@@ -834,23 +937,37 @@ mod tests {
         for within in &withins {
             for after in &bounds {
                 for through in &bounds {
-                    let range = Range::new(within.clone());
+                    let range = Range::new(within);
                     let range = match after {
-                        Some(after) => range.with_after(after.clone()),
+                        Some(after) => range.with_after(after),
                         None => range,
                     };
                     let range = match through {
-                        Some(through) => range.with_through(through.clone()),
+                        Some(through) => range.with_through(through),
                         None => range,
                     };
                     ranges += 1;
 
+                    // What a range holds, by the parts and not by their bytes.
+                    let is_held = |parts: &[KeyPart<'_>]| {
+                        let Some(rest) = parts.strip_prefix(within.as_slice()) else {
+                            return false;
+                        };
+                        let leading =
+                            |bound: &[KeyPart<'_>]| rest[..rest.len().min(bound.len())].to_vec();
+
+                        let past_after = after.as_ref().is_none_or(|after| leading(after) > *after);
+                        let up_to_through =
+                            through.as_ref().is_none_or(|through| leading(through) <= *through);
+                        past_after && up_to_through
+                    };
+
                     let lower = range.lower(table);
                     let upper = range.upper(table);
                     for (key, bytes) in keys.iter().zip(&written) {
-                        let held = key.table() == table && range.holds(key.parts());
+                        let held = key.table() == table && is_held(&key.parts());
                         let between = *lower <= **bytes && **bytes < *upper;
-                        if held != between {
+                        if held != between || is_held(&key.parts()) != range.holds(key) {
                             held_otherwise.push((range.clone(), key));
                         }
                     }
@@ -914,7 +1031,7 @@ mod tests {
         let read = texts.iter().filter_map(|text| Some((text, Key::read(text).ok()?)));
         let read: Vec<(&Vec<u8>, Key)> = read.collect();
         let written_otherwise = read.iter().filter(|(text, key)| {
-            let written = Key::new(key.table(), key.parts().to_vec());
+            let written = Key::new(key.table(), &key.parts());
             written.bytes() != text.as_slice() || written != *key
         });
 

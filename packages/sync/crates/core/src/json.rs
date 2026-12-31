@@ -3,7 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::errors::JsonError;
 use crate::limits::JSON_MAX_DEPTH;
-use crate::number::Number;
+use crate::number::{self, Number};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Json {
@@ -353,6 +353,160 @@ impl<'a> JsonWalk<'a> {
             true => Err(JsonError::TrailingText { at: self.reader.at }),
             false => Ok(()),
         }
+    }
+}
+
+// A text read as `ObjectWriter` writes one: value after value in the order its reader knows, with no tree between. A step that meets anything else answers none. That is no refusal: whoever gets none reads the text as a tree, which reads it after all or says what is wrong with it.
+pub struct CanonicalWalk<'a> {
+    reader: Reader<'a>,
+    depth: usize,
+}
+
+impl<'a> CanonicalWalk<'a> {
+    pub fn new(bytes: &'a [u8]) -> Option<Self> {
+        let text = std::str::from_utf8(bytes).ok()?;
+
+        Some(Self {
+            reader: Reader::new(text),
+            depth: 0,
+        })
+    }
+
+    fn rest(&self) -> &'a [u8] {
+        self.reader.text.as_bytes().get(self.reader.at..).unwrap_or_default()
+    }
+
+    // Steps over a brace, a bracket or a comma.
+    pub fn sign(&mut self, sign: u8) -> Option<()> {
+        if self.reader.peek() != Some(sign) {
+            return None;
+        }
+
+        self.reader.at += 1;
+        match sign {
+            b'{' | b'[' => self.depth += 1,
+            b'}' | b']' => self.depth = self.depth.checked_sub(1)?,
+            _ => {}
+        }
+        Some(())
+    }
+
+    // Whether an object was opened just now, so that no comma stands before its next member. What was read last ends with an opening brace only then.
+    fn begins(&self) -> bool {
+        self.reader.at > 0 && self.reader.text.as_bytes()[self.reader.at - 1] == b'{'
+    }
+
+    // Steps to the value of the next member of the object, where it has this name.
+    pub fn member(&mut self, name: &str) -> Option<()> {
+        let rest = self.rest();
+        let rest = if self.begins() {
+            rest
+        } else {
+            rest.strip_prefix(b",")?
+        };
+        let value =
+            rest.strip_prefix(b"\"")?.strip_prefix(name.as_bytes())?.strip_prefix(b"\":")?;
+
+        self.reader.at = self.reader.text.len() - value.len();
+        Some(())
+    }
+
+    // Steps to the value of the next member, whose name orders after the one before it, and says that name. Behind the last there is none, and the object is closed.
+    pub fn next_member(&mut self, before: Option<&str>) -> Option<Option<&'a str>> {
+        if self.sign(b'}').is_some() {
+            return Some(None);
+        }
+
+        if !self.begins() {
+            self.sign(b',')?;
+        }
+        let name = self.plain_text()?;
+        self.sign(b':')?;
+        let follows = before.is_none_or(|before| Object::compare_keys(before, name).is_lt());
+        follows.then_some(Some(name))
+    }
+
+    // A string that holds no escape, and so reads as it is written.
+    pub fn plain_text(&mut self) -> Option<&'a str> {
+        if self.reader.peek() != Some(b'"') {
+            return None;
+        }
+
+        let opened = self.reader.at;
+        self.reader.at += 1;
+        let plain = self.reader.plain_run();
+        if self.reader.peek() != Some(b'"') {
+            self.reader.at = opened;
+            return None;
+        }
+
+        self.reader.at += 1;
+        Some(plain)
+    }
+
+    pub fn text(&mut self) -> Option<Box<str>> {
+        if self.reader.peek() != Some(b'"') {
+            return None;
+        }
+
+        self.reader.string().ok()
+    }
+
+    // The text or the count of the next member, where it has this name, or nothing where the text goes on with another member.
+    pub fn optional_text(&mut self, name: &str) -> Option<Option<Box<str>>> {
+        if self.member(name).is_none() {
+            return Some(None);
+        }
+
+        self.text().map(Some)
+    }
+
+    pub fn optional_count(&mut self, name: &str) -> Option<Option<u64>> {
+        if self.member(name).is_none() {
+            return Some(None);
+        }
+
+        self.count().map(Some)
+    }
+
+    pub fn flag(&mut self) -> Option<bool> {
+        let rest = self.rest();
+        let (flag, length) = match (rest.starts_with(b"true"), rest.starts_with(b"false")) {
+            (true, _) => (true, 4),
+            (false, true) => (false, 5),
+            (false, false) => return None,
+        };
+
+        self.reader.at += length;
+        Some(flag)
+    }
+
+    // A count as its digits, no higher than a number tells every count apart.
+    pub fn count(&mut self) -> Option<u64> {
+        let digits = self.rest().iter().take_while(|byte| byte.is_ascii_digit()).count();
+        let from = self.reader.at;
+        let count = number::plain_decimal(&self.reader.text[from..from + digits]).ok()?;
+        if count > Number::MAX_SAFE_COUNT {
+            return None;
+        }
+
+        self.reader.at += digits;
+        Some(count)
+    }
+
+    // Any value, whole, no deeper than a tree of the text would hold it.
+    pub fn value(&mut self) -> Option<Json> {
+        let value = self.reader.value().ok()?;
+        let nests = matches!(value, Json::Array(_) | Json::Object(_));
+        if nests && self.depth + value.depth() > JSON_MAX_DEPTH {
+            return None;
+        }
+
+        Some(value)
+    }
+
+    pub fn end(self) -> Option<()> {
+        (self.depth == 0 && self.reader.at == self.reader.text.len()).then_some(())
     }
 }
 

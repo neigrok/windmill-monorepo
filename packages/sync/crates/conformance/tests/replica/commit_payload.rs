@@ -274,7 +274,7 @@ fn a_notice_follows_the_last_of_its_replica_dismissed_or_not_and_counts_no_other
     // The positions a store's index holds: John's new notice stands at 2, after his two, and not at 4, after Jane's.
     let positions = |replica: &str| {
         let handle = Handle::new(&ReplicaId::new(replica).unwrap());
-        let of_the_replica = Range::new(SearchKey::positions(&handle).parts().to_vec());
+        let of_the_replica = Range::search_keys(SearchKey::positions(&handle));
         let met = by_calls.store().met(Table::Notice, &of_the_replica);
         let positions = met.iter().map(|(met_at, _)| Notice::met_position(met_at).unwrap());
         positions.collect::<Vec<u64>>()

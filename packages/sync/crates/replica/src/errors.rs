@@ -790,7 +790,7 @@ mod tests {
             ConfirmedRow::new(row_set.clone(), &registry, &row).unwrap_err().to_string()
         };
         let no_json = Body::stored(
-            Key::new(Table::DeviceRow, vec![KeyPart::text("replica")]),
+            Key::new(Table::DeviceRow, &[KeyPart::text("replica")]),
             br#"{"Dear diary":"\q"}"#,
         );
 

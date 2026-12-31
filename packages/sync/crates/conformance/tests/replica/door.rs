@@ -389,10 +389,8 @@ fn a_record_under_a_key_its_table_does_not_write_is_corrupt_whatever_its_body_sa
     let door = probe_door();
     let replica = "rp_00000000000000000000000000000001";
     let record = |table: Table, parts: &[&str], body: &str| {
-        let key = Key::new(
-            table,
-            parts.iter().map(|part| KeyPart::text(part)).collect(),
-        );
+        let parts: Vec<KeyPart<'_>> = parts.iter().map(|part| KeyPart::text(part)).collect();
+        let key = Key::new(table, &parts);
         (
             table.name(),
             ByteRecord::new(key.bytes().to_vec(), body.as_bytes().to_vec(), Vec::new()),
