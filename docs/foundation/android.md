@@ -909,16 +909,20 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     later take it away.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
-  freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
-  none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone.
-  Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
-  since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
-  logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
-  says of iOS. A crash whose report meets a net that does not answer is told by a later start: Sentry's library would
-  delete it after 15 seconds, so the app lets a connection fail sooner. Events go through `POST /v1/events` as
-  `android`, with the iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote,
-  never by a class's name, which the shrinker changes. Rust's reports are a closed list of names, codes and counts.
-  Every step of §12 ships with its events and its failures; there is no later step for telemetry.
+  freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and none
+  of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone. Before it
+  leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception, since each
+  can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay, logs and
+  traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it says of
+  iOS. **A report stays on the phone until an answer came for it.** It goes out once in every start, and leaves the
+  phone when Sentry took it or refused it, or when a hundred newer ones lie there: no age ends it. Sentry's own library
+  holds to that for a report of the running start alone and deletes an earlier one once it was sent, answered or not;
+  `KeptReports` mends that. A report whose answer was lost therefore arrives twice, with one id and one moment. Sentry's
+  list shows it once; the count of its issue may hold both. The rest is in
+  [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md). Events go through `POST /v1/events` as `android`, with the
+  iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote, never by a class's name,
+  which the shrinker changes. Rust's reports are a closed list of names, codes and counts. Every step of §12 ships with
+  its events and its failures; there is no later step for telemetry.
   [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless

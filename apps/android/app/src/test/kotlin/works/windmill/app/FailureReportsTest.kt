@@ -144,7 +144,7 @@ class FailureReportsTest {
     }
 
     @Test
-    fun `a net that answers on neither address of Sentry's door has failed before Sentry gives the report up`() {
+    fun `a net that answers on neither address of Sentry's door has failed while a crash still waits to be written down`() {
         val options = SentryAndroidOptions()
         failures.configure(options, dsn = "https://key@example.com/1")
 
