@@ -1175,12 +1175,13 @@ not:
 
 - What no version of the app takes part in was slower on the same machines. The account was filled in 311 to 315 s, in
   336 and 354, and in 403. The eye answered in 37 to 38 ms, in 43 and 44, and in 58.
-- Six versions, which hold every change between the drive that said 633 ms and the two after it, started within 19 ms of
-  each other in turn on one emulator. The same app, built twice, started 10 ms apart there.
+- Six versions, which hold every change between the drive that said 633 ms and the two after it, started in turn on one
+  emulator within 19 ms of the first of them. The same app, built twice, started 10 ms apart there in one run and 20 in
+  another.
 
 So no two runs are held against each other. Whoever says that a start became slower or quicker shows it by
 `.github/workflows/android-starts.yml`: it builds the commits it is given, puts them onto one emulator, and starts them
-in turn (`drive/starts.mjs`). Below 20 ms it says nothing. The release drive tells a start as a share, of the version
+in turn (`drive/starts.mjs`). Below 30 ms it says nothing. The release drive tells a start as a share, of the version
 before on the same emulator and of an empty account, and names the machine with a count that is timed on it. By such
 shares a year of workouts added 47 to 54 % to an empty start of the gym until each row was read once (#1348), and 26 to
 32 % since.
