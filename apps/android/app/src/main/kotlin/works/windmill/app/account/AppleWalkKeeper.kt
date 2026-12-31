@@ -39,8 +39,12 @@ sealed interface AppleStand {
 // How a walk ended that signed nobody in, and what it was for.
 data class AppleWalkEnd(val wish: AppleWish, val end: AppleEnd)
 
-// Where a walk has come to a stop: it waits there, or it is over. Two that say the same are two, and each is heard, so this is no data class.
-class AppleStop(val stand: AppleStand? = null, val ended: AppleWalkEnd? = null)
+// Where a walk has come to a stop. Two that say the same are two, and each is heard, so neither is a data class.
+sealed interface AppleStop {
+    class Waits(val stand: AppleStand) : AppleStop
+
+    class Over(val end: AppleWalkEnd) : AppleStop
+}
 
 // Does for the library what only the phone can on the way to Apple's page and back, in this process or after another that died on it. It decides nothing.
 @Stable
@@ -72,9 +76,9 @@ class AppleWalkKeeper(
     var stop by mutableStateOf<AppleStop?>(null)
         private set
 
-    val stand: AppleStand? get() = stop?.stand
+    val stand: AppleStand? get() = (stop as? AppleStop.Waits)?.stand
 
-    val ended: AppleWalkEnd? get() = stop?.ended
+    val ended: AppleWalkEnd? get() = (stop as? AppleStop.Over)?.end
 
     // Whether something is done now that the person waits for.
     var isUnderWay by mutableStateOf(false)
@@ -151,7 +155,7 @@ class AppleWalkKeeper(
             tell(AppEvent.AuthSignInStarted(SignInDoor.APPLE))
             val walk = begun.walk
             if (walk == null) {
-                stop = AppleStop(ended = AppleWalkEnd(wish, AppleEnd.Refused(ProviderRefusal.PROVIDER_FAILED)))
+                stop = AppleStop.Over(AppleWalkEnd(wish, AppleEnd.Refused(ProviderRefusal.PROVIDER_FAILED)))
                 tell(AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.FAILED))
                 return@launch
             }
@@ -228,7 +232,7 @@ class AppleWalkKeeper(
     }
 
     private fun waits(there: AppleStand, why: ProviderRefusal? = null): Boolean {
-        stop = AppleStop(stand = there)
+        stop = AppleStop.Waits(there)
         if (why == ProviderRefusal.NEWER_APP_ALONE) onNewerAppAlone()
         return false
     }
@@ -265,7 +269,7 @@ class AppleWalkKeeper(
 
         way = null
         isUnderWay = false
-        stop = if (end is AppleEnd.SignedIn) null else AppleStop(ended = AppleWalkEnd(carried.wish, end))
+        stop = if (end is AppleEnd.SignedIn) null else AppleStop.Over(AppleWalkEnd(carried.wish, end))
     }
 }
 
