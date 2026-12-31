@@ -1,0 +1,88 @@
+# Whether a panic is caught and a crash is read on an arm64 machine as before, with the smaller tables of the phone's
+# library: the tests of the app's Rust as a release, and six crashes read by gdb without the flags and with them.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  RUSTC_BOOTSTRAP: 1
+  TARGET: aarch64-unknown-linux-gnu
+  SMALL: >-
+    -Zbuild-std=std,panic_unwind -Zbuild-std-features=panic-unwind,optimize_for_size
+    --config=profile.release.package.core.opt-level=3 --config=profile.release.package.alloc.opt-level=3
+  FLAGS: -Zuse-sync-unwind=yes -Cllvm-args=-outliner-benefit-threshold=32
+
+jobs:
+  tests:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: packages/device
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - name: The tests as a release, with the flags
+        run: |
+          uname -m
+          RUSTFLAGS="$FLAGS" CFLAGS="-fno-asynchronous-unwind-tables -funwind-tables" \
+            cargo test --release --locked --target "$TARGET" $SMALL --all-features --no-fail-fast 2>&1 |
+            tee tests.log | grep -E '^(test result|     Running|test entry::|test .*FAILED|error)'
+          grep -E '^test ' tests.log | sort >names.txt
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tests
+          path: packages/device/names.txt
+
+  crashes:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: packages/device
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install
+      - run: sudo apt-get update -q && sudo apt-get install -yq gdb
+      - name: The library without the flags and with them
+        run: |
+          build() {
+            CARGO_TARGET_DIR="target/$1" RUSTFLAGS="$2" CFLAGS="$3" \
+              cargo build --release --lib --locked --target "$TARGET" $SMALL --features probe -p device_android
+            cp "target/$1/$TARGET/release/libdevice_android.so" "$1.so"
+            size -A "$1.so" | grep -E 'eh_frame|except|text'
+          }
+          build before '' ''
+          build after "$FLAGS" '-fno-asynchronous-unwind-tables -funwind-tables'
+      - name: The crashes, read by gdb
+        run: |
+          mkdir -p frames
+          for call in probe_crash probe_answer_vectors device_signed_in device_gym device_roadmaps device_look_at_arrival; do
+            for build in before after; do
+              gdb -q -batch -ex 'set confirm off' -ex 'set debuginfod enabled off' -ex run -ex bt \
+                --args python3 ../../.github/trial/crash.py "./$build.so" "$call" >"frames/$call.$build.txt" 2>&1 || true
+              sed -nE 's/^#[0-9]+ +(0x[0-9a-f]+ in )?//p' "frames/$call.$build.txt" | sed -E 's/ \(.*\) (at|from) / \1 /; s/=[^,)]*//g' >"frames/$call.$build.names"
+            done
+            echo "== $call"
+            grep -E 'received signal|did not crash' "frames/$call.after.txt" || true
+            cut -c1-170 "frames/$call.after.names" | head -24
+            cmp "frames/$call.before.names" "frames/$call.after.names" && echo 'the same frames without the flags' ||
+              diff "frames/$call.before.names" "frames/$call.after.names" | head -20
+          done
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: frames
+          path: packages/device/frames
