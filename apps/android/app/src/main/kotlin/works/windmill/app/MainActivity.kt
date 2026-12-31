@@ -80,6 +80,7 @@ class MainActivity : ComponentActivity() {
                 app.deletion,
                 app.plans,
                 app.blockedPeople,
+                app.restoreKey,
                 app::followLeaving,
             )
         }

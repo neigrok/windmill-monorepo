@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.PlanKeeper
+import works.windmill.app.account.RestoreKeyKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -58,6 +59,7 @@ fun Windmill(
     deletion: DeletionKeeper? = null,
     plans: PlanKeeper? = null,
     blocked: BlockedPeopleKeeper? = null,
+    restoreKey: RestoreKeyKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -116,6 +118,7 @@ fun Windmill(
                             page.room,
                             rooms,
                             account,
+                            restoreKey,
                             onRoom = ::enter,
                             onYou = { pages.open(Page.You) },
                             journal,
@@ -243,6 +246,7 @@ private fun InRoom(
     room: Room,
     rooms: RoomsAsLeft,
     account: AccountKeeper?,
+    restoreKey: RestoreKeyKeeper?,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -252,7 +256,7 @@ private fun InRoom(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(menuOpen) { if (menuOpen) account?.look() }
 
-    val isPaused = (account?.whose as? Whose.Persons)?.person?.isPaused == true
+    val isPaused = account?.person?.isPaused == true && restoreKey?.mayOpen != true
     val menu = @Composable {
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }

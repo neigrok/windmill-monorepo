@@ -685,7 +685,7 @@ is the server's to say.
   the question of every sign-out about what no service has, and the new account sees nothing of it.
 - Android's cloud copy ends at 25 MB for an app [S12]. A phone whose files are larger has the direct transfer alone.
   This is a limit we state and do not work around.
-- **The key: what the phone will ask of the accounts service** [S11]. It is a WebAuthn key that Google's services on the
+- **The key: what the phone asks of the accounts service** [S11]. It is a WebAuthn key that Google's services on the
   phone make and carry, so the service speaks WebAuthn for it and for nothing else yet. Its `rp.id` is `windmill.works`.
 
   | When | What is asked | With a session |
@@ -708,6 +708,34 @@ is the server's to say.
   made its own, and was lost: its person ends its session from the old phone, whose key still opens the account. If a refused
   session were a reason to try the key, the lost phone would let itself in again. So it lets go of the key without asking
   anybody, and a copy that is made of it gets no way in either.
+- **The app does one thing about the key at a time, and to its end** (`RestoreKeyKeeper`). Say a phone lets go of its key,
+  and its person signs in again before Google's services are done: were the next key made meanwhile, the late clearing would
+  take it away, and the note would call *kept* a key that is gone. The library cannot see that. So whatever the account
+  comes to meanwhile is looked at once the task before is over, and never beside it.
+- **Nobody waits for the key.** No start, no page, no sign-in and no sign-out is held up by Google's services or by the
+  service's doors, and nobody is told that something failed there. On a phone without Google's services, or with old ones,
+  the app is as it is without the key. A new phone shows at once what the copy brought. Until its key has answered, and for
+  four seconds at most, nothing says there by itself that its person is to sign in again: neither the menu of the rooms nor
+  Coach's page. *You* and whatever they press lead to the sign-in all the while. Whoever is quicker by hand stays, and the
+  session that the key opens is ended.
+- **A key that cannot answer yet is asked again.** Google's services of a phone that is minutes old may have yet to fetch the
+  part that holds keys, and those minutes are just when the key is wanted. So for as long as no session has ever been there
+  the app asks again each time that it comes to the front, and once by itself after a minute. The key then opens the account
+  wherever its person is by then, and *Syncing paused* goes from the menu of the rooms. Nobody is led anywhere, as after a
+  sign-in by hand on such a phone: the rooms hold what the copy brought. It never opens the account under a sheet or a page
+  of the sign-in: whoever has begun goes on, and the key waits until they are through or have turned back.
+- **A copy in Google's cloud, where Google can close it.** Google keeps a key there only for whoever has a backup and a
+  lock on the phone, since that lock closes it. The app asks for it, and only where Google answers that this is missing
+  does it ask once more, for a key that goes from phone to phone alone. Nothing of this is said to the person;
+  `restore_key_kept` counts how often it is which. Whoever sets a lock later keeps the key without a copy until their next
+  sign-in makes another. Letting go works without a network; the copy in the cloud goes as the phone is online again, or
+  after 57 days [S50].
+- **`windmill.restoreKey`, a property of the build, says whether the app keeps a key at all.** It is off until the accounts
+  service has the three doors, and has them for the certificate that signs the app. The doors open first: while they answer
+  `404` a phone would make a new key in each start and be turned away each time. Off, the app holds nothing of Google's for
+  it. On, its manifest gains a service and four activities of the libraries `androidx.credentials` and Google's own, none
+  of which another app can open, and no permission, no provider and no query. What it adds to the first start has yet to be
+  measured, and stands here before the property is turned on.
 - **Left out: a phone to which the key came and the stores did not.** That is rare, and to look for a key before the
   introduction would hold up everybody who starts anew. Its person signs in by hand.
 - The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
@@ -1355,6 +1383,9 @@ looks into a press and gives the orders 22, the calls and types for Kotlin 12.5,
 and constants. That is a lot of small rules, each there once. Its room, which is nearly all Kotlin, took 3 more, and its
 microphone is Kotlin alone.
 
+The key that opens a person's next phone (step 21) took 30,464 bytes for its ten calls, 20,944 of them code and most of the
+rest the tables a panic unwinds by. Its half on the phone is Kotlin, with one event more in the library.
+
 The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
 to it, and the limit falls by the other 54.
 
@@ -1424,7 +1455,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 19b | **The door with Google**, with its two doors on the backend. **Built:** the calls, the account's page with its providers (SH-38, SH-39), the words, Google's own sheet, the button in the sign-in sheet (SH-16, SH-17), and what a sign-out clears of it. **Left:** the client's name at Google and the switch of the accounts service; until then the app offers Google nowhere. | A nonce used twice; no Google account on the phone; a door added and removed. | 19a | SH-16, SH-17, SH-38, SH-39 |
 | 19c | **The door with Apple**, with what the server lacks for it (§7.1). **Built:** the walk, its questions, the browser's tabs over the app and the way back. **Left:** the server's half in production and our identifier at Apple, the site's page and its file for links; until then no build shows the door. | An account begun on the iPhone opens here; the app killed at each point of the walk; the link in another app's hands; each browser with and without an Auth Tab; a token revoked under its own identifier. | 19a | SH-26, SH-97 |
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
-| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`); the library's half of the key (§7.2). **Left:** Google's services on the phone, and the doors of the accounts service, which are written and wait for their release. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
+| 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`); the library's half of the key (§7.2); the app's half, behind `windmill.restoreKey`. **Left:** the doors of the accounts service, which are written and wait for their release, and then the switch. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
 | 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link, which Coach makes and ends too; a roadmap's report, and the block of whoever made one. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
@@ -1979,7 +2010,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 and S50 on 2026-12-31. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|
@@ -2032,3 +2063,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brack
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
 | S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |
 | S49 | At an update Android ends the app's activities with whatever state they had kept, and takes down its notifications; a job that waits stays | github.com/aosp-mirror/platform_frameworks_base: PackageFreezer, ActivityManagerService, RootWindowContainer, NotificationManagerService, JobSchedulerService |
+| S50 | A restore key: one for an app on a phone; in the cloud only with a backup and a lock, else from phone to phone alone; how it is let go of, and what stays for 57 days | developer.android.com/identity/sign-in/restore-credentials-implementation; …/reference/androidx/credentials/CreateRestoreCredentialRequest |
