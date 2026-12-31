@@ -106,7 +106,7 @@ impl TypedQuery for AnchorPlaceQuery {
         let anchor = anchor.map(|below| RecordName::new(self.dropped.type_name(), below.clone()));
         let named = ViewPart::Named(anchor.collect());
         let source = ViewSource::read(reader, registry, handle, scope, &named)?;
-        let writings = named.writings(handle, scope);
+        let writings = named.writings(registry, handle, scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);

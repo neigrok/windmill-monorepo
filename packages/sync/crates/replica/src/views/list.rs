@@ -110,7 +110,7 @@ impl<'g> ListDrop<'g> {
             let met = rows.iter().map(|row| RecordName::new(row.type_name(), row.id().clone()));
             let candidates = ViewPart::Named(met.chain(queued.iter().cloned()).collect());
             let source = ViewSource::read(reader, registry, handle, scope, &candidates)?;
-            let writings = candidates.writings(handle, scope);
+            let writings = candidates.writings(registry, handle, scope);
             let queue = Queue::read(reader, registry, &writings, ending)?;
             let (Some(source), Some(queue)) = (source, queue) else {
                 return Ok(None);

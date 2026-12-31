@@ -288,11 +288,12 @@ impl Commit {
         };
 
         // Every reading of the queue from here on is through the ending: what is queued for the records the gesture names and for the ids its labels derive, the counts its caps are held against, and the last entries of each state, whose orders the gesture's follow.
-        let beginning_writings = beginnings.writings(handle, scope);
+        let beginning_writings = beginnings.writings(registry, handle, scope);
         let writings_elsewhere = elsewhere.iter().flat_map(|projection| {
-            ViewPart::Named(projection.names()).writings(handle, projection.scope())
+            ViewPart::Named(projection.names()).writings(registry, handle, projection.scope())
         });
-        let writings = named.writings(handle, scope).into_iter().chain(beginning_writings);
+        let writings =
+            named.writings(registry, handle, scope).into_iter().chain(beginning_writings);
         let writings: Vec<KeySet> = writings.chain(writings_elsewhere).collect();
         let queue = Queue::read(reader, registry, &writings, &ending)?;
 
@@ -456,7 +457,7 @@ impl Commit {
                 .collect();
             let minted_part = ViewPart::Named(minted.clone());
             let minted_source = ViewSource::read(reader, registry, handle, scope, &minted_part)?;
-            let minted_writings = minted_part.writings(handle, scope);
+            let minted_writings = minted_part.writings(registry, handle, scope);
             let minted_queue = Queue::read(reader, registry, &minted_writings, &ending)?;
             let lacking = minted_spent.contains(&Found::Lacking);
             let (Some(minted_source), Some(minted_queue), false) =
