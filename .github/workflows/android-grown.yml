@@ -12,7 +12,7 @@ on:
   pull_request:
     paths:
       - '.github/workflows/android-grown.yml'
-      - 'apps/android/drive/grown.mjs'
+      - 'apps/android/drive/grown*.mjs'
       - 'packages/device/crates/testing/examples/stored_records.rs'
       - 'tools/release-e2e/grown.mjs'
       - 'tools/release-e2e/release_stack.py'
