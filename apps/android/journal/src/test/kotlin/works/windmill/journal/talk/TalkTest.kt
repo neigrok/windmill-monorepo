@@ -25,6 +25,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -147,11 +148,40 @@ class TalkTest {
     }
 
     @Test
+    fun `a finger rises only once it holds, and what is locked stays so until it lifts`() {
+        val finger = TalkFinger()
+        finger.touch()
+        val steps = listOf({ finger.rise(1f) }, finger::hold, { finger.rise(0.5f) }, { finger.rise(1f) }, { finger.rise(0.2f) })
+        val stood = steps.map { step ->
+            step()
+            finger.stand to finger.risen
+        }
+
+        val holds = TalkFinger.Stand.Holds
+        val locked = TalkFinger.Stand.Locked to 1f
+        assertEquals(listOf(TalkFinger.Stand.Taps to 0f, holds to 0f, holds to 0.5f, locked, locked), stood)
+        assertFalse(finger.lift())
+    }
+
+    @Test
     fun `whoever presses without a finger taps`() = onPage {
         key.performSemanticsAction(SemanticsActions.OnClick)
         mainClock.advanceTimeBy(600)
 
         assertEquals(listOf("press"), talk.acts)
+    }
+
+    @Test
+    fun `a press that is looked into is said to connect, and nobody types meanwhile`() = onPage {
+        talk.shown = PlayedTalk.shown().copy(isChecking = true)
+        waitForIdle()
+        onNodeWithContentDescription("Connecting…").assertExists()
+        assertFalse(edit().isEnabled)
+
+        talk.shown = PlayedTalk.shown()
+        waitForIdle()
+        onNodeWithContentDescription("Connecting…").assertDoesNotExist()
+        assertTrue(edit().isEnabled)
     }
 
     @Test
