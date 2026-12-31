@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
+import works.windmill.design.acts.Touch
 import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
@@ -59,6 +60,7 @@ internal class WorkoutPlace(
     val programWork: ProgramWork,
     val notice: WorkoutNotice?,
     val snackbar: @Composable () -> Unit,
+    private val touch: Touch,
 
     // Where a receipt leads that is done with. The workout has left its page by then.
     val onReceipt: (workout: String, AfterReceipt) -> Unit,
@@ -141,6 +143,7 @@ internal class WorkoutPlace(
     }
 
     fun turnTo(movement: String) {
+        if (movement != open.movement) touch.step()
         pages.turnTo(movement)
         workout?.let { tellFrom(it, isHidden = false) }
     }
@@ -505,7 +508,8 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
     }
 }
 
-private val Act.isFelt get() = this is Act.Log
+// A workout that is finished is felt as its receipt arrives.
+private val Act.isFelt get() = this is Act.Log || this is Act.Fix || this is Act.SaveToRoutine
 
 @Composable
 private fun notWrittenWords(act: Act): String =

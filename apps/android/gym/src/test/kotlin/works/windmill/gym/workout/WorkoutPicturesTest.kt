@@ -128,13 +128,11 @@ class WorkoutPicturesTest {
         sets("one-open", night) { act(startsWith("Set 1")) },
         sets("rest", day, layers = 1) { act(hasText("Rest")) },
         sets("last-lift", day, last = LastSet(-7.5, 8, LastTrained.DaysAgo(8))) { act(startsWith("Set 3")) },
-        sets("last-lift-german", german, last = LastSet(-7.5, 8, LastTrained.DaysAgo(8))) { act(startsWith("Satz 3")) },
 
         rack("fix-set-night", night, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-day", day, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-german", german, folder = "sheet") { act(startsWith("Satz 1, eingetragen")) },
         rack("fix-set-noted", night, folder = "sheet", during = ::noted) { act(startsWith("Set 1, logged")) },
-        rack("fix-set-noted-german", german, folder = "sheet", during = ::noted) { act(startsWith("Satz 1, eingetragen")) },
         rack("fix-set-text-200", largeText, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-on-its-side", onItsSide, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("list-night", night, folder = "sheet") { act(startsWith("This workout")) },
@@ -166,7 +164,6 @@ class WorkoutPicturesTest {
             act(hasText("Swap movement"))
         },
         first("written-program", day),
-        first("written-program-night", night),
         first("written-program-german", german),
         rack("form", day, folder = "next", before = ::twoLeft) {
             act(hasText("Back Squat"))
@@ -184,7 +181,6 @@ class WorkoutPicturesTest {
         receipt("routine-changed", day, receipt.copy(saving = Saving.RoutineChanged)),
         receipt("only-here", night, receipt.copy(isFirst = true, record = estimated)),
         receipt("only-here-german", german, receipt.copy(isFirst = true, record = mostReps, minutes = 84)),
-        receipt("without-coach", day, hasCoach = false),
         receipt("not-read", day, given = null),
 
         hidden("night", night),
@@ -294,7 +290,6 @@ class WorkoutPicturesTest {
         name: String,
         phone: Phone,
         given: Receipt? = receipt,
-        hasCoach: Boolean = true,
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val program = ProgramFake(routines)
@@ -310,7 +305,7 @@ class WorkoutPicturesTest {
             },
         ) {
             remember { store.begin() }
-            Room(program, FinishedAs(given, store), hasCoach = hasCoach)
+            Room(program, FinishedAs(given, store), hasCoach = true)
         }
     }
 

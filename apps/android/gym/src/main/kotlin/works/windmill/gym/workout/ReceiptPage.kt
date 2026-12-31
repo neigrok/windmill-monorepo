@@ -94,6 +94,20 @@ internal fun ReceiptPage(
     val routine = receipt.routine.takeIf { saving != Saving.None }
     val count = receipt.lines.size + if (routine == null) 0 else 1
 
+    // It arrives once, with one touch, and a new best on it with a pulse.
+    val touch = rememberTouch()
+    val motion = MaterialTheme.motionScheme
+    val pulse = remember { Animatable(0f) }
+    var hasArrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (hasArrived) return@LaunchedEffect
+        hasArrived = true
+
+        touch.done()
+        pulse.animateTo(1f, motion.fastSpatialSpec())
+        pulse.animateTo(0f, motion.slowSpatialSpec())
+    }
+
     PageColumn(
         bar = {},
         snackbar = snackbar,
@@ -111,7 +125,7 @@ internal fun ReceiptPage(
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             item("head") { Head(receipt, numbers, acts.onKeep) }
-            receipt.record?.let { item("record") { RecordCard(it, numbers, today) } }
+            receipt.record?.let { item("record") { RecordCard(it, numbers, today, pulse::value) } }
 
             itemsIndexed(receipt.lines) { at, line -> MovementLine(line, numbers, RowPlace.at(at, count)) }
             if (routine != null) {
@@ -169,32 +183,18 @@ private fun Head(receipt: Receipt, numbers: Numbers, onKeep: (() -> Unit)?) {
     }
 }
 
-// A new best arrives once, with one pulse and one touch.
 @Composable
-private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate) {
+private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate, pulse: () -> Float) {
     val words = record.words(numbers)
     val past = record.past(numbers, today)
     val spoken = "${stringResource(R.string.personal_record)}, ${words.spoken}, $past"
-
-    val touch = rememberTouch()
-    val motion = MaterialTheme.motionScheme
-    val pulse = remember { Animatable(0f) }
-    var hasArrived by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (hasArrived) return@LaunchedEffect
-        hasArrived = true
-
-        touch.done()
-        pulse.animateTo(1f, motion.fastSpatialSpec())
-        pulse.animateTo(0f, motion.slowSpatialSpec())
-    }
 
     ListRow(
         RowPlace.Alone,
         Modifier
             .padding(bottom = Space.side - RowGap)
             .graphicsLayer {
-                scaleX = 1 + 0.04f * pulse.value
+                scaleX = 1 + 0.04f * pulse()
                 scaleY = scaleX
             }
             .clearAndSetSemantics { contentDescription = spoken },

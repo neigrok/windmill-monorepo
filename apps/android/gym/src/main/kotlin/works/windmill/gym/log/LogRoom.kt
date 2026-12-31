@@ -21,6 +21,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.FloatingButton
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.pages.whileOpen
@@ -404,6 +405,7 @@ private fun AskToDelete(title: String, what: String, which: String, words: Strin
 internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
     val pages = place.pages
     val answer = place.work.answer
+    val touch = rememberTouch()
     val refusal = when (val end = answer?.end) {
         is LogEnd.Refused -> refusalWords(end.why, answer.act)
         LogEnd.NotWritten -> notWrittenWords(answer.act)
@@ -414,7 +416,10 @@ internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
         if (answer == null) return@LaunchedEffect
 
         when (val end = answer.end) {
-            LogEnd.Done -> pages.closeAfter(answer.act)
+            LogEnd.Done -> {
+                if (answer.act.isFelt) touch.done()
+                pages.closeAfter(answer.act)
+            }
             is LogEnd.Refused -> pages.closeAfter(end.why)
             LogEnd.NotWritten -> Unit
         }
@@ -422,6 +427,8 @@ internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
         place.work.take(answer)
     }
 }
+
+private val LogAct.isFelt get() = this is LogAct.Weigh || this is LogAct.Fix
 
 @Composable
 private fun notWrittenWords(act: LogAct): String = when (act) {

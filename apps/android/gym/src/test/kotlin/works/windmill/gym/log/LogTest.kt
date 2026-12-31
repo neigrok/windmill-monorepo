@@ -245,6 +245,7 @@ class LogTest {
         waitForIdle()
         tap("Save")
         onNode(startsWith("Set 2, logged, 102.5")).assertIsDisplayed()
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
 
         onNode(startsWith("Set 4, logged, 100")).performTouchInput { swipeLeft() }
         waitForIdle()
@@ -293,6 +294,7 @@ class LogTest {
         onNodeWithText("Save").assertIsEnabled()
         tap("Save")
         assertEquals(81.5, weighed(before))
+        assertEquals(List(2) { HapticFeedbackType.Confirm }, felt)
 
         hold("81.5\u00A0kg")
         tap("Delete weigh-in")

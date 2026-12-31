@@ -50,6 +50,7 @@ import works.windmill.coach.field.rememberPhotoSources
 import works.windmill.coach.openTalk
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Tab
 import works.windmill.design.bars.TabBadge
 import works.windmill.design.bars.TabBar
@@ -210,6 +211,7 @@ fun GymRoom(
             gym.work,
             notice,
             snackbar,
+            rememberTouch(),
             onReceipt = { workout, way ->
                 when (way) {
                     AfterReceipt.Log -> if (gym.logs != null) {
@@ -500,6 +502,7 @@ private val WorkoutPlace.pagesOver: List<GymPage>
 @Composable
 private fun AnswersOf(gym: Gym, pages: RoutinePages, snacks: SnackbarHostState) {
     val answer = gym.work.answer
+    val touch = rememberTouch()
     val refusal = when (answer) {
         is ProgramWork.Answer.NotSaved -> refusalWords(answer.why, gym.work.store)
         ProgramWork.Answer.NotDeleted -> stringResource(R.string.routine_not_deleted)
@@ -512,7 +515,10 @@ private fun AnswersOf(gym: Gym, pages: RoutinePages, snacks: SnackbarHostState) 
 
     LaunchedEffect(answer, wasKept) {
         when (answer) {
-            is ProgramWork.Answer.Saved -> if (pages.open.draft?.id == answer.routine) pages.closeSaved()
+            is ProgramWork.Answer.Saved -> {
+                touch.done()
+                if (pages.open.draft?.id == answer.routine) pages.closeSaved()
+            }
             is ProgramWork.Answer.Deleted ->
                 if (answer.routine == pages.open.routine || answer.routine == pages.open.draft?.id) pages.closeAll()
             is ProgramWork.Answer.NotSaved, ProgramWork.Answer.NotDeleted ->

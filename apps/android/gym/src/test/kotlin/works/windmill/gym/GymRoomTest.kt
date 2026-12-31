@@ -2,11 +2,15 @@ package works.windmill.gym
 
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
@@ -93,13 +97,23 @@ class GymRoomTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
     }
 
+    private val felt = mutableListOf<HapticFeedbackType>()
+
+    private inner class Touches : HapticFeedback {
+        override fun performHapticFeedback(hapticFeedbackType: HapticFeedbackType) {
+            felt += hapticFeedbackType
+        }
+    }
+
     private fun inRoom(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
-                WindmillTheme(Palette.Gym) { 
-                    val gym = Gym(store.program, work, refused = refused.firstOrNull(), closeRefused = ::close)
-                    GymRoom(menu = {}, gym.takeIf { isRead })
+                CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
+                    WindmillTheme(Palette.Gym) {
+                        val gym = Gym(store.program, work, refused = refused.firstOrNull(), closeRefused = ::close)
+                        GymRoom(menu = {}, gym.takeIf { isRead })
+                    }
                 }
             }
             waitForIdle()
@@ -296,6 +310,7 @@ class GymRoomTest {
         // It is in sight on its own page, over the list.
         onNodeWithText("Big routine").assertIsDisplayed()
         onNodeWithContentDescription("Edit").assertIsDisplayed()
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
         goBack()
         onNodeWithContentDescription("New routine").assertIsDisplayed()
     }

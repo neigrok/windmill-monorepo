@@ -246,6 +246,7 @@ class WorkoutTest {
 
         onNodeWithText("Add movement").assertExists()
         onNode(hasStateDescription("2 of 3")).assertIsDisplayed()
+        assertEquals(emptyList<HapticFeedbackType>(), felt)
     }
 
     @Test
@@ -427,6 +428,7 @@ class WorkoutTest {
         val set = store.open!!.movements.first().logged.single()
         assertEquals(LoggedSet(set.id, 1, Lift(90.0, 5), "Slow"), set)
         onNodeWithText("Save").assertDoesNotExist()
+        assertEquals(List(2) { HapticFeedbackType.Confirm }, felt)
     }
 
     @Test
@@ -483,6 +485,7 @@ class WorkoutTest {
         dots.performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
         waitForIdle()
         dots.assert(hasStateDescription("2 of 3"))
+        assertEquals(List(3) { HapticFeedbackType.SegmentTick }, felt)
     }
 
     @Test
@@ -695,18 +698,24 @@ class WorkoutTest {
         onNodeWithText("Well done.").assertIsDisplayed()
         onNodeWithText("32 min · 4 sets · 2,000\u00A0kg").assertIsDisplayed()
         onNode(isToggleable()).assertIsOff()
+        onNodeWithText("Coach").assertDoesNotExist()
         assertEquals(true, isInFront)
+        assertEquals(List(5) { HapticFeedbackType.Confirm }, felt)
         tap("Done")
         assertEquals(false, isInFront)
         assertEquals(0, program.saves.size)
         onNodeWithContentDescription("New routine").assertIsDisplayed()
 
+        // A new best on it is not felt beside the workout's end.
+        store.receipt = store.receipt!!.copy(record = WorkoutFake.best)
         tap("Legs")
         tap("Start")
         tap("Finish")
+        assertEquals(List(6) { HapticFeedbackType.Confirm }, felt)
         tap("Save to Legs")
         tap("Done")
         assertEquals(1, program.saves.size)
+        assertEquals(List(7) { HapticFeedbackType.Confirm }, felt)
     }
 
     @Test
