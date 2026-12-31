@@ -155,7 +155,7 @@ impl AccountAssignments {
         taken
     }
 
-    // Whether the agent that took the step holds it still, by what it last asked to serve. One replaced does not.
+    // Whether the step is another's as far as the agent that asks goes, by what that one last asked to serve.
     pub fn is_held(
         &self,
         standings: &StepStandings<'_>,
@@ -170,7 +170,7 @@ impl AccountAssignments {
         };
 
         let standing = standings.standing(holder.served(), place);
-        !asked.replaces(holder.id()) && standing.held().is_some()
+        standing.held().is_some() && !asked.may_take_over(holder)
     }
 
     // An agent keeps what it holds. Only one that is ready, and holds nothing it could work, takes the first free step.
@@ -180,7 +180,6 @@ impl AccountAssignments {
         dates: &BTreeMap<TreeId, TreeDates>,
         asked: &AskedAgent,
         ready: bool,
-        now: EpochMillis,
     ) -> AnsweredAgent {
         let agent = asked.agent();
         let mut batch = VersionedBatch::new(Batch::new());
@@ -226,7 +225,7 @@ impl AccountAssignments {
             agent.owner().clone(),
             agent.id().clone(),
             place.clone(),
-            now,
+            asked.asked_at(),
         ));
         holds.push(HeldStep::new(place, HeldStanding::Workable));
 
@@ -316,11 +315,11 @@ mod tests {
     }
 
     // An agent stored at version 7 that last asked at `asked_at`.
-    fn stored(id: &str, kind: &str, asked_at: u64) -> Agent {
+    fn stored(id: &str, kind: &str, running_since: u64, asked_at: u64) -> Agent {
         Agent::stored(
             john(),
             sent(id, kind),
-            EpochMillis::new(asked_at),
+            EpochMillis::new(running_since),
             EpochMillis::new(asked_at + Agent::LEASE_MILLIS),
             Version::new(7),
         )
@@ -349,7 +348,7 @@ mod tests {
         let agents = AccountAgents::new(john(), agents);
         let asked = agents.ask(account.folders(), sent(id, "Developer"), now).unwrap();
         let account_assignments = AccountAssignments::new(agents, assignments);
-        let answered = account_assignments.answer(&standings, &dates, &asked, ready, now);
+        let answered = account_assignments.answer(&standings, &dates, &asked, ready);
 
         let batch = answered.batch();
         let agent_version = |agent: &Agent| match agent.version() {
@@ -397,7 +396,7 @@ mod tests {
 
     #[test]
     fn a_ready_agent_takes_the_first_free_step_and_one_that_is_not_ready_is_handed_nothing() {
-        let agents = || vec![stored("desktop", "Developer", 60_000)];
+        let agents = || vec![stored("desktop", "Developer", 60_000, 60_000)];
         let others = || {
             vec![
                 taken("desktop", "a-task", 2_000),
@@ -419,7 +418,7 @@ mod tests {
 
     #[test]
     fn an_agent_with_a_step_to_work_is_answered_the_first_it_took_and_is_handed_no_other() {
-        let agents = vec![stored("laptop", "Developer", 60_000)];
+        let agents = vec![stored("laptop", "Developer", 60_000, 60_000)];
         let assignments = vec![
             taken("laptop", "a-task", 4_000),
             taken("laptop", "c-task", 2_000),
@@ -443,7 +442,7 @@ mod tests {
 
     #[test]
     fn an_agent_whose_step_waits_keeps_it_as_it_takes_another_and_only_then_leaves_what_is_over() {
-        let agents = || vec![stored("laptop", "Developer", 60_000)];
+        let agents = || vec![stored("laptop", "Developer", 60_000, 60_000)];
         let assignments = || {
             vec![
                 taken("laptop", "locked-task", 1_000),
@@ -478,7 +477,7 @@ mod tests {
 
     #[test]
     fn a_step_is_taken_from_an_agent_that_serves_its_kind_no_more_which_is_saved_as_it_was_read() {
-        let agents = vec![stored("desktop", "Designer", 60_000)];
+        let agents = vec![stored("desktop", "Designer", 60_000, 60_000)];
         let assignments = vec![
             taken("desktop", "a-task", 1_000),
             taken("desktop", "b-task", 2_000),
@@ -498,13 +497,70 @@ mod tests {
         );
     }
 
+    // Desktop's lease ends 15 minutes after it last asked. Laptop takes over once it has asked for 5, and not before.
+    #[test]
+    fn a_dead_agent_s_step_goes_to_one_that_has_asked_for_five_minutes_and_what_waits_stays() {
+        let now = 60 * 60_000;
+        let ask = |running_since: u64, desktop_asked_at: u64| {
+            let agents = vec![
+                stored("desktop", "Developer", 0, desktop_asked_at),
+                stored("laptop", "Developer", running_since, now - 30_000),
+            ];
+            let assignments = vec![
+                taken("desktop", "a-task", 2_000),
+                taken("desktop", "locked-task", 1_000),
+            ];
+
+            answer(agents, assignments, "laptop", true, now)
+        };
+
+        let taken_over = ask(now - 300_000, now - 900_000);
+        let lease_runs = ask(now - 300_000, now - 899_999);
+        let not_settled = ask(now - 299_999, now - 900_000);
+
+        assert_eq!(taken_over.0, ["next a-task", "holds a-task"]);
+        assert_eq!(
+            taken_over.1,
+            [
+                "save desktop at 7, silent 900000 ms",
+                "save laptop at 7, silent 0 ms",
+                "desktop leaves a-task",
+                "laptop takes a-task",
+            ]
+        );
+        assert_eq!(lease_runs.0, ["next b-task", "holds b-task"]);
+        assert_eq!(not_settled.0, ["next b-task", "holds b-task"]);
+    }
+
+    #[test]
+    fn a_step_taken_days_ago_is_still_its_agent_s_and_after_a_silence_too_where_nobody_took_it() {
+        let day = 24 * 60 * 60_000;
+        let ask = |id: &str, desktop_asked_at: u64| {
+            let agents = vec![
+                stored("desktop", "Developer", 0, desktop_asked_at),
+                stored("laptop", "Developer", 0, 3 * day - 30_000),
+            ];
+            let assignments = vec![taken("desktop", "a-task", 1_000)];
+
+            answer(agents, assignments, id, true, 3 * day).0
+        };
+
+        let another = ask("laptop", 3 * day - 30_000);
+        let its_own = ask("desktop", 3 * day - 30_000);
+        let its_own_after_a_day = ask("desktop", 2 * day);
+
+        assert_eq!(another, ["next b-task", "holds b-task"]);
+        assert_eq!(its_own, ["next a-task", "holds a-task"]);
+        assert_eq!(its_own_after_a_day, ["next a-task", "holds a-task"]);
+    }
+
     #[test]
     fn what_an_agent_took_is_free_once_its_place_is_taken_and_the_newcomer_may_have_it() {
         let day = AccountAgents::KEPT_MILLIS;
         let mut agents: Vec<Agent> = (1..AccountAgents::MOST)
-            .map(|number| stored(&format!("a-{number:02}"), "Developer", day))
+            .map(|number| stored(&format!("a-{number:02}"), "Developer", day, day))
             .collect();
-        agents.push(stored("silent", "Developer", 1_000));
+        agents.push(stored("silent", "Developer", 1_000, 1_000));
         let assignments = vec![
             taken("a-01", "a-task", 1_000),
             taken("silent", "b-task", 1_000),
@@ -527,8 +583,8 @@ mod tests {
     #[test]
     fn a_ready_agent_is_handed_none_where_others_hold_all_it_could_work_and_keeps_what_is_over() {
         let agents = vec![
-            stored("desktop", "Developer", 60_000),
-            stored("laptop", "Developer", 60_000),
+            stored("desktop", "Developer", 60_000, 60_000),
+            stored("laptop", "Developer", 60_000, 60_000),
         ];
         let assignments = vec![
             taken("desktop", "a-task", 1_000),

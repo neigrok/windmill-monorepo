@@ -6,10 +6,9 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 ## §0 Status and scope
 
 **Status:** The runner is built and works one roadmap (§9). The service hands out steps: §3 to §6 and §10 are built, and
-nothing calls `take_node` yet. Two things are missing. An agent whose lease has ended keeps its steps, until the node
-`renew-and-expire-leases` builds the last condition of §4. And the owner cannot see the agents (§7). §8 is put off until
-the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree *Agents on the tree*
-(`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
+nothing calls `take_node` yet. The owner cannot see the agents (§7). §8 is put off until the owner asks for it. §12
+says what was settled, when and by whom. The work is in the tree *Agents on the tree* (`t_ddf7bb59673e8e4c`), and each
+of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
 time, asks the owner before it guesses, and goes on when it is answered. Many agents run at once. This document
@@ -98,9 +97,7 @@ back for no reason the tree shows would only be handed out again, often to the s
 A step is **ready** for an agent when it is `Workable` and no other agent holds it. Another agent's assignment counts as
 a hold while the step's standing for that agent is `Workable` or `Locked`, and either
 - that agent's lease runs, or
-- the agent that asks has not run for `Agent::SETTLED` yet, 5 minutes (§9.1).
-
-The part about the lease is not built (§0): today every such assignment is a hold.
+- the agent that asks has not run for `Agent::SETTLED_MILLIS` yet, 5 minutes (§9.1).
 
 `StepStandings::workable` answers the workable ones in one order, and the action takes the first that nobody else holds:
 1. the folder's root roadmaps, the oldest first, then by id. The account model holds no dates, so the action hands over
@@ -372,8 +369,11 @@ The service cannot stop an agent. What happens depends on why the runner stopped
   agents go on. The first runner to ask would find the others' steps free and take them from agents that are at work. So
   an agent takes over nothing until it has asked for 5 minutes, and any silence of 2 minutes starts that count again
   (§4, §5). The count goes by the silence and not by the lease, since leases end some seconds apart and the last of them
-  may still run. The silence is the shorter of the two, so that a second, short sleep does not count as time spent
-  asking. In 5 minutes awake each runner asks at least four times, even where each request waits out its 30 seconds.
+  may still run. In 5 minutes awake each runner asks at least four times, even where each request waits out its 30
+  seconds. The silence is the shorter of the two, so that a second, short sleep starts the count again. A sleep that
+  leaves less than 2 minutes between two requests does not. So several of those right after a long one can use up the 5
+  minutes, and a ready agent may then take the step of another whose requests all failed meanwhile. That is rare, and a
+  longer count would make every takeover after a wake wait for it.
 - **One machine of several was cut off** for longer than the lease, or its runners' sign-in ended. An agent elsewhere
   may then take a step from it, rightly.
 - **The agent did not start on its step,** so its runner fell silent (§9). The step's text is typed in all the same, and
@@ -439,8 +439,8 @@ one the owner made.
 - **INV-1** Two agents never hold one step.
 - **INV-2** While a step an agent holds is `Workable`, it is handed no other.
 - **INV-3** An agent that is not ready is handed nothing new.
-- **INV-4** An agent takes no step that another still holds before it has asked for 5 minutes, unless the other has been
-  silent for a day. A hold that is over (§3) is none.
+- **INV-4** An agent takes no step that another still holds while the other's lease runs, nor before it has asked for 5
+  minutes itself, unless it takes the other's place among the 50 (§5). A hold that is over (§3) is none.
 
 They are about who is handed what. **Until §8 is built, no invariant limits what an agent may edit.** It has whatever the
 owner's connection opens, and only its rules hold it back. It can:

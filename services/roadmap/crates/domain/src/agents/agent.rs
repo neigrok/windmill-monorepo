@@ -99,6 +99,8 @@ impl Agent {
     pub const LEASE_MILLIS: u64 = 15 * 60_000;
     // An agent that asks again after so long, or longer, has begun to run anew.
     pub const SILENCE_MILLIS: u64 = 2 * 60_000;
+    // In so long, the others that fell silent with it, as on a Mac that slept, have had time to ask again.
+    pub const SETTLED_MILLIS: u64 = 5 * 60_000;
 
     // As its first request makes it, which no store holds yet.
     pub fn new(owner: AccountId, sent: SentAgent, now: EpochMillis) -> Agent {
@@ -163,6 +165,15 @@ impl Agent {
         now.millis().saturating_sub(asked_at)
     }
 
+    pub fn is_running(&self, now: EpochMillis) -> bool {
+        now < self.lease_ends_at
+    }
+
+    // Whether it has asked for long enough to tell a dead agent from one that was silent together with it.
+    pub fn is_settled(&self, now: EpochMillis) -> bool {
+        now.millis().saturating_sub(self.running_since.millis()) >= Agent::SETTLED_MILLIS
+    }
+
     // The same agent as its runner sends it now, its lease renewed.
     pub fn renew(self, sent: SentAgent, now: EpochMillis) -> Agent {
         let went_silent = self.silent_millis(now) >= Agent::SILENCE_MILLIS;
@@ -182,11 +193,16 @@ impl Agent {
 pub struct AskedAgent {
     agent: Agent,
     replaced: Vec<Agent>,
+    asked_at: EpochMillis,
 }
 
 impl AskedAgent {
-    pub fn new(agent: Agent, replaced: Vec<Agent>) -> AskedAgent {
-        AskedAgent { agent, replaced }
+    pub fn new(agent: Agent, replaced: Vec<Agent>, asked_at: EpochMillis) -> AskedAgent {
+        AskedAgent {
+            agent,
+            replaced,
+            asked_at,
+        }
     }
 
     pub fn agent(&self) -> &Agent {
@@ -197,8 +213,19 @@ impl AskedAgent {
         &self.replaced
     }
 
+    pub fn asked_at(&self) -> EpochMillis {
+        self.asked_at
+    }
+
     pub fn replaces(&self, id: &AgentId) -> bool {
         self.replaced.iter().any(|agent| agent.id() == id)
+    }
+
+    // Whether it may have a step that the other still holds: it has the other's place, or the other is dead.
+    pub fn may_take_over(&self, other: &Agent) -> bool {
+        let is_dead = !other.is_running(self.asked_at);
+
+        self.replaces(other.id()) || (is_dead && self.agent.is_settled(self.asked_at))
     }
 }
 
@@ -237,7 +264,7 @@ impl AccountAgents {
 
         if let Some(agent) = self.agents.get(sent.id()) {
             let renewed = agent.clone().renew(sent, now);
-            return Ok(AskedAgent::new(renewed, Vec::new()));
+            return Ok(AskedAgent::new(renewed, Vec::new(), now));
         }
 
         let mut replaced = Vec::new();
@@ -256,7 +283,7 @@ impl AccountAgents {
         }
 
         let made = Agent::new(self.owner.clone(), sent, now);
-        Ok(AskedAgent::new(made, replaced))
+        Ok(AskedAgent::new(made, replaced, now))
     }
 }
 
@@ -380,8 +407,8 @@ mod tests {
             at(90_000 + 15 * 60_000),
             Version::new(7),
         );
-        assert_eq!(made, AskedAgent::new(new, vec![]));
-        assert_eq!(changed, AskedAgent::new(renewed, vec![]));
+        assert_eq!(made, AskedAgent::new(new, vec![], at(5_000)));
+        assert_eq!(changed, AskedAgent::new(renewed, vec![], at(90_000)));
     }
 
     #[test]

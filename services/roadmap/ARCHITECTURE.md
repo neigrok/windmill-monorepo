@@ -102,9 +102,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `agent.rs` holds `ServedKinds`, one folder and the 1 to 6 kinds served in it by name; `SentAgent`, an agent as its runner
   sends it; `Agent`, the versioned entity: that, since when it runs and until when its lease lasts; and `AccountAgents`,
   which takes one request against all of an account's agents: an `AskedAgent`, made or renewed, with the longest silent it
-  replaces where 50 stand, or an `AgentRefusal`. `standings.rs` holds `StepStandings`, which
-  reads the graph and the legend of every standing roadmap once, answers a step's `StepStanding` to an agent, the
-  first of its six that holds, and lists the `workable` steps of the folder in order. It knows no agent and no hold.
+  replaces where 50 stand, or an `AgentRefusal`. `AskedAgent::may_take_over` says from whom it may take a step still held:
+  one it replaces, or one whose lease has ended, once it has itself asked for 5 minutes. `standings.rs` holds
+  `StepStandings`, which reads the graph and the legend of every standing roadmap once, answers a step's `StepStanding`
+  to an agent, the first of its six that holds, and lists the `workable` steps of the folder in order. It knows no agent
+  and no hold.
   `assignments.rs` holds `Assignment`, that an agent took a step, which never changes, and `AccountAssignments`, which
   answers the agent that asked: the `AgentSteps` it holds, a first free one among them where it is ready and has none to
   work, and the `VersionedBatch` that saves it all.
@@ -412,9 +414,11 @@ a delete and a folder's delete cost at 1 and 60 roadmaps.
 An agent's request, behind the `Takes` port: `TakeNode` (`take_node.rs`) reads the owner's whole account, agents and
 assignments in one snapshot, has the domain decide, and saves under `Store::write(owner)`, whole again for as long as a
 save meets another's. `tests/postgres/take_node.rs` pins ten agents that ask at once handed a step each and the same one
-again, an agent that turns back to its step as another takes it, an agent made, changed and renewed beside another
-account's, a folder deleted or another's refused, the 51st refused until the longest silent has been so for a day, two
-first requests at once under one id and for the last place, and an erased account's agents gone with all they took.
+again, an agent that turns back to its step as another takes it, a dead agent's step handed to one of nine as its lease
+ends, none of ten agents that were silent together for an hour handed another's step, an agent made, changed and renewed
+beside another account's, a folder deleted or another's refused, the 51st refused until the longest silent has been so
+for a day, two first requests at once under one id and for the last place, and an erased account's agents gone with all
+they took.
 
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
