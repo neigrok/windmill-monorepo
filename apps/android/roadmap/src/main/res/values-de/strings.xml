@@ -127,6 +127,7 @@
     <string name="discard_step_question">Schritt verwerfen?</string>
     <string name="steps_done">Erledigt</string>
     <string name="done_of_total">%1$s von %2$s erledigt</string>
+    <string name="done_and_reset">Erledigt. Mit der Aktion „Zurücksetzen“ machst du es rückgängig.</string>
     <string name="edit_step">Bearbeiten</string>
     <string name="file_not_opened">Die Datei ließ sich nicht öffnen.</string>
     <string name="file_not_read">„%1$s“ ließ sich nicht lesen.</string>
@@ -224,7 +225,9 @@
     <string name="next_steps">Als Nächstes</string>
     <string name="no_roadmaps_match">Keine Roadmaps passen zu „%1$s“</string>
     <string name="no_roadmaps_yet">Noch keine Roadmaps</string>
+    <string name="no_steps">Keine Schritte</string>
     <string name="no_steps_match">Keine Schritte passen zu „%1$s“</string>
+    <string name="no_steps_of_kind">Keine passenden Schritte</string>
     <string name="no_steps_yet">Noch keine Schritte</string>
     <string name="no_text_to_paste">Kein Text zum Einfügen</string>
     <string name="not_found">Nicht gefunden</string>
@@ -238,6 +241,7 @@
     <string name="paste_steps">Schritte einfügen</string>
     <string name="pasted_plan">Eingefügter Plan</string>
     <string name="plum">Pflaume</string>
+    <string name="progress_and_offline">%1$s · Offline</string>
     <string name="recolor">Umfärben</string>
     <string name="reset">Zurücksetzen</string>
     <string name="roadmap_at_its_limit">Diese Roadmap hat ihre Grenze erreicht.</string>
@@ -264,6 +268,7 @@
     </plurals>
     <string name="show_all">Alle anzeigen</string>
     <string name="show_board">Board anzeigen</string>
+    <string name="show_graph">Graph anzeigen</string>
     <string name="sky">Himmel</string>
     <string name="start_from">Beginnen mit</string>
     <string name="steps">Schritte</string>
@@ -461,6 +466,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">Die Roadmap wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.</string>
     <string name="folder_gone_copy_words">Der Ordner wurde anderswo gelöscht. Kopier deinen Text, wenn du ihn behalten willst.</string>
+    <string name="roadmap_guide_readers">Deine Agenten und Personen, mit denen du diese Roadmap teilst, können den Leitfaden lesen.</string>
     <string name="folder_guide_readers">Er wird in jeder Roadmap hier zuerst gelesen. Nur du und deine Agenten können ihn lesen.</string>
     <string name="its_guide_goes">Der Leitfaden wird mitgelöscht.</string>
     <plurals name="keep_roadmaps_or_not">

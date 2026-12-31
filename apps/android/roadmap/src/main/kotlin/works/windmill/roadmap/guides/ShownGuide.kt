@@ -38,15 +38,17 @@ interface ShownGuide {
     fun close()
 }
 
+// Of whoever is signed out it lies on the phone alone, and nobody else reads it.
 class RoadmapGuide(
     private val roadmap: OpenRoadmap,
     private val about: RoadmapAbout,
     private val work: RoadmapWork,
     private val pages: RoadmapPages,
+    private val isSignedIn: Boolean,
 ) : ShownGuide {
     override val text get() = about.guide
     override val above get() = about.above
-    override val readers get() = null
+    override val readers get() = if (isSignedIn) R.string.roadmap_guide_readers else null
     override val draft get() = pages.open.about?.guide
     override val goneSays get() = null
 

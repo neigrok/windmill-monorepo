@@ -43,18 +43,14 @@ internal fun DeletionQuestion(work: RoadmapWork) {
             counted(R.plurals.delete_roadmaps_too, deletion.roadmaps.size)
         }
     }
-    val confirm = { chosen: Deletion ->
-        touch.done()
-        work.confirm(chosen)
-    }
 
     // The roadmaps of a folder can stay.
     val lesser = (deletion as? Deletion.OfFolder)?.takeIf { it.roadmaps.isNotEmpty() }?.folderOnly
-    val other = lesser?.let { Answer(stringResource(R.string.delete_folder_only)) { confirm(it) } }
+    val other = lesser?.let { Answer(stringResource(R.string.delete_folder_only)) { work.confirm(it) } }
 
     Dialog(
         title = title,
-        yes = Answer(yes, destroys = true) { confirm(deletion) },
+        yes = Answer(yes, destroys = true) { work.confirm(deletion) },
         onNo = work::cancel,
         text = cost(deletion),
         no = stringResource(Design.string.cancel),

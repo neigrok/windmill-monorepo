@@ -164,9 +164,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     // None for a step that has not been touched.
     fun mark(step: String): Boolean? = settling[step]
 
-    // The row fills at the tap, and every other one that is settling stands as long as it does.
-    fun complete(roadmap: String, step: String, stands: Duration = STANDS) {
-        if (step in settling) return
+    // The row fills at the tap, and every other one that is settling stands as long as it does. False for a second tap, which
+    // does nothing.
+    fun complete(roadmap: String, step: String, stands: Duration = STANDS): Boolean {
+        if (step in settling) return false
 
         settling[step] = true
         takenBackAtOnce += step
@@ -189,6 +190,7 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             marks.values.toList().joinAll()
             settle()
         }
+        return true
     }
 
     private fun undoTick(step: String, why: Refusal) {
@@ -196,8 +198,9 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         answer = Answer.Refused(why)
     }
 
-    fun takeBack(roadmap: String, step: String) {
-        if (settling[step] != true || step in takenBackAtOnce) return
+    // The same for the tap that takes the tick back.
+    fun takeBack(roadmap: String, step: String): Boolean {
+        if (settling[step] != true || step in takenBackAtOnce) return false
 
         settling[step] = false
         val ticked = marks[step]
@@ -212,6 +215,7 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
                 Ended.NotWritten -> keepTick(step, Refusal.Other)
             }
         }
+        return true
     }
 
     private fun keepTick(step: String, why: Refusal) {
@@ -247,7 +251,7 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         }
     }
 
-    fun reset(roadmap: String, step: String) = act({ store.mark(roadmap, step, isDone = false) }) { null }
+    fun reset(roadmap: String, step: String) = act({ store.mark(roadmap, step, isDone = false) }) { Answer.Reset }
 
     fun recolour(roadmap: String, chosen: Chosen, hue: Hue) = act({ store.recolour(roadmap, chosen, hue) }) { Answer.Recoloured }
 
@@ -376,6 +380,8 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         data class NameRefused(val why: Refusal) : Answer
 
         data class Deleted(val deletion: Deletion) : Answer
+
+        data object Reset : Answer
 
         data object Recoloured : Answer
 

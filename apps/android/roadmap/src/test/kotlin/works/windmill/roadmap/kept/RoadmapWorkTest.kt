@@ -47,14 +47,16 @@ class RoadmapWorkTest {
     fun `a second tap at once is the first one's, and a later one takes the tick back`() = runTest {
         val work = work()
 
-        work.complete("big", "one")
+        assertTrue(work.complete("big", "one"))
+        assertFalse(work.complete("big", "one"))
         advanceTimeBy(300.milliseconds)
-        work.takeBack("big", "one")
+        assertFalse(work.takeBack("big", "one"))
         runCurrent()
         assertEquals(listOf("one"), done())
 
         advanceTimeBy(300.milliseconds)
-        work.takeBack("big", "one")
+        assertTrue(work.takeBack("big", "one"))
+        assertFalse(work.takeBack("big", "one"))
         runCurrent()
         assertEquals(emptyList<String>(), done())
         assertFalse(work.isSettling)

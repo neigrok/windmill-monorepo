@@ -1,12 +1,14 @@
 package works.windmill.gym.coach
 
 import android.content.pm.PackageManager
+import androidx.activity.ComponentActivity
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.AccessibilityAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
@@ -64,6 +66,7 @@ import works.windmill.gym.workout.Workouts
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.raiseKeyboard
 import works.windmill.pictures.waitFor
 
 @RunWith(RobolectricTestRunner::class)
@@ -105,6 +108,7 @@ class CoachPicturesTest {
     private val planned = answer("a1", plan, "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 12, weeks = 4))
     private val held = CoachRefusal(CoachRefusal.Why.AllowanceHeld)
     private val usedToday = CoachRefusal(CoachRefusal.Why.DayUsed, LocalDate.parse("2030-06-16"))
+    private val usedThisMonth = CoachRefusal(CoachRefusal.Why.MonthUsed, LocalDate.parse("2030-07-01"))
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
 
     private val steps = listOf(
@@ -192,6 +196,7 @@ class CoachPicturesTest {
         field("held", night, CoachCalls(onSend = { _, _ -> null }, refusal = held, onSignIn = {}), layers = 1),
         field("held-bengali", bengali, CoachCalls(onSend = { _, _ -> null }, refusal = held, onSignIn = {}), layers = 1),
         field("shared-german-text-200", germanLargeText, CoachCalls(onSend = { _, _ -> null }, refusal = usedToday), layers = 1),
+        field("shared-typing-german-text-200", germanLargeText, CoachCalls(onSend = { _, _ -> null }, refusal = usedThisMonth), layers = 1) { raiseKeyboard(300) },
         field("needs-connection", day, CoachCalls(isOffline = true, onSend = { _, _ -> null }), layers = 1),
         field("update-text-200", largeText, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.Update), onUpdate = {}), typed = FieldFake("What should Tuesday look like?"), layers = 1),
         field("sign-in-german", german, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.SignIn), onSignIn = {}), typed = FieldFake("Was mache ich am Dienstag?"), layers = 1),
@@ -257,7 +262,7 @@ class CoachPicturesTest {
         calls: CoachCalls = CoachCalls(onSend = { _, _ -> null }),
         typed: FieldFake = FieldFake(),
         layers: Int = 0,
-        lead: ComposeUiTest.() -> Unit = {},
+        lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {},
     ): Picture {
         val talks = TalksFake().also { it.typed[FieldKey()] = typed }
 
@@ -281,7 +286,7 @@ class CoachPicturesTest {
         begins: Boolean = false,
         calls: CoachCalls = CoachCalls(onSend = { _, _ -> null }, onStop = {}),
         loaded: SemanticsMatcher? = null,
-        lead: ComposeUiTest.() -> Unit,
+        lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ): Picture {
         val program = ProgramFake(listOf(legs, arms))
         val rack = WorkoutFake(program)
