@@ -1634,7 +1634,12 @@ impl Stored for OutboxEntry {
             let scope = reference.scope();
             let name = reference.name();
             if !drawn.contains(&(scope, name)) {
-                writing_keys.push(SearchKey::referred(handle, name.type_name(), name.id(), scope));
+                writing_keys.push(SearchKey::referred(
+                    handle,
+                    name.type_name(),
+                    name.id(),
+                    scope,
+                ));
             }
         }
         writing_keys.sort();

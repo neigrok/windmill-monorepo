@@ -1125,5 +1125,8 @@ fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {
     let only_referred = [vec![], vec!["writing".to_string()]];
     assert_eq!(halves_found("runAAAA0001"), only_referred);
     assert_eq!(halves_found("runAAAA0002"), only_referred);
-    assert_eq!(halves_found("runAAAA0003"), [vec![], vec![]] as [Vec<String>; 2]);
+    assert_eq!(
+        halves_found("runAAAA0003"),
+        [vec![], vec![]] as [Vec<String>; 2]
+    );
 }

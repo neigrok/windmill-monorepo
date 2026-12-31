@@ -166,10 +166,7 @@ impl DeviceMeta {
     }
 
     // The members the law names, which a body and the law's form both hold, with what a body alone says.
-    fn read_members(
-        members: &Members<'_>,
-        keyed_for: Option<KeyedFor>,
-    ) -> Result<Self, BodyError> {
+    fn read_members(members: &Members<'_>, keyed_for: Option<KeyedFor>) -> Result<Self, BodyError> {
         let part = |member: &'static str, names: &[&str]| match members.get(member) {
             Some(value) => Members::new(Self::TABLE, member, value, names).map(Some),
             None => Ok(None),

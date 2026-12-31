@@ -90,7 +90,15 @@ impl Candidates {
         let met = met.map(|met| met.iter().map(|row| ConfirmedRow::read(row, &[], registry)));
         let met = met.map(Iterator::collect::<Result<Vec<ConfirmedRow>, BodyError>>).transpose()?;
 
-        Self::read_rows(reader, registry, scope, row_set.as_ref(), met, &drawn, queue)
+        Self::read_rows(
+            reader,
+            registry,
+            scope,
+            row_set.as_ref(),
+            met,
+            &drawn,
+            queue,
+        )
     }
 
     // The same of a parent's children, none where the slice lacks a body. A record is one by a row that names the parent, or by an entry that does and so touches the parent. Whatever else is queued for either is found by its name, so nothing is read of the type's other records, of which a queue that was never sent may hold years. Three levels: the scope's cursor and the entries that touch the parent; the rows that name it; the entries that draw each of those records.
@@ -111,9 +119,9 @@ impl Candidates {
             Found::Lacking => return Ok(None),
         };
 
-        let children = row_set.as_ref().map(|row_set| {
-            Selection::new(KeySet::children(row_set, type_name, parent.id()))
-        });
+        let children = row_set
+            .as_ref()
+            .map(|row_set| Selection::new(KeySet::children(row_set, type_name, parent.id())));
         let met = match &children {
             Some(children) => reader.select(children),
             None => Some(&[][..]),
@@ -135,7 +143,15 @@ impl Candidates {
         let writings = named.writings(registry, handle, scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
 
-        Self::read_rows(reader, registry, scope, row_set.as_ref(), Some(met), &drawn, queue)
+        Self::read_rows(
+            reader,
+            registry,
+            scope,
+            row_set.as_ref(),
+            Some(met),
+            &drawn,
+            queue,
+        )
     }
 
     // The rows a reader's key met, with those of the records the queue draws beside them. None where the slice lacks any of it, once all that is lacked was asked.
