@@ -170,6 +170,21 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    @Test
+    fun `the way to keep a workout and the one to keep what Coach made each ask in their own words`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        app.gym.look()
+        waitUntilSo { app.gym.gym?.coach != null }
+        val gym = checkNotNull(app.gym.gym)
+
+        val asked = listOf(gym.workouts?.onKeep, gym.coach?.onKeep).map { keep ->
+            checkNotNull(keep).invoke()
+            app.signIn.offer
+        }
+        assertEquals(listOf(SignInOffer.KeepLog, SignInOffer.KeepRoutines), asked)
+        phone.close()
+    }
+
     private fun link(address: String) =
         Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
 

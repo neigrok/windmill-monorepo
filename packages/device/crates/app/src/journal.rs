@@ -117,6 +117,24 @@ impl Device {
         self.phone.ask(call, |phone| phone.decline_keep(seat.handle().as_str())).1
     }
 
+    // Whether the journal opens with the ink note. A phone that cannot say whether it was shown does not show it.
+    pub fn shows_ink(&self, room: &Held<Room>) -> (bool, Turn) {
+        if !room.shown().shows_ink(false) {
+            return (false, Turn::default());
+        }
+
+        let call = CallName::new("phone.ink_shown");
+        let (was_shown, asked) = self.phone.ask(call, PhoneFile::is_ink_shown);
+
+        (room.shown().shows_ink(was_shown.unwrap_or(true)), asked)
+    }
+
+    // It stands before the person, and is not shown on this phone again.
+    pub fn keep_ink_shown(&self) -> Turn {
+        let call = CallName::new("phone.keep_ink_shown");
+        self.phone.ask(call, PhoneFile::keep_ink_shown).1
+    }
+
     // Whether the phone shows its first echoes now. One that cannot say so introduces none.
     pub fn introduce_echoes(&self) -> (bool, Turn) {
         let call = CallName::new("phone.introduce_echoes");
@@ -244,7 +262,25 @@ mod tests {
     }
 
     #[test]
-    fn no_account_is_offered_where_the_phone_cannot_say_whether_that_was_declined() {
+    fn a_phone_shows_how_to_begin_once_and_to_nobody_who_has_begun() {
+        let phone = Phone::new("ink");
+        let shows_ink = || phone.device.shows_ink(&phone.room());
+        assert_eq!(shows_ink(), (true, Turn::default()));
+
+        assert_eq!(phone.device.keep_ink_shown(), Turn::default());
+        assert_eq!(shows_ink(), (false, Turn::default()));
+
+        let begun = Phone::new("ink_begun");
+        let day = Day::new("2026-10-04").unwrap();
+        begun.device.save_page(&begun.room(), TypedPage::new(day, "Big task", ""));
+        assert_eq!(
+            begun.device.shows_ink(&begun.room()),
+            (false, Turn::default())
+        );
+    }
+
+    #[test]
+    fn a_phone_that_cannot_say_what_it_was_asked_offers_no_account_and_shows_no_way_to_begin() {
         let root = env::temp_dir().join(format!("app_keep_unknown_{}", process::id()));
         fs::create_dir_all(&root).unwrap();
         let place = DataPlace::new(&root, &root);
@@ -259,9 +295,11 @@ mod tests {
             root,
         };
 
+        assert!(phone.room().shown().shows_ink(false));
+        assert!(!phone.device.shows_ink(&phone.room()).0);
+
         let day = Day::new("2026-10-04").unwrap();
         phone.device.save_page(&phone.room(), TypedPage::new(day, "Big task", ""));
-
         assert!(phone.room().shown().offers_keep(false));
         assert!(!phone.device.offers_keep(&phone.room()).0);
     }

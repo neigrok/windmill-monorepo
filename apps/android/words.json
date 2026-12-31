@@ -2919,5 +2919,47 @@
       "pt-BR": "Ao entrar, você concorda com os Termos.",
       "ru": "Входя, ты соглашаешься с условиями."
     }
+  },
+  {
+    "android": "Your routines live only on this phone. Sign in to back them up and open them on the web.",
+    "iphone": "Your routines live only on this phone. Sign in to back them up and open them on the web. This Coach conversation and photo stay on this phone.",
+    "why": "Here the conversation with Coach goes with whoever signs in.",
+    "words": {
+      "bn": "আপনার রুটিনগুলো শুধু এই ফোনেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।",
+      "de": "Deine Routinen liegen nur auf diesem Smartphone. Melde dich an, um sie zu sichern und im Web zu öffnen.",
+      "es": "Tus rutinas solo existen en este teléfono. Inicia sesión para hacer una copia de seguridad y abrirlas en la web.",
+      "fr": "Tes routines n’existent que sur ce téléphone. Connecte-toi pour les sauvegarder et les ouvrir sur le web.",
+      "id": "Rutinitasmu hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.",
+      "pt-BR": "Suas rotinas ficam só neste celular. Entre na conta para fazer backup e abrir na web.",
+      "ru": "Твои комплексы хранятся только на этом телефоне. Войди, чтобы сохранить копию и открывать их в браузере."
+    }
+  },
+  {
+    "android": "Your routines live only on this device. Sign in to back them up and open them on the web.",
+    "iphone": "Your routines live only on this phone. Sign in to back them up and open them on the web. This Coach conversation and photo stay on this phone.",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "আপনার রুটিনগুলো শুধু এই ডিভাইসেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।",
+      "de": "Deine Routinen liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.",
+      "es": "Tus rutinas solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y abrirlas en la web.",
+      "fr": "Tes routines n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.",
+      "id": "Rutinitasmu hanya ada di perangkat ini. Masuk untuk mencadangkannya dan membukanya di web.",
+      "pt-BR": "Suas rotinas ficam só neste dispositivo. Entre na conta para fazer backup e abrir na web.",
+      "ru": "Твои комплексы хранятся только на этом устройстве. Войди, чтобы сохранить копию и открывать их в браузере."
+    }
+  },
+  {
+    "android": "SIGNED IN WITH GOOGLE",
+    "iphone": "SIGNED IN WITH APPLE",
+    "why": "The iPhone has no door with Google.",
+    "words": {
+      "bn": "Google দিয়ে সাইন ইন করা",
+      "de": "MIT GOOGLE ANGEMELDET",
+      "es": "SESIÓN INICIADA CON GOOGLE",
+      "fr": "CONNEXION AVEC GOOGLE",
+      "id": "MASUK DENGAN GOOGLE",
+      "pt-BR": "LOGIN COM O GOOGLE",
+      "ru": "ВХОД ЧЕРЕЗ GOOGLE"
+    }
   }
 ]

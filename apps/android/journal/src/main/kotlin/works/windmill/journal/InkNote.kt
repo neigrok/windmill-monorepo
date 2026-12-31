@@ -7,7 +7,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -18,6 +21,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
@@ -38,18 +42,21 @@ private val Caveat = FontFamily(Font(R.font.caveat_regular))
 
 // The first run's one note, written by hand over the page with an arrow to the lit caret. It stands at the start of the
 // words and takes no room. `caret` is the middle of the caret's line, from where the note is placed. On a screen too low
-// for the whole of it under `bar`, it is left out.
+// for the whole of it under `bar`, it is left out. `onShown` is told once it is written out before the person.
 @Composable
-fun InkNote(caret: Float, bar: Dp, modifier: Modifier = Modifier) {
+fun InkNote(caret: Float, bar: Dp, onShown: () -> Unit, modifier: Modifier = Modifier) {
     val large = largeText
     val lamp = MaterialTheme.colorScheme.primary
     val arrow = if (large) 111.dp else 92.dp
     val drawn = remember { Animatable(0f) }
     val written = remember { Animatable(0f) }
 
+    var isPlaced by remember { mutableStateOf(false) }
+
     LaunchedEffect(Unit) {
         launch { drawn.animateTo(1f, tween(durationMillis = 320, delayMillis = 200)) }
-        launch { written.animateTo(1f, tween(durationMillis = 160, delayMillis = 520)) }
+        written.animateTo(1f, tween(durationMillis = 160, delayMillis = 520))
+        if (isPlaced) onShown()
     }
 
     Text(
@@ -65,6 +72,7 @@ fun InkNote(caret: Float, bar: Dp, modifier: Modifier = Modifier) {
                     if (top - rise >= bar.toPx()) note.place(0, -rise.roundToInt())
                 }
             }
+            .onPlaced { isPlaced = true }
             .drawBehind {
                 val line = Stroke(1.6.dp.toPx())
                 for (stroke in arrowStrokes(arrow.toPx(), drawn.value)) drawPath(stroke, lamp, style = line)

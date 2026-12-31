@@ -264,8 +264,8 @@ open class WindmillApplication(
     fun keepPages() = signIn.offer(SignInOffer.KeepPages) { if (it == OfferTurn.Declined) journal.declineKeep() }
 
     // Whoever is signed in keeps it already.
-    private fun wayToKeep(): (() -> Unit)? = when (account.whose) {
-        Whose.Phones, null -> ({ signIn.offer(SignInOffer.KeepLog) })
+    private fun wayToKeep(offer: SignInOffer): (() -> Unit)? = when (account.whose) {
+        Whose.Phones, null -> ({ signIn.offer(offer) })
         is Whose.Persons -> null
     }
 
