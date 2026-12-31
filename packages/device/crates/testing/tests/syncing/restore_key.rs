@@ -276,7 +276,7 @@ fn a_phone_that_dies_while_it_makes_a_key_makes_another_until_the_service_keeps_
 
 // The answer to the first key comes once its person signed in again, whose session keeps no key, and once more after another key was begun.
 #[test]
-fn an_answer_that_comes_after_another_sign_in_notes_no_key() {
+fn an_answer_that_is_late_or_turns_the_key_away_notes_none() {
     let services = Services::new();
     let folder = Folder::new("key_late");
     let mut keys = PhoneKeys::default();
@@ -293,6 +293,12 @@ fn an_answer_that_comes_after_another_sign_in_notes_no_key() {
     let second = service.open_session();
     make_key(&phone, &mut keys, &mut service, &second, 1);
     assert_eq!(phone.device.hear_key_kept(&late, kept()).1, None);
+    assert_eq!(task(&phone), "makes");
+
+    // While the service knows no such door it turns every key away.
+    let turned_away = making(&phone);
+    let unknown = ServiceAnswer::new(Some((404, b"")));
+    assert!(phone.device.hear_key_kept(&turned_away, unknown).1.is_some());
     assert_eq!(task(&phone), "makes");
 
     make_key(&phone, &mut keys, &mut service, &second, 3);
@@ -354,58 +360,62 @@ fn a_new_phone_that_dies_on_its_way_in_comes_in_at_its_next_start() {
     assert_eq!(cuts.collect::<Vec<_>>(), expected);
 }
 
-// The new phone came in by the old one's key, and none of its own was ever made. Its person ends its session from the old phone, whose key still opens the account. So the lost phone must not try that key: neither now, nor after a restart, nor by a copy of itself.
+// The new phone came in by the old one's key, and none of its own was ever made, or even begun. Its person ends its session from the old phone, whose key still opens the account. So the lost phone must not try that key: neither now, nor after a restart, nor by a copy of itself.
 #[test]
 fn a_lost_phone_whose_session_was_ended_never_lets_itself_in_again() {
-    let services = Services::new();
-    let folder = Folder::new("lost");
-    let mut old_keys = PhoneKeys::default();
-    let mut service = KeyService::default();
-    let mut old = WholePhone::new(&folder, &services);
-    old.signs_in("John Doe");
-    let old_session = service.open_session();
-    make_key(&old, &mut old_keys, &mut service, &old_session, 3);
+    for has_begun in [false, true] {
+        let services = Services::new();
+        let folder = Folder::new(&format!("lost_{has_begun}"));
+        let mut old_keys = PhoneKeys::default();
+        let mut service = KeyService::default();
+        let mut old = WholePhone::new(&folder, &services);
+        old.signs_in("John Doe");
+        let old_session = service.open_session();
+        make_key(&old, &mut old_keys, &mut service, &old_session, 3);
 
-    let lost_folder = folder.copied("lost_new");
-    let mut keys = old_keys.clone();
-    let mut lost = started(&lost_folder, &services, &[]);
-    let lost_session = comes_in(&mut lost, &keys, &mut service);
-    make_key(&lost, &mut keys, &mut service, &lost_session, 0);
-    assert_eq!(keys.held, old_keys.held);
+        let lost_folder = folder.copied(&format!("lost_{has_begun}_new"));
+        let mut keys = old_keys.clone();
+        let mut lost = started(&lost_folder, &services, &[]);
+        let lost_session = comes_in(&mut lost, &keys, &mut service);
+        if has_begun {
+            make_key(&lost, &mut keys, &mut service, &lost_session, 0);
+        }
+        assert_eq!(keys.held, old_keys.held);
 
-    service.open.remove(&lost_session);
-    assert!(service.opens_by(&keys));
-    lost.is_let_in = false;
-    lost.comes_to_the_front();
-    let paused = SignedIn::Paused(WholePhone::person(john()));
-    assert_eq!(lost.device.signed_in().0, Some(paused.clone()));
-    drop(lost);
+        service.open.remove(&lost_session);
+        assert!(service.opens_by(&keys));
+        lost.is_let_in = false;
+        lost.comes_to_the_front();
+        let paused = SignedIn::Paused(WholePhone::person(john()));
+        assert_eq!(lost.device.signed_in().0, Some(paused.clone()));
+        drop(lost);
 
-    let copy_folder = lost_folder.copied("lost_copy");
-    let copy = started(&copy_folder, &services, &[]);
-    assert_eq!(task(&copy), "lets go");
+        let copy_folder = lost_folder.copied(&format!("lost_{has_begun}_copy"));
+        let copy = started(&copy_folder, &services, &[]);
+        assert_eq!(task(&copy), "lets go");
 
-    // It died before it let go of the key, and does so at its next start. No service is asked for that.
-    let mut next = WholePhone::new(&lost_folder, &services);
-    next.credentials = vec![john()];
-    next.is_let_in = false;
-    next.resumes();
-    assert_eq!(task(&next), "lets go");
-    assert_eq!(task(&next), "lets go");
-    assert_eq!(next.device.key_let_go(&next.credentials).reports(), []);
-    assert_eq!(task(&next), "rests");
-    assert_eq!(next.device.signed_in().0, Some(paused));
+        // It died before it let go of the key, and does so at its next start. No service is asked for that.
+        let mut next = WholePhone::new(&lost_folder, &services);
+        next.credentials = vec![john()];
+        next.is_let_in = false;
+        next.resumes();
+        assert_eq!(task(&next), "lets go");
+        assert_eq!(task(&next), "lets go");
+        assert_eq!(next.device.key_let_go(&next.credentials).reports(), []);
+        assert_eq!(task(&next), "rests");
+        assert_eq!(next.device.signed_in().0, Some(paused));
 
-    // Its person is back at it, and signs in by hand.
-    next.is_let_in = true;
-    next.signs_in("John Doe");
-    let by_hand = service.open_session();
-    make_key(&next, &mut keys, &mut service, &by_hand, 3);
-    assert_eq!(task(&next), "rests");
+        // Its person is back at it, and signs in by hand.
+        next.is_let_in = true;
+        next.signs_in("John Doe");
+        let by_hand = service.open_session();
+        make_key(&next, &mut keys, &mut service, &by_hand, 3);
+        assert_eq!(task(&next), "rests");
 
-    // That the key before is gone is heard once more, and says nothing of the one that is kept now.
-    assert_eq!(next.device.key_let_go(&next.credentials).reports(), []);
-    assert_eq!(task(&next), "rests");
+        // That the key before is gone is heard once more, and says nothing of the one that is kept now.
+        assert_eq!(next.device.key_let_go(&next.credentials).reports(), []);
+        assert_eq!(task(&next), "rests");
+    }
 }
 
 // The old phone was signed out before the new one was opened, and its key ended with its session.
