@@ -1795,7 +1795,6 @@ mod tests {
         );
     }
 
-    // An entry's local id is its intent's gesture id and an index, in the law's form and in a store's keys alike.
     #[test]
     fn an_entry_of_deltas_alone_is_read_from_its_texts_as_from_their_trees() {
         let registry = probe_registry();
@@ -1861,6 +1860,7 @@ mod tests {
         }
     }
 
+    // An entry's local id is its intent's gesture id and an index, in the law's form and in a store's keys alike.
     #[test]
     fn an_entry_is_read_from_both_its_halves_under_the_keys_its_writing_names() {
         let registry = probe_registry();

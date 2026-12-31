@@ -402,9 +402,10 @@ mod tests {
             row(r#""done":[true,"4:0:srv"],"done":[true,"4:0:srv"]"#),
             row(r#""done":[true,"4:0:srv"],"shine":["gold","4:0:srv"]"#),
             row(r#""done": [true,"4:0:srv"]"#),
+            br#"{"id":"p1","seq":1,"t":"pin"}"#.to_vec(),
         ];
         let read = left_to_the_tree.map(|text| Row::read(pin, &text));
-        assert_eq!(read, [None, None, None, None, None, None]);
+        assert_eq!(read, [None, None, None, None, None, None, None]);
     }
 
     #[test]
