@@ -1,0 +1,56 @@
+# The start of a trial that plants mistakes in the code and says which of them a test catches (tools/mistakes/README.md).
+# Copy it to .github/workflows/trial.yml on the throwaway branch, `try/…`, and put the list beside the program, as
+# tools/mistakes/list.py. It stands in the one line of all trials: .github/trial-workflow.yml says why, and what else holds there.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  mistakes:
+    runs-on: ubuntu-24.04
+    # Plan a job for an hour at most. The rest is for a list of which more lives than one in six.
+    timeout-minutes: 190
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        job: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v5
+      # A list over other programs than the Android app's needs other tools here, and a database its `services:`.
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: aarch64-linux-android
+      - run: timeout 10800 python3 tools/mistakes/mistakes.py plant tools/mistakes/list.py ${{ matrix.job }}
+        env:
+          # The next build after a mistake holds one changed file.
+          CARGO_INCREMENTAL: 1
+          CARGO_PROFILE_DEV_DEBUG: 0
+          CARGO_PROFILE_TEST_DEBUG: 0
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mistakes-${{ matrix.job }}
+          path: mistakes-*.json
+
+  # Red where a mistake lived. `gh run view <run> --log --job <this one>` prints the table too.
+  table:
+    needs: mistakes
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v5
+        with:
+          path: reports
+      - run: python3 tools/mistakes/mistakes.py table tools/mistakes/list.py reports
