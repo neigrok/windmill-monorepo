@@ -39,21 +39,10 @@ jobs:
 
       # Said before anything else, so that a red run can be read once `main` has gone on.
       - name: Which services
-        id: main
         run: |
           echo "::notice title=The services::those of main at $(git log -1 --format='%H, %s')"
-          echo "sources=$(git rev-parse HEAD:services HEAD:packages | sha256sum | cut -c1-16)" >>"$GITHUB_OUTPUT"
-
-      # Six programs without their symbols are a small part of what the caches share, and hold up every run by a quarter of
-      # an hour where they are missing.
-      - uses: actions/cache@v5
-        id: kept
-        with:
-          path: programs
-          key: grown-services-${{ steps.main.outputs.sources }}
 
       - name: Build them
-        if: steps.kept.outputs.cache-hit != 'true'
         env:
           CARGO_INCREMENTAL: 0
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
