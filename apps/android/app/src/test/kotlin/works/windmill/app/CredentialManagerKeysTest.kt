@@ -162,4 +162,20 @@ class CredentialManagerKeysTest {
         assertEquals(false, keys.forget())
         assertEquals(listOf(KeyFault.NotSigned, KeyFault.NotForgotten), faults)
     }
+
+    // Their own words, on a phone that was minutes old.
+    @Test
+    fun `services that have yet to fetch what they need are no fault, and may hold a key still`() = played {
+        val words = "The restore credential service failed with unsupported status code, failure: 17: API: RestoreCredential.API is not available on this device. " +
+            "Connection failed with: ConnectionResult{statusCode=API_UNAVAILABLE, resolution=null, message=null}, status code: 17"
+        manager.making += CreateCredentialUnknownException(words)
+        manager.signing = GetCredentialUnknownException(words)
+        manager.clearing = ClearCredentialUnknownException(words)
+
+        assertEquals(null, keys.make(wished))
+        assertEquals(null, keys.sign("{}"))
+        assertEquals(false, keys.forget())
+        assertEquals(1, manager.asked.count { it.startsWith("make") })
+        assertEquals(emptyList<KeyFault>(), faults)
+    }
 }

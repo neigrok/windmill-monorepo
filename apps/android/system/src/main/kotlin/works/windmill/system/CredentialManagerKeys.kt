@@ -47,8 +47,8 @@ class CredentialManagerKeys(
         null
     } catch (_: CreateCredentialUnsupportedException) {
         null
-    } catch (_: CreateCredentialException) {
-        tell(KeyFault.NotMade)
+    } catch (failure: CreateCredentialException) {
+        if (!isUnready(failure.errorMessage)) tell(KeyFault.NotMade)
         null
     }
 
@@ -68,8 +68,8 @@ class CredentialManagerKeys(
         null
     } catch (_: GetCredentialUnsupportedException) {
         null
-    } catch (_: GetCredentialException) {
-        tell(KeyFault.NotSigned)
+    } catch (failure: GetCredentialException) {
+        if (!isUnready(failure.errorMessage)) tell(KeyFault.NotSigned)
         null
     }
 
@@ -80,8 +80,11 @@ class CredentialManagerKeys(
         true
     } catch (_: ClearCredentialUnsupportedException) {
         true
-    } catch (_: ClearCredentialException) {
-        tell(KeyFault.NotForgotten)
+    } catch (failure: ClearCredentialException) {
+        if (!isUnready(failure.errorMessage)) tell(KeyFault.NotForgotten)
         false
     }
+
+    // Google's services on a new phone may have yet to fetch the part that holds keys. Nothing went wrong then, and a later start asks again.
+    private fun isUnready(words: CharSequence?): Boolean = words?.contains("API_UNAVAILABLE") == true
 }

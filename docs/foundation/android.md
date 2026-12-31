@@ -695,7 +695,8 @@ is the server's to say.
   comes to meanwhile is looked at once the task before is over, and never beside it.
 - **Nobody waits for the key.** No start, no page, no sign-in and no sign-out is held up by Google's services or by the
   service's doors, and nobody is told that something failed there. On a phone without Google's services, or with old ones,
-  the app is as it is without the key. A new phone shows at once what the copy brought. Until its key has answered, and for
+  the app is as it is without the key. Those of a new phone may have yet to fetch the part that holds keys, for its first
+  minutes: that is no fault, and the next start asks again. A new phone shows at once what the copy brought. Until its key has answered, and for
   four seconds at most, nothing says there by itself that its person is to sign in again: neither the menu of the rooms nor
   Coach's page. *You* and whatever they press lead to the sign-in all the while. Whoever is quicker by hand stays, and the
   session that the key opens is ended.
