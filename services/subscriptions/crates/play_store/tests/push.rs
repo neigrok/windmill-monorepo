@@ -119,6 +119,10 @@ async fn refuses_a_message_when_any_one_part_of_its_proof_is_wrong() {
             Some(google.token_with_header(&json!({ "alg": "none", "kid": "key-1" }), &right)),
         ),
         (
+            "another algorithm",
+            Some(google.token_with_header(&json!({ "alg": "RS512", "kid": "key-1" }), &right)),
+        ),
+        (
             "a key Google does not name",
             Some(google.token_with_header(&json!({ "alg": "RS256", "kid": "key-9" }), &right)),
         ),
@@ -161,6 +165,7 @@ async fn refuses_a_message_when_any_one_part_of_its_proof_is_wrong() {
             ),
             ("another's signature", refused(Refusal::Signature)),
             ("no algorithm", refused(Refusal::Algorithm)),
+            ("another algorithm", refused(Refusal::Algorithm)),
             ("a key Google does not name", refused(Refusal::UnknownKey)),
             ("another issuer", refused(Refusal::Issuer)),
             ("another audience", refused(Refusal::Audience)),

@@ -3,6 +3,7 @@
 // made anew for each test, so the repository holds none. Never linked into the service.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
@@ -46,6 +47,8 @@ struct Held {
     acknowledged: Vec<Value>,
     // What it answers in place of everything the test gave it, by the start of the path asked for.
     refusals: Vec<(String, StatusCode)>,
+    // The clock of the test, and what it says once a purchase is answered for.
+    answers_at: Option<(Arc<AtomicI64>, i64)>,
 }
 
 // ring signs and makes no RSA keys, so another library makes them.
@@ -125,6 +128,7 @@ impl Google {
                 asked: Vec::new(),
                 acknowledged: Vec::new(),
                 refusals: Vec::new(),
+                answers_at: None,
             })),
         };
         let router = Router::new()
@@ -169,6 +173,11 @@ impl Google {
     pub fn holds_order(&self, order: Value) {
         let id = order["orderId"].as_str().expect("an order has an id");
         self.held().orders.insert(id.to_owned(), order.clone());
+    }
+
+    // Whoever asks for a purchase waits for the answer until then.
+    pub fn answers_at(&self, clock: &Arc<AtomicI64>, millis: i64) {
+        self.held().answers_at = Some((clock.clone(), millis));
     }
 
     pub fn refuses(&self, path: &str, status: StatusCode) {
@@ -367,7 +376,11 @@ async fn purchase_read(
     if !signed_in(&headers) {
         return StatusCode::UNAUTHORIZED.into_response();
     }
-    match google.held().purchases.get(&token) {
+    let held = google.held();
+    if let Some((clock, millis)) = &held.answers_at {
+        clock.store(*millis, Ordering::SeqCst);
+    }
+    match held.purchases.get(&token) {
         Some(purchase) => axum::Json(purchase.clone()).into_response(),
         None => StatusCode::NOT_FOUND.into_response(),
     }

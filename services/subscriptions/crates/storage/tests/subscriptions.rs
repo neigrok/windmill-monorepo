@@ -368,6 +368,20 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
             .await
             .unwrap();
 
+        // Due and stale, and of the other store.
+        let mut of_play_store = make(
+            "of-play-store",
+            Environment::Production,
+            State::OnHold {
+                payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - 10 * day),
+            },
+            now.epoch_millis() - 10 * day,
+            true,
+            None,
+        );
+        of_play_store.observation.lineage.store = Store::PlayStore;
+        ledger.apply(of_play_store).await.unwrap();
+
         // Paginate due_subscriptions 2 rows at a time without modifying rows (simulating failed pulls):
         // keyset cursor must visit every row once in `(verified_at asc nulls first, id asc)` order.
         let mut due_all: Vec<SweepCandidate> = Vec::new();

@@ -186,13 +186,14 @@ impl Service {
     async fn told(&self, id: &str, notification: Value) -> StatusCode {
         let seconds = self.clock.load(Ordering::SeqCst) as u64 / 1000;
         let token = self.google.identity_token(&claims(seconds));
-        self.posted(&message(id, notification), Some(&token)).await
+        let bearer = format!("Bearer {token}");
+        self.posted(&message(id, notification), Some(&bearer)).await
     }
 
-    async fn posted(&self, body: &str, token: Option<&str>) -> StatusCode {
+    async fn posted(&self, body: &str, authorization: Option<&str>) -> StatusCode {
         let mut request = Request::post("/v1/stores/play-store/notifications");
-        if let Some(token) = token {
-            request = request.header("authorization", format!("Bearer {token}"));
+        if let Some(authorization) = authorization {
+            request = request.header("authorization", authorization);
         }
         let response = self
             .public
@@ -304,10 +305,12 @@ impl Service {
     }
 
     async fn inbox_swept(&self) -> Pass {
-        let pass = InboxSweep::new(self.ledger.clone(), self.app_store.clone())
-            .with_play_store(Some(self.door.clone()))
-            .pass(&CancellationToken::new())
-            .await;
+        let sweep = InboxSweep::new(self.ledger.clone(), self.app_store.clone())
+            .with_play_store(Some(self.door.clone()));
+        let stop = CancellationToken::new();
+        let pass = tokio::time::timeout(Duration::from_secs(20), sweep.pass(&stop))
+            .await
+            .expect("a pass over a few messages ends");
         self.settle().await;
         pass
     }
@@ -1059,6 +1062,59 @@ fn while_google_lets_us_in_no_more_nothing_is_lost_and_nothing_is_asked_twice_in
 
 #[test]
 #[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn the_hourly_pass_asks_a_google_that_is_down_once_and_is_not_well() {
+    let events = reported(async |service| {
+        for token in ["token-1", "token-2"] {
+            service.sold(token, 0);
+        }
+        service.on_day(28);
+        service.claimed(service.jane, "token-1").await;
+        service.claimed(service.john, "token-2").await;
+
+        // Both are due, and nobody has to look for what was missed yet.
+        service.on_day(31);
+        service.google.refuses("/purchases", StatusCode::FORBIDDEN);
+        service.google.asked();
+        let hourly = service.hourly().pass(&CancellationToken::new()).await;
+
+        assert_eq!(service.google.asked(), ["/token", "/purchases/token-1"]);
+        assert_eq!(
+            (hourly.play_store_due.failed, hourly.play_store_drift.failed),
+            (1, 0)
+        );
+        assert!(!hourly.ok());
+    });
+    assert_eq!(
+        events,
+        [(
+            "sweep.due".to_owned(),
+            "play_api_forbidden".to_owned(),
+            "error".to_owned()
+        )]
+    );
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
+fn a_reading_is_as_old_as_its_question() {
+    let events = reported(async |service| {
+        service.sold("token-1", 0);
+        service.on_day(1);
+        service.google.answers_at(&service.clock, day(2));
+        service.claimed(service.jane, "token-1").await;
+
+        let mut connection = PgConnection::connect(&service.url).await.unwrap();
+        let read_at: i64 = sqlx::query_scalar("select verified_at from subscriptions")
+            .fetch_one(&mut connection)
+            .await
+            .unwrap();
+        assert_eq!((read_at - day(0)) / 86_400_000, 1);
+    });
+    assert_eq!(events, []);
+}
+
+#[test]
+#[cfg_attr(not(postgres_tests), ignore = "needs SUBSCRIPTIONS_TEST_DATABASE_URL")]
 fn an_acknowledgement_that_did_not_reach_google_is_owed_until_it_does() {
     let events = reported(async |service| {
         service.sold("token-1", 0);
@@ -1195,14 +1251,26 @@ fn a_lineage_first_heard_of_by_its_last_purchase_is_named_by_its_first() {
         );
 
         service.on_day(20);
+        let (_, claimed) = service.claimed(service.jane, "token-3").await;
         assert_eq!(
-            service.claimed(service.jane, "token-3").await.0,
-            StatusCode::OK
+            claimed["entitlement"]["production"]["governing"]["startedAt"],
+            json!(day(0))
         );
-        // The older ones' messages come late, and are no news.
+
+        // The older ones' messages come late, and are no news: Google is asked for the one in force.
+        service.google.asked();
         service.told("1", changed("token-2")).await;
         service.told("2", changed("token-1")).await;
-
+        assert_eq!(
+            service.google.asked(),
+            [
+                "/oauth2/v3/certs",
+                "/purchases/token-3",
+                "/orders/GPA.token-3",
+                "/purchases/token-3",
+                "/orders/GPA.token-3",
+            ]
+        );
         assert_eq!(
             service.standing().await,
             ["token-1: Jane's, active until day 51, renews"]
@@ -1227,21 +1295,24 @@ fn only_our_own_subscription_s_messages_are_kept_and_the_console_s_test_changes_
     let events = reported(async |service| {
         service.sold("token-1", 0);
         let seconds = day(0) as u64 / 1000;
+        let ours = service.google.identity_token(&claims(seconds));
         let forged = service.google.forged_token(&claims(seconds));
         let mut strangers = claims(seconds);
         strangers["email"] = json!("stranger@project.example");
         let strangers = service.google.identity_token(&strangers);
         let body = message("1", changed("token-1"));
 
-        assert_eq!(service.posted(&body, None).await, StatusCode::BAD_REQUEST);
-        assert_eq!(
-            service.posted(&body, Some(&forged)).await,
-            StatusCode::BAD_REQUEST
-        );
-        assert_eq!(
-            service.posted(&body, Some(&strangers)).await,
-            StatusCode::BAD_REQUEST
-        );
+        for authorization in [
+            None,
+            Some(format!("Basic {ours}")),
+            Some(format!("Bearer {forged}")),
+            Some(format!("Bearer {strangers}")),
+        ] {
+            assert_eq!(
+                service.posted(&body, authorization.as_deref()).await,
+                StatusCode::BAD_REQUEST
+            );
+        }
         assert_eq!(service.inbox().await, []);
         assert_eq!(service.google.asked(), ["/oauth2/v3/certs"]);
 

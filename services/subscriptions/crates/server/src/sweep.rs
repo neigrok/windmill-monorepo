@@ -899,11 +899,6 @@ impl DownEnvironments {
         }
     }
 
-    fn mark_all_down(&mut self) {
-        self.production = true;
-        self.sandbox = true;
-    }
-
     fn all_down(&self) -> bool {
         self.production && self.sandbox
     }
@@ -920,10 +915,7 @@ fn record_pull_failure(
 ) -> bool {
     match outcome {
         SweepPull::Applied { .. } => false,
-        SweepPull::StoreApiUnavailable => {
-            down.mark_all_down();
-            true
-        }
+        SweepPull::StoreApiUnavailable => true,
         SweepPull::PullFailed { code, scope } => {
             *failed += 1;
             record_report(reported, Some(environment), code, None);
@@ -933,10 +925,7 @@ fn record_pull_failure(
                     down.mark_down(environment);
                     down.all_down()
                 }
-                PullScope::Store => {
-                    down.mark_all_down();
-                    true
-                }
+                PullScope::Store => true,
             }
         }
         SweepPull::LedgerFailed(failure) => {
