@@ -128,7 +128,7 @@ async function lookAtGraph() {
   console.log('\nThe Graph');
   const said = () => screen().filter((part) => part.said.startsWith(`${STEP}, Up next, `)).length;
 
-  await tap('Graph');
+  await tap('Show Graph');
   say((await holds('Graph, 0 of 2 done.')) && (await within(10_000, () => said() === 1)) !== null, 'the Graph shows the steps of the Board');
   await walk.keepPicture('graph');
 
@@ -291,7 +291,7 @@ async function goInside() {
   await walk.keepPicture('opens-a-roadmap');
 
   await tap('Open roadmap');
-  say((await shows(ROADMAP)) && (await shows('Graph')), 'and leads into it');
+  say((await shows(ROADMAP)) && (await shows('Show Graph')), 'and leads into it');
   await walk.keepPicture('inside');
 
   phone('input keyevent HOME');
@@ -300,12 +300,12 @@ async function goInside() {
     return !phone(`pidof ${APP} || true`);
   });
   await openApp();
-  say(ended !== null && (await shows(ROADMAP)) && (await shows('Graph')), 'where the app stands again after Android has ended it');
+  say(ended !== null && (await shows(ROADMAP)) && (await shows('Show Graph')), 'where the app stands again after Android has ended it');
 
   phone('input keyevent BACK');
   say((await shows('Open roadmap')) && (await shows(OPENER)), 'Back leads to the page of the step');
   phone('input keyevent BACK');
-  say((await shows(OUTER)) && (await shows('Graph')), 'and then to the roadmap it stands in');
+  say((await shows(OUTER)) && (await shows('Show Graph')), 'and then to the roadmap it stands in');
   await walk.keepPicture('outside-again');
 }
 
@@ -333,7 +333,7 @@ async function followLinks() {
   phone('input keyevent BACK');
   say((await within(10_000, () => !windowInFront().includes(APP))) !== null, 'Back leads to where the link was');
   await openApp();
-  say((await shows(OUTER)) && (await shows('Graph')), 'and the app stands where it was left');
+  say((await shows(OUTER)) && (await shows('Show Graph')), 'and the app stands where it was left');
 
   tapLinkElsewhere(`${SHARED_LINK}#?step=${SHARED_STEPS.get('Big task')}`);
   const isOnStep = () => find('Big task') && find('Fork roadmap') && !find('Show Board');

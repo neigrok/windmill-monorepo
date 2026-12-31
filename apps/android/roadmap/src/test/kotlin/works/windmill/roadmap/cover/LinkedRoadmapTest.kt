@@ -135,6 +135,9 @@ class LinkedRoadmapTest {
             waitForIdle()
             stands("Small roadmap")
             isGone("Fork roadmap")
+
+            tapSymbol("Show Graph")
+            assertEquals(emptySet<String>(), store.onGraph)
         }
 
     @Test
@@ -166,6 +169,14 @@ class LinkedRoadmapTest {
             waitForIdle()
             isGone("This roadmap can’t be opened")
         }
+
+        store.change { listOf(FakeRoadmap("own", "Own roadmap", listOf(FakeStep("only", "Only task")))) }
+        store.onGraph += "own"
+        linked("https://windmill.works/t/own") {
+            onNode(map).assertIsDisplayed()
+            tapSymbol("Show Board")
+            assertEquals(emptySet<String>(), store.onGraph)
+        }
         assertEquals(emptyList<String>(), store.shared.followed)
     }
 
@@ -187,7 +198,7 @@ class LinkedRoadmapTest {
     }
 
     @Test
-    fun `a copy takes the place of what it was made from, once it is here`() = linked("https://windmill.works/t/original") {
+    fun `a copy takes the place of what it was made from, once it is here and however long that takes`() = linked("https://windmill.works/t/original") {
         store.shared.end = ForkEnd.Unknown
         tap("Fork roadmap")
         stands("Couldn’t fork this roadmap. Try again.")
@@ -197,6 +208,9 @@ class LinkedRoadmapTest {
         stands("Forking…")
         assertEquals(listOf("roadmap 1", "roadmap 1"), store.shared.asked.map { it.copyId })
 
+        mainClock.advanceTimeBy(60_000)
+        waitForIdle()
+        stands("Forking…")
         store.change { it + original.copy(id = "roadmap 1", title = "Copied roadmap") }
         wait(seconds = 1)
         stands("Copied roadmap")

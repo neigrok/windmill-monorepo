@@ -82,8 +82,7 @@ class OwnStepActs(
     }
 
     fun complete(step: String) {
-        touch.done()
-        work.complete(roadmap.id, step, stands)
+        if (work.complete(roadmap.id, step, stands)) touch.done()
     }
 
     // A person who needs longer to act on what passes has told Android so.
@@ -93,12 +92,11 @@ class OwnStepActs(
             return (patience?.calculateRecommendedTimeoutMillis(usual, containsControls = true) ?: usual).milliseconds
         }
 
-    fun takeBack(step: String) = work.takeBack(roadmap.id, step)
-
-    fun reset(step: String) {
-        touch.done()
-        work.reset(roadmap.id, step)
+    fun takeBack(step: String) {
+        if (work.takeBack(roadmap.id, step)) touch.done()
     }
+
+    fun reset(step: String) = work.reset(roadmap.id, step)
 
     fun leadsInto(opened: OpenedRoadmap) = opened.leads && opened.id != roadmap.id && !pages.open.leadsHere(opened.id)
 

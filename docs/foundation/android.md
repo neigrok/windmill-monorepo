@@ -262,10 +262,10 @@ readers, and says what changed.
 
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
-  introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
-  AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
-  over, and the name and the address of whoever is signed in. It is a plain keyed table that `sync_replica_sqlite` opens
-  and `account` owns.
+  introduction was seen, whether the first echoes were shown, the appearance, the last room, the roadmap that was open
+  last and those that were left on their Graph, the signed-out answers about AI, a sign-out that was answered and has not
+  ended, a deletion likewise, events not yet sent, a purchase not yet handed over, and the name and the address of whoever
+  is signed in. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -458,8 +458,9 @@ What Android does, and what the design makes of it:
   Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
-  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
-  stands until that is read, so the first page is the right one and as light as it should be.
+  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance, the last room, the roadmap
+  that was open there, and whether each was left on its Graph or on its Board. The splash stands until the first three are
+  read, so the first page is the right one and as light as it should be.
 - **A room stands as it was left.** Whoever goes from Gym or Roadmap to another room, or is led there from outside, is
   asked nothing, for nothing is lost: they find the page, the place in it and the half-typed word again, at the first
   look. `RoomsAsLeft` in `app` holds of these two rooms what Android holds for an app it has ended, and beside it what

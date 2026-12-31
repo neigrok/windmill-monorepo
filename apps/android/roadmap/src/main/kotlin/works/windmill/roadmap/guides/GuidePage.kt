@@ -30,6 +30,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
@@ -128,6 +129,7 @@ private fun GuideEditor(
     var asks by rememberSaveable { mutableStateOf(false) }
     // What the guide is of may go elsewhere while its words are written.
     val written by rememberUpdatedState(guide)
+    val touch = rememberTouch()
 
     LaunchedEffect(Unit) { focus.requestFocus() }
     LaunchedEffect(guide.text) { words.follow(guide.text) }
@@ -140,7 +142,10 @@ private fun GuideEditor(
         isSaving = true
         guide.save(typed) { isMade ->
             isSaving = false
-            if (isMade) guide.closeDraft()
+            if (isMade) {
+                touch.done()
+                guide.closeDraft()
+            }
         }
     }
     BackHandler(onBack = leave)

@@ -127,6 +127,7 @@
     <string name="discard_step_question">ধাপ বাদ দেবেন?</string>
     <string name="steps_done">সম্পন্ন</string>
     <string name="done_of_total">%2$sটির মধ্যে %1$sটি সম্পন্ন</string>
+    <string name="done_and_reset">সম্পন্ন হয়েছে। ফেরাতে “রিসেট” অ্যাকশন ব্যবহার করুন।</string>
     <string name="edit_step">এডিট করুন</string>
     <string name="file_not_opened">ফাইলটি খোলা যায়নি।</string>
     <string name="file_not_read">“%1$s” পড়া যায়নি।</string>
@@ -224,7 +225,9 @@
     <string name="next_steps">এরপর</string>
     <string name="no_roadmaps_match">“%1$s”-এর সঙ্গে কোনো রোডম্যাপ মেলে না</string>
     <string name="no_roadmaps_yet">এখনো কোনো রোডম্যাপ নেই</string>
+    <string name="no_steps">কোনো ধাপ নেই</string>
     <string name="no_steps_match">“%1$s”-এর সঙ্গে কোনো ধাপ মেলে না</string>
+    <string name="no_steps_of_kind">কোনো ধাপ মেলে না</string>
     <string name="no_steps_yet">এখনো কোনো ধাপ নেই</string>
     <string name="no_text_to_paste">পেস্ট করার মতো কোনো লেখা নেই</string>
     <string name="not_found">পাওয়া যায়নি</string>
@@ -238,6 +241,7 @@
     <string name="paste_steps">ধাপ পেস্ট করুন</string>
     <string name="pasted_plan">পেস্ট করা পরিকল্পনা</string>
     <string name="plum">বেগুনি</string>
+    <string name="progress_and_offline">%1$s · অফলাইন</string>
     <string name="recolor">রং বদলান</string>
     <string name="reset">রিসেট</string>
     <string name="roadmap_at_its_limit">এই রোডম্যাপটি তার সীমায় পৌঁছেছে।</string>
@@ -264,6 +268,7 @@
     </plurals>
     <string name="show_all">সব দেখান</string>
     <string name="show_board">বোর্ড দেখান</string>
+    <string name="show_graph">গ্রাফ দেখান</string>
     <string name="sky">আকাশি</string>
     <string name="start_from">যা দিয়ে শুরু করবেন</string>
     <string name="steps">ধাপ</string>
@@ -461,6 +466,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">রোডম্যাপটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
     <string name="folder_gone_copy_words">ফোল্ডারটি অন্য কোথাও মুছে ফেলা হয়েছে। লেখাটি রাখতে চাইলে কপি করে নিন।</string>
+    <string name="roadmap_guide_readers">আপনার এজেন্ট আর যাঁদের সঙ্গে এই রোডম্যাপ শেয়ার করেন, তাঁরা গাইডটি পড়তে পারেন।</string>
     <string name="folder_guide_readers">এখানকার প্রতিটি রোডম্যাপে এটি সবার আগে পড়া হয়। শুধু আপনি আর আপনার এজেন্টরা এটি পড়তে পারেন।</string>
     <string name="its_guide_goes">এর সঙ্গে গাইডও মুছে যাবে।</string>
     <plurals name="keep_roadmaps_or_not">
