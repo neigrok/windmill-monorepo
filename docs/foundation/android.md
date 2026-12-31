@@ -1190,6 +1190,19 @@ The times are those of a release build on an M-series Mac, the middle of a hundr
   changed and takes 0.2 ms. The view holds 1.1 MB for 1,000 pages of 456 letters. The process takes 9.8 MB in place of
   16.6, since the whole readings are gone. A page that is torn on the disk under a running app is found when it is read by
   itself or as the app starts again, and no longer by a look at the room.
+- **Gym.** An act read every set of every workout before it wrote, and the reading after it copied them all once more. An
+  act reads its own workout now, and of every other set only which workout it belongs to
+  ([HeldWorkout](../../packages/device/ARCHITECTURE.md)). The old code and the new were built on one Mac and timed there in
+  turns. Each value is the middle of seven turns, and a turn is the middle of 40 sets. Other builds ran beside the last
+  three turns, so the values are rather too high than too low. In ms, before → now, with 100 workouts of 20 sets a year:
+
+  | behind it | a set | the gym read after it | a set, signed in | the gym read after it, signed in |
+  |---|---|---|---|---|
+  | 1 year | 1.3 → 0.5 | 1.5 → 1.1 | 1.1 → 0.6 | 1.9 → 1.6 |
+  | 3 years | 4.1 → 1.3 | 5.3 → 5.0 | 2.7 → 1.2 | 4.5 → 3.4 |
+  | 6 years | 8.6 → 2.2 | 11.4 → 9.7 | 5.6 → 1.9 | 9.3 → 6.3 |
+
+  Both still grow with the years. What a person waits for longest is the reading, which draws the whole gym.
 - **Roadmap is left as it is.** One mark more takes 1 ms beside 300 steps, whether each was marked once or 1,000 marks
   are spread over them. Only one single step that is marked again and again grows dearer, 1.5 ms after 100 marks, 6 after
   300 and 23 after 1,000, since each mark reads those of its step that wait. Nobody does that.
