@@ -177,6 +177,19 @@ public struct RecordChange: Sendable, Hashable {
   public let createdBy: [ChangeSource]
 
   public var diesHere: Bool { before.isAlive && !after.isAlive }
+
+  // Whether the join left a register otherwise than it stood, if only at a later stamp. What already stands is no write,
+  // so an intent sent again meets no rule about writing it (§7.11).
+  public func rewrites(_ field: String) -> Bool {
+    before.row?.lattice.fields[field] != after.lattice.fields[field]
+  }
+
+  // The registers of the record that a delta sends otherwise than they stood, also where the join passed them over.
+  public func sentAnew(by delta: PlannedDelta) -> [String: PlannedRegister] {
+    delta.fields.filter { field, sent in
+      before.row?.lattice.fields[field].map { PlannedRegister($0.value, .given($0.stamp)) } != sent
+    }
+  }
 }
 
 public struct Effects: Sendable, Hashable {

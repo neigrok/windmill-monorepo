@@ -472,6 +472,10 @@ public struct GymServerRules: ServerRules {
     func floored(_ id: JSON?) -> Bool {
       hasLoadFloor(id, product: context.product) { staged[$0] }
     }
+    // Whether the intent itself writes the register, not its command.
+    func writes(_ field: String, of change: RecordChange) -> Bool {
+      context.deltas.contains { $0.key == change.key && $0.fields[field] != nil } && change.rewrites(field)
+    }
     for change in changes where change.key.type == "routine" && change.after.isAlive {
       let created = !change.before.isAlive
       guard created || changed(change, field: "name") || changed(change, field: "entries") else { continue }
@@ -497,7 +501,7 @@ public struct GymServerRules: ServerRules {
           throw Refusal(.invalid)
         }
         if !created {
-          if before != nil, context.deltas.contains(where: { $0.key == row.key && $0.fields["completedAt"] != nil }) { throw Refusal(.invalid) }
+          if before != nil, writes("completedAt", of: change) { throw Refusal(.invalid) }
           continue
         }
         if let sessionId = value(row, "sessionId")?.stringValue,
@@ -543,9 +547,9 @@ public struct GymServerRules: ServerRules {
         guard row.isAlive else { continue }
         // A plan write is held to the plan revision rules; a net plan change, a delta's or an apply's, keeps its logged
         // movements, moves planRevision and supersedes the workout's pending proposals, every door's.
-        if context.deltas.contains(where: { $0.key == row.key && $0.fields["plan"] != nil }) {
-          if context.origin.isReplica,
-             !context.guards.contains(where: { $0.key == row.key && $0.field == "plan" && $0.stamp == before.lattice.fields["plan"]?.stamp }) {
+        if writes("plan", of: change) {
+          // Whether the guard holds is the engine's to say, and it has said so (§6.1 step 7).
+          if context.origin.isReplica, !context.guards.contains(where: { $0.key == row.key && $0.field == "plan" }) {
             throw Refusal(.invalid)
           }
           guard let prior = value(before, "plan"), !prior.isNull, let plan = value(row, "plan"), !plan.isNull, plan["routine"] == prior["routine"] else {
@@ -638,7 +642,7 @@ public struct GymServerRules: ServerRules {
         guard row.isAlive else { continue }
         var written = JSON.Object()
         for delta in context.deltas where delta.key == row.key {
-          for (field, register) in delta.fields { written[field] = register.value }
+          for (field, register) in change.sentAnew(by: delta) { written[field] = register.value }
         }
         if created, unset(row, "role") || unset(row, "at") { throw Refusal(.invalid) }
         if value(row, "role") == "lifter" {

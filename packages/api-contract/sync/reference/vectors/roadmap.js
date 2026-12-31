@@ -431,7 +431,15 @@ const conversations = () => [
 function coach() {
   const turn = stateWith((scopes) => scopes[ACCOUNT].rows.push(...conversations()));
   const message = (f) => ({ scope: 'self/roadmap', d: [{ t: 'coachMessage', id: 'message0002', born: a(2100), f }] });
+  const end = (stamp) => message({ state: ['completed', stamp], text: ['Done.', stamp], receipts: [[], stamp] });
+  const answered = (state) => stateWith((scopes) => scopes[ACCOUNT].rows.push(...conversations().map((row) => (row.id === 'message0002'
+    ? { ...row, f: { ...row.f, state: [state, a(2200)] } } : row))));
   return [
+    admitted('the writer ends its turn with its text and receipts', answered('running'), end(a(5000))),
+    admitted('the writer\'s end stands over another device\'s interrupted, whatever the stamps', answered('interrupted'), message({ state: ['completed', a(2150)] })),
+    admitted('interrupted after the writer ended its turn is refused turn-final', turn, message({ state: ['interrupted', a(5000)] })),
+    admitted('a writer\'s end sent again by another phone is ok and writes nothing', after(answered('running'), end(a(5000))), end(a(5000)), { ...OWNER, replica: 'rp_0000000000000000000000000000000b' }),
+    admitted('a writer\'s end given once more at a later stamp is refused turn-final', after(answered('running'), end(a(5000))), end(a(6000))),
     admitted('a message\'s text is final once its writer ended the turn: turn-final', turn, message({ text: ['Changed', a(5000)] })),
     admitted('a message\'s receipts are final once its writer ended the turn: turn-final', turn, message({ receipts: [[], a(5000)] })),
     admitted('truncated stays writable after the turn', turn, message({ truncated: [true, a(5000)] })),

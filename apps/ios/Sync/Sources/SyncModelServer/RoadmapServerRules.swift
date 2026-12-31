@@ -350,7 +350,7 @@ public struct RoadmapServerRules: ServerRules {
       // are final.
       if Self.died(original, after) { return outcome.endFates(of: Self.name(of: change.key), in: change.scope) }
       let ended = Self.isPresent(original) && Self.value(original, "state").map(Self.writerTerminal.contains) == true
-      let writes: [String] = context.deltas.filter { $0.key == change.key }.flatMap { Array($0.fields.keys) }
+      let writes: [String] = context.deltas.filter { $0.key == change.key }.flatMap { Array(change.sentAnew(by: $0).keys) }
       if ended && writes.contains(where: Self.finalRegisters.contains) { throw Refusal("turn-final") }
     default:
       return

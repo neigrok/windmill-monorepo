@@ -537,8 +537,10 @@ const RULES = {
   coachMessage(ctx, record, outcome) {
     if (died(record)) return outcome.coach(record.scopeKey).endFates(record.after.id);
     const ended = present(record.original) && WRITER_TERMINAL.includes(valueOf(record.original, 'state'));
-    const writes = ctx.deltas.filter((delta) => delta.t === 'coachMessage' && delta.id === record.after.id).flatMap((delta) => Object.keys(delta.f ?? {}));
-    if (ended && writes.some((name) => FINAL_REGISTERS.includes(name))) throw new Refusal('turn-final');
+    const sent = ctx.deltas.filter((delta) => delta.t === 'coachMessage' && delta.id === record.after.id).flatMap((delta) => Object.entries(delta.f ?? {}));
+    // What already stands is no write, so the end sent again (§7.11) is the end that stands.
+    const written = sent.filter(([name, register]) => !sameJson(register, record.original?.f?.[name] ?? null));
+    if (ended && written.some(([name]) => FINAL_REGISTERS.includes(name))) throw new Refusal('turn-final');
   },
 };
 

@@ -90,7 +90,7 @@ pub enum Maker {
     DeltaAndCommand,
 }
 
-// Whether the intent guards what it was written over, at the stamps those registers hold as the intent lands.
+// Whether the intent guards what it was written over, as that stands when the intent lands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Guard {
     Held,
