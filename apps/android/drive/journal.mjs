@@ -78,7 +78,7 @@ async function openFirst() {
   console.log('\nA first open');
   await openPage('--ez first true');
   // A person sees *Start anywhere.* there, which no eye is told: JournalPageTest and the pictures hold it.
-  say(await becomes(() => field()?.isEmpty), 'an empty journal opens on an empty page');
+  say(await becomes(() => field()?.showsHint), 'an empty journal opens on an empty page');
   say(field()?.text === NAME, 'which TalkBack is told by its name');
   await keepPicture('first-open');
 
@@ -225,7 +225,7 @@ async function pasteLongTexts() {
   say(await becomes(() => parts().some((part) => part.text === REFUSED)), '200,000 are refused, and the page says so');
   say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long');
-  say(field()?.isEmpty, 'whole');
+  say(field()?.showsHint, 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });

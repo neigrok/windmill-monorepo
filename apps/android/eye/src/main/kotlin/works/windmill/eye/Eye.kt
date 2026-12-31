@@ -84,7 +84,7 @@ class Eye : Instrumentation() {
                 .put("text", node.text ?: "")
                 .put("says", node.contentDescription ?: "")
                 .put("isField", node.className?.endsWith("EditText") == true)
-                .put("isEmpty", node.isShowingHintText)
+                .put("showsHint", node.isShowingHintText)
                 .put("isFocused", node.isFocused)
                 .put("place", JSONArray(listOf(place.left, place.top, place.right, place.bottom))),
         )
