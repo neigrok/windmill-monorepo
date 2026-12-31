@@ -441,6 +441,9 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
+  What happens is no value: an answer, a refusal or an end is an object of its own, never compared by what it says, for one
+  that comes back the same would look as if nothing had happened. A time that is meant for a person runs only while the
+  page stands in front of them.
 - **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, or the way in
   before one is chosen, and one part of `design` draws every stack: the system's Back takes the last page away, and its
   gesture shows the page beneath while the finger is still down. In the gym the log and Coach stand on the routines, so
@@ -705,7 +708,7 @@ is the server's to say.
   does it ask once more, for a key that goes from phone to phone alone. Nothing of this is said to the person;
   `restore_key_kept` counts how often it is which. Whoever sets a lock later keeps the key without a copy until their next
   sign-in makes another. Letting go works without a network; the copy in the cloud goes as the phone is online again, or
-  after 57 days [S49].
+  after 57 days [S50].
 - **`windmill.restoreKey`, a property of the build, says whether the app keeps a key at all.** It is off until the accounts
   service has the three doors, and has them for the certificate that signs the app. The doors open first: while they answer
   `404` a phone would make a new key in each start and be turned away each time. Off, the app holds nothing of Google's for
@@ -930,6 +933,15 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
 - **The way up.** One workflow, started by hand, `android-release.yml`: build the bundle, check it (§11.2), upload it
   to the internal test. The first bundle goes up by hand, since Google's interface for programs only changes an app
   that exists [S25]. From the internal test a version is promoted, never built again.
+- **An update takes nothing away.** From the first upload on, whoever writes something the phone keeps in another form
+  has the new version read the form before it as well, and every one since the first, because a phone may skip versions.
+  That a person has to sign in again is a decision, and never what a change of form happened to do. It holds for the
+  file of credentials and the rows of `phone.db` as for the stores, and for each name by which the phone knows a part of
+  ours: the icon, the tile, the shortcuts, the notification's channel, the job, the key in the keystore. Tests hold the
+  first version's forms and names as they were written then (*of the first version*, *in the first version*). One that
+  turns red asks for a second form beside the first, and not for a new value in the test. The drive of §11.3 holds the
+  rest, over the version before and a real key. Nothing older was ever given out, so no code reads it. What stood open is
+  gone: Android ends an app's activities, and takes down its notifications, as it puts in a new version [S49].
 - **What Google Play asks before the first public version:** the privacy policy's address; whether there are ads
   (none); an account the reviewer can use, which `tools/reviewer-account` makes with a code that does not change,
   since a reviewer gets no mail; the audience's age; the content rating; which data is collected and why; the health
@@ -1045,6 +1057,14 @@ it, whose row says so.
   service, or lets the crash of a drive count as one that a person had.
 - The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
   step of §12.
+- **On an emulator first,** until a phone is on the cable and something was uploaded: `drive/grown.mjs`, which
+  `.github/workflows/android-grown.yml` runs by hand, and for a request that changes the drive itself. It meets the
+  services of `main` on throwaway databases. **Built:** 1 to 3. The version before is the first commit whose sessions this
+  version can open (#1259): one before it leaves everybody signed out. What was written on it with no network goes with it
+  into the new version, which sends it.
+- **Everything stands** means that the phone holds each record as its service does, to the byte, and has nothing unsent
+  and nothing refused. `stored_records`, an example of `packages/device/crates/testing`, reads a copy of the stores for
+  that, and stops where it cannot read one. A product of which no record was compared fails the drive.
 - **Eight flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
@@ -1924,7 +1944,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|
@@ -1976,4 +1996,5 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
 | S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |
-| S49 | A restore key: one for an app on a phone; in the cloud only with a backup and a lock, else from phone to phone alone; how it is let go of, and what stays for 57 days | developer.android.com/identity/sign-in/restore-credentials-implementation; …/reference/androidx/credentials/CreateRestoreCredentialRequest |
+| S49 | At an update Android ends the app's activities with whatever state they had kept, and takes down its notifications; a job that waits stays | github.com/aosp-mirror/platform_frameworks_base: PackageFreezer, ActivityManagerService, RootWindowContainer, NotificationManagerService, JobSchedulerService |
+| S50 | A restore key: one for an app on a phone; in the cloud only with a backup and a lock, else from phone to phone alone; how it is let go of, and what stays for 57 days | developer.android.com/identity/sign-in/restore-credentials-implementation; …/reference/androidx/credentials/CreateRestoreCredentialRequest |

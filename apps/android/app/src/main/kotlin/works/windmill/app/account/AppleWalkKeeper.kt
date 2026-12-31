@@ -39,6 +39,13 @@ sealed interface AppleStand {
 // How a walk ended that signed nobody in, and what it was for.
 data class AppleWalkEnd(val wish: AppleWish, val end: AppleEnd)
 
+// Where a walk has come to a stop. Two that say the same are two, and each is heard, so neither is a data class.
+sealed interface AppleStop {
+    class Waits(val stand: AppleStand) : AppleStop
+
+    class Over(val end: AppleWalkEnd) : AppleStop
+}
+
 // Does for the library what only the phone can on the way to Apple's page and back, in this process or after another that died on it. It decides nothing.
 @Stable
 class AppleWalkKeeper(
@@ -65,15 +72,16 @@ class AppleWalkKeeper(
     private var way by mutableStateOf<Way?>(null)
     private var beginning: Job? = null
 
-    var stand by mutableStateOf<AppleStand?>(null)
+    // An end stands until the pages have followed.
+    var stop by mutableStateOf<AppleStop?>(null)
         private set
+
+    val stand: AppleStand? get() = (stop as? AppleStop.Waits)?.stand
+
+    val ended: AppleWalkEnd? get() = (stop as? AppleStop.Over)?.end
 
     // Whether something is done now that the person waits for.
     var isUnderWay by mutableStateOf(false)
-        private set
-
-    // It stands until the pages have followed.
-    var ended by mutableStateOf<AppleWalkEnd?>(null)
         private set
 
     // What the walk that is under way is for.
@@ -124,7 +132,7 @@ class AppleWalkKeeper(
 
     // The person goes without an answer. Whose account is open already is signed in, and has nothing left to leave.
     fun leave() {
-        ended = null
+        follow()
         val left = way
         if (left == null || left.isOpen) return
 
@@ -134,7 +142,7 @@ class AppleWalkKeeper(
     }
 
     fun follow() {
-        ended = null
+        if (ended != null) stop = null
     }
 
     private fun begin(wish: AppleWish) {
@@ -147,7 +155,7 @@ class AppleWalkKeeper(
             tell(AppEvent.AuthSignInStarted(SignInDoor.APPLE))
             val walk = begun.walk
             if (walk == null) {
-                ended = AppleWalkEnd(wish, AppleEnd.Refused(ProviderRefusal.PROVIDER_FAILED))
+                stop = AppleStop.Over(AppleWalkEnd(wish, AppleEnd.Refused(ProviderRefusal.PROVIDER_FAILED)))
                 tell(AppEvent.AuthSignedIn(SignInDoor.APPLE, SignInOutcome.FAILED))
                 return@launch
             }
@@ -185,9 +193,8 @@ class AppleWalkKeeper(
 
     private fun take(walk: AppleWalk?) {
         way?.let { if (it.carrying?.isActive != true) it.walk.close() }
-        stand = null
+        stop = null
         isUnderWay = false
-        ended = null
 
         way = walk?.let(::Way)
         way?.let(::carry)
@@ -225,7 +232,7 @@ class AppleWalkKeeper(
     }
 
     private fun waits(there: AppleStand, why: ProviderRefusal? = null): Boolean {
-        stand = there
+        stop = AppleStop.Waits(there)
         if (why == ProviderRefusal.NEWER_APP_ALONE) onNewerAppAlone()
         return false
     }
@@ -261,9 +268,8 @@ class AppleWalkKeeper(
         if (way !== carried) return
 
         way = null
-        stand = null
         isUnderWay = false
-        ended = if (end is AppleEnd.SignedIn) null else AppleWalkEnd(carried.wish, end)
+        stop = if (end is AppleEnd.SignedIn) null else AppleStop.Over(AppleWalkEnd(carried.wish, end))
     }
 }
 

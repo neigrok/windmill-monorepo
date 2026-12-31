@@ -1,8 +1,9 @@
 #!/usr/bin/env node
 // Fills an account of a local stack with what an account of a year or so holds, through the web's own engine and domain as a
-// browser writes it: thirty-six workouts of twenty sets over three months, with their routines and a weigh-in a day;
-// forty-five journal pages, five of them of 700 sentences and today's an ordinary one; and forty-two roadmaps in twelve trees up
-// to three deep, about eight hundred steps with marks, pointers, notes, subtasks and links. Everything in it is invented.
+// browser writes it: thirty-six workouts of twenty sets over three months, or as many as WM_GROWN_WORKOUTS says, over a year at
+// most, with their routines and a weigh-in a day; forty-five journal pages, five of them of 700 sentences and today's an
+// ordinary one; and forty-two roadmaps in twelve trees up to three deep, about eight hundred steps with marks, pointers,
+// notes, subtasks and links. Everything in it is invented.
 // Run: WM_GROWN_ORIGIN=http://127.0.0.1:18600 WM_GROWN_EMAIL=… WM_GROWN_CODE=… node tools/release-e2e/grown.mjs
 
 import { ProductBrowser } from '../local-stack/productBrowser.mjs';
@@ -28,6 +29,7 @@ import { AddStepLink, AddSubtask } from '../../web/src/products/roadmap/domain/w
 
 const DAY = 86_400_000;
 const { WM_GROWN_ORIGIN: origin, WM_GROWN_EMAIL: email, WM_GROWN_CODE: code } = process.env;
+const workouts = Number(process.env.WM_GROWN_WORKOUTS ?? 36);
 if (!origin || !email || !code) throw new Error('WM_GROWN_ORIGIN, WM_GROWN_EMAIL and WM_GROWN_CODE are required');
 
 const now = Date.now();
@@ -92,20 +94,21 @@ async function fillGym(account, token) {
     await write(browser, runner.run(SaveRoutine(Draft.new(new RoutineValue(id)).edit(() => new RoutineValue(id, `Routine ${position + 1}`, position, lines)))));
     routines.push({ id, moves });
   }
-  for (const index of range(36)) {
+  const days = Math.min(workouts * 2.5, 365);
+  for (const index of range(workouts)) {
     const { id: routineId, moves } = routines[index % routines.length];
-    const startedAt = (today - 90 + Math.floor(index * 2.5)) * DAY + 17 * 3_600_000;
+    const startedAt = (today - days + Math.floor(index * days / workouts)) * DAY + 17 * 3_600_000;
     const sets = range(20).map((place) => new ImportedSet({ id: runner.mint(TrainingSet), exerciseId: new Id(moves[Math.floor(place / 4)], Exercise),
-      weightKg: 40 + index * 1.25, reps: 5 + (place % 6), completedAt: new Instant(startedAt + (place + 1) * 180_000) }));
+      weightKg: 40 + (index % 36) * 1.25, reps: 5 + (place % 6), completedAt: new Instant(startedAt + (place + 1) * 180_000) }));
     await write(browser, runner.run(ImportSession({ id: runner.mint(Session), startedAt: new Instant(startedAt),
       finishedAt: new Instant(startedAt + 21 * 180_000), sets, routineId: index % 5 === 4 ? null : routineId })));
   }
-  for (const days of range(90)) {
-    const id = Id.ofDay(LocalDay.civil(today - days), WeighIn);
-    await write(browser, runner.run(SaveWeighIn(Draft.new(new WeighInValue(id)).edit(() => new WeighInValue(id, 80 - (days % 10) / 10)))));
+  for (const ago of range(90)) {
+    const id = Id.ofDay(LocalDay.civil(today - ago), WeighIn);
+    await write(browser, runner.run(SaveWeighIn(Draft.new(new WeighInValue(id)).edit(() => new WeighInValue(id, 80 - (ago % 10) / 10)))));
   }
   await settled(browser, () => browser.unsent === 0);
-  console.log('  4 routines, 36 workouts of 20 sets, 90 weigh-ins');
+  console.log(`  4 routines, ${workouts} workouts of 20 sets, 90 weigh-ins`);
 }
 
 const HUES = ['terracotta', 'olive', 'gold', 'brick', 'sky', 'plum'];
@@ -164,5 +167,5 @@ await fillJournal(user.id, session);
 await fillGym(user.id, session);
 await fillRoadmaps(user.id, session);
 await ask('POST', '/v1/auth/logout', {}, session);
-console.log('the grown account is ready');
+console.log(`the grown account is ready; writing it took ${Math.round(process.resourceUsage().maxRSS / 1024)} MB at most`);
 process.exit(0);

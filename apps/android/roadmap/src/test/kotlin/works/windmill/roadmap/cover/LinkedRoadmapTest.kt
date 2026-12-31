@@ -17,6 +17,8 @@ import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runAndroidComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import java.time.Instant
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -201,6 +203,33 @@ class LinkedRoadmapTest {
         onNodeWithContentDescription("New step").assertIsDisplayed()
         assertEquals(emptyList<String>(), store.shared.lookedAt)
     }
+
+    @Test
+    fun `whoever asks for a copy again is told again that it could not be made`() = linked("https://windmill.works/t/original") {
+        store.shared.end = ForkEnd.Unknown
+        repeat(2) {
+            tap("Fork roadmap")
+            stands("Couldn’t fork this roadmap. Try again.")
+            mainClock.advanceTimeBy(20_000)
+            isGone("Couldn’t fork this roadmap. Try again.")
+        }
+    }
+
+    @Test
+    fun `a copy that comes while its person is away takes its place as they come back, however long that was`() =
+        linked("https://windmill.works/t/original") {
+            tap("Fork roadmap")
+            stands("Forking…")
+
+            val phone = activity!!.lifecycle as LifecycleRegistry
+            runOnUiThread { phone.currentState = Lifecycle.State.CREATED }
+            mainClock.advanceTimeBy(60_000)
+            runOnUiThread { phone.currentState = Lifecycle.State.RESUMED }
+            store.change { it + original.copy(id = "roadmap 1", title = "Copied roadmap") }
+            wait(seconds = 1)
+            stands("Copied roadmap")
+            onNodeWithContentDescription("New step").assertIsDisplayed()
+        }
 
     @Test
     fun `whoever is signed out signs in to copy it, and to open what they cannot see`() {

@@ -759,6 +759,21 @@ class SignInTest {
             assertEquals(listOf(0, 0), listOf(count("Continue with Apple"), count(NOT_FINISHED)))
         }
 
+    @Test
+    fun `whoever adds Apple is told of each try that failed, also where it failed as the last one did`() =
+        played(Page.InRoom(Room.Journal)) { app, pages ->
+            signIn(app, pages)
+            runOnIdle { pages.open(Page.Account) }
+            app.server.apples = listOf(ServiceAnswer(503, ByteArray(0)))
+            walk(app)
+            waitUntilSo { count(NOT_NOW) == 1 }
+
+            tap("Continue with Apple")
+            waitUntilSo { app.server.asked.count { it == "/v1/auth/apple/browser" } == 2 && !app.apple.isUnderWay }
+            waitForIdle()
+            assertEquals(1, count(NOT_NOW))
+        }
+
     // In a new conversation with Coach, with the phone's camera open over the app.
     private fun ComposeUiTest.typeAndAskForPhoto(app: App, pages: Pages): ShadowActivity.IntentForResult {
         val phone = app.activity.get()
@@ -1113,6 +1128,7 @@ class SignInTest {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
         const val NOT_FINISHED = "Couldn’t continue with Apple. Try again, or use email instead."
+        const val NOT_NOW = "Can’t complete sign-in right now. Your writing is still on this phone."
         const val EMAIL_ALONE = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
     }
