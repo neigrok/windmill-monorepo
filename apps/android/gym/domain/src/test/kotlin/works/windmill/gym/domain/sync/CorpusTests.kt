@@ -47,7 +47,9 @@ class CorpusTests {
         val refusedStart = files.filter { it == "gym/domain/refused-start-actions.json" }
         // The web's Settings rows for the default rest and the rest sound, which no phone sets.
         val restSettings = files.filter { it == "gym/domain/rest-settings-actions.json" }
-        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + movements + coachWords + rails + refusedStart + restSettings).sorted(), files)
+        // What a question carries of the conversation before it: this app still tells completed turns alone.
+        val coachEarlier = files.filter { it == "gym/domain/coach-earlier.json" }
+        assertEquals((paths + abilities + readByCatalogTests + readByModelServer + movements + coachWords + rails + refusedStart + restSettings + coachEarlier).sorted(), files)
         val failures = mutableListOf<String>()
         try { RuleBookParity.check(book, paths[0]) } catch (error: Exception) {
             failures += "${paths[0]} · ${error.message}"

@@ -46,11 +46,12 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `revive` reads of it: a create is another op of the engine's, so the rule never sees one.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
-- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
-  blanks, ASCII case folded); `SentFolderName`, a sent name trimmed and bounded, the only name a plan takes, which
-  refuses itself when it collides with another folder; and `Folders`, every folder held with each alive twin read
-  as the first born, its `group` (the eldest and its twins), its count against `MAX_FOLDERS`, and `with_writes`,
-  the folders after a gesture, twinned again only when the gesture writes a folder.
+- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its `NameKey` (`values.rs`: trimmed of
+  JavaScript's blanks, ASCII case folded, and what an agent's kinds are matched by too); `SentFolderName`, a sent name
+  trimmed and bounded, the only name a plan takes, which refuses itself when it collides with another folder; and
+  `Folders`, every folder held with each alive twin read as the first born, its `group` (the eldest and its twins),
+  its count against `MAX_FOLDERS`, and `with_writes`, the folders after a gesture, twinned again only when the gesture
+  writes a folder.
 - **Coach** (`coach.rs`): `CoachThread`, `CoachMessage`, `CoachProposal` and `CoachWriteFate`, and `Coach`, which
   groups them once by what names them: a conversation's messages and proposals, a message's write fates, and the
   conversations and proposals about a roadmap.
@@ -80,8 +81,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `Debt` is what it owes), `progress` (with `ShownProgress`, the marks a `Reader` is shown: the owner his own, anyone
   else the marks of steps opening no followed roadmap and a complete mark on each step whose roadmap is complete,
   as C++ `EngineReadModels` derives them, beside each loaded subtree's counts), `activity` (`ActivityAsk`, the
-  feed's `since` and `limit`, and `ActivityEvent`, a row told by the roadmap as it stands now: a one-deed row in its
-  own sentence, a row of several summed by verb, C++ `ActivityFeed`'s words), `guides`, `legend` (with the hue a roadmap wears most), `search` and
+  feed's `since` and `limit`, and `ActivityEvent`, a row told to a `Reader` by the roadmap as it stands now: each deed in its
+  own sentence, several of one verb counted and one step changed in several ways named once, and the agent that did it named to the row's actor alone), `guides`, `legend` (with the hue a roadmap wears most), `search` and
   `diagnostics` (a roadmap's `GraphFaults`, the cycles and broken edges a write can bring in, inside its
   `Diagnostics`, and its pointers'). Their results, caps and orders are those
   roadmap had in C++; each cap is a constant of the type whose rule it bounds. `head`'s
@@ -96,6 +97,11 @@ I/O, the one crate `check-dependencies.sh` allows it.
   an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
   anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
   none where that reader may not read it or it does not stand.
+- **Agents** (`agents.rs`): what of an account's work an agent could start on (roadmap-agents.md, *What a step's state
+  means* and *Which steps are ready*). `ServedKinds` is one folder and the kinds served in it by name; `StepStandings`
+  reads the graph and the legend of every standing roadmap once, answers a step's `StepStanding` to an agent, the
+  first of its six that holds, and lists the `workable` steps of the folder in order. It knows no agent and no hold,
+  and nothing calls it yet.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -117,7 +123,7 @@ I/O, the one crate `check-dependencies.sh` allows it.
   - `step_writes.rs`: `StepWrites`, the door's rules on a write to a step, over the stored account:
     `present_step`, `refuse_unconfirmed_branches`, `refuse_pointer` and `refuse_mark`.
 - **Plans** (`plans/`): each MCP write is a plan, a pure function from the account as the caller reads it, the
-  `Caller` (account and grants) and the parsed arguments to a `Planned`: the `Writes` by scope and the tool's
+  `Caller` (account, grants and the agent that calls for it, if one does) and the parsed arguments to a `Planned`: the `Writes` by scope and the tool's
   receipt. A plan never stamps, mints no seq and checks no `expectedSeq`; the action does, against the store.
   A plan that writes the caller's own account (`create_tree`, `update_folders`) takes his `Caller` and the account
   his action read as his; the forker's side of `fork` takes the grants and builds its `Caller` from that account's
@@ -146,7 +152,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
     stored and the stages its parts finished, going on only where this read plans that very receipt and no part
     holds the copies' deaths, else killing every copy and ending `SourceMoved`.
 - **Deeds** (`deeds.rs`): the typed `Deed`s one commit tells, declared in feed order and derived from the
-  records it touched, and the `ActivityRow` a later intent of the same gesture folds into.
+  records it touched, and the `ActivityRow` a later intent of the same gesture and the same agent folds into. A row is told by its first
+  deed, so a changed title, guide or description comes before all others.
 - **Gallery** (`gallery.rs`): activity and forks are projected in the admitting transaction, and listings are
   marked stale there and refreshed by a worker. Once it refreshes a tree whose counts moved, the worker marks stale
   every root those counts reach (`Account::roots_counting`).
@@ -168,8 +175,8 @@ I/O, the one crate `check-dependencies.sh` allows it.
     and the sources its forks name (`forked_from`, then `with_sources`). It adds what depends on the `Asker`.
   - `PageLimit` (`values.rs`) is a page's size: its read's default unasked, else 1 up to its read's most, refused
     outside it (`AskError`), as the gallery and the activity feed ask it.
-- **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, gesture
-  and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
+- **Commit** (`commit.rs`): `Commit`, one admission as the read models read it, built whole: its actor, the agent
+  they worked through, gesture and time, the tree records it touched, each `TouchedRoadmap` (meta, steps, kinds and edges, at the latest seq it
   left) and the trees of the overlays it wrote. It derives the activity rows, the `ForkChange`s and, given the gesture's
   stored rows and the forks it ends, the `Batch` it writes: a gesture's row folded, forks put or deleted, and
   every tree it touched marked stale.
@@ -228,7 +235,7 @@ alone.
   `RoadmapCommands` and `RoadmapInverses` build their command tables from their codec's registry, so the two cannot
   disagree, and the library's `NothingElsewhere` holds no declaration and answers none. `RoadmapProjection::new`
   takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
-  domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
+  domain's `Commit` (`project`, pure), the agent read from the note its call left (`RecordCodec::call_note`), then reads the gesture's activity rows and the ended forks, and writes the
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
   and writes its own.
 - **Built calls** (`calls/`): the server's calls of several admits (engine.md §6.3), each built under its own
@@ -287,8 +294,8 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 
 ### `storage`
 
-The read models' tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql` and `0002_listings_public.sql`,
-migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
+The read models' tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql` and
+`0003_activity_agent.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
 `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of

@@ -15,6 +15,15 @@ public enum CoachMessageState: String, Sendable, CaseIterable, Equatable {
 
   public var isTerminal: Bool { self != .running }
   public var isWritersTerminal: Bool { self != .running && self != .interrupted }
+
+  // A turn that ended so is told to the model with the next question, whether or not Coach finished it. A declined one is
+  // not: the provider declines a conversation that still holds it.
+  public var isRemembered: Bool {
+    switch self {
+    case .completed, .failed, .stopped, .interrupted: true
+    case .running, .declined: false
+    }
+  }
 }
 
 // One conversation: what it is about, a roadmap or every roadmap (`treeId` nil), the step it started from, and its title.
@@ -150,6 +159,9 @@ public struct CoachMessage: ProductEntity, Writable, Removable, Equatable {
   }
 
   public var isCoach: Bool { role == "coach" }
+
+  // An answer that stopped before Coach was done.
+  public var isUnfinished: Bool { isCoach && (truncated || state != .completed) }
 
   // A person's message carries its conversation, role, text, pictures and moment only; Coach's names a proposal once it has
   // minted one.
@@ -351,6 +363,8 @@ public struct Conversation: Sendable, Equatable {
     }
   }
 
+  public static let historyTurns = 24
+
   public let thread: CoachThread
   // The messages in the order they were said: by moment, the person's before Coach's, then by id.
   public let messages: [CoachMessage]
@@ -388,6 +402,15 @@ public struct Conversation: Sendable, Equatable {
 
   public static func read(_ read: Reader, thread: ID<CoachThread>) throws -> Conversation? {
     try Conversation(thread, in: ConversationRecords(read))
+  }
+
+  // §8 The earlier conversation a turn's first content carries: the last `historyTurns` turns the model is told, each a
+  // question and Coach's answer to it, oldest first; the turn being opened is not among them.
+  public func earlier(than turn: OpenTurn.Turn) -> [CoachMessage] {
+    let told = zip(messages, messages.dropFirst()).filter { question, answer in
+      !question.isCoach && answer.isCoach && answer.id != turn.coach && answer.state.isRemembered
+    }
+    return told.suffix(Self.historyTurns).flatMap { [$0, $1] }
   }
 
   // The proposals a message minted, as the device shows them.

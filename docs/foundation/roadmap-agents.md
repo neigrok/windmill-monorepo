@@ -5,8 +5,9 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** The runner is built and works one roadmap (§9). Nothing of the service's part is built (§3 to §7, §10).
-§8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
+**Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built, and of §3 and §4 what
+needs no assignment: a step's standing and the workable steps in order, which nothing asks for yet. Nothing of §5 to §7
+is. §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
 *Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
@@ -49,8 +50,9 @@ A *step* is what MCP calls a node.
 
 ## §3 What a step's state means
 
-`StepStanding::new(&Account, &Agent, tree, step)` is one pure function in the service's `domain`. It answers the first
-line that holds:
+`StepStandings::new(&Account)` in the service's `domain` reads each standing roadmap of the owner's once, and
+`standing(&ServedKinds, step)` answers what one step is to an agent that serves those kinds in that folder. It is pure,
+and answers the first line that holds:
 
 | Standing | The tree says | For the agent that holds it |
 |---|---|---|
@@ -58,12 +60,17 @@ line that holds:
 | `Complete` | it is complete | done, its hold is over |
 | `Split` | it opens a roadmap | its work is in that roadmap, its hold is over |
 | `OtherKind` | its kind is none of the agent's | handed over, its hold is over |
-| `Locked` | it, or a step above it, waits on a prerequisite | waiting, still its own |
+| `Locked` | it waits on a prerequisite, or a step above it is not available | waiting, still its own |
 | `Workable` | none of the above | to be worked now |
 
 - **A step above it** is the step that holds its roadmap, the step that holds that one, and so on up to the root.
   Today a step in a subtree reads available while the step that opens the subtree is locked. To an agent it is
   `Locked`. What `get_tree` answers does not change.
+- **A subtree hangs from the step it is seated at,** as its path and title do, even where that step's own branch does not
+  name it. The service writes both together, so only damaged data tells them apart. There `get_tree` shows the step
+  without a subtree, and an agent is told `Split`, so that no work is lost from sight.
+- **A step above has to be available, not only free of prerequisites.** So one that is complete shuts what is still open
+  below it. That too takes damaged data, since a step that opens a roadmap is complete only when the roadmap is.
 - **Only a subtree's holder counts, never a pointer.** Several steps may point at one roadmap, some locked and some not,
   and some in other folders (R-3).
 - **Opening counts in any status**, a dangling pointer included: what the step meant to open is the owner's to say.
@@ -94,9 +101,9 @@ a hold while the step's standing for that agent is `Workable` or `Locked`, and e
 - that agent's lease runs, or
 - the agent that asks has not run for `Agent::SETTLED` yet, 5 minutes (§9.1).
 
-`ReadySteps` answers them in one order:
-1. the folder's root roadmaps, the oldest first, then by id. The action hands them over in that order, since the
-   account model holds no dates (`TreeDates`);
+`StepStandings::workable` answers the workable ones in one order, and the action takes the first that nobody else holds:
+1. the folder's root roadmaps, the oldest first, then by id. The account model holds no dates, so the action hands over
+   those the store reads with the roadmaps (`TreeDates`), as `list_trees` does;
 2. inside a roadmap, its steps in authored order (`ord`, birth, id);
 3. a step that holds a subtree is replaced, at its place, by the subtree's steps.
 
@@ -398,22 +405,27 @@ service.
 
 ## §10 Who did what
 
-The node `agent-name-in-activity` builds this. It needs nothing of §5 to §7.
+An agent works in the owner's account, so a row of `roadmap.activity` names the owner as its actor. Beside the actor it
+keeps the name of the connection the edit came through, such as Claude Code's, and none for an edit made in an app. So
+the owner can tell an agent's edits from their own. It does not tell two agents of one name apart, and one whose
+connection has no name reads *An agent*. Only the owner sees it: anyone else who can read the roadmap reads the row as
+one the owner made.
 
-An agent works in the owner's account, so `roadmap.activity` names the owner for its edits. The service knows more: the
-`Caller` of packages/service's `crates/mcp` carries the connection's name, such as Claude Code's, and roadmap drops it as
-it makes its own. The row gains it as a nullable column, so the owner can tell an agent's edits from those they made in
-the app. It does not tell two agents of one name apart. Only the owner sees it. Anyone else who can read the roadmap
-sees the owner, as today.
-
-- **How the name gets there.** The engine hands a projection the caller's account, the origin and the gesture
-  (`Committed`), and no credential. A call therefore carries one value of the product's own, which `Committed` hands
-  back unread.
-- **What the feed leaves out today.** It tells of a step's label and colour, of links and of kinds. It tells nothing of
-  a step's description, or of a roadmap's title or guide. Those are how an agent could change what the owner asked for
-  or what other agents are told, so that node adds a deed for each.
-- **What it goes on leaving out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of
-  them. So the feed never shows who completed a step.
+- **How the name gets there.** The `Caller` of packages/service's `crates/mcp` carries it, and roadmap's own `Caller`
+  takes it from there. The engine hands a projection the caller's account, the origin and the gesture (`Committed`), and
+  no credential. So a call carries a note of the product's own (`CallAdmits::note`), which `Committed` hands back unread.
+- **Who is shown it.** `ActivityEvent` decides, by the reader the row is told to. The route never holds a name it must
+  not send.
+- **What an agent could change unseen.** A step's description and a roadmap's title and guide say what the owner asked
+  for and what other agents are told. The feed tells of a change of each, and before a row's other deeds, so a step
+  added in the same call never hides one.
+- **One row, one hand.** The edits of one gesture share a row, and a call's gesture is the `requestId` its agent chose,
+  which outlives the receipt that keeps it from being used twice. So an edit joins a row only of the same agent, or of
+  the person as the person. Any other stands in a row of its own.
+- **What it leaves out.** A mark and a pointer are the person's own, in their overlay, and no deed tells of them. So the
+  feed never shows who completed a step. It tells nothing of a step's web links either, nor of a folder and its guide,
+  which belongs to no roadmap although agents read it before a roadmap's own.
+- **Rows from before.** An edit an agent made before the column was there carries no name, and reads as the owner's.
 
 ## §11 Invariants, and what they leave open
 
@@ -429,7 +441,9 @@ owner's connection opens, and only its rules hold it back. It can:
 - complete any step, the owner's question and approval among them, and nothing shows that it was not the owner;
 - complete a step that another agent holds by now;
 - cut the link to a question, which unlocks its own step without an answer;
-- reword a step, rename a legend's kinds, or rewrite a roadmap's guide, which other agents then follow;
+- reword a step, rename a legend's kinds, or rewrite a roadmap's guide, which other agents then follow, though the feed
+  tells the owner that it did (§10);
+- rewrite a folder's guide or a step's web links, which no feed tells of;
 - call `take_node` itself, if it learns of it. With 50 ids of its own making it keeps new agents out for a day.
 
 With §8, a key's agent would write only in its folder, and only on a step it holds what makes that step complete. It

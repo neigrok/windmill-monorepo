@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::fmt;
 
 use crate::errors::{AskError, LinksError, TextError};
 use crate::records::Link;
@@ -25,6 +26,54 @@ impl BoundedText {
 
     fn is_blank(&self) -> bool {
         self.0.trim_matches(&BoundedText::BLANKS[..]).is_empty()
+    }
+}
+
+// What tells two names apart: the name without JavaScript's blanks around it, its ASCII case folded.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NameKey(Box<str>);
+
+impl NameKey {
+    pub const BLANKS: [char; 25] = [
+        '\u{0009}', '\u{000A}', '\u{000B}', '\u{000C}', '\u{000D}', '\u{0020}', '\u{00A0}',
+        '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}',
+        '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{2028}', '\u{2029}',
+        '\u{202F}', '\u{205F}', '\u{3000}', '\u{FEFF}',
+    ];
+
+    pub fn new(name: &str) -> NameKey {
+        NameKey(name.trim_matches(&NameKey::BLANKS[..]).to_ascii_lowercase().into())
+    }
+
+    pub fn is_blank(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+// What the connection an agent works through is named, such as `Claude Code`; one with no name is still an agent's.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AgentName(Box<str>);
+
+impl AgentName {
+    const UNNAMED: &str = "An agent";
+
+    pub fn new(name: &str) -> AgentName {
+        if name.trim().is_empty() {
+            return AgentName(AgentName::UNNAMED.into());
+        }
+
+        AgentName(name.into())
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+// The owner alone is told the name, so nothing that prints a value prints it.
+impl fmt::Debug for AgentName {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("AgentName(..)")
     }
 }
 

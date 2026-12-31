@@ -16,8 +16,9 @@ struct GymRulesTests {
                    "workout-proposals-actions.json"]
     // Not applicable: the web's recovery of a start that lost a race, whose design on the phones is open (LP-6), the web's
     // Settings rows for the default rest and the rest sound, which no phone sets, and the shape the server admits a Coach
-    // message's calls and receipt in, which holds no vectors and which the model server holds its copy to.
-    let elsewhere = ["refused-start-actions.json", "rest-settings-actions.json", "coach-message.schema.json"]
+    // message's calls and receipt in, which holds no vectors and which the model server holds its copy to. The app's
+    // CoachTurnTests play what a question carries, in the words the app ships.
+    let elsewhere = ["refused-start-actions.json", "rest-settings-actions.json", "coach-message.schema.json", "coach-earlier.json"]
     #expect(try Contract.files(under: "gym/domain") == (handled + elsewhere).map { "gym/domain/" + $0 }.sorted())
     #expect(try Contract.files(under: "gym/rules") == ["gym/rules/bodyweight.json", "gym/rules/collation.json"])
   }

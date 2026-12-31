@@ -178,8 +178,9 @@ says, and writes the records of its step 2. Then:
   that broke off says so, in the words of `earlierConversation.unfinished`, so the next question can
   go on from there. A declined turn is left out: a conversation that still holds one is usually
   declined again (Anthropic's documentation, *Refusal responses*, read 2026-12-30). (R-13)
-- **Pictures.** The model copies of this message's picture and the previous lifter message's, at
-  most `CONTEXT_PICTURES`. The device uploads each to the AI service once, and every round of the
+- **Pictures.** The model copies of this message's pictures, then those of the last question the
+  history tells, at most `CONTEXT_PICTURES`; so the picture of a declined question stays behind with
+  it. The device uploads each to the AI service once, and every round of the
   turn names it (Coach engine §4.2). (R-12)
 
 The first content is built word for word from the files of §3. Its
