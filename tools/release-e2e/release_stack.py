@@ -116,7 +116,7 @@ class ReleaseStack(LocalStack):
     # What the drive may ask of the stack, by the path it asks at.
     def acts(self):
         return {"/away": self.go_away, "/back": self.come_back, "/hold": self.hold_answers, "/go-on": self.go_on, "/held": self.held,
-                "/asked": lambda: {"questions": self.asked}}
+                "/asked": lambda: {"questions": self.asked}, "/told": self.told}
 
     # The year of work, over as many workouts as `workouts` says or as grown.mjs makes by itself.
     def fill(self, workouts=None):
@@ -143,6 +143,10 @@ class ReleaseStack(LocalStack):
     def go_on(self):
         self.goes_on.set()
         return {}
+
+    # What the apps told of themselves, by their own clocks, and without whose session it was.
+    def told(self):
+        return {"events": [{"name": event["name"], "props": event["props"], "at": event["clientMs"]} for event in self.events]}
 
     # The records a product's service holds for an account, each as the text a pull carries.
     def held(self, product, email):

@@ -41,6 +41,17 @@ export async function startsIn(rooms, enter) {
   return figures;
 }
 
+// The seconds from when an account was opened to its first room, and to when every room had all of it, as the app told them.
+// None before it did. Once a room is open the app looks for the rest every five seconds.
+export function timesOfSignIn(events, which) {
+  const start = events.filter(({ name, props }) => name === 'auth_signed_in' && props.outcome === 'ok')[which];
+  const reached = (stage) =>
+    events.find(({ name, props, at }) => name === 'sign_in_restore' && props.stage === stage && at >= start?.at);
+
+  const stages = [reached('room_opened'), reached('complete')];
+  return stages.every(Boolean) ? stages.map(({ at }) => ((at - start.at) / 1000).toFixed(1)) : null;
+}
+
 const memoryMb = () => {
   const told = /TOTAL(?: PSS:)?\s+(\d+)/.exec(phone(`dumpsys meminfo ${APP}`));
   if (told === null) throw new Error('Android does not tell the memory of the app');

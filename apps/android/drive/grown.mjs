@@ -14,7 +14,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { memoryAfterPasses, startsIn, tell } from './grown-figures.mjs';
+import { memoryAfterPasses, startsIn, tell, timesOfSignIn } from './grown-figures.mjs';
 import { code, compare, email, heldByServices, kinds, PRODUCTS, server, stack, storesOnPhone, WRITTEN } from './grown-records.mjs';
 import { adb, allHolds, APP, install, isEmulator, keyboardIsUp, meetPhone, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
@@ -149,6 +149,19 @@ async function isWithServicesOnce(words) {
   say(counts.every((count) => count === 1), `the services have "${words}" once in each: ${told}`);
 }
 
+// The app posts what it tells of itself a while after it happened.
+async function tellSignIn(which) {
+  let times = null;
+  for (const end = Date.now() + 60_000; times === null && Date.now() < end; await sleep(1_000)) {
+    times = timesOfSignIn((await stack('/told')).events, which);
+  }
+
+  if (times === null) throw new Error('the app has not told how its sign-in went');
+  console.log(`         by the app itself: a room open ${times[0]} s after the sign-in, and all there after ${times[1]} s`);
+}
+
+let signIns = 0;
+
 // From the page that asks where to start. Nobody chooses a room there: the one that was written to last opens once all of it has
 // come. A small room is here before the page that says so can be seen, and nobody waits for that page then.
 async function signIn(who) {
@@ -161,6 +174,8 @@ async function signIn(who) {
   say(room !== null, `a person signs in, and is led into ${room?.said ?? 'no room'} after ${seconds} s`);
   await becomesWhole(who);
   await walk.keepPicture('whole');
+  await tellSignIn(signIns);
+  signIns += 1;
 }
 
 // As on a phone that never had the app.
