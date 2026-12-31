@@ -265,7 +265,7 @@ private fun Standing(plan: KnownPlan.Read) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.group)) {
         Column(verticalArrangement = Arrangement.spacedBy(Space.close), horizontalAlignment = Alignment.CenterHorizontally) {
             Headline(told.headline)
-            if (plan.seen.isTest && told.bills != null) TestPurchase()
+            if (plan.seen.isTest) TestPurchase()
             told.sentence?.let { Follows(it) }
         }
 
