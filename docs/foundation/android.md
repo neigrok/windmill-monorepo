@@ -1017,9 +1017,15 @@ it, whose row says so.
   step of §12.
 - **On an emulator first,** until a phone is on the cable and something was uploaded: `drive/grown.mjs`, which
   `.github/workflows/android-grown.yml` runs by hand, and for a request that changes the drive itself. It meets the
-  services of `main` on throwaway databases. **Built:** 1 to 3. The version before is a commit from before the phone's own
+  services of `main` on throwaway databases. It does all six. The version before is a commit from before the phone's own
   file was kept another way (#1259). What was written on it with no network goes with it into the new version, which sends
-  it.
+  it. Coach's answer is held in its middle by the stack until the app is dead. After the six the same account is opened on
+  another phone, one that never had the app.
+- **What it costs** that drive tells at its end, and judges by nothing: from the icon to each room with what is kept there,
+  and the memory after two and after ten passes through the rooms, each beside the same of an empty account. An emulator
+  says how two figures stand to each other and never how fast a phone is, so the gym's first reading alone waits for a
+  phone. The app itself tells Android when a room has its content and not its bar alone (`reportFullyDrawn`), and Android
+  measures the start to there, for a drive as for Play's own figures.
 - **Everything stands** means that the phone holds each record as its service does, to the byte, and has nothing unsent
   and nothing refused. `stored_records`, an example of `packages/device/crates/testing`, reads a copy of the stores for
   that, and stops where it cannot read one. A product of which no record was compared fails the drive.
