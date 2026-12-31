@@ -50,6 +50,9 @@ A phone holds the newest hundred, and Android may empty the folder when the phon
   event for an id and a day, and the count of the issue may hold both.
 - **What can still be lost:** a crash while the phone cannot write, and one that waits longer than 15 seconds for its turn
   to be written down behind a report that is being sent. A connection therefore fails after 7 seconds of silence.
+- **What a new DSN needs:** the library keeps reports in a folder named after the DSN and goes through that one alone.
+  Whoever changes the DSN has the app send what lies under the old one, or remove it. Else it is never sent, and stays on
+  the phone.
 
 This is the work of `KeptReports`. Sentry's library 8.69.1 keeps a report of the running start until its answer, but deletes
 one that an earlier start left as soon as it was sent, answered or not, or after 15 seconds

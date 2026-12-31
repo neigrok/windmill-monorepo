@@ -36,18 +36,17 @@ class KeptReportsTest {
     @Test
     fun `a report that an earlier start left stays on the phone until an answer came for it`() {
         val ends = Door.entries.map { door ->
-            val port = ServerSocket(0).use { it.localPort }
             val reports = phone.newFolder(door.name)
 
             var report = ""
-            startApp(Door.IS_NOT_THERE, port, reports) {
+            startApp(Door.IS_NOT_THERE, reports) {
                 report = Sentry.captureException(IllegalStateException("John Doe's page")).toString()
             }
 
-            val came = startApp(door, port, reports).distinct().map { if (it == report) "the report" else it }
+            val came = startApp(door, reports).distinct().map { if (it == report) "the report" else it }
             val kept = filesIn(reports)
 
-            val cameThen = startApp(Door.ANSWERS_200, port, reports).distinct().map { if (it == report) "the report" else it }
+            val cameThen = startApp(Door.ANSWERS_200, reports).distinct().map { if (it == report) "the report" else it }
             val keptThen = filesIn(reports)
 
             "$door: came $came, kept $kept. At the next start: came $cameThen, kept $keptThen"
@@ -69,16 +68,15 @@ class KeptReportsTest {
     // The library's handler for signals writes its reports into a folder of its own, which the next start goes through.
     @Test
     fun `a crash of the library stays on the phone too until an answer came for it`() {
-        val port = ServerSocket(0).use { it.localPort }
         val reports = phone.newFolder()
 
-        startApp(Door.IS_NOT_THERE, port, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
+        startApp(Door.IS_NOT_THERE, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
         val report = reports.walk().single { it.extension == "envelope" }
         report.copyTo(report.resolveSibling("outbox").resolve(report.name))
         report.delete()
 
         val starts = listOf(Door.READS_AND_CLOSES, Door.READS_AND_SAYS_NOTHING, Door.ANSWERS_200).map { door ->
-            "$door: came ${startApp(door, port, reports).distinct().size}, kept ${filesIn(reports)}"
+            "$door: came ${startApp(door, reports).distinct().size}, kept ${filesIn(reports)}"
         }
 
         val expected = listOf(
@@ -92,10 +90,9 @@ class KeptReportsTest {
     @Test
     fun `a report of the running start stays without an answer too, and leaves at one`() {
         val ends = listOf(Door.READS_AND_CLOSES, Door.ANSWERS_200).map { door ->
-            val port = ServerSocket(0).use { it.localPort }
             val reports = phone.newFolder(door.name)
 
-            startApp(door, port, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
+            startApp(door, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
 
             "$door: kept ${filesIn(reports)}"
         }
@@ -105,11 +102,10 @@ class KeptReportsTest {
 
     @Test
     fun `a report that an earlier start left goes out once in a start, though the net changes`() {
-        val port = ServerSocket(0).use { it.localPort }
         val reports = phone.newFolder()
-        startApp(Door.IS_NOT_THERE, port, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
+        startApp(Door.IS_NOT_THERE, reports) { Sentry.captureException(IllegalStateException("John Doe's page")) }
 
-        val came = startApp(Door.READS_AND_SAYS_NOTHING, port, reports) { net ->
+        val came = startApp(Door.READS_AND_SAYS_NOTHING, reports) { net ->
             net.onConnectionStatusChanged(ConnectionStatus.CONNECTED)
         }
 
@@ -117,9 +113,9 @@ class KeptReportsTest {
     }
 
     // One life of the app, as long as its reports need: the ids of those that Sentry's door has read to the end meanwhile.
-    private fun startApp(door: Door, port: Int, reports: File, use: (IConnectionStatusObserver) -> Unit = {}): List<String> {
+    private fun startApp(door: Door, reports: File, use: (IConnectionStatusObserver) -> Unit = {}): List<String> {
         val app = SentryAndroidOptions()
-        FailureReports().configure(app, dsn = "http://key@127.0.0.1:$port/1")
+        FailureReports().configure(app, dsn = "http://key@sentry.example/1")
 
         // The library reads a phone's own clock through the app's options, and there is none here.
         val options = SentryOptions()
@@ -133,7 +129,9 @@ class KeptReportsTest {
         val leftBySignals = SendCachedEnvelopeFireAndForgetIntegration(SendFireAndForgetOutboxSender { options.outboxPath })
         options.addIntegration(leftBySignals)
 
-        return PlayedDoor(door, port).use { played ->
+        return PlayedDoor(door).use { played ->
+            // The library goes through a folder that is named after Sentry's address, so that is the same at every start and each door stands on the way there.
+            options.setProxy(SentryOptions.Proxy("127.0.0.1", played.port))
             Sentry.init(options)
             use(left)
 
@@ -157,8 +155,9 @@ class KeptReportsTest {
         ANSWERS_503("503 Service Unavailable"),
     }
 
-    private class PlayedDoor(private val door: Door, port: Int) : Closeable {
-        private val server = ServerSocket(port, 10, InetAddress.getLoopbackAddress())
+    private class PlayedDoor(private val door: Door) : Closeable {
+        private val server = ServerSocket(0, 10, InetAddress.getByName("127.0.0.1"))
+        val port = "${server.localPort}"
         val came = CopyOnWriteArrayList<String>()
 
         init {
