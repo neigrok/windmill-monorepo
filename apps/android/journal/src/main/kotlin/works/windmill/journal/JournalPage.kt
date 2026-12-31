@@ -67,7 +67,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
@@ -79,7 +78,6 @@ import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
@@ -98,6 +96,7 @@ import works.windmill.core.TalkShown
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.acts.KeepLine
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
@@ -498,12 +497,12 @@ internal fun WhileInFront(act: suspend () -> Unit) {
 // What a hand feels as the first page of a journal is kept. Whoever comes back to one that was kept meanwhile feels nothing.
 @Composable
 private fun FirstPageIsFelt(writing: Writing) {
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
-    LaunchedEffect(writing, haptics) {
+    LaunchedEffect(writing, touch) {
         val hadKept = writing.hasKeptFirst
         snapshotFlow { writing.hasKeptFirst }.first { it }
-        if (!hadKept) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        if (!hadKept) touch.done()
     }
 }
 

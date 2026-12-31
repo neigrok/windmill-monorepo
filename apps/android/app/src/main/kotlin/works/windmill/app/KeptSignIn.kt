@@ -9,9 +9,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
@@ -38,6 +36,7 @@ import works.windmill.core.JoinChoice
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.Provider
 import works.windmill.core.UnsentCount
+import works.windmill.design.acts.rememberTouch
 import works.windmill.shell.AccountPage
 import works.windmill.shell.AddressPage
 import works.windmill.shell.AiServicesDoor
@@ -57,6 +56,7 @@ import works.windmill.shell.Paused
 import works.windmill.shell.PlanDoor
 import works.windmill.shell.ProviderInUse
 import works.windmill.shell.RemoveQuestion
+import works.windmill.shell.Room
 import works.windmill.shell.SignInDoors
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInSheet
@@ -71,7 +71,7 @@ import works.windmill.shell.YouPage
 @Composable
 fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     val account = signIn.account
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val scope = rememberCoroutineScope()
 
     val page = pages.all.last()
@@ -84,7 +84,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
             Reached.End -> {
                 pages.leaveSignIn()
                 if (account.standsBeforeItsEnd != null) pages.open(Page.You)
-                scope.launch { if (account.takesIn()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
+                scope.launch { if (account.takesIn()) touch.done() }
             }
             null -> return@LaunchedEffect
         }

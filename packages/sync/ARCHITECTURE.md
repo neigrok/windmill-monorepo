@@ -840,9 +840,11 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     list. A fault both a decoder and a constructor answer is one constant of its query. `Query::decode` takes
     the registry for it, as `Request::decode` does. `anchorPlace` (`AnchorPlaceQuery`) answers the key a
     commit would give a record dropped below another, and `pulled` (`PulledQuery`) a `PulledScope`, how far a scope was
-    pulled. Two questions only a host in Rust asks, and each stands on less: `received` (`ReceivedQuery`, a `ScopePart`)
-    is what a server gave of its records and draws none, so an entry that is only sent or answered does not move it, and
-    `whole` (`WholeQuery`, a scope) is whether all of it is here, which asks nothing of what governs it.
+    pulled. Three questions only a host in Rust asks. `received` (`ReceivedQuery`, a `ScopePart`) is what a server gave of
+    its records and draws none, so an entry that is only sent or answered does not move it, and `whole` (`WholeQuery`, a
+    scope) is whether all of it is here, which asks nothing of what governs it: each stands on less than a view.
+    `keptWork` (`KeptWorkQuery`) is whether an account that signed out left changes here, those nobody answered and those
+    that were refused and nobody dismissed; no scope names them, so it stands on the whole store.
     `undoOffers` (`UndoOffersQuery`) answers a scope's
     gestures that can still be taken back. Every reader asks all it can name in one round, so it lacks in a view's
     three rounds at most, and names by the thousand are one selection of keys.

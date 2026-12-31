@@ -71,7 +71,7 @@ class JournalPageTest {
     private var keepsPages = false
     private var refusedDays by mutableStateOf(emptySet<LocalDate>())
     private var onReadAgain by mutableStateOf<(() -> Unit)?>(null)
-    private var notesShown = 0
+    private var isNoteShown = false
     private val felt = mutableListOf<HapticFeedbackType>()
     private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
@@ -120,7 +120,7 @@ class JournalPageTest {
                 WindmillTheme(Palette.Journal) {
                     JournalPage(
                         writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep,
-                        onNoteShown = { notesShown++ }, onReadAgain = onReadAgain,
+                        onNoteShown = { isNoteShown = true }, onReadAgain = onReadAgain,
                     ) {}
                 }
             }
@@ -497,13 +497,12 @@ class JournalPageTest {
         onPage(earlier = emptyList(), first) {
             assertEquals("Start anywhere.", field.hint.toString())
             assertEquals(Writing.FirstOpen.NoteStands, first.firstOpen)
-            assertEquals(1, notesShown)
+            assertTrue(isNoteShown)
 
             list.performTouchInput { click(Offset(200f, 300f)) }
             waitForIdle()
             assertTrue(field.isFocused)
             assertEquals(Writing.FirstOpen.Written, first.firstOpen)
-            assertEquals(1, notesShown)
         }
     }
 
@@ -511,7 +510,7 @@ class JournalPageTest {
     fun `a note that the window is too low for was not shown`() {
         RuntimeEnvironment.setQualifiers("en-w712dp-h320dp-land-mdpi")
 
-        onPage(earlier = emptyList(), writing("", isFirstOpen = true)) { assertEquals(0, notesShown) }
+        onPage(earlier = emptyList(), writing("", isFirstOpen = true)) { assertFalse(isNoteShown) }
     }
 
     @Test

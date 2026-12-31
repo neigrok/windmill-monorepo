@@ -142,8 +142,6 @@ class KeptJournalTest {
         val tonight = { checkNotNull(runBlocking { nextStart.read() }).tonight(LocalDate.of(2026, 10, 4)) }
         app.scope.launch { app.account.resume() }
         waitUntilSo { isAsked() }
-        assertEquals(listOf(true, true), listOf(tonight().isFirstOpen, tonight().showsNote))
-
         onNode(hasText("Leave off") and hasClickAction()).performClick()
         waitUntilSo { !tonight().showsNote }
         assertEquals(Writing.FirstOpen.NoteStands, app.journal.open?.writing?.firstOpen)

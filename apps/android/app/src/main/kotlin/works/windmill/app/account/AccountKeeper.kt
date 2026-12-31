@@ -134,7 +134,7 @@ class AccountKeeper(
     var isBackedUp by mutableStateOf<Boolean?>(null)
         private set
 
-    // What the phone holds that nobody is signed in on, and none until that was counted.
+    // What the phone holds that nobody is signed in on, and none until that was counted since the last person was here.
     var holdings by mutableStateOf<PhoneHoldings?>(null)
         private set
 
@@ -324,6 +324,7 @@ class AccountKeeper(
                 // Nothing is waited for between these, so no page sees that nobody is here before it is told that somebody left.
                 val wasHere = whose is Whose.Persons || isKnown != null && until != null
                 whose = found
+                if (found is Whose.Persons) holdings = null
                 closedUntil = until
                 if (wasHere && found == Whose.Phones) hasLeft = true
 

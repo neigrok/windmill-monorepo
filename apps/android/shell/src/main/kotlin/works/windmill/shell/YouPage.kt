@@ -302,8 +302,9 @@ private fun counted(holdings: PhoneHoldings): String? {
         held.count to words
     }
     val rooms = listOfNotNull(holdings.pages to R.plurals.count_of_pages, gym, holdings.roadmaps to R.plurals.held_roadmaps)
+    // No line ends between a number and what it counts.
     val counts = rooms.filter { (count, _) -> count > 0u }.map { (count, words) ->
-        pluralStringResource(words, count.toInt(), number(count.toInt()))
+        pluralStringResource(words, count.toInt(), number(count.toInt())).replaceFirst(' ', '\u00A0')
     }
 
     var counted = counts.firstOrNull() ?: return null

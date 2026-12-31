@@ -42,7 +42,7 @@ private val Caveat = FontFamily(Font(R.font.caveat_regular))
 
 // The first run's one note, written by hand over the page with an arrow to the lit caret. It stands at the start of the
 // words and takes no room. `caret` is the middle of the caret's line, from where the note is placed. On a screen too low
-// for the whole of it under `bar`, it is left out, and then it is not `onShown`.
+// for the whole of it under `bar`, it is left out. `onShown` is told once it is written out before the person.
 @Composable
 fun InkNote(caret: Float, bar: Dp, onShown: () -> Unit, modifier: Modifier = Modifier) {
     val large = largeText
@@ -51,12 +51,12 @@ fun InkNote(caret: Float, bar: Dp, onShown: () -> Unit, modifier: Modifier = Mod
     val drawn = remember { Animatable(0f) }
     val written = remember { Animatable(0f) }
 
-    var isShown by remember { mutableStateOf(false) }
-    LaunchedEffect(isShown) { if (isShown) onShown() }
+    var isPlaced by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         launch { drawn.animateTo(1f, tween(durationMillis = 320, delayMillis = 200)) }
-        launch { written.animateTo(1f, tween(durationMillis = 160, delayMillis = 520)) }
+        written.animateTo(1f, tween(durationMillis = 160, delayMillis = 520))
+        if (isPlaced) onShown()
     }
 
     Text(
@@ -72,7 +72,7 @@ fun InkNote(caret: Float, bar: Dp, onShown: () -> Unit, modifier: Modifier = Mod
                     if (top - rise >= bar.toPx()) note.place(0, -rise.roundToInt())
                 }
             }
-            .onPlaced { isShown = true }
+            .onPlaced { isPlaced = true }
             .drawBehind {
                 val line = Stroke(1.6.dp.toPx())
                 for (stroke in arrowStrokes(arrow.toPx(), drawn.value)) drawPath(stroke, lamp, style = line)

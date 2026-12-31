@@ -913,7 +913,7 @@ class SignInTest {
             app.writes("Big task")
             runOnIdle { pages.open(Page.You) }
             waitUntilSo { count("Only on this phone") == 1 }
-            assertEquals(listOf(0, 1), listOf(count("Not signed in"), count("1 page")))
+            assertEquals(listOf(0, 1), listOf(count("Not signed in"), count("1\u00A0page")))
         }
 
     @Test

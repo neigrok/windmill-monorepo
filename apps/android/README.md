@@ -122,7 +122,7 @@ also as they start to, and the sheet beside a page also on a phone on its side a
 night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
 in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
-as About Windmill shows them; You with work of its own, which no room keeps so far; and the page on which an account is
+as About Windmill shows them; You with what the phone holds; and the page on which an account is
 deleted, with whatever may stand in its way, and the one that says until when it comes back. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
