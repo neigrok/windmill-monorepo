@@ -23,6 +23,7 @@ mod refused_pages;
 mod refused_proposal;
 mod renaming;
 mod reopened;
+mod restore_key;
 mod roadmap_folders;
 mod set_aside;
 mod sharing;
