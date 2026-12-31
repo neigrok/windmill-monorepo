@@ -70,17 +70,18 @@ import works.windmill.system.StreamingNetwork
 import works.windmill.system.TabFault
 import works.windmill.system.VaultFault
 
-// Android makes it without a word. A test gives it a network and a seal of its own, and the zone tables of its machine.
+// Android makes it without a word. A test gives it a network and a seal of its own, the zone tables of its machine, and nobody to report to.
 open class WindmillApplication(
     private val network: Network,
     streams: StreamingNetwork,
     live: LiveNetwork,
     seal: Seal,
     zoneTables: String = PhoneDevice.ZONE_TABLES,
+    private val reports: String = "",
 ) : Application() {
-    protected constructor(services: OkHttpNetwork) : this(services, services, services, KeystoreSeal("sessions"))
+    private constructor(services: OkHttpNetwork) : this(services, services, services, KeystoreSeal("sessions"), reports = Services.REPORTS)
 
-    constructor() : this(OkHttpNetwork(BuildConfig.SERVICES))
+    constructor() : this(Services.network())
 
     val failures = FailureReports()
 
@@ -97,7 +98,7 @@ open class WindmillApplication(
         version = BuildConfig.VERSION_NAME,
         build = BuildConfig.VERSION_CODE.toString(),
         release = "android-${BuildConfig.VERSION_NAME}-${BuildConfig.VERSION_CODE}",
-        environment = if (BuildConfig.BUILD_TYPE == "release") "production" else "development",
+        environment = if (BuildConfig.DEBUG) "development" else "production",
     )
     val events = EventKeeper(phone, network, vault, build, scope)
     val aiAnswers = AiAnswersKeeper(phone, phoneFile, network, vault, events::tell, scope)
@@ -159,7 +160,7 @@ open class WindmillApplication(
     private val update = UpdateKeeper(phone, gym, events::tell, scope)
 
     // Apple's page opens in it.
-    val tab: BrowserTab? = if (offersApple()) BrowserTab(BuildConfig.SERVICES) { fault -> failures.send(told(fault)) } else null
+    val tab: BrowserTab? = if (offersApple()) BrowserTab(Services.ORIGIN) { fault -> failures.send(told(fault)) } else null
     private val apple: AppleWalkKeeper? = tab?.let {
         AppleWalkKeeper(phone, doors, vault, it, account, { session -> signIn.signInByApple(session) }, update::refuseSignIn, events::tell, scope)
     }
@@ -197,7 +198,7 @@ open class WindmillApplication(
 
     override fun onCreate() {
         super.onCreate()
-        failures.start(this, BuildConfig.SENTRY_DSN)
+        failures.start(this, reports)
         remembered.read()
 
         life.start()

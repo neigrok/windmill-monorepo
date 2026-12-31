@@ -51,6 +51,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node words.mjs` | writes the seven languages beside English; with `--check` it says where they are not the iPhone's |
 | `./gradlew :app:assembleRelease` | the app that ships, unsigned |
 | `./gradlew :app:assembleProbe` | the same with the probe in it, signed with a key of this machine's |
+| `./gradlew :app:assembleRelease :app:assembleTwin -Pwindmill.sentryDsn=…` | the app that ships and its twin, which speaks to the machine at the other end of the cable and is signed with a key of this machine's ([android.md](../../docs/foundation/android.md), §11.3) |
+| `node check-twin.mjs` | whether the two are one app: the library and every other file the same to the byte, and in the code, the manifest and the resources nothing else but the two addresses and what plain HTTP needs. It says what differs |
 | `node drive/journal.mjs` | the journal's page opened for the first time, written on, read back and rid of a page at a phone on the cable, over a store of its own |
 | `node drive/roadmap.mjs` | a roadmap made on a phone on the cable, with a step that is looked at on the Graph, whose unsaved note outlives the end of the app, and which is ticked off and there after another; and a second one whose step opens it, with the way back after Android has ended the app inside. It clears what the app has kept |
 | `node drive/workout.mjs` | a routine made on a phone on the cable and trained: two sets, the end of the app, one set more and the receipt; then the workout in the log and a weigh-in beside it, both there after the end of the app. It clears what the app has kept |
@@ -61,7 +63,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
 | `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe, nor the gallery, nor the drives' eye is in it, and that a new phone gets the stores and nothing else |
-| `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
+| `./check-address.sh release twin debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone, which it also tells what fails. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
 
@@ -187,13 +189,14 @@ The probe carries the gallery too, and the drive sees that it opens. What goes w
 ## What fails
 
 `FailureReports` tells it to Sentry, and [ANDROID_OBSERVABILITY.md](../../docs/ANDROID_OBSERVABILITY.md) says what is
-told and what a report may hold. `-Pwindmill.sentryDsn=` names where; a build without it reports nothing.
+told and what a report may hold. `-Pwindmill.sentryDsn=` names where for the release, which reports nothing without it.
+Every other build tells the machine at the other end of the cable.
 
 ## CI
 
 `.github/workflows/android.yml` runs on a change to this folder, `packages/device` or `packages/products`: the checks of
 `packages/device`, the modules, the words, the look and its pictures, the app and the binding on Linux, the release and
-its check, and both drives on an emulator with the newest Android and pages of 16 KB. Pictures that differ are kept with
+its check, and the drives on an emulator with the newest Android and pages of 16 KB. Pictures that differ are kept with
 the run, and so are those of what the emulator showed. Each night the drives run on Android 11, the oldest the app
 serves, and on Android 14, the first that shows what lies beneath while the gesture of Back runs; GitHub keeps a night
 only for `main`, so until the app is there they run after each merge into `android-app`. An emulator says nothing about
