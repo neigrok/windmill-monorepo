@@ -43,6 +43,9 @@ interface RoadmapStore {
 
     suspend fun change(roadmap: String, step: String, change: StepChange): Ended<Unit>
 
+    // The person was told of it, so it is told no more.
+    suspend fun clearLanded(roadmap: String, landed: LandedStep): Ended<Unit>
+
     // None of a text that is no web address.
     suspend fun address(typed: String): TypedAddress?
 

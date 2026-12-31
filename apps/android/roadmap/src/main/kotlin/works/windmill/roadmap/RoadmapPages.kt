@@ -216,6 +216,7 @@ class RoadmapPages(kept: OpenPages = OpenPages(), private val views: () -> LeftV
     // One that is not there any more is not gone back to either.
     fun forget(roadmap: String) {
         open = open.without(roadmap)
+        views()?.leave(roadmap, isGraph = false)
     }
 
     // With a step it opens on that one, over whose page it may have been asked for.

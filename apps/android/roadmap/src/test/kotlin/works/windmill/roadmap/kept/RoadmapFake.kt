@@ -46,6 +46,8 @@ data class FakeRoadmap(
     // The id of the folder that it is in.
     val folder: String? = null,
     val sharing: Sharing = Sharing(),
+    // What a sync has landed that the person has yet to be told of.
+    val landed: List<LandedStep> = emptyList(),
 )
 
 data class FakeFolder(val id: String, val name: String, val guide: String = "")
@@ -110,6 +112,9 @@ class RoadmapFake(
     // The steps elsewhere that open what is in a folder.
     var openersElsewhere = 0
 
+    // What the person was told of.
+    val cleared = mutableListOf<LandedStep>()
+
     // What is kept of the pages of steps, as a device keeps it whether the app lives or not.
     val drafts = mutableMapOf<String, StepWords>()
 
@@ -159,6 +164,11 @@ class RoadmapFake(
 
     fun change(change: (List<FakeRoadmap>) -> List<FakeRoadmap>) {
         move(moment.kept.copy(roadmaps = change(moment.roadmaps)))
+    }
+
+    // What a sync has just landed in a roadmap.
+    fun land(roadmap: String, vararg landed: LandedStep) {
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(landed = it.landed + landed) else it } }
     }
 
     // What the rest of the list waits for now.
@@ -277,6 +287,11 @@ class RoadmapFake(
 
     override suspend fun change(roadmap: String, step: String, change: StepChange) = act {
         change(roadmap) { steps -> steps.map { it.changed(step, change) } }
+    }
+
+    override suspend fun clearLanded(roadmap: String, landed: LandedStep) = act {
+        cleared += landed
+        change { roadmaps -> roadmaps.map { if (it.id == roadmap) it.copy(landed = it.landed - landed) else it } }
     }
 
     private fun FakeStep.changed(step: String, change: StepChange): FakeStep {
@@ -575,6 +590,7 @@ class RoadmapFake(
         override val isSubtree = roadmap.under != null
         override val takesSteps = roadmap.steps.size < 5_000
         override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
+        override val landed = roadmap.landed
 
         fun step(id: String) = byId.getValue(id)
 

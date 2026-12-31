@@ -44,6 +44,8 @@ import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.OpenedState
 import works.windmill.roadmap.kept.StepRow
+import works.windmill.roadmap.landed.LandedFoot
+import works.windmill.roadmap.landed.Telling
 
 // What is done from the map itself.
 internal class MapUse(val onStep: (StepRow) -> Unit, val onBoard: () -> Unit)
@@ -59,6 +61,7 @@ internal fun GraphPage(
     bar: @Composable () -> Unit,
     plus: @Composable () -> Unit,
     snackbar: @Composable () -> Unit,
+    telling: Telling? = null,
 ) {
     val graph = drawn?.graph
     if (graph == null) {
@@ -90,10 +93,10 @@ internal fun GraphPage(
             val offer = remember(graph, stage, view.resting) { stage?.let { offer(graph, it, view) } }
 
             OnColumn {
-                if (chosen != null && row != null) {
-                    ChosenFoot(row, graph.state(chosen), acts)
-                } else {
-                    MapFoot(
+                when {
+                    telling != null -> LandedFoot(telling, acts.door)
+                    chosen != null && row != null -> ChosenFoot(row, graph.state(chosen), acts)
+                    else -> MapFoot(
                         graph,
                         offer,
                         acts.door,

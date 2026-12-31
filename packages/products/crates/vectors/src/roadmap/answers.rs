@@ -4,7 +4,7 @@ use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::diagnostics::{
     Counted, Diagnostics, Listed, PointerDiagnostics, SmellKind,
 };
-use product_roadmap::reads::graph::{Debt, FollowGraph, StepState};
+use product_roadmap::reads::graph::{Bridged, Debt, FollowGraph, Followed, StepState};
 use product_roadmap::reads::guides::{GuideSource, Guides};
 use product_roadmap::reads::legend::{Legend, LegendEntry};
 use product_roadmap::reads::progress::Progress;
@@ -128,22 +128,7 @@ pub fn graph(graph: &FollowGraph<'_>, subjects: &[StepId]) -> Value {
     let details: Vec<Value> = subjects
         .iter()
         .map(|step| {
-            let followed: Vec<Value> = graph
-                .followed(step)
-                .iter()
-                .map(|followed| {
-                    let incoming: Vec<[&str; 2]> = followed
-                        .linked_from()
-                        .iter()
-                        .map(|from| [from.as_str(), step.as_str()])
-                        .collect();
-                    json!({
-                        "id": followed.step().id().as_str(),
-                        "incoming": incoming,
-                        "throughAbsent": followed.through_absent(),
-                    })
-                })
-                .collect();
+            let followed = followed(step, &graph.followed(step));
             let unmet = graph.unmet(step);
             let owed = debt.owed(step);
             let unlocks = graph.unlocks(step);
@@ -160,6 +145,37 @@ pub fn graph(graph: &FollowGraph<'_>, subjects: &[StepId]) -> Value {
         .collect();
 
     json!({"presentIds": present_ids, "states": states, "steps": details})
+}
+
+pub fn landing(bridged: &[Bridged<'_>]) -> Value {
+    bridged
+        .iter()
+        .map(|bridged| {
+            let step = bridged.step().id();
+            json!({
+                "node": step.as_str(),
+                "incoming": incoming(step, bridged.linked_from()),
+                "followed": followed(step, bridged.followed()),
+            })
+        })
+        .collect()
+}
+
+fn followed(step: &StepId, followed: &[Followed<'_>]) -> Value {
+    followed
+        .iter()
+        .map(|followed| {
+            json!({
+                "id": followed.step().id().as_str(),
+                "incoming": incoming(step, followed.linked_from()),
+                "throughAbsent": followed.through_absent(),
+            })
+        })
+        .collect()
+}
+
+fn incoming(step: &StepId, linked_from: &[&StepId]) -> Value {
+    linked_from.iter().map(|from| json!([from.as_str(), step.as_str()])).collect()
 }
 
 pub fn progress(progress: Option<Progress<'_>>) -> Value {

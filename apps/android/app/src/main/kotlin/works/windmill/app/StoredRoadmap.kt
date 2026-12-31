@@ -24,6 +24,7 @@ import works.windmill.core.HeldPlan
 import works.windmill.core.HeldRoadmap
 import works.windmill.core.HeldRoadmaps
 import works.windmill.core.KindWearers
+import works.windmill.core.LandedStep as StoredLanded
 import works.windmill.core.LandingStep
 import works.windmill.core.LaneName
 import works.windmill.core.LeadsBack
@@ -32,6 +33,7 @@ import works.windmill.core.LinkedSide as StoredSide
 import works.windmill.core.LinkedStep as StoredLinked
 import works.windmill.core.ListedFolder as StoredFolder
 import works.windmill.core.ListedRoadmap
+import works.windmill.core.Meeting as StoredMeeting
 import works.windmill.core.NewLink
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
@@ -81,6 +83,7 @@ import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.KindKey
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
@@ -88,6 +91,7 @@ import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.Meeting
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -311,6 +315,15 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun change(step: String, change: StepChange) = done { stored(change, step, it) }
 
+        override suspend fun clearLanded(landed: LandedStep): RoadmapEnd<Unit> {
+            val linkedFrom = when (val meeting = landed.meeting) {
+                is Meeting.Follows -> meeting.linkedFrom
+                Meeting.CameBack -> emptyList()
+            }
+
+            return done { it.clearLanded(held, landed.step, linkedFrom) }
+        }
+
         private fun stored(change: StepChange, step: String, device: Device): RoadmapAnswer = when (change) {
             is StepChange.Rename -> device.renameStep(held, step, wellFormed(change.title))
             is StepChange.Recolour -> device.recolorSteps(held, listOf(step), storedHue(change.hue))
@@ -441,6 +454,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val kinds = held.kinds().map(::shownKind)
         override val kindsInUse = held.filters().map(::shownKind)
         override val sharing = held.sharing()?.let { Sharing(it.link, it.isHeard, it.hasSubtrees) }
+        override val landed = held.landed().map(::shownLanded)
 
         private val kindByHue = kinds.associateBy(Kind::hue)
 
@@ -649,6 +663,20 @@ private fun shownAbout(held: StoredDetails) = RoadmapAbout(
     folders = held.folders.map { Folder(it.id, it.name) },
     folder = held.folder,
 )
+
+private fun shownLanded(held: StoredLanded): LandedStep {
+    val meeting = when (val meeting = held.meeting) {
+        is StoredMeeting.Follows -> Meeting.Follows(
+            meeting.linkedFrom,
+            removed = meeting.removed.map { it.ifBlank { null } },
+            followed = meeting.followed.map { it.ifBlank { null } },
+            meeting.madeAt?.let { Instant.ofEpochMilli(it.toLong()) },
+        )
+        StoredMeeting.CameBack -> Meeting.CameBack
+    }
+
+    return LandedStep(held.step, held.name.ifBlank { null }, meeting)
+}
 
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })
 

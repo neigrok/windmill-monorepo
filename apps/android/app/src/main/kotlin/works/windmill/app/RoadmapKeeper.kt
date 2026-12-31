@@ -20,6 +20,7 @@ import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.LeftViews
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
@@ -153,6 +154,8 @@ interface RoadmapMoment {
     suspend fun save(step: String, saved: StepWords, left: StepWords): RoadmapEnd<Unit>
 
     suspend fun change(step: String, change: StepChange): RoadmapEnd<Unit>
+
+    suspend fun clearLanded(landed: LandedStep): RoadmapEnd<Unit>
 
     suspend fun deletionOfStep(step: String): Ended<Deletion>
 
@@ -313,6 +316,9 @@ class RoadmapKeeper(
 
     override suspend fun change(roadmap: String, step: String, change: StepChange) =
         change(roadmap, { it.change(step, change) }) { now -> now.roadmap.page(step)?.shows(change) == true }
+
+    override suspend fun clearLanded(roadmap: String, landed: LandedStep) =
+        change(roadmap, { it.clearLanded(landed) }) { now -> landed !in now.roadmap.landed }
 
     override suspend fun address(typed: String) = shelf.address(typed)
 

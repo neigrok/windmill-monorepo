@@ -398,6 +398,15 @@
     </plurals>
     <string name="save_words">Salvar</string>
     <string name="step_deleted_elsewhere">A etapa foi excluída em outro lugar.</string>
+    <string name="landed">Sincronizada: %1$s</string>
+    <string name="follows_now">Agora vem depois de %1$s</string>
+    <string name="landed_and_follows">Sincronizada: %1$s · agora vem depois de %2$s</string>
+    <string name="came_back">De volta: %1$s</string>
+    <string name="edited_while_removed">Você editou a etapa enquanto ela era removida em outro lugar</string>
+    <string name="came_back_and_was_edited">De volta: %1$s · você editou a etapa enquanto ela era removida em outro lugar</string>
+    <string name="deleted_before_landing">%1$s foi excluída em outro dispositivo antes de sincronizar, então esta etapa agora vem depois de %2$s.</string>
+    <string name="several_deleted_before_landing">%1$s foram excluídas em outro dispositivo antes de sincronizar, então esta etapa agora vem depois de %2$s.</string>
+    <string name="made_here">Criada neste celular em %1$s. %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">Libera %1$s etapa</item>
         <item quantity="many">Libera %1$s de etapas</item>

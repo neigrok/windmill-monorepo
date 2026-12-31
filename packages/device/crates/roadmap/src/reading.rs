@@ -10,7 +10,7 @@ use product_roadmap::account::{Account, OpeningKind};
 use product_roadmap::folders::{Folder, Folders};
 use product_roadmap::ids::{AccountId, KindId, StepId, TreeId};
 use product_roadmap::reads::neighbourhood::{Neighbourhood, Reach, Records, Wave};
-use product_roadmap::records::{Life, Mark, Meta, Pointer, Step, Tree};
+use product_roadmap::records::{EdgeKey, Life, Mark, Meta, Pointer, Step, Tree};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::rules::roadmap_death::RoadmapDeath;
 use product_roadmap::time::EpochMillis;
@@ -36,11 +36,12 @@ use crate::errors::{ReadingError, Unreadable};
 use crate::held::{Arrival, HeldRecords, Outstanding, RoadmapDates};
 use crate::held_kind::HeldKind;
 use crate::held_step::HeldStep;
-use crate::landing::LandingNote;
+use crate::landed::Landed;
+use crate::landing::{LandingNote, LandingOrder};
 use crate::list::RoadmapList;
 use crate::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use crate::made_note::MadeNote;
-use crate::open::{Asked, OpenRoadmap};
+use crate::open::{Asked, Beside, OpenRoadmap};
 use crate::openable::OpenableRoadmaps;
 use crate::owners_progress::OwnersProgress;
 use crate::roadmap_names::RoadmapNames;
@@ -261,16 +262,36 @@ impl UnfinishedNote {
     }
 }
 
-// Every such note, and whose store it is.
+// What the phone's own notes leave to be done: the roadmaps to finish, and those that are gone and noted still.
+pub struct Unfinished {
+    notes: Vec<UnfinishedNote>,
+    gone: Vec<TreeId>,
+}
+
+impl Unfinished {
+    pub fn new(notes: Vec<UnfinishedNote>, gone: Vec<TreeId>) -> Unfinished {
+        Unfinished { notes, gone }
+    }
+
+    pub fn notes(&self) -> &[UnfinishedNote] {
+        &self.notes
+    }
+
+    pub fn gone(&self) -> &[TreeId] {
+        &self.gone
+    }
+}
+
+// The same, and whose store it is.
 #[derive(Clone)]
 pub struct ReadUnfinished;
 
 impl ReadingFunction for ReadUnfinished {
-    type Answer = Result<Held<Vec<UnfinishedNote>>, Unreadable>;
+    type Answer = Result<Held<Unfinished>, Unreadable>;
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let unfinished = RoadmapReading::new(store).and_then(|mut reading| {
-            let unfinished = reading.unfinished()?;
+            let unfinished = Unfinished::new(reading.unfinished()?, reading.gone()?);
             Ok(Held::new(reading.binding, unfinished))
         });
         ReadingError::answered(unfinished)
@@ -310,8 +331,11 @@ impl ReadingFunction for ReadRoadmap {
         let asked = RoadmapReading::new(store).and_then(|mut reading| {
             let account = reading.around(self.tree, &self.opening)?;
             let names = reading.names(&account, self.tree, &self.opening)?;
-            let workspaces = reading.workspaces(self.tree)?;
-            let drafts = reading.drafts(self.tree)?;
+            let beside = Beside {
+                workspaces: reading.workspaces(self.tree)?,
+                drafts: reading.drafts(self.tree)?,
+                landed: reading.landed(&account, self.tree)?,
+            };
             let outstanding = reading.outstanding(self.awaits)?;
 
             Ok(Asked::new(
@@ -319,8 +343,7 @@ impl ReadingFunction for ReadRoadmap {
                 account,
                 names,
                 self.tree,
-                workspaces,
-                drafts,
+                beside,
                 outstanding,
             ))
         });
@@ -677,6 +700,69 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(note.unwrap_or_default())
     }
 
+    // What this phone made of a roadmap and that met what another device did, of which its person has yet to hear.
+    pub fn landed(&mut self, account: &Account, tree: TreeId) -> Result<Vec<Landed>, ReadingError> {
+        let Some(roadmap) = account.roadmap(tree) else {
+            return Ok(Vec::new());
+        };
+        let note = self.note(tree)?;
+        let crossing = note.crossing(roadmap);
+        if crossing.is_empty() && note.revived().is_empty() {
+            return Ok(Vec::new());
+        }
+
+        let order = self.landing_order(tree, &[], &crossing)?;
+        let met = order.map(|order| order.met(crossing)).unwrap_or_default();
+        Ok(Landed::all(&note, roadmap, &met))
+    }
+
+    // What the server took of these steps and links. None before all of a roadmap has come: nothing of it is known to have landed until then.
+    pub fn landing_order(
+        &mut self,
+        tree: TreeId,
+        steps: &[StepId],
+        links: &[EdgeKey],
+    ) -> Result<Option<LandingOrder>, ReadingError> {
+        let scope = RoadmapScope::Tree(tree);
+        if !self.is_signed_in || !self.is_whole(scope)? {
+            return Ok(None);
+        }
+
+        let step_name = |step| RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
+        let mut names: BTreeMap<EdgeKey, RecordName> = BTreeMap::new();
+        for link in links {
+            let name = RecordName::new(DrawnRecord::EDGE, DrawnRecord::edge_id(link)?);
+            names.insert(link.clone(), name);
+        }
+        let asked = steps.iter().map(step_name).chain(names.values().cloned()).collect();
+        let asked = ScopePart::Named(ScopeNames::new(scope.reference()?, asked));
+        let received = self.store.read(&ReceivedQuery::new(asked))?;
+
+        let waiting_steps = steps.iter().filter(|step| received.is_pending(&step_name(step)));
+        let waiting_links = names.iter().filter(|(_, name)| received.is_pending(name));
+        let linked = names.iter().filter_map(|(link, name)| {
+            let row = received.row(name)?;
+            Some((link.clone(), row.seq().get()))
+        });
+
+        let linked_from: Vec<StepId> = names.keys().map(|link| link.from().clone()).collect();
+        let spent = self.store.read(&SpentQuery::new(RoadmapReading::step_names(
+            tree,
+            &linked_from,
+        )?))?;
+        let deleted = linked_from.into_iter().filter_map(|step| {
+            let id = DrawnRecord::step_id(&step);
+            let spent = spent.iter().find(|spent| *spent.id() == id)?;
+            Some((step, spent.seq()?))
+        });
+        Ok(Some(LandingOrder::new(
+            waiting_steps.cloned().collect(),
+            waiting_links.map(|(link, _)| link.clone()).collect(),
+            linked.collect(),
+            deleted.collect(),
+        )))
+    }
+
     pub fn made_note(&mut self, tree: TreeId) -> Result<MadeNote, ReadingError> {
         let rows = self.rows(DeviceRowsPart::Keys(BTreeSet::from([
             MadeNote::key(tree).into()
@@ -692,6 +778,20 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         let rows = self.rows(DeviceRowsPart::Kind(MadeNote::KIND.into()))?;
 
         Ok(rows.into_iter().filter_map(UnfinishedNote::new).collect())
+    }
+
+    // The roadmaps that are no longer on the person's list, once all of it has come, whose steps this phone still notes.
+    fn gone(&mut self) -> Result<Vec<TreeId>, ReadingError> {
+        let landing = self.rows(DeviceRowsPart::Kind(LandingNote::KIND.into()))?;
+        let landing = landing.iter().filter_map(|row| LandingNote::noted_tree(row.row_key()));
+        let noted: BTreeSet<TreeId> = landing.collect();
+        if noted.is_empty() || !self.is_whole(RoadmapScope::Account)? {
+            return Ok(Vec::new());
+        }
+
+        let listed = self.trees(&Records::Of(noted.clone()))?;
+        let listed = listed.iter().filter(|tree| tree.present()).map(Tree::id).collect();
+        Ok(noted.difference(&listed).copied().collect())
     }
 
     // Those of the phone's own rows named that there are.

@@ -1,8 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ids::StepId;
 use crate::reachability::{BitSet, Components, Reachability};
-use crate::records::{Edge, Life, Step};
+use crate::records::{Edge, EdgeKey, Life, Step};
 use crate::roadmap::Roadmap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,40 @@ impl<'a> Followed<'a> {
 
     pub fn through_absent(&self) -> bool {
         self.through_absent
+    }
+}
+
+// A step that some links lead to from steps that are not there, and what it follows by those links alone: what stood before the missing steps, or nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bridged<'a> {
+    step: &'a Step,
+    linked_from: Vec<&'a StepId>,
+    followed: Vec<Followed<'a>>,
+}
+
+impl<'a> Bridged<'a> {
+    pub fn new(
+        step: &'a Step,
+        linked_from: Vec<&'a StepId>,
+        followed: Vec<Followed<'a>>,
+    ) -> Bridged<'a> {
+        Bridged {
+            step,
+            linked_from,
+            followed,
+        }
+    }
+
+    pub fn step(&self) -> &'a Step {
+        self.step
+    }
+
+    pub fn linked_from(&self) -> &[&'a StepId] {
+        &self.linked_from
+    }
+
+    pub fn followed(&self) -> &[Followed<'a>] {
+        &self.followed
     }
 }
 
@@ -143,6 +177,36 @@ impl<'a> FollowGraph<'a> {
                 Followed::new(self.links.steps()[followed], linked_from, through_absent)
             })
             .collect()
+    }
+
+    // The steps that these links lead to from one that is not there. A link from a step that is there is direct, and bridges nothing.
+    pub fn bridged(&self, links: &BTreeSet<EdgeKey>) -> Vec<Bridged<'a>> {
+        let mut absent_by_step: BTreeMap<usize, Vec<&'a StepId>> = BTreeMap::new();
+        for link in links {
+            let Some(slot) = self.links.slot(link.to()) else {
+                continue;
+            };
+            let parents = self.links.parents(slot).iter();
+            let mut absent = parents.filter(|&&parent| self.links.is_absent(parent));
+            if let Some(&from) = absent.find(|&&parent| self.links.vertex(parent) == link.from()) {
+                absent_by_step.entry(slot).or_default().push(self.links.vertex(from));
+            }
+        }
+
+        let bridged = absent_by_step.into_iter().map(|(slot, linked_from)| {
+            let step = self.links.steps()[slot];
+            let followed = self.followed(step.id()).into_iter().filter_map(|followed| {
+                let through = followed.linked_from().iter().copied();
+                let through: Vec<&StepId> =
+                    through.filter(|from| linked_from.contains(from)).collect();
+
+                let is_through = !through.is_empty();
+                is_through.then(|| Followed::new(followed.step(), through, true))
+            });
+            let followed = followed.collect();
+            Bridged::new(step, linked_from, followed)
+        });
+        bridged.collect()
     }
 
     pub fn unmet(&self, step: &StepId) -> Vec<&'a Step> {

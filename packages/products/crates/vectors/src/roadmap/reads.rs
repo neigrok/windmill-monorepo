@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use product_roadmap::ids::{KindId, StepId};
 use product_roadmap::reads::diagnostics::{Diagnostics, PointerDiagnostics};
 use product_roadmap::reads::graph::FollowGraph;
@@ -6,6 +8,7 @@ use product_roadmap::reads::legend::Legend;
 use product_roadmap::reads::progress::Progress;
 use product_roadmap::reads::search::StepSearch;
 use product_roadmap::reads::summaries::TreeSummaries;
+use product_roadmap::records::EdgeKey;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -75,6 +78,10 @@ enum ReadCall {
         tree: RoadmapRecord,
         #[serde(default)]
         subjects: Vec<String>,
+    },
+    Landing {
+        tree: RoadmapRecord,
+        edges: Vec<[String; 2]>,
     },
     Diagnostics {
         tree: RoadmapRecord,
@@ -170,6 +177,16 @@ impl ReadCall {
                 let completed = roadmap.completed_by_own_marks();
                 let graph = FollowGraph::new(&roadmap, &completed);
                 Ok(answers::graph(&graph, &subjects?))
+            }
+            ReadCall::Landing { tree, edges } => {
+                let roadmap = tree.roadmap(&tree.names()?)?;
+                let links: Result<BTreeSet<EdgeKey>, CaseError> = edges
+                    .iter()
+                    .map(|[from, to]| Ok(EdgeKey::new(StepId::new(from)?, StepId::new(to)?)))
+                    .collect();
+
+                let graph = FollowGraph::new(&roadmap, &[]);
+                Ok(answers::landing(&graph.bridged(&links?)))
             }
             ReadCall::Diagnostics { tree } => {
                 let roadmap = tree.roadmap(&tree.names()?)?;

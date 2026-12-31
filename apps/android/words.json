@@ -2919,5 +2919,27 @@
       "pt-BR": "Ao entrar, você concorda com os Termos.",
       "ru": "Входя, ты соглашаешься с условиями."
     }
+  },
+  {
+    "android": "Made on this phone on %@. %@",
+    "iphone": "Made on this phone on %@. %@",
+    "why": "The German sentence names an iPhone.",
+    "words": {
+      "de": "Am %1$@ auf diesem Smartphone erstellt. %2$@"
+    }
+  },
+  {
+    "android": "Made on this device on %@. %@",
+    "iphone": "Made on this phone on %@. %@",
+    "why": "The app runs on tablets and foldables too.",
+    "words": {
+      "bn": "এই ডিভাইসে তৈরি, %1$@। %2$@",
+      "de": "Am %1$@ auf diesem Gerät erstellt. %2$@",
+      "es": "Creado en este dispositivo el %1$@. %2$@",
+      "fr": "Créée sur cet appareil (%1$@). %2$@",
+      "id": "Dibuat di perangkat ini pada %1$@. %2$@",
+      "pt-BR": "Criada neste dispositivo em %1$@. %2$@",
+      "ru": "Создано на этом устройстве %1$@. %2$@"
+    }
   }
 ]

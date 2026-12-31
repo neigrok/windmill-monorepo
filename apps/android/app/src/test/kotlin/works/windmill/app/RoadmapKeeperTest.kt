@@ -2,6 +2,7 @@ package works.windmill.app
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
@@ -10,6 +11,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
@@ -61,10 +63,12 @@ import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.Meeting
 import works.windmill.roadmap.kept.NewLink
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -81,6 +85,8 @@ import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.Unlocks
 import works.windmill.system.Credential
 import works.windmill.system.Holding
+import works.windmill.system.Network
+import works.windmill.system.ServiceRequest
 
 // Over the library and a store of its own, as in the app.
 class RoadmapKeeperTest {
@@ -700,6 +706,71 @@ class RoadmapKeeperTest {
                     delay(200)
                 }
             }
+        }
+        coroutineContext.job.cancelChildren()
+    }
+
+    // A phone that comes and goes out of reach of the services.
+    private class Reach(private val network: Network) : Network by network {
+        var isLost = false
+
+        override suspend fun send(request: ServiceRequest) = if (isLost) null else network.send(request)
+    }
+
+    @Test
+    fun `steps that met what another phone deleted are told of once, under the names around them`() = runBlocking {
+        val folders = listOf("first", "second").map(phone::newFolder)
+        ServicesOnLoopback(folders).use { services ->
+            val devices = folders.map { phoneDevice(it) }
+            val (here, there) = devices.map { keeper(StoredRoadmap(it)) }
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
+            val reach = Reach(PlainNetwork(services.origin, lostAnswers = 0))
+            val mine = Driver(devices[0], reach, sessions, { }, this)
+            val theirs = Driver(devices[1], PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
+            val id = here.plant("Original roadmap", "- Big task\n  - Small task\n- Last task\n")
+            val small = here.idOf(id, "Small task")
+            val last = here.idOf(id, "Last task")
+
+            suspend fun until(driver: Driver, isSo: suspend () -> Boolean) = withTimeout(30_000) {
+                while (!isSo()) {
+                    driver.hear(Heard.InFront)
+                    for (keeper in listOf(here, there)) {
+                        keeper.readAgain()
+                        keeper.refreshList()
+                    }
+                    delay(200)
+                }
+            }
+
+            // The links of a deleted step stay there.
+            suspend fun isOnServer(step: String) = withContext(Dispatchers.IO) { services.records("roadmap") }.any { it.endsWith(" node $step") }
+
+            listOf(mine, theirs).forEach { it.start() }
+            until(mine) { isOnServer(last) }
+            until(theirs) { (there.roadmaps.open(id) as? Opening.Read)?.roadmap?.counts?.total == 4 }
+
+            reach.isLost = true
+            val made = checkNotNull(here.newStepId(id))
+            assertEquals(done, here.create(NewStep(made, id, "New task", requires = listOf(small))))
+            assertEquals(done, here.change(id, last, StepChange.Rename("Renamed")))
+            val deletion = (there.deletionOfSteps(id, there.board(id).chosen(Choice(setOf(small, last)))) as Ended.Made).value
+            assertEquals(done, there.delete(deletion))
+            theirs.hear(Heard.Behind)
+            until(theirs) { !isOnServer(small) && !isOnServer(last) }
+            assertEquals(emptyList<LandedStep>(), here.open(id).landed)
+
+            reach.isLost = false
+            until(mine) { here.open(id).landed.size == 2 }
+            val landed = here.open(id).landed
+            val madeAt = checkNotNull((landed.first().meeting as Meeting.Follows).madeAt)
+            val follows = Meeting.Follows(listOf(small), listOf("Small task"), listOf("Big task"), madeAt)
+            assertEquals(listOf(LandedStep(made, "New task", follows), LandedStep(last, "Renamed", Meeting.CameBack)), landed)
+            assertEquals(emptyList<LandedStep>(), there.open(id).landed)
+
+            assertEquals(done, here.clearLanded(id, landed.first()))
+            assertEquals(landed.drop(1), here.open(id).landed)
+            assertEquals(done, here.clearLanded(id, landed.last()))
+            assertEquals(emptyList<LandedStep>(), here.open(id).landed)
         }
         coroutineContext.job.cancelChildren()
     }

@@ -11,6 +11,7 @@ use device_kit::watch::{Observed, Watch};
 use device_roadmap::activity::ActivityDay;
 use device_roadmap::acts::act::RoadmapAct;
 use device_roadmap::acts::change_folder::ChangeFolder;
+use device_roadmap::acts::clear_landing::ClearLanding;
 use device_roadmap::acts::create_folder::CreateFolder;
 use device_roadmap::acts::create_roadmap::CreateRoadmap;
 use device_roadmap::acts::create_step::CreateStep;
@@ -33,6 +34,7 @@ use device_roadmap::coach::proposals::readings::OpenProposal;
 use device_roadmap::coach::proposals::review_graph::ReviewGraph;
 use device_roadmap::errors::{Refusal, Unreadable, WordsError};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
+use device_roadmap::landing::LandingNote;
 use device_roadmap::list::RoadmapList;
 use device_roadmap::losses::{FolderLosses, RoadmapLosses, StepLosses};
 use device_roadmap::open::{Asked, OpenRoadmap};
@@ -630,6 +632,25 @@ impl Device {
             CallName::new("roadmap.delete_steps"),
             self.roadmap_plan(open),
             || Ok(DeleteSteps::new(open.shown().tree(), steps)),
+        )
+    }
+
+    // Somebody was told what became of a step of theirs, so it is told no more: that it follows others, by its links from steps that are gone, or that it came back, where there are none.
+    pub fn clear_landed(
+        &self,
+        open: &Held<OpenRoadmap>,
+        step: StepId,
+        linked_from: Vec<StepId>,
+    ) -> Answer<Refusal> {
+        self.roadmap.act(
+            CallName::new("roadmap.clear_landed"),
+            self.roadmap_plan(open),
+            || {
+                Ok(ClearLanding::new(
+                    open.shown().tree(),
+                    LandingNote::told(step, linked_from),
+                ))
+            },
         )
     }
 

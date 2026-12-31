@@ -262,7 +262,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, copy, snackbar) }
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let {
+                val landings = remember { readings.getOrPut(place.roadmap, ::BoardReading).landings }
+                StepScreen(place.step, it, landings, roadmap, pages, copy, snackbar)
+            }
 
             is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }

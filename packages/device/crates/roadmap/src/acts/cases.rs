@@ -1,11 +1,11 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use product_roadmap::branches::Branches;
 use product_roadmap::coach::{CoachMessage, CoachThread};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::folders::{Folders, SentFolderName};
 use product_roadmap::ids::{FolderId, KindId, StepId, ThreadId, TreeId};
-use product_roadmap::records::{EdgeKey, Hue, Link, Meta, Step, Tree, Visibility};
+use product_roadmap::records::{EdgeKey, Hue, Life, Link, Meta, Step, Tree, Visibility};
 use product_roadmap::roadmap::Roadmap;
 use product_roadmap::values::{
     GuideText, OwnLinkTitle, OwnLinkUrl, StepNoteText, SubtaskLabel, TreeTitle,
@@ -22,6 +22,7 @@ use crate::acts::change_beside::{BesideChange, ChangeBeside};
 use crate::acts::change_folder::ChangeFolder;
 use crate::acts::change_kind::ChangeKind;
 use crate::acts::change_step::ChangeStep;
+use crate::acts::clear_landing::ClearLanding;
 use crate::acts::create_folder::CreateFolder;
 use crate::acts::create_kind::CreateKind;
 use crate::acts::create_roadmap::CreateRoadmap;
@@ -30,6 +31,7 @@ use crate::acts::delete_folder::DeleteFolder;
 use crate::acts::delete_kind::DeleteKind;
 use crate::acts::delete_roadmap::DeleteRoadmap;
 use crate::acts::delete_steps::DeleteSteps;
+use crate::acts::drop_notes::DropNotes;
 use crate::acts::file_roadmap::FileRoadmap;
 use crate::acts::import_steps::ImportSteps;
 use crate::acts::link_steps::LinkSteps;
@@ -49,7 +51,8 @@ use crate::errors::{ActError, Refusal, WordsError};
 use crate::held::{Arrival, HeldRecords};
 use crate::held_kind::{HeldKind, KindWords};
 use crate::held_step::HeldStep;
-use crate::landing::LandingNote;
+use crate::landed::{Landed, Meeting};
+use crate::landing::{LandingNote, LandingOrder};
 use crate::made_note::MadeNote;
 use crate::removal::RoadmapRemoval;
 use crate::step::draft::{StepDrafts, Typed};
@@ -877,4 +880,123 @@ fn legend(said: &[Value]) -> Vec<PlanKind> {
         PlanKind::new(id, hue, text("label"), text("description"))
     });
     kinds.collect()
+}
+
+// What of a case the server has taken: a record waits where its confirmed one is another, or none.
+fn landing_order(steps: &Value) -> LandingOrder {
+    let rows = |part: &str| steps[part].as_array().cloned().unwrap_or_default();
+    let of_type = |rows: Vec<Value>, type_name: &str| {
+        rows.into_iter().filter(|row| row["t"] == type_name).collect::<Vec<_>>()
+    };
+    let link = |row: &Value| EdgeKey::new(id(&row["id"][0]), id(&row["id"][1]));
+
+    let drawn = rows("drawn");
+    let confirmed = steps["confirmed"].as_array().unwrap_or(&drawn);
+    let waiting = drawn.iter().filter(|row| !confirmed.contains(row)).cloned().collect::<Vec<_>>();
+    let waiting_steps = of_type(waiting.clone(), DrawnRecord::STEP);
+    let waiting_links = of_type(waiting, DrawnRecord::EDGE);
+
+    let linked = of_type(drawn, DrawnRecord::EDGE);
+    let linked = linked.iter().filter_map(|row| Some((link(row), row["seq"].as_u64()?)));
+    let deleted = of_type(rows("spent"), DrawnRecord::STEP);
+    let deleted = deleted.iter().filter_map(|row| Some((id(&row["id"]), row["seq"].as_u64()?)));
+    LandingOrder::new(
+        waiting_steps.iter().map(|row| id(&row["id"])).collect(),
+        waiting_links.iter().map(link).collect(),
+        linked.collect::<BTreeMap<_, _>>(),
+        deleted.collect(),
+    )
+}
+
+// The lines that a case expects, but for those that name a step by none, which no words can say.
+fn expected_landed(expected: &Value) -> Vec<Value> {
+    let names = |named: &Value| {
+        let named = named.as_array().unwrap().iter();
+        named.map(|named| named["name"].clone()).collect::<Vec<Value>>()
+    };
+    let follows = expected["follows"].as_array().unwrap().iter().map(|line| {
+        json!({
+            "step": line["node"], "links": line["incoming"],
+            "removed": names(&line["removed"]), "followed": names(&line["followed"]),
+        })
+    });
+    let follows =
+        follows.filter(|line| !line["removed"].as_array().unwrap().contains(&Value::Null));
+
+    let came_back = expected["cameBack"].as_array().unwrap().iter();
+    follows.chain(came_back.map(|step| json!({ "step": step }))).collect()
+}
+
+fn told_landed(landed: &Landed) -> Value {
+    let step = landed.step().as_str();
+    match landed.meeting() {
+        Meeting::Follows {
+            linked_from,
+            removed,
+            followed,
+            ..
+        } => {
+            let links = linked_from.iter().map(|from| json!([from.as_str(), step]));
+            json!({
+                "step": step, "links": links.collect::<Vec<_>>(),
+                "removed": removed, "followed": followed,
+            })
+        }
+        Meeting::CameBack => json!({ "step": step }),
+    }
+}
+
+#[test]
+fn what_landed_is_told_and_leaves_the_note_as_the_shared_cases_say() {
+    let registry = CaseRecord::registry();
+    let cases = include_str!("../../../../../api-contract/roadmap/domain/landing-actions.json");
+    let cases: Vec<Value> = serde_json::from_str(cases).unwrap();
+
+    let mut answered = 0;
+    for case in &cases {
+        let input = &case["input"];
+        // What could not land is listed with what was set aside.
+        if input["read"] == "cannotLand" {
+            continue;
+        }
+        answered += 1;
+
+        let scene = Scene::new(&registry, input);
+        let order = landing_order(&input["scopes"][format!("tree/{}", scene.tree.text())]);
+        if input["read"] == "landing" {
+            let met = order.met(scene.note.crossing(&scene.roadmap));
+            let landed = Landed::all(&scene.note, &scene.roadmap, &met);
+            assert_eq!(
+                landed.iter().map(told_landed).collect::<Vec<_>>(),
+                expected_landed(&case["expect"]["result"]),
+                "{}",
+                case["name"]
+            );
+            continue;
+        }
+
+        let listed = HeldList::new(&registry, input);
+        let is_listed = listed.trees.iter().any(|tree| tree.present() && tree.id() == scene.tree);
+        let decision = match is_listed {
+            true => {
+                let told = &input["input"]["told"];
+                let told = LandingNote::new(&parsed(&json!({
+                    "nodes": told["nodes"], "edges": told["edges"], "revived": told["revived"],
+                })));
+                let act = ClearLanding::new(scene.tree, told);
+                act.decision(&scene.roadmap, scene.note, Some(&order))
+            }
+            false => {
+                let act = DropNotes::new(scene.tree);
+                act.decision(&act.rows().intersection(&listed.device).cloned().collect())
+            }
+        };
+        assert_eq!(
+            Ok(written(&registry, decision)),
+            Segment::decided(&registry, &case["expect"]["decision"]),
+            "{}",
+            case["name"]
+        );
+    }
+    assert_eq!(answered, 23);
 }

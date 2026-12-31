@@ -447,7 +447,7 @@ mod tests {
             read(
                 phone.device.roadmap.ask(CallName::new("roadmap.test"), |roadmaps| {
                     let unfinished = roadmaps.store().read(ReadUnfinished)?.into_parts().0;
-                    Ok(unfinished.unwrap().shown().len())
+                    Ok(unfinished.unwrap().shown().notes().len())
                 }),
             )
         };

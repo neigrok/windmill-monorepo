@@ -2,4 +2,5 @@
 <resources>
     <string name="roadmap_coach_needs_sign_in">Это устройство привязано к аккаунту. Войди, чтобы спросить Coach.</string>
     <string name="roadmap_arriving">Карта ещё загружается на это устройство. Примени снова чуть позже.</string>
+    <string name="made_here">Создано на этом устройстве %1$s. %2$s</string>
 </resources>

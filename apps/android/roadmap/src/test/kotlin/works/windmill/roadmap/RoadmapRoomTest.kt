@@ -559,10 +559,13 @@ class RoadmapRoomTest {
             tap("Big roadmap")
             does("Open roadmap", "Small tasks")
             onNodeWithText("Only task").assertIsDisplayed()
+            tapSymbol("Show Graph")
+            assertEquals(setOf("small"), store.onGraph)
 
             store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
             waitForIdle()
             onNodeWithText("Big roadmap").assertIsDisplayed()
+            assertEquals(emptySet<String>(), store.onGraph)
         }
     }
 

@@ -30,6 +30,7 @@ mod roadmap_activity;
 pub mod roadmap_coach;
 pub mod roadmap_details;
 mod roadmap_folders;
+mod roadmap_landed;
 mod roadmap_openable;
 pub mod roadmap_proposals;
 mod roadmap_report;

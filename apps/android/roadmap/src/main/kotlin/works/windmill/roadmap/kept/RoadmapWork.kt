@@ -101,6 +101,11 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     fun change(roadmap: String, change: RoadmapChange, onEnd: (isMade: Boolean) -> Unit = {}) =
         write(onEnd) { store.change(roadmap, change) }
 
+    // Where this is not written, the person is told once more another time.
+    fun clearLanded(roadmap: String, landed: LandedStep) {
+        scope.launch { store.clearLanded(roadmap, landed) }
+    }
+
     // Two that are moved one after the other are both moved, however fast that comes.
     fun file(roadmap: String, folder: String?) = write { store.file(roadmap, folder) }
 

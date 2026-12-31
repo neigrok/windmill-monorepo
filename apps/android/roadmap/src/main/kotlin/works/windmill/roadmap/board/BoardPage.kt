@@ -74,6 +74,8 @@ import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kept.asideCount
 import works.windmill.roadmap.kindName
+import works.windmill.roadmap.landed.LandedFoot
+import works.windmill.roadmap.landed.telling
 import works.windmill.roadmap.progress
 import works.windmill.roadmap.roadmapTitle
 
@@ -125,11 +127,13 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
         return
     }
 
-    val acts = stepActs(opened, pages, room)
+    val landings = reading.landings
+    val acts = stepActs(opened, pages, room, told = landings.inFoot?.step)
+    val telling = landings.telling(acts)
     val plus = @Composable { Plus(onNew = { acts.begin() }, onPaste = { frame.onPaste(id) }) }
     if (open.isGraph && opened.counts.total > 0) {
         val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, open, acts, pages, bar, plus, frame.snackbar)
+        GraphPage(reading.map.drawn, open, acts, pages, bar, plus, frame.snackbar, telling)
         return
     }
 
@@ -161,6 +165,7 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
                     onDelete = { room.work.askAboutSteps(id, chosen) },
                 )
                 finding != null -> FindFoot(finding, opened.kindsInUse, pages::find, pages::closeFinding)
+                telling != null -> LandedFoot(telling, acts.door)
                 else -> BoardFoot(
                     acts.coach,
                     onFind = { pages.find(Finding()) }.takeIf { opened.counts.total > FIND_IS_NEEDED },

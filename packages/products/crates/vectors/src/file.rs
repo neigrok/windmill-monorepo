@@ -17,6 +17,7 @@ pub enum VectorFile {
     RoadmapFolders,
     RoadmapGraph,
     RoadmapGuides,
+    RoadmapLanding,
     RoadmapLegend,
     RoadmapPointers,
     RoadmapProgress,
@@ -27,7 +28,7 @@ pub enum VectorFile {
 }
 
 impl VectorFile {
-    pub fn all() -> [VectorFile; 17] {
+    pub fn all() -> [VectorFile; 18] {
         [
             VectorFile::GymTrainingReads,
             VectorFile::GymUnits,
@@ -39,6 +40,7 @@ impl VectorFile {
             VectorFile::RoadmapFolders,
             VectorFile::RoadmapGraph,
             VectorFile::RoadmapGuides,
+            VectorFile::RoadmapLanding,
             VectorFile::RoadmapLegend,
             VectorFile::RoadmapPointers,
             VectorFile::RoadmapProgress,
@@ -62,6 +64,7 @@ impl VectorFile {
             VectorFile::RoadmapFolders => "roadmap/domain/folders.json",
             VectorFile::RoadmapGraph => "roadmap/domain/graph.json",
             VectorFile::RoadmapGuides => "roadmap/domain/guides.json",
+            VectorFile::RoadmapLanding => "roadmap/domain/landing.json",
             VectorFile::RoadmapLegend => "roadmap/domain/legend.json",
             VectorFile::RoadmapPointers => "roadmap/domain/pointers.json",
             VectorFile::RoadmapProgress => "roadmap/domain/progress.json",
@@ -100,6 +103,9 @@ impl VectorFile {
             VectorFile::RoadmapGuides => {
                 include_str!("../../../../api-contract/roadmap/domain/guides.json")
             }
+            VectorFile::RoadmapLanding => {
+                include_str!("../../../../api-contract/roadmap/domain/landing.json")
+            }
             VectorFile::RoadmapLegend => {
                 include_str!("../../../../api-contract/roadmap/domain/legend.json")
             }
@@ -137,6 +143,7 @@ impl VectorFile {
             | VectorFile::RoadmapFolders
             | VectorFile::RoadmapGraph
             | VectorFile::RoadmapGuides
+            | VectorFile::RoadmapLanding
             | VectorFile::RoadmapLegend
             | VectorFile::RoadmapPointers
             | VectorFile::RoadmapProgress

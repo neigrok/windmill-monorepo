@@ -2,4 +2,5 @@
 <resources>
     <string name="roadmap_coach_needs_sign_in">Cet appareil est lié à un compte. Connecte-toi pour interroger Coach.</string>
     <string name="roadmap_arriving">Ton parcours est encore en train d’arriver sur cet appareil. Applique de nouveau dans un instant.</string>
+    <string name="made_here">Créée sur cet appareil (%1$s). %2$s</string>
 </resources>
