@@ -5,6 +5,8 @@ import androidx.activity.compose.setContent
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runEmptyComposeUiTest
 import java.io.File
+import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
@@ -58,6 +60,7 @@ import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.MadeKey
 import works.windmill.system.Method
 import works.windmill.system.Network
@@ -68,6 +71,7 @@ import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
 import works.windmill.system.Session
 import works.windmill.system.SessionVault
+import works.windmill.system.VaultFault
 
 // The stores and the products' services are real here. Google's services on the phone and the accounts service's doors for a key are played.
 @RunWith(RobolectricTestRunner::class)
@@ -82,6 +86,7 @@ class RestoreKeyKeeperTest {
     private class PlayedGoogle(var key: Key? = null, private val isInCloud: Boolean = true) : PhoneKeys {
         val asked = mutableListOf<String>()
         var isThere = true
+        var letsGo = true
         private var timesMade = 0
 
         // Until when they do not say that it is done.
@@ -108,9 +113,9 @@ class RestoreKeyKeeperTest {
         override suspend fun forget(): Boolean {
             asked += "forget"
             ends?.await()
+            if (letsGo) key = null
 
-            key = null
-            return true
+            return letsGo
         }
     }
 
@@ -124,6 +129,7 @@ class RestoreKeyKeeperTest {
         var session = "session of John Doe"
         var isThere = true
         var hasDoors = true
+        var isAnyoneLetIn = false
 
         val opens: List<String> get() = keys.values.toList()
 
@@ -148,6 +154,7 @@ class RestoreKeyKeeperTest {
                 "/v1/auth/restore" -> {
                     if (key(request) !in keys.values) return answer(401, """{"code":"restore-key-refused"}""")
 
+                    isAnyoneLetIn = true
                     answer(200, """{"user":{"id":"John Doe","name":"John","email":"john@example.com"},"session":"$session"}""")
                 }
                 else -> throw AssertionError("nobody asks for ${request.path} here")
@@ -161,17 +168,30 @@ class RestoreKeyKeeperTest {
         private fun answer(status: Int, body: String = "") = ServiceAnswer(status, body.toByteArray())
     }
 
-    private object NoSeal : Seal {
-        override fun close(bytes: ByteArray) = bytes
+    private class PlayedSeal(private val opens: Boolean = true) : Seal {
+        // Until when a file is being written.
+        var written: CountDownLatch? = null
 
-        override fun open(closed: ByteArray) = closed
+        override fun close(bytes: ByteArray): ByteArray {
+            written?.await()
+            return bytes
+        }
+
+        override fun open(closed: ByteArray) = if (opens) closed else throw IOException()
     }
 
     // The app of one process, as far as an account and its key go.
-    private inner class App(server: Server, scope: CoroutineScope, google: PlayedGoogle, root: File = folder.root, longestHope: Duration = 1.minutes) {
+    private inner class App(
+        server: Server,
+        scope: CoroutineScope,
+        google: PlayedGoogle,
+        root: File = folder.root,
+        longestHope: Duration = 1.minutes,
+        val seal: PlayedSeal = PlayedSeal(),
+    ) {
         val told = mutableListOf<AppEvent>()
         private val phone = phoneDevice(root)
-        private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
+        val vault = SessionVault({ File(root, "sessions") }, seal) { if (it != VaultFault.Shut) throw AssertionError(it.word) }
         val account: AccountKeeper = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, scope), told::add, { key.look() }, scope)
         val signIn = SignInKeeper(
             AccountDoors(server) { },
@@ -295,6 +315,38 @@ class RestoreKeyKeeperTest {
         assertEquals(listOf("sign", "sign", "make"), carried.asked)
         assertTrue(new.isSignedIn)
         assertEquals(listOf(SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())
+    }
+
+    @Test
+    fun `whoever signs in by hand in the moment that the key opens the account stays by hand`() = played { server ->
+        val google = PlayedGoogle()
+        val old = App(server, this, google)
+        old.starts()
+        old.signsIn()
+        old.keepsKey()
+
+        server.session = "a second session"
+        val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
+        val new = App(server, this, carried, newPhone())
+        new.starts()
+        until { carried.asked == listOf("sign") }
+
+        // Both wait for a file that is being written, the key first.
+        val written = CountDownLatch(1)
+        new.seal.written = written
+        launch { new.vault.forgetAttempt() }
+        carried.ends?.complete(Unit)
+        until { server.isAnyoneLetIn }
+        delay(300)
+        val byHand = async { new.signsIn() }
+        delay(300)
+        written.countDown()
+        byHand.await()
+
+        // The other session is ended as the person or the network comes back.
+        assertTrue(new.isSignedIn)
+        assertEquals("session of John Doe", (new.vault.holding("John Doe") as Holding.Kept).credential.token)
+        assertEquals(listOf("a second session"), new.vault.ended().map(Credential::token))
     }
 
     // The page stands at once with what the copy brought.
@@ -422,13 +474,56 @@ class RestoreKeyKeeperTest {
         delay(300)
         assertEquals(listOf("make", "make"), google.asked)
 
-        server.hasDoors = true
         server.isThere = false
         next.key.look()
         until { google.asked.size == 3 }
         until { next.told.count { it is AppEvent.ApiRequestFailed } == 2 }
         server.isThere = true
         next.key.hearNetworkBack()
-        until { server.opens == listOf("key 4") }
+        until { google.asked.size == 4 }
+        until { next.told.count { it is AppEvent.ApiRequestFailed } == 3 }
+        next.key.hearNetworkBack()
+        delay(300)
+        assertEquals(4, google.asked.size)
+
+        server.hasDoors = true
+        next.key.look()
+        until { server.opens == listOf("key 5") }
+    }
+
+    @Test
+    fun `a key that is not let go of is let go of the next time, and then no more`() = played { server ->
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        app.keepsKey()
+
+        google.letsGo = false
+        app.signsOut(this)
+        until { google.asked == listOf("make", "forget") }
+        google.letsGo = true
+        app.key.look()
+        until { google.key == null }
+
+        app.key.look()
+        delay(300)
+        assertEquals(listOf("make", "forget", "forget"), google.asked)
+    }
+
+    // Such a phone looks as if its person had left.
+    @Test
+    fun `a phone that cannot read whose sessions it keeps leaves its key alone`() = played { server ->
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        app.keepsKey()
+
+        val next = App(server, this, google, seal = PlayedSeal(opens = false))
+        next.key.look()
+        until { !next.key.mayOpen }
+        delay(300)
+        assertEquals(listOf("make"), google.asked)
     }
 }

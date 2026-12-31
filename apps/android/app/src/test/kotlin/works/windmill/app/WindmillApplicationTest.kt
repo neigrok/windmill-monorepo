@@ -5,6 +5,7 @@ import android.app.job.JobScheduler
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Bundle
 import android.os.PatternMatcher.PATTERN_LITERAL
@@ -35,6 +36,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContextImpl
 import org.robolectric.shadows.ShadowDialog
+import org.robolectric.shadows.ShadowNetwork
 import works.windmill.app.account.AppleStand
 import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
@@ -67,7 +69,9 @@ import works.windmill.shell.KnownPlan
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
+import works.windmill.system.MadeKey
 import works.windmill.system.Network
+import works.windmill.system.PhoneKeys
 import works.windmill.system.Seal
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
@@ -119,6 +123,25 @@ class WindmillApplicationTest {
 
         assertEquals(null, app.restoreKey)
         assertEquals(emptyList<String>(), app.services.asked.filter { "restore" in it })
+        phone.close()
+    }
+
+    @Test
+    @Config(application = KeyedApplication::class)
+    fun `a build that keeps a key takes it to our service as its person signs in, and again as the network comes back`() = runEmptyComposeUiTest {
+        fun timesTaken() = app.services.asked.count { it == "/v1/me/restore-key" }
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        assertEquals(0, timesTaken())
+
+        signIn()
+        waitUntilSo { timesTaken() == 1 }
+        waitForIdle()
+        assertEquals(1, timesTaken())
+
+        val listeners = shadowOf(app.getSystemService(ConnectivityManager::class.java)).networkCallbacks.toList()
+        listeners.forEach { it.onAvailable(ShadowNetwork.newInstance(1)) }
+        waitUntilSo { timesTaken() == 2 }
         phone.close()
     }
 
@@ -625,6 +648,7 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) :
                     ofReport?.let { ServiceAnswer(it, """{"ok":true}""".toByteArray()) }
                 }
                 "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
+                "/v1/me/restore-key" -> null
                 else -> stores?.takeIf { "/v1/sync/" in request.path }?.send(request) ?: ServiceAnswer(ofStores, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
@@ -663,5 +687,16 @@ class BrokenGymApplication : PlayedApplication() {
         gymFile.parentFile?.mkdirs()
         gymFile.writeText("Original entity ".repeat(100))
         super.onCreate()
+    }
+}
+
+// Google's services make a key there, which reaches no service of ours.
+class KeyedApplication : PlayedApplication() {
+    override fun phoneKeys(): PhoneKeys = object : PhoneKeys {
+        override suspend fun make(request: String) = MadeKey("""{"id":"key 1","response":{}}""", isInCloud = true)
+
+        override suspend fun sign(request: String): String? = null
+
+        override suspend fun forget() = true
     }
 }
