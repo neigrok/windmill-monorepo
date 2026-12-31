@@ -9,6 +9,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -135,7 +136,8 @@ private sealed interface RoomPlace {
 @Composable
 fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: OpenPages = OpenPages()) {
     // Held above every page, since a page that is replaced takes along what it holds.
-    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages(start) }
+    val views by rememberUpdatedState(roadmap?.work?.store?.views)
+    val pages = rememberSaveable(saver = RoadmapPages.saver { views }) { RoadmapPages(start) { views } }
 
     if (roadmap == null) {
         Scaffold(topBar = { TopBar(lead = menu) }) { }
@@ -304,7 +306,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
             // One page for both, so that a person goes on writing where they were.
             RoomPlace.Guide -> {
                 val lost = open.lostGuide?.let { LostGuide(it, pages) }
-                val standing = if (shown != null && about != null) RoadmapGuide(shown, about, work, pages) else null
+                val standing = if (shown != null && about != null) RoadmapGuide(shown, about, work, pages, roadmap.sharing.isSignedIn) else null
 
                 whileOpen(lost ?: standing)?.let { GuidePage(it, work.store.limits.guide, copy, snackbar) }
             }
@@ -506,17 +508,25 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
                 }
             }
 
-            is RoadmapWork.Answer.Deleted -> when (val gone = answer.deletion) {
-                is Deletion.OfRoadmap -> pages.forget(gone.roadmap)
-                is Deletion.OfStep -> {
-                    pages.closeChoice()
-                    pages.forgetStep(gone.step)
+            is RoadmapWork.Answer.Deleted -> {
+                touch.done()
+                when (val gone = answer.deletion) {
+                    is Deletion.OfRoadmap -> pages.forget(gone.roadmap)
+                    is Deletion.OfStep -> {
+                        pages.closeChoice()
+                        pages.forgetStep(gone.step)
+                    }
+                    is Deletion.OfSteps -> pages.closeChoice()
+                    is Deletion.OfFolder -> gone.roadmaps.forEach(pages::forget)
                 }
-                is Deletion.OfSteps -> pages.closeChoice()
-                is Deletion.OfFolder -> gone.roadmaps.forEach(pages::forget)
             }
 
-            RoadmapWork.Answer.Recoloured -> pages.closeChoice()
+            RoadmapWork.Answer.Reset -> touch.done()
+
+            RoadmapWork.Answer.Recoloured -> {
+                touch.done()
+                pages.closeChoice()
+            }
 
             is RoadmapWork.Answer.Refused -> {
                 val step = pages.open.step

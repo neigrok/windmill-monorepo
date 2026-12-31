@@ -154,6 +154,9 @@ class PicturesTest {
     )
 
     private val shared = house.copy(sharing = Sharing("https://windmill.works/t/house", hasSubtrees = true))
+    private val sharedFurnished = furnished.copy(sharing = shared.sharing)
+    private val alone = house.copy(steps = house.steps.filter { it.id == "permit" })
+    private val offline = SharingSeat(isSignedIn = true, isOffline = true)
 
     private fun link(address: String, title: String) = StepLink(address, title, "example.com", opens = address)
 
@@ -176,6 +179,11 @@ class PicturesTest {
             step("week", "Plan a week at sea", Hue.Plum, 60f to 230f, NameSide.Below, "tie")
                 .copy(opens = OpenedRoadmap("week", counts = Counts(3, 8))),
         ),
+    )
+
+    // One of its steps opens a roadmap in which nothing stands yet.
+    private val begun = sail.copy(
+        steps = sail.steps.map { if (it.id == "week") it.copy(opens = OpenedRoadmap("week", counts = Counts(0, 0))) else it },
     )
 
     // Five thousand steps as a sunflower has its seeds.
@@ -294,6 +302,7 @@ class PicturesTest {
         "Share" to "Teilen",
         "Discard all" to "Alle verwerfen",
         "Opens" to "Schaltet frei",
+        "Only you" to "Nur du",
     )
     private val inBengali = mapOf(
         "Report roadmap" to "রোডম্যাপটা রিপোর্ট করুন",
@@ -304,6 +313,7 @@ class PicturesTest {
         "All roadmaps…" to "সব রোডম্যাপ…",
         "Add next step" to "পরের ধাপ যোগ করুন",
         "Edit" to "এডিট করুন",
+        "Kinds" to "ধরন",
         "Roadmap" to "রোডম্যাপ",
         "A copied link" to "কপি করা লিংক",
         "Opens" to "খোলে",
@@ -356,6 +366,9 @@ class PicturesTest {
             picture("board", "done", day) { openDone() } +
             picture("board", "done-night", night) { openDone() } +
             picture("board", "done-text-200", largeText) { openDone() } +
+            picture("board", "offline", day, seat = offline) { } +
+            picture("board", "offline-bengali", bengali, seat = offline) { } +
+            picture("board", "offline-german-text-200", germanAndLarge, seat = offline) { } +
 
             everywhere("graph", onSail) { openGraph() } +
             picture("graph", "bengali", bengali, onSail) { openGraph() } +
@@ -366,6 +379,7 @@ class PicturesTest {
             picture("graph", "selected-german", german, onSail) { openGraph(); select("Plan a week at sea") } +
             picture("graph", "selected-text-200", largeText, onSail) { openGraph(); select("Plan a week at sea") } +
             picture("graph", "selected-wide", wide, onSail) { openGraph(); select("Choose a sailing course") } +
+            picture("graph", "opens-no-steps", day, listOf(begun)) { openGraph() } +
             picture("graph", "pinched-in", day, onSail) { openGraph(); pinchIn() } +
             picture("graph", "pinched-in-night", night, onSail) { openGraph(); pinchIn() } +
             picture("graph", "next-away", day, onSail) { openGraph(); goAway() } +
@@ -401,6 +415,12 @@ class PicturesTest {
             picture("find", "kinds-night", night) { find() } +
             picture("find", "kind", day) { find(); tap("Learn") } +
             picture("find", "none", day) { find("bathroom") } +
+            picture("find", "none-of-kind", day) {
+                find()
+                tap("Milestone")
+                store.change("house") { steps -> steps.map { it.copy(hue = Hue.Sky) } }
+                waitForIdle()
+            } +
             picture("find", "none-german", german) { find("bathroom") } +
 
             everywhere("list") { openList() } +
@@ -479,6 +499,12 @@ class PicturesTest {
             picture("step", "not-saved", day, listOf(furnished)) { failToSave() } +
             picture("step", "not-saved-german", german, listOf(furnished)) { failToSave() } +
             picture("step", "changed-elsewhere", day, listOf(furnished)) { renameElsewhere() } +
+            picture("step", "shared", day, listOf(sharedFurnished)) { tap(permit) } +
+            picture("step", "shared-bengali", bengali, listOf(sharedFurnished)) { tap(permit) } +
+            picture("step", "shared-german-text-200", germanAndLarge, listOf(sharedFurnished)) {
+                tap(permit)
+                onNode(hasScrollToNodeAction()).performScrollToNode(said("Only you"))
+            } +
             overlaid("step", "menu", day, listOf(furnished)) { tap(permit); openStepMenu() } +
             overlaid("step", "menu-done", night, listOf(furnished)) { openDone(); tap("Agree on a budget"); openStepMenu() } +
             overlaid("step", "menu-german", german, listOf(furnished)) { tap(permit); openStepMenu() } +
@@ -540,6 +566,8 @@ class PicturesTest {
 
             overlaidEverywhere("step-details", listOf(furnished)) { openDetails() } +
             overlaid("step-details", "kind", onItsSide, listOf(furnished)) { openDetails(); tap("Kind") } +
+            overlaid("step-details", "only-step", day, listOf(alone)) { openDetails() } +
+            overlaid("step-details", "only-step-night", night, listOf(alone)) { openDetails() } +
             picture("step-details", "requires", day, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-night", night, listOf(furnished)) { openRequires() } +
             picture("step-details", "requires-text-200", largeText, listOf(furnished)) { openRequires() } +
@@ -565,6 +593,9 @@ class PicturesTest {
                 onNode(hasText("Build") and hasClickAction()).performTouchInput { swipeLeft() }
             } +
             everywhere("kind", listOf(furnished)) { openKinds(); tap("Build") } +
+            picture("kind", "described", day, listOf(furnished)) { describeKind() } +
+            picture("kind", "described-bengali", bengali, listOf(furnished)) { describeKind() } +
+            picture("kind", "described-german-text-200", germanAndLarge, listOf(furnished)) { describeKind() } +
             everywhere("guide", listOf(furnished)) { openGuide() } +
             picture("guide", "none", day, listOf(house)) { openGuide() } +
             picture("guide", "written", day, listOf(furnished)) { writeGuide("Build it room by room.") } +
@@ -784,7 +815,7 @@ class PicturesTest {
     private val map = hasContentDescription("Graph, ", substring = true)
 
     private fun ComposeUiTest.openGraph() =
-        act(hasContentDescription("Graph") or hasContentDescription("গ্রাফ"), SemanticsActions.OnClick)
+        act(listOf("Show Graph", "Graph anzeigen", "গ্রাফ দেখান").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or), SemanticsActions.OnClick)
 
     private fun ComposeUiTest.showBoard() =
         act(listOf("Show Board", "Board anzeigen", "বোর্ড দেখান").map { hasContentDescription(it) }.reduce(SemanticsMatcher::or), SemanticsActions.OnClick)
@@ -989,6 +1020,12 @@ class PicturesTest {
         tap("Kinds")
     }
 
+    private fun ComposeUiTest.describeKind() {
+        openKinds()
+        tap("Build")
+        type("Things you make with your own hands, from the first sketch to the last coat", field = 1)
+    }
+
     private fun ComposeUiTest.openGuide() {
         openAbout()
         act(said("Guide") or said("Guides"), SemanticsActions.OnClick)
@@ -1143,5 +1180,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_500_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_900_000)
 }

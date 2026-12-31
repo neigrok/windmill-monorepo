@@ -190,7 +190,14 @@ private fun openings(graph: Graph): List<Opening> {
 // The step's name is that of the roadmap already, so only what is left to say stands under it.
 @Composable
 private fun openedWords(opened: OpenedRoadmap): String = when (opened.state) {
-    OpenedState.Readable -> opened.counts?.let { stringResource(R.string.of_total, number(it.done), number(it.total)) }.orEmpty()
+    OpenedState.Readable -> {
+        val counts = opened.counts
+        when {
+            counts == null -> ""
+            counts.total == 0 -> stringResource(R.string.no_steps)
+            else -> stringResource(R.string.of_total, number(counts.done), number(counts.total))
+        }
+    }
     OpenedState.LoopsBack -> stringResource(R.string.loops_back)
     OpenedState.Missing -> stringResource(R.string.not_found)
     OpenedState.OnItsWay -> ""

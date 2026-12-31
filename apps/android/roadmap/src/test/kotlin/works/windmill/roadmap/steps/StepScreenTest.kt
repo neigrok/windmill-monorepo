@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextEquals
@@ -50,6 +51,7 @@ import works.windmill.roadmap.kept.FakeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.kept.Sharing
 import works.windmill.roadmap.kept.StepLink
 import works.windmill.roadmap.kept.StepWords
 import works.windmill.roadmap.kept.Subtask
@@ -284,6 +286,16 @@ class StepScreenTest {
     }
 
     @Test
+    fun `a step that others read by its link says under what is only its owner's that nobody else sees it`() = inRoom {
+        tap("First task")
+        onNodeWithText("Only you").assertDoesNotExist()
+
+        store.change { roadmaps -> roadmaps.map { it.copy(sharing = Sharing("https://windmill.works/t/big")) } }
+        waitForIdle()
+        onNodeWithText("Only you").assertIsDisplayed()
+    }
+
+    @Test
     fun `a line becomes the note where there is none, and a note left without a word asks before it goes`() = inRoom {
         tap("First task")
         type("Ask the neighbour", "New subtask")
@@ -392,6 +404,15 @@ class StepScreenTest {
         closeSheet()
         assertEquals("Last name", step("two").title)
         onNodeWithText("Big roadmap").assertIsDisplayed()
+    }
+
+    @Test
+    fun `the details of the only step show what it could require and open, and lead to neither`() = inRoom {
+        store.change("big") { steps -> steps.take(1) }
+        waitForIdle()
+        does("Edit", "First task")
+
+        for (list in listOf("Requires", "Opens")) onNodeWithText(list).assertIsNotEnabled().assertHasNoClickAction()
     }
 
     @Test

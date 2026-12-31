@@ -16,6 +16,7 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.TouchInjectionScope
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
@@ -23,6 +24,7 @@ import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onFirst
@@ -40,6 +42,7 @@ import androidx.core.view.WindowInsetsCompat
 import java.time.Instant
 import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -55,6 +58,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.does
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.FakeRoadmap
 import works.windmill.roadmap.kept.FakeStep
@@ -63,6 +67,9 @@ import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapFake
 import works.windmill.roadmap.kept.RoadmapWork
+import works.windmill.roadmap.tap
+import works.windmill.roadmap.type
+import works.windmill.roadmap.wait
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -99,7 +106,7 @@ class GraphPageTest {
         }
     }
 
-    private fun onGraph(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+    private fun inRoom(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
@@ -108,9 +115,13 @@ class GraphPageTest {
                 }
             }
             waitForIdle()
-            tapSymbol("Graph")
             steps(restoration)
         }
+
+    private fun onGraph(steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) = inRoom { restoration ->
+        tapSymbol("Show Graph")
+        steps(restoration)
+    }
 
     private fun AndroidComposeUiTest<ComponentActivity>.tapSymbol(says: String) {
         onNode(hasContentDescription(says) and hasClickAction()).performClick()
@@ -301,13 +312,35 @@ class GraphPageTest {
         val left = place("First task")
 
         tapSymbol("Show Board")
-        tapSymbol("Graph")
+        tapSymbol("Show Graph")
         assertEquals(left, place("First task"))
 
         restoration.emulateSaveAndRestore()
         waitForIdle()
         assertEquals(left, place("First task"))
         assertEquals(listOf("First task, Up next, Build"), selected())
+    }
+
+    @Test
+    fun `each roadmap opens on its Graph or its Board as it was left, also in an app started anew`() {
+        onGraph {
+            tap("Big roadmap")
+            tap("All roadmaps…")
+            tap("Small roadmap")
+            assertTrue(shows("Show Graph"))
+
+            tap("Small roadmap")
+            tap("All roadmaps…")
+            tap("Big roadmap")
+            assertTrue(shows("Show Board"))
+        }
+
+        inRoom {
+            assertTrue(shows("Show Board"))
+            tap("Big roadmap")
+            tap("Find a step")
+        }
+        inRoom { assertTrue(shows("Show Graph")) }
     }
 
     @Test
@@ -363,7 +396,7 @@ class GraphPageTest {
 
             onNode(map).performCustomAccessibilityActionWithLabel("Show Board")
             waitForIdle()
-            assertTrue(shows("Graph"))
+            assertTrue(shows("Show Graph"))
         }
     }
 
@@ -381,9 +414,9 @@ class GraphPageTest {
         onNode(hasText("Find a step") and hasClickAction()).performClick()
         waitForIdle()
         tapSymbol("Close")
-        assertTrue(shows("Graph") && !shows("Show Board"))
+        assertTrue(shows("Show Graph") && !shows("Show Board"))
 
-        tapSymbol("Graph")
+        tapSymbol("Show Graph")
         onNode(onMap("First task")).performCustomAccessibilityActionWithLabel("Select")
         waitForIdle()
         assertEquals(1, onAllNodes(hasText("1 selected")).fetchSemanticsNodes().size)
@@ -447,6 +480,49 @@ class GraphPageTest {
         onNode(onMap("First task")).performCustomAccessibilityActionWithLabel("Complete")
         waitForIdle()
         assertEquals(HapticFeedbackType.Reject, felt.last())
+    }
+
+    @Test
+    fun `what is done is felt once, as it is done and not as it is asked for`() = onGraph {
+        does("Complete", onMap("First task"))
+        does("Reset", onMap("First task"))
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
+        wait(seconds = 3)
+
+        store.held = CompletableDeferred()
+        does("Reset", onMap("First task"))
+        assertEquals(1, felt.size)
+        store.held?.complete(Unit)
+        waitForIdle()
+        assertEquals(List(2) { HapticFeedbackType.Confirm }, felt)
+
+        does("Select", onMap("First task"))
+        tap("Recolor")
+        tap("Plum")
+        assertEquals(List(3) { HapticFeedbackType.Confirm }, felt)
+
+        store.refusal = Refusal.KeepsOneStart
+        does("Delete step", "First task")
+        assertEquals(List(3) { HapticFeedbackType.Confirm } + HapticFeedbackType.Reject, felt)
+
+        store.refusal = null
+        tap("Big roadmap")
+        tap("Roadmap details")
+        tap("Guide")
+        tap("Add guide")
+        type("Two steps a day.", "What are you working toward?")
+        tapSymbol("Save")
+        assertEquals(HapticFeedbackType.Confirm, felt.last())
+        assertEquals(5, felt.size)
+    }
+
+    @Test
+    fun `a tick that can be taken back says so on the Graph`() = onGraph {
+        does("Complete", onMap("First task"))
+        onNode(onMap("First task")).assert(hasStateDescription("Done. Use the Reset action to take it back."))
+
+        wait(seconds = 3)
+        onNode(onMap("First task")).assert(!hasStateDescription("Done. Use the Reset action to take it back."))
     }
 
     @Test

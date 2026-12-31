@@ -16,7 +16,8 @@ data class RoadmapDraft(
     val titleOfPlan: String? = null,
     val fault: FileFault? = null,
 ) {
-    val canBeMade get() = title.isNotBlank()
+    // Without a name of its own it takes that of its plan.
+    fun canBeMade(plan: Plan?) = if (planText == null) title.isNotBlank() else plan != null && (title.isNotBlank() || plan.title != null)
 
     // Whether closing it would lose what a person typed or chose.
     val holdsWords get() = title.isNotBlank() || planText != null
