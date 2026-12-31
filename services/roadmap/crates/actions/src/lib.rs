@@ -23,6 +23,7 @@ pub mod read_tree;
 pub mod reads;
 pub mod refresh_listing;
 pub mod remove_kind;
+pub mod take_node;
 pub mod transactions;
 pub mod update_folders;
 pub mod update_kind;

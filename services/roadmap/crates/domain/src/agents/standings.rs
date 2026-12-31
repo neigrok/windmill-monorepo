@@ -1,40 +1,14 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use crate::account::{Account, Standing};
+use crate::agents::agent::ServedKinds;
 use crate::folders::Folder;
-use crate::ids::{FolderId, TreeId};
+use crate::ids::TreeId;
 use crate::reads::graph::{FollowGraph, StepState};
 use crate::reads::legend::Legend;
 use crate::reads::summaries::TreeDates;
-use crate::records::{Kind, Parent};
+use crate::records::Parent;
 use crate::time::EpochMillis;
-use crate::values::NameKey;
-
-// What an agent serves: the kinds of these names, in the roadmaps of one folder.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ServedKinds {
-    folder: FolderId,
-    names: BTreeSet<NameKey>,
-}
-
-impl ServedKinds {
-    // A blank name is no kind's, so it serves none.
-    pub fn new(folder: FolderId, names: &[&str]) -> ServedKinds {
-        let names =
-            names.iter().map(|name| NameKey::new(name)).filter(|name| !name.is_blank()).collect();
-
-        ServedKinds { folder, names }
-    }
-
-    pub fn folder(&self) -> FolderId {
-        self.folder
-    }
-
-    // By the kind's label and never by its id, which can say anything.
-    pub fn includes(&self, kind: &Kind) -> bool {
-        self.names.contains(&NameKey::new(kind.label()))
-    }
-}
 
 // What a step is to an agent, the first of these that holds, in this order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,8 +132,8 @@ impl<'a> StepStandings<'a> {
 #[cfg(test)]
 mod tests {
     use crate::folders::{FolderName, Folders};
-    use crate::ids::{AccountId, FracKey, KindId, StepId};
-    use crate::records::{Branch, Edge, Hue, Mark, MarkStatus, Meta, Pointer, Step, Tree};
+    use crate::ids::{AccountId, FolderId, FracKey, KindId, StepId};
+    use crate::records::{Branch, Edge, Hue, Kind, Mark, MarkStatus, Meta, Pointer, Step, Tree};
     use crate::roadmap::Roadmap;
     use crate::time::{RecordStamp, Stamp};
 
@@ -315,7 +289,7 @@ mod tests {
             roadmaps,
             vec![folder(1, "Work"), folder(2, "Reading")],
         );
-        let served = ServedKinds::new(folder_id(1), &["developer", "Designer", ""]);
+        let served = ServedKinds::new(folder_id(1), &["developer", "Designer"]).unwrap();
         let standings = StepStandings::new(&account);
 
         let stood = [
@@ -413,7 +387,7 @@ mod tests {
             Tree::new(tree_id(3), Some(place(8, "b-group"))),
         ];
         let account = account(trees, roadmaps, vec![folder(1, "Work")]);
-        let served = ServedKinds::new(folder_id(1), &["Developer"]);
+        let served = ServedKinds::new(folder_id(1), &["Developer"]).unwrap();
         let edited_last = TreeDates::new(EpochMillis::new(1000), EpochMillis::new(9000));
         let mut dates = dates(&[(1, 2000), (2, 2000), (3, 500)]);
         dates.insert(tree_id(8), edited_last);
@@ -455,7 +429,7 @@ mod tests {
         let dates = dates(&[(1, 1000), (2, 2000), (3, 3000)]);
 
         let workable = [1, 2, 3].map(|folder| {
-            let served = ServedKinds::new(folder_id(folder), &["Developer"]);
+            let served = ServedKinds::new(folder_id(folder), &["Developer"]).unwrap();
             standings.workable(&served, &dates)
         });
 
@@ -496,7 +470,7 @@ mod tests {
             Tree::new(tree_id(4), Some(place(1, "done-seat"))),
         ];
         let account = account(trees, roadmaps, vec![folder(1, "Work")]);
-        let served = ServedKinds::new(folder_id(1), &["Developer"]);
+        let served = ServedKinds::new(folder_id(1), &["Developer"]).unwrap();
         let standings = StepStandings::new(&account);
 
         let stood = [(1, "seat"), (1, "done-seat"), (4, "left-task")]

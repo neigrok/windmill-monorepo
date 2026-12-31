@@ -6,7 +6,7 @@ use service_mcp::tools::Effect;
 use crate::shapes::{KindField, NodeField, NodePage, NodeView, ProgressField};
 use crate::tools::update_folders::FolderOp;
 
-// Every tool the endpoint serves, under the `roadmap_` names agents call today.
+// Every tool the endpoint serves, under the `roadmap_` names they are called by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
     GetNodes,
@@ -28,13 +28,14 @@ pub enum Tool {
     RemoveKind,
     UpdateKind,
     ImportSubgraph,
+    TakeNode,
 }
 
 impl Tool {
     pub const PREFIX: &str = "roadmap_";
 
-    // In the order tools/list lists them.
-    pub fn all() -> [Tool; 19] {
+    // In the order tools/list lists them, then the one it does not.
+    pub fn all() -> [Tool; 20] {
         [
             Tool::GetNodes,
             Tool::UpdateNodes,
@@ -55,6 +56,7 @@ impl Tool {
             Tool::RemoveKind,
             Tool::UpdateKind,
             Tool::ImportSubgraph,
+            Tool::TakeNode,
         ]
     }
 
@@ -83,6 +85,7 @@ impl Tool {
             Tool::AddKind => "add_kind",
             Tool::RemoveKind => "remove_kind",
             Tool::UpdateKind => "update_kind",
+            Tool::TakeNode => "take_node",
         }
     }
 
@@ -106,7 +109,8 @@ impl Tool {
             | Tool::DeleteNode
             | Tool::AddKind
             | Tool::RemoveKind
-            | Tool::UpdateKind => None,
+            | Tool::UpdateKind
+            | Tool::TakeNode => None,
         }
     }
 
@@ -133,7 +137,8 @@ impl Tool {
             | Tool::GetTree
             | Tool::GetDiagnostics
             | Tool::GetProgress
-            | Tool::FindNodes => Grant::Read,
+            | Tool::FindNodes
+            | Tool::TakeNode => Grant::Read,
             Tool::UpdateNodes
             | Tool::ChangeEdges
             | Tool::CreateTree
@@ -148,6 +153,32 @@ impl Tool {
         }
     }
 
+    // Whether tools/list offers it. An agent offered `take_node` would hold steps under an id that no runner keeps.
+    pub fn is_listed(self) -> bool {
+        match self {
+            Tool::TakeNode => false,
+            Tool::GetNodes
+            | Tool::UpdateNodes
+            | Tool::ChangeEdges
+            | Tool::CreateTree
+            | Tool::CreateSubtree
+            | Tool::ListTrees
+            | Tool::DeleteTree
+            | Tool::GetTree
+            | Tool::UpdateTree
+            | Tool::UpdateFolders
+            | Tool::GetDiagnostics
+            | Tool::GetProgress
+            | Tool::FindNodes
+            | Tool::CreateNode
+            | Tool::DeleteNode
+            | Tool::AddKind
+            | Tool::RemoveKind
+            | Tool::UpdateKind
+            | Tool::ImportSubgraph => true,
+        }
+    }
+
     // Whether a call changes anything, and by which read its caller sees what it changed.
     pub fn effect(self) -> Effect {
         match self {
@@ -159,6 +190,9 @@ impl Tool {
             | Tool::FindNodes => Effect::Read,
             Tool::CreateTree | Tool::UpdateFolders | Tool::DeleteTree => Effect::Change {
                 shown_by: "list_trees",
+            },
+            Tool::TakeNode => Effect::Change {
+                shown_by: "take_node",
             },
             Tool::UpdateNodes
             | Tool::ChangeEdges
@@ -196,7 +230,8 @@ impl Tool {
             | Tool::FindNodes
             | Tool::CreateNode
             | Tool::AddKind
-            | Tool::UpdateKind => false,
+            | Tool::UpdateKind
+            | Tool::TakeNode => false,
         }
     }
 
@@ -218,7 +253,8 @@ impl Tool {
             | Tool::AddKind
             | Tool::RemoveKind
             | Tool::UpdateKind
-            | Tool::ImportSubgraph => true,
+            | Tool::ImportSubgraph
+            | Tool::TakeNode => true,
         }
     }
 
@@ -303,6 +339,10 @@ impl Tool {
             }
             Tool::RemoveKind => {
                 "Remove a kind from a roadmap's legend, once no node wears its hue."
+            }
+            Tool::TakeNode => {
+                "Ask for the step an agent works on next, as the program it runs in asks for it. Every call names the \
+                 agent and what it serves, and says that it still runs."
             }
             Tool::UpdateKind => {
                 "Change a legend kind's label, description or hue. A new hue repaints every node that wears the \
@@ -652,6 +692,20 @@ impl Tool {
                 }),
                 json!([]),
             ),
+            Tool::TakeNode => (
+                json!({
+                    "agent": {"type": "string", "description": "The agent's id, kept for as long as it is the same agent."},
+                    "name": {"type": "string", "description": "What its owner reads it as."},
+                    "folder": {"type": "string", "description": "The id of the folder it serves."},
+                    "kinds": {
+                        "type": "array",
+                        "description": "The names of the kinds it serves.",
+                        "items": {"type": "string"},
+                    },
+                    "ready": {"type": "boolean", "description": "Whether it is ready for a new step."},
+                }),
+                json!(["agent", "name", "folder", "kinds", "ready"]),
+            ),
             Tool::GetTree => (
                 json!({
                     "treeId": tree_id,
@@ -987,6 +1041,11 @@ impl Tool {
                 }),
                 json!(["applied", "rows"]),
             ),
+            // No step is handed out yet, so an answer names none and holds none.
+            Tool::TakeNode => (
+                json!({"node": {"type": "null"}, "holds": {"type": "array"}}),
+                json!(["node", "holds"]),
+            ),
             Tool::AddKind | Tool::RemoveKind => (
                 json!({
                     "applied": flag,
@@ -1271,6 +1330,7 @@ mod tests {
     use crate::tools::import_subgraph::ImportSubgraph;
     use crate::tools::list_trees::ListTrees;
     use crate::tools::remove_kind::RemoveKind;
+    use crate::tools::take_node::TakeNode;
     use crate::tools::update_folders::UpdateFolders;
     use crate::tools::update_kind::UpdateKind;
     use crate::tools::update_nodes::UpdateNodes;
@@ -1450,7 +1510,8 @@ mod tests {
 
     #[test]
     fn the_list_fits_what_the_agents_gateway_counts_for_it() {
-        let entries: Vec<Value> = Tool::all().into_iter().map(Tool::declaration).collect();
+        let listed = Tool::all().into_iter().filter(|tool| tool.is_listed());
+        let entries: Vec<Value> = listed.map(Tool::declaration).collect();
 
         let bytes = WireText::length(&entries);
 
@@ -1459,6 +1520,18 @@ mod tests {
             "roadmap's list of tools is {bytes} bytes, and the agents' gateway counts 64 KiB for it: raise its \
              EXCHANGE_HELD and the sum in services/agents-gateway/ARCHITECTURE.md, and cut nothing from the list"
         );
+    }
+
+    // The transcript's replay reads the listed tools alone, so any other is tested by name.
+    #[test]
+    fn tools_list_leaves_out_take_node_alone() {
+        let unlisted: Vec<String> = Tool::all()
+            .into_iter()
+            .filter(|tool| !tool.is_listed())
+            .map(Tool::public_name)
+            .collect();
+
+        assert_eq!(unlisted, ["roadmap_take_node"]);
     }
 
     #[test]
@@ -1509,6 +1582,16 @@ mod tests {
                     Tool::FindNodes => {
                         let sent = json!({"treeId": "t_0000000000000001", "fields": fields, "limit": 1});
                         FindNodes::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&read, &origin).unwrap()
+                    }
+                    Tool::TakeNode => {
+                        let sent = json!({
+                            "agent": "laptop",
+                            "name": "Big laptop",
+                            "folder": "f_0000000000000001",
+                            "kinds": ["Developer"],
+                            "ready": true,
+                        });
+                        TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap().answer()
                     }
                     Tool::UpdateNodes => {
                         let sent = json!({
@@ -1787,6 +1870,7 @@ mod tests {
                         "tombstoned"
                     ]
                 ),
+                ("take_node", vec!["holds", "node"]),
             ]
         );
     }

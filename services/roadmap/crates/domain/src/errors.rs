@@ -5,12 +5,11 @@ use std::ops::RangeInclusive;
 use crate::coach::MessageState;
 use crate::ids::{
     AccountId, FolderId, GestureId, KindId, MessageId, ProposalId, RequestId, StepId, ThreadId,
-    TreeId, WriteFateId,
+    TreeId, Version, WriteFateId,
 };
 use crate::intent::{MessageRegister, OverlayRecord};
 use crate::plans::planned::Grant;
 use crate::records::{Hue, Kind, Parent};
-use crate::refresh::Version;
 use crate::time::EpochMillis;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -54,6 +53,10 @@ pub enum IdError {
         length: RangeInclusive<usize>,
     },
     StepLink {
+        value: String,
+        length: RangeInclusive<usize>,
+    },
+    Agent {
         value: String,
         length: RangeInclusive<usize>,
     },
@@ -132,6 +135,12 @@ impl fmt::Display for IdError {
             IdError::StepLink { value, length } => write!(
                 formatter,
                 "a step link id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
+                length.start(),
+                length.end()
+            ),
+            IdError::Agent { value, length } => write!(
+                formatter,
+                "an agent id is {} to {} of A-Z, a-z, 0-9, _ and -, and {value:?} is not",
                 length.start(),
                 length.end()
             ),
@@ -336,35 +345,49 @@ impl fmt::Display for ActivityError {
 
 impl Error for ActivityError {}
 
-// A versioned write that met another version, so the action that loaded the entity runs again.
+// A row saved or deleted at the version it was loaded at. An agent's is told without its id, which a person may have typed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum VersionedRow {
+    Refresh(TreeId),
+    Agent,
+}
+
+impl fmt::Display for VersionedRow {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            VersionedRow::Refresh(tree) => write!(formatter, "the refresh of {}", tree.text()),
+            VersionedRow::Agent => write!(formatter, "the agent"),
+        }
+    }
+}
+
+// A write that met another version, or a row not loaded that has no place now, so the action runs again.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct OptimisticLockingError {
-    tree: TreeId,
-    loaded: Version,
+    row: VersionedRow,
+    loaded: Option<Version>,
 }
 
 impl OptimisticLockingError {
-    pub fn new(tree: TreeId, loaded: Version) -> OptimisticLockingError {
-        OptimisticLockingError { tree, loaded }
-    }
-
-    pub fn tree(&self) -> TreeId {
-        self.tree
-    }
-
-    pub fn loaded(&self) -> Version {
-        self.loaded
+    pub fn new(row: VersionedRow, loaded: Option<Version>) -> OptimisticLockingError {
+        OptimisticLockingError { row, loaded }
     }
 }
 
 impl fmt::Display for OptimisticLockingError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            formatter,
-            "the refresh of {} was loaded at version {}, and another write has moved it since",
-            self.tree.text(),
-            self.loaded.value()
-        )
+        let row = &self.row;
+        match self.loaded {
+            Some(loaded) => write!(
+                formatter,
+                "{row} was loaded at version {}, and another write has moved it since",
+                loaded.value()
+            ),
+            None => write!(
+                formatter,
+                "{row} was new when it was made, and another write has taken its place since"
+            ),
+        }
     }
 }
 
@@ -387,6 +410,51 @@ impl<F: fmt::Display> fmt::Display for BatchError<F> {
 }
 
 impl<F: fmt::Debug + fmt::Display> Error for BatchError<F> {}
+
+// Why an agent serves nothing: too few or too many kinds are named, or a name is none a kind can have.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ServedKindsError {
+    Count { most: usize },
+    Name { index: usize, error: TextError },
+}
+
+impl fmt::Display for ServedKindsError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ServedKindsError::Count { most } => {
+                write!(formatter, "an agent serves 1 to {most} kinds")
+            }
+            ServedKindsError::Name { index, error } => {
+                write!(formatter, "the name of kind {index} {error}")
+            }
+        }
+    }
+}
+
+impl Error for ServedKindsError {}
+
+// Why an agent's request is refused: its folder is gone, or its account has every agent it may, each asking of late.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AgentRefusal {
+    FolderGone { folder: FolderId },
+    Full { most: usize, wait_millis: u64 },
+}
+
+impl fmt::Display for AgentRefusal {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AgentRefusal::FolderGone { folder } => {
+                write!(formatter, "the account holds no folder {}", folder.text())
+            }
+            AgentRefusal::Full { most, wait_millis } => write!(
+                formatter,
+                "the account has {most} agents, and the longest silent keeps its place for {wait_millis} ms more"
+            ),
+        }
+    }
+}
+
+impl Error for AgentRefusal {}
 
 // Why a listing's refresh cannot be claimed: it is fresh, or another worker holds it until its claim lapses.
 #[derive(Clone, Debug, PartialEq, Eq)]

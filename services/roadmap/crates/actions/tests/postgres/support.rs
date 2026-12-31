@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use actions::calls::{PlannedCalls, ServerCalls};
 use actions::claim_listing_refresh::ClaimListingRefresh;
@@ -288,6 +289,29 @@ impl PlannedCalls for EngineCalls<'_, '_> {
         let called =
             self.engine.engine().call(&account, request, call.tool(), call.args(), &admits);
         admits.answer(called.await).map_err(CallFailure::from)
+    }
+}
+
+// Returns once so many sessions of the test's database wait on an advisory lock; fails after ten seconds.
+pub async fn wait_for_locked(tables: &PgPool, sessions: i64) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "select count(*) from pg_locks where locktype = 'advisory' and not granted
+               and database = (select oid from pg_database where datname = current_database())",
+        )
+        .fetch_one(tables)
+        .await
+        .unwrap();
+        if waiting >= sessions {
+            return;
+        }
+        if Instant::now() > deadline {
+            panic!("waited for {sessions} sessions on an advisory lock, saw {waiting}");
+        }
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 

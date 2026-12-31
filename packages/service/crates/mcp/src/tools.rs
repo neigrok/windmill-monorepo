@@ -104,7 +104,7 @@ impl Caller {
     }
 }
 
-// What a server lists: what it says of itself, the grants it takes, its tools in the order it lists them, its documents.
+// What a server serves: what it says of itself, the grants it takes, its tools in the order it lists them, its documents.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Catalogue<T> {
     server: ServerCard,
@@ -255,6 +255,7 @@ pub struct DeclaredTool<T> {
     grant: &'static str,
     public_name: String,
     entry: Map<String, Value>,
+    listed: bool,
 }
 
 impl<T: Copy> DeclaredTool<T> {
@@ -273,7 +274,13 @@ impl<T: Copy> DeclaredTool<T> {
             grant,
             public_name: public_name.clone(),
             entry,
+            listed: true,
         }
+    }
+
+    // One not listed answers a call as any other does: a program calls it by a name it knows, and no agent is offered it.
+    pub fn with_listed(self, listed: bool) -> DeclaredTool<T> {
+        DeclaredTool { listed, ..self }
     }
 
     pub fn tool(&self) -> T {
@@ -294,6 +301,11 @@ impl<T: Copy> DeclaredTool<T> {
 
     pub fn entry(&self) -> &Map<String, Value> {
         &self.entry
+    }
+
+    // Whether tools/list tells the caller of it.
+    pub fn is_listed_to(&self, caller: &Caller) -> bool {
+        self.listed && caller.holds(self.grant)
     }
 
     // What every call passes before its tool reads it: the grant first, then only keys the schema declares.

@@ -6,8 +6,9 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 ## §0 Status and scope
 
 **Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built, and of §3 and §4 what
-needs no assignment: a step's standing and the workable steps in order, which nothing asks for yet. Nothing of §5 to §7
-is. §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
+needs no assignment: a step's standing and the workable steps in order, which nothing asks for yet. Of §5 to §7 an
+agent's request is: it makes the agent or changes it, renews its lease, and is answered no step and no holds. What a
+hold needs is not: `roadmap.assignments`, steps 2 to 4 of §6, and showing the agents (§7). §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
 *Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
@@ -19,10 +20,8 @@ settles:
 - what the service relies on in the runner beside each agent (§9);
 - what an agent can still do that the owner may not expect (§11).
 
-**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) gains the tables (§6.3) and the tool (§7.2). Its
-§7.4 says that no tool reads the product's own tables, so that the replay needs no database, and that the replay fails
-for a tool of the catalogue it never calls. `take_node` is the first exception to one and is not seen by the other, so
-the node that builds it says how it is tested. [sync-server.md](sync-server.md) gains one value a call carries to the
+**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) has the table of the agents (§6.3), the tool
+(§7.2) and how it is tested where the replay does not reach (§7.4). It gains the assignments. [sync-server.md](sync-server.md) gains one value a call carries to the
 projection (§10 here). The node that builds each part updates the document it changes.
 
 A *step* is what MCP calls a node.
@@ -128,8 +127,8 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 | `owner`, `id` | the account, and the id the runner sent |
 | `name` | what the owner reads, 1 to 60 characters; two agents may share one |
 | `folder` | the folder it serves |
-| `kinds` | 1 to 6 kind names |
-| `running_since` | since when it has asked with no silence of `Agent::SILENCE`, 2 minutes, or longer |
+| `kinds` | 1 to 6 kind names, each at most 24 characters, as a kind's label is. Of two that match (§3) one is kept |
+| `running_since` | since when it has asked with no silence of `Agent::SILENCE_MILLIS`, 2 minutes, or longer |
 | `lease_ends_at` | when it stops counting as running |
 | `version` | moved by every save |
 
@@ -138,7 +137,8 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 
 - **An account has 50 agents at most.** One more takes the place of the one that has been silent longest, if that is a
   day or more, and that one's assignments go with it. Otherwise it is refused. So nobody has to clean up, and ids that a
-  faulty client makes up do not pile up.
+  faulty client makes up do not pile up. The insert of a new agent counts the account's rows under its lock, and is
+  refused for a version where 50 stand: two that ask for the last place at once cannot both take it.
 - **Purges.** A purged roadmap's assignments go with it (`scopes_purged`). An erased account's agents and assignments
   go with it (`account_erased`).
 - **Every save an action makes goes through the account's own write** (`Store::write`), which holds the account's lock
@@ -157,13 +157,13 @@ The runner calls `roadmap_take_node` with:
 | `name` | what the owner reads. The runner makes it of its checkout's folder and the kind, `windmill · Developer`, and cuts it to 60 characters |
 | `folder` | the id of the folder the owner chose in the runner's menu |
 | `kinds` | the names of the kinds chosen there |
-| `ready` | whether the agent is ready for a new step |
+| `ready` | whether the agent is ready for a new step. Asked for and checked already, and used once steps are handed out |
 
 It is one action, `TakeNode`, that reads and decides in a snapshot and saves in one transaction at its end:
 
 1. Load the agent by its id, or make it. Give it the name, folder and kinds that were sent, and renew its lease:
-   `Agent::LEASE`, 15 minutes. Where it is new, or its last request (the lease's end less `LEASE`) is `SILENCE` or more
-   ago, it runs since now.
+   `Agent::LEASE_MILLIS`, 15 minutes. Where it is new, or its last request (the lease's end less 15 minutes) is 2
+   minutes ago or more, it runs since now.
 2. Read the owner's roadmaps, agents and assignments.
 3. If a step it holds is `Workable`, answer it: the first taken, where there are several.
 4. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, or take over the one there.
@@ -213,19 +213,21 @@ the same steps before a new one is handed out.
   asked for again, so the tool takes no `requestId`.
 - The answer is as old as its snapshot. A step completed or locked just after it is judged again at the next request.
 
-**Refusals:** a folder that is gone, and an account with 50 agents of which none has been silent for a day. Each says
-what to do next.
+**Refusals:** a folder that is gone, for an agent the service knows too, whose lease is then not renewed; and an account
+with 50 agents of which none has been silent for a day. Each says what to do next. A request that meets
+the erasure of its account fails and leaves no agent.
 
 **It needs the read grant.** A hold is a row of the service's own and changes no roadmap, so the runner's sign-in stays
 as it is, `roadmap:read`.
 
 **`tools/list` leaves it out.** The list goes by grants alone, so every connection that reads roadmaps would be offered
 the tool: a person's, and the wrapped agent's own. An agent that called it would hold a step under an id nobody runs.
-`DeclaredTool` (packages/service, `crates/mcp`) gains a mark for a tool that answers and is not listed. The gateway
+`DeclaredTool::with_listed(false)` (packages/service, `crates/mcp`) marks a tool that answers and is not listed. The gateway
 sends a call on by the first word of the tool's name, so an unlisted tool is reached at `/mcp` like any other. This
 keeps an agent from finding it. It does not forbid it (§11).
 
-**Cost:** one read of the whole account for each request, as `list_trees` makes, and one save. Ten agents that ask every
+**Cost:** today a read of the owner's folders and agents, and one save. Once steps are handed out, one read of the whole
+account for each request, as `list_trees` makes, and one save. Ten agents that ask every
 30 seconds make 20 a minute. All runners and agents of the owner's share what the service allows one account and all
 accounts: 4 requests in hand for each account, and 2 tool calls at once in the whole service (roadmap-service.md §7.3).
 So runners MUST spread their requests, and MUST take `503` and `busy` as "ask again next time". None of this has been
