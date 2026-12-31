@@ -19,3 +19,7 @@ self_named_module_files = "warn"
 redundant_else = "warn"
 manual_let_else = "warn"
 redundant_test_prefix = "warn"
+
+# corpus, replica and sync_replica_sqlite run it in nearly every test: all tests here take 326 s of the processor, and 715 s where this is not optimised.
+[profile.dev.package.sync_core]
+opt-level = 2

@@ -12,9 +12,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.pluralStringResource
@@ -28,13 +30,14 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import works.windmill.design.rows.reachingOver
 import works.windmill.design.theme.Space
 
-// How many echoes a page has, at the end of its date line. One that `isNew` stands brighter until it was in sight for a
-// while, and TalkBack says it once.
+// How many echoes a page has, at the end of its date line. One that `isNew` stands brighter until it was in front of
+// somebody for a while, which goes on counting when they come back, and TalkBack says it once.
 @Composable
 fun EchoCount(count: Int, isOpen: Boolean, isNew: Boolean, onSeen: () -> Unit, onPress: () -> Unit) {
     val colours = MaterialTheme.colorScheme
@@ -46,10 +49,12 @@ fun EchoCount(count: Int, isOpen: Boolean, isNew: Boolean, onSeen: () -> Unit, o
     val heard = pluralStringResource(R.plurals.passages_written_before, count, count.toString())
     val state = stringResource(if (isOpen) R.string.echoes_open else R.string.echoes_closed)
 
-    LaunchedEffect(isNew) {
-        if (!isNew) return@LaunchedEffect
-
-        delay(StandsBrighter)
+    var stoodInFront by remember(isNew) { mutableStateOf(Duration.ZERO) }
+    if (isNew) WhileInFront {
+        while (stoodInFront < StandsBrighter) {
+            delay(1.seconds)
+            stoodInFront += 1.seconds
+        }
         seen()
     }
 

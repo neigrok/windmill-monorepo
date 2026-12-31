@@ -25,6 +25,7 @@ import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.app.syncing.Sessions
+import works.windmill.core.ActivityDayName
 import works.windmill.core.AsideDeed as StoredDeed
 import works.windmill.core.AsideReason as StoredReason
 import works.windmill.core.AskedRoadmap
@@ -843,10 +844,11 @@ class RoadmapKeeperTest {
     }
 
     @Test
-    fun `what the library says of a change set aside is shown under the same name`() {
+    fun `what the library says of a change set aside, and of a day, is shown under the same name`() {
         fun name(stored: Enum<*>) = stored.name.split('_').joinToString("") { it.lowercase().replaceFirstChar(Char::uppercase) }
 
         assertEquals(StoredReason.entries.map(::name), StoredReason.entries.map { shownReason(it).name })
         assertEquals(StoredDeed.entries.map(::name), StoredDeed.entries.map { shownDeed(it).name })
+        assertEquals(ActivityDayName.entries.map(::name), ActivityDayName.entries.map { shownDayName(it).name })
     }
 }

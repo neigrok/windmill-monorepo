@@ -63,6 +63,22 @@ class BottomSheetTest {
         assertEquals(listOf("left"), said)
     }
 
+    @Test
+    fun `a sheet that is opened again while it goes down rises to where it stood`() = runComposeUiTest {
+        setContent {
+            WindmillTheme(Palette.Shell) { BottomSheet(isOpen, onClose = { isOpen = false }) { Text("Big question?") } }
+        }
+        val stands = place()
+
+        mainClock.autoAdvance = false
+        runOnUiThread { isOpen = false }
+        mainClock.advanceTimeUntil { place() != stands }
+        runOnUiThread { isOpen = true }
+        mainClock.autoAdvance = true
+        waitForIdle()
+        assertEquals(stands, place())
+    }
+
     private fun ComposeUiTest.place() = onNodeWithText("Big question?").fetchSemanticsNode().boundsInRoot
 
     private fun ComposeUiTest.tapBeside() {

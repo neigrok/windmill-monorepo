@@ -124,7 +124,8 @@ class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
         }
     }
 
-    data class Answer(val act: Act, val outcome: Outcome)
+    // Two that say the same are two, and each is heard, so this is no data class.
+    class Answer(val act: Act, val outcome: Outcome)
 
     private class Told(val workout: String, val place: Place, val dialled: NewSet?)
 
