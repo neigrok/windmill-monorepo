@@ -13,7 +13,6 @@ export { adb, isEmulator, phone, sdk } from './cable.mjs';
 export { announced, parts, screen, screenAtRest } from './eye.mjs';
 
 export const APP = 'works.windmill.app';
-export const COLLECTOR_PORT = 8971;
 
 export const outputs = join(project, 'app/build/outputs');
 export const pictures = join(project, 'build/drive');
@@ -153,13 +152,13 @@ async function bringToRest() {
   throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : why}`);
 }
 
-// Builds the app as one of its builds, unless it is taken as it was last built. Its reports go to the other end of the cable.
+// Builds the app as one of its builds, unless it is taken as it was last built. A release that reports nowhere never starts what
+// writes reports, so it is given an address that does not exist.
 export function build(name, { abi, built }) {
   if (built) return;
 
-  const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
   const tasks = [`:app:assemble${name[0].toUpperCase()}${name.slice(1)}`, ':eye:assembleDebug'];
-  const options = [`-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
+  const options = ['-Pwindmill.sentryDsn=https://nonproduction@example.invalid/1', `-Pwindmill.abis=${abi}`];
   const ended = spawnSync(join(project, 'gradlew'), [...tasks, ...options], { cwd: project, stdio: 'inherit' });
   if (ended.status !== 0) process.exit(1);
 }
