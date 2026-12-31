@@ -119,6 +119,11 @@ export class Walk {
     // Coach speaks first in a gym without a routine.
     await this.holds('I can help you with');
     await this.tap('Routines');
+    await this.addRoutine(name);
+  }
+
+  // From the gym's list of routines to one more in it.
+  async addRoutine(name) {
     await this.tap('New routine');
     await this.tap('Add movement');
     await this.tap('Back Squat');
