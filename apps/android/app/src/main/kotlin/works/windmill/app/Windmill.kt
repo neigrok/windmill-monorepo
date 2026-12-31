@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.PlanKeeper
+import works.windmill.app.account.RestoreKeyKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -58,10 +59,13 @@ fun Windmill(
     deletion: DeletionKeeper? = null,
     plans: PlanKeeper? = null,
     blocked: BlockedPeopleKeeper? = null,
+    restoreKey: RestoreKeyKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
     AndroidWears(appearance)
+    // Above the pages, for a room that another one takes the place of has none.
+    val rooms = rememberRoomsAsLeft()
 
     fun enter(room: Room) {
         pages.replaceAll(Page.InRoom(room))
@@ -78,6 +82,7 @@ fun Windmill(
         if (account?.hasLeft != true) return@LaunchedEffect
 
         remembered.left()
+        rooms.forget()
         onLeft()
         if (!isDeleted) pages.replaceAll(Page.WhereToStart)
         account.followLeaving()
@@ -111,7 +116,9 @@ fun Windmill(
                         Page.BringingBack -> signIn?.let { KeptArrival(it.arrivals, pages) }
                         is Page.InRoom -> InRoom(
                             page.room,
+                            rooms,
                             account,
+                            restoreKey,
                             onRoom = ::enter,
                             onYou = { pages.open(Page.You) },
                             journal,
@@ -237,7 +244,9 @@ private fun AndroidWears(appearance: Appearance) {
 @Composable
 private fun InRoom(
     room: Room,
+    rooms: RoomsAsLeft,
     account: AccountKeeper?,
+    restoreKey: RestoreKeyKeeper?,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -247,14 +256,16 @@ private fun InRoom(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(menuOpen) { if (menuOpen) account?.look() }
 
-    val isPaused = (account?.whose as? Whose.Persons)?.person?.isPaused == true
+    val isPaused = account?.person?.isPaused == true && restoreKey?.mayOpen != true
     val menu = @Composable {
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }
 
-    when (room) {
-        Room.Journal -> journal(menu)
-        Room.Gym -> gym(menu)
-        Room.Roadmap -> roadmap(menu)
+    rooms.Standing(room) {
+        when (room) {
+            Room.Journal -> journal(menu)
+            Room.Gym -> gym(menu)
+            Room.Roadmap -> roadmap(menu)
+        }
     }
 }

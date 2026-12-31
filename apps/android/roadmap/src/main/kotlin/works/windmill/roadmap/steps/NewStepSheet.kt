@@ -22,9 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -122,8 +122,10 @@ private fun StepForm(
     val latest by rememberUpdatedState(draft)
     val name = remember { FocusRequester() }
     val more = remember { FocusRequester() }
-    val landing by produceState<Landing?>(null, roadmap, draft.step.requires) { value = roadmap.landing(draft.step.requires) }
-    val page by produceState<StepPage?>(null, roadmap, draft.step.places) { value = roadmap.page(draft.step.places) }
+    var landing by retain { mutableStateOf<Landing?>(null) }
+    var page by retain { mutableStateOf<StepPage?>(null) }
+    LaunchedEffect(roadmap, draft.step.requires) { landing = roadmap.landing(draft.step.requires) }
+    LaunchedEffect(roadmap, draft.step.places) { page = roadmap.page(draft.step.places) }
 
     LaunchedEffect(Unit) {
         if (!draft.isUnfolded) name.requestFocus()

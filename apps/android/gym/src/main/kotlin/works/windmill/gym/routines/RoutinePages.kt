@@ -18,7 +18,9 @@ data class OpenPages(
     val draft: RoutineDraft? = null,
     val isPicking: Boolean = false,
     val form: MovementDraft? = null,
-)
+) {
+    val holdsWords get() = draft?.isChanged == true || form?.isChanged == true
+}
 
 @Stable
 class RoutinePages(kept: OpenPages = OpenPages()) {
@@ -83,6 +85,11 @@ class RoutinePages(kept: OpenPages = OpenPages()) {
     // Over the routine where it was opened from there, and over the list where not.
     fun closeEditor() {
         open = OpenPages(routine = open.routine)
+    }
+
+    // Down to the list, for something that is asked for from outside the app. Words that are typed stay.
+    fun closePages() {
+        if (!open.holdsWords) closeAll()
     }
 
     fun closeAll() {

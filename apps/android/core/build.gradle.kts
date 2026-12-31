@@ -150,24 +150,33 @@ abstract class BuildPhoneLibrary @Inject constructor(private val processes: Exec
         val hostTools = ndk.get().dir("toolchains/llvm/prebuilt").asFile.listFiles().orEmpty().single { it.isDirectory }
         val cargoHome = System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo"
         val rustSources = rustSources()
-        // Functions of the same code are kept once, whichever type each was written out for (android.md, Budgets).
-        val rustFlags = listOf(
-            "-Clink-arg=-Wl,--build-id=sha1",
-            "-Clink-arg=-Wl,--icf=all",
-            "--remap-path-prefix=$cargoHome=cargo",
-            "--remap-path-prefix=$rustSources=rust",
-            "--remap-path-prefix=${repository.get().asFile.canonicalPath}=.",
-        )
+        // Each of what follows makes the library smaller, and android.md (Budgets) says by how much and how to do without it.
+        // What a compiler does not know stops the build. Neither Cargo nor Rust promises the flags of `-Z`, which a released
+        // compiler takes by RUSTC_BOOTSTRAP. Nothing but this library is built with any of it.
 
         // Rust's own library is built here too, out of the pinned compiler's sources (rust-src): as it is handed out it holds
-        // a large sort for each type that is sorted (android.md, Budgets). Its core and alloc are built fast, as they are
-        // handed out, since every loop runs through them. Cargo does not promise the first two flags yet, and
-        // RUSTC_BOOTSTRAP is how a released compiler takes them. Nothing but this library is built with them.
+        // a large sort for each type that is sorted. Its core and alloc are built fast, as they are handed out, since every
+        // loop runs through them.
         val smallStandardLibrary = listOf(
             "-Zbuild-std=std,panic_unwind",
             "-Zbuild-std-features=panic-unwind,optimize_for_size",
             "--config=profile.release.package.core.opt-level=3",
             "--config=profile.release.package.alloc.opt-level=3",
+        )
+        // The tables by which a panic unwinds and a crash is read say how a frame lies at each call, and not after each step
+        // of a function's end. LLVM lets functions share a piece of code only where that saves more than the 28 bytes which
+        // the piece itself takes in those tables.
+        val smallTables = listOf("-Zuse-sync-unwind=yes", "-Cllvm-args=-outliner-benefit-threshold=32")
+        val smallTablesOfSqlite = "-fno-asynchronous-unwind-tables -funwind-tables"
+        // Functions of the same code are kept once, whichever type each was written out for.
+        val sameCodeOnce = "-Clink-arg=-Wl,--icf=all"
+
+        val rustFlags = smallTables + listOf(
+            sameCodeOnce,
+            "-Clink-arg=-Wl,--build-id=sha1",
+            "--remap-path-prefix=$cargoHome=cargo",
+            "--remap-path-prefix=$rustSources=rust",
+            "--remap-path-prefix=${repository.get().asFile.canonicalPath}=.",
         )
 
         for (abi in abis.get()) {
@@ -187,7 +196,7 @@ abstract class BuildPhoneLibrary @Inject constructor(private val processes: Exec
                     "PHONE_CLANG" to compiler,
                     "CC_${triple.replace('-', '_')}" to compiler,
                     "AR_${triple.replace('-', '_')}" to "$hostTools/bin/llvm-ar",
-                    "CFLAGS_${triple.replace('-', '_')}" to "-ffile-prefix-map=$cargoHome=cargo",
+                    "CFLAGS_${triple.replace('-', '_')}" to "-ffile-prefix-map=$cargoHome=cargo $smallTablesOfSqlite",
                     "CARGO_ENCODED_RUSTFLAGS" to rustFlags.joinToString("\u001f"),
                 ),
             )
