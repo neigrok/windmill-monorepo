@@ -107,25 +107,25 @@ impl Unanswered {
 }
 
 // What a door knows of a call: that it asks something of its product. It is the same for each of them, so the library holds one way through a door and not one for each call.
-trait Asks<P> {
+pub(crate) trait Asks<P> {
     fn ask(&mut self, product: &P) -> Result<(), StoreError>;
 }
 
 // A call's own work and what it answered: it is done once.
-struct Question<W, A> {
+pub(crate) struct Question<W, A> {
     work: Option<W>,
     answer: Option<A>,
 }
 
 impl<W, A> Question<W, A> {
-    fn new(work: W) -> Question<W, A> {
+    pub fn new(work: W) -> Question<W, A> {
         Question {
             work: Some(work),
             answer: None,
         }
     }
 
-    fn into_answer(self) -> A {
+    pub fn into_answer(self) -> A {
         match self.answer {
             Some(answer) => answer,
             None => unreachable!("a call that ended well has done its work"),
