@@ -198,7 +198,7 @@ fn reason(why: &WhyNotTaken) -> &'static str {
         WhyNotTaken::Undated { .. } => "bad-instant",
         WhyNotTaken::MovementGone => "unknown-exercise",
         WhyNotTaken::SetsMissed | WhyNotTaken::Waits => "unsent",
-        WhyNotTaken::Other => "other",
+        WhyNotTaken::Other { .. } => "other",
         WhyNotTaken::TooManySets { .. }
         | WhyNotTaken::WorkoutDiscarded
         | WhyNotTaken::ThereAlready => panic!("no case tells {why:?}"),
@@ -341,12 +341,15 @@ fn what_only_the_account_knows_against_a_workout_has_its_own_way_out() {
     });
 
     let undated = WhyNotTaken::Undated { outside: vec![] };
+    let invalid = WhyNotTaken::Other {
+        code: "invalid".to_owned(),
+    };
     let expected = [
         (WhyNotTaken::ThereAlready, None),
         (WhyNotTaken::ThereAlready, None),
         (undated, Some(Remedy::Fix)),
         (WhyNotTaken::Waits, Some(Remedy::Retry)),
-        (WhyNotTaken::Other, Some(Remedy::Fix)),
+        (invalid, Some(Remedy::Fix)),
     ];
     assert_eq!(told, expected);
 }

@@ -133,6 +133,15 @@ export class Walk {
 
   // From the gym's list of routines to one more in it.
   async addRoutine(name) {
+    await this.saveRoutine(name);
+    say(await this.shows('Start'), 'a saved routine opens on its own page');
+
+    await this.tap('Back');
+    say((await this.shows('New routine')) && (await this.shows(name)), 'and Back leads to the list, where it stands');
+  }
+
+  // From the gym's list of routines to wherever the app stands once one more is saved.
+  async saveRoutine(name) {
     await this.tap('New routine');
     await this.tap('Add movement');
     await this.tap('Back Squat');
@@ -140,8 +149,9 @@ export class Walk {
     await this.tap('Routine name');
     await sleep(2_000);
     phone(`input text ${name.replaceAll(' ', '%s')}`);
+    await this.keepPicture('new-routine');
     await this.tap('Save');
-    say((await this.isGone('Save')) && (await this.shows(name)), 'a routine stands in the list once it is saved');
+    say(await this.isGone('Save'), 'a routine is saved');
   }
 
   // Walks to the end or to the first thing that cannot be found, and says whether all of it held and the app stood. `told` has

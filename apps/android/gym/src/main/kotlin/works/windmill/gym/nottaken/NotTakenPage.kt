@@ -68,9 +68,13 @@ internal fun NotTakenPage(
     val day = workout.startedAt.localDay
     val minutes = workout.finishedAt?.takeIf { !workout.isOnlySets }?.let { Duration.between(workout.startedAt, it).toMinutes().toInt() }
 
+    // Where no words of ours say why, the account's own code stands beside the day.
+    val code = (workout.why as? WhyNotTaken.Other)?.code
+    val line = listOfNotNull(dates.full(day), code).joinToString(" · ")
+
     PageColumn(
         bar = {
-            TopBar(workout.shownName, line = dates.full(day), lead = { BackButton(acts.onBack) }) { NotTakenMenu(workout, acts) }
+            TopBar(workout.shownName, line = line, lead = { BackButton(acts.onBack) }) { NotTakenMenu(workout, acts) }
         },
         snackbar = snackbar,
         foot = { MainAct(workout, isWorking, acts) },
@@ -100,7 +104,7 @@ internal fun NotTakenPage(
                     SectionHead(movement.movement?.name ?: stringResource(R.string.missing_movement), voice = HeadVoice.Quiet)
                 }
                 itemsIndexed(movement.sets, key = { _, set -> set.set.id }) { at, set ->
-                    val spoken = listOf(set.set.spoken(numbers), set.set.note).filter(String::isNotEmpty).joinToString(", ")
+                    val spoken = set.set.spoken(numbers)
                     SetCard(at, movement.sets.size) {
                         SetLine(set.set, null, numbers, Modifier.clearAndSetSemantics { contentDescription = spoken })
                     }

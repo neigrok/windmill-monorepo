@@ -24,6 +24,7 @@
     <string name="bodyweight_alone">Körpergewicht</string>
     <string name="bodyweight_chart">Körpergewichtsdiagramm</string>
     <string name="build_my_own">Selbst erstellen</string>
+    <string name="build_my_routine">Meine Routine erstellen</string>
     <string name="cable">Kabelzug</string>
     <string name="cannot_undo">%1$s, %2$s – das lässt sich nicht rückgängig machen.</string>
     <string name="change_already_exists">Diese Änderung gibt es bereits.</string>
@@ -34,10 +35,12 @@
     <string name="chart_window">Zeitraum</string>
     <string name="check_current_set">Das Training hat sich geändert. Prüfe den aktuellen Satz.</string>
     <string name="check_load_and_reps">Prüfe Gewicht und Wiederholungen vor dem Eintragen.</string>
+    <string name="check_my_last_workout">Sieh dir mein letztes Training an.</string>
     <string name="check_start_and_finish">Prüfe Start- und Endzeit des Trainings.</string>
     <string name="check_target">Prüfe diese Vorgabe.</string>
     <string name="choose_first_movement">Wähle deine erste Übung</string>
     <string name="choose_today_or_earlier">Wähle heute oder einen früheren Tag.</string>
+    <string name="clear_note">Notiz leeren</string>
     <string name="closed_after_four_hours">Nach vier Stunden ohne Satz beendet</string>
     <string name="coach_builds">%1$s — ein Programm aus einem Screenshot oder deinen eigenen Worten.</string>
     <string name="coach_hello">Hallo, ich bin Coach. Dabei kann ich dir helfen:</string>
@@ -144,12 +147,14 @@
     <string name="gym_not_read">Das Protokoll ließ sich von diesem Smartphone nicht lesen</string>
     <string name="gym_not_read_on_device">Das Protokoll ließ sich von diesem Gerät nicht lesen</string>
     <string name="gym_not_saved">Diese Änderung ließ sich nicht speichern. Versuch es noch einmal.</string>
+    <string name="have_a_written_program">Hast du ein schriftliches Programm? Bitte Coach, daraus eine Routine zu machen.</string>
     <string name="heaviest">Schwerstes · %1$s</string>
     <string name="help_barbell">Gib das Gesamtgewicht ein, einschließlich der Stange.</string>
     <string name="help_bodyweight">Gib das Zusatzgewicht ein oder eine negative Zahl für Unterstützung durch ein Band. 0 bedeutet nur Körpergewicht. Das Volumen zählt nur das Zusatzgewicht.</string>
     <string name="help_external">Gib das externe Gewicht ein, das du bewegst.</string>
     <string name="help_one_dumbbell">Gib das Gewicht der Kurzhantel ein. Das Volumen zählt eine Kurzhantel.</string>
     <string name="help_two_dumbbells">Gib das Gewicht einer Kurzhantel ein. Das Volumen zählt beide.</string>
+    <string name="help_with_written_program">Hilf mir, aus meinem schriftlichen Programm eine Routine zu machen.</string>
     <string name="hide_workout">Training ausblenden</string>
     <string name="history_needs_a_connection">Dein vollständiger Trainingsverlauf braucht eine Verbindung, um fertig zu synchronisieren.</string>
     <string name="in_the_log_still">Alles, was du dafür eingetragen hast, ist noch im Protokoll.</string>
@@ -215,6 +220,7 @@
     <string name="movement_already_logged">Diese Übung hat bereits einen eingetragenen Satz.</string>
     <string name="movement_in_form">Übung</string>
     <string name="movement_is_missing">Eine Übung fehlt — korrigiere ihre Sätze und versuch es dann erneut.</string>
+    <string name="movement_logged_now">%1$s hat jetzt einen eingetragenen Satz. Nichts wurde geändert.</string>
     <string name="movement_logged_since">Du hast seit diesem Vorschlag eine Übung eingetragen. Nichts wurde übernommen.</string>
     <string name="movement_logged_stays">Eine Übung mit eingetragenem Satz bleibt in diesem Training.</string>
     <string name="movement_name">Name</string>
@@ -469,6 +475,7 @@
     <string name="workout_changed_since">Dieses Training wurde nach diesem Vorschlag geändert. Nichts wurde übernommen.</string>
     <string name="workout_finished">Beendet</string>
     <string name="workout_has_finished">Dieses Training ist beendet. Nichts wurde übernommen.</string>
+    <string name="workout_in_progress">%1$s, läuft</string>
     <string name="workout_link_dead">Der Link ist deaktiviert</string>
     <string name="workout_link_live">Der Link ist aktiv</string>
     <string name="workout_link_opens">Alle mit dem Link können dieses Training lesen.\nEnthält Satznotizen.\nLinks gelten 30 Tage. Du kannst das Teilen jederzeit beenden.</string>

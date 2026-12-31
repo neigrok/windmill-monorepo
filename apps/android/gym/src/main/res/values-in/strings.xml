@@ -24,6 +24,7 @@
     <string name="bodyweight_alone">beban tubuh</string>
     <string name="bodyweight_chart">Grafik berat badan</string>
     <string name="build_my_own">Buat sendiri</string>
+    <string name="build_my_routine">Buat rutinitasku</string>
     <string name="cable">Kabel</string>
     <string name="cannot_undo">%1$s, %2$s. Ini tidak bisa diurungkan.</string>
     <string name="change_already_exists">Perubahan ini sudah ada.</string>
@@ -34,10 +35,12 @@
     <string name="chart_window">Rentang</string>
     <string name="check_current_set">Latihan berubah. Periksa set saat ini.</string>
     <string name="check_load_and_reps">Periksa beban dan rep sebelum mencatat.</string>
+    <string name="check_my_last_workout">Periksa latihan terakhirku.</string>
     <string name="check_start_and_finish">Periksa waktu mulai dan selesai latihan.</string>
     <string name="check_target">Periksa target ini.</string>
     <string name="choose_first_movement">Pilih gerakan pertamamu</string>
     <string name="choose_today_or_earlier">Pilih hari ini atau hari sebelumnya.</string>
+    <string name="clear_note">Hapus catatan</string>
     <string name="closed_after_four_hours">Ditutup setelah empat jam tanpa set</string>
     <string name="coach_builds">%1$s — program dari tangkapan layar atau kata-katamu sendiri.</string>
     <string name="coach_hello">Hai, aku Coach. Aku bisa membantumu dengan:</string>
@@ -133,12 +136,14 @@
     <string name="gym_not_read">Gym tidak bisa dibaca dari ponsel ini</string>
     <string name="gym_not_read_on_device">Gym tidak bisa dibaca dari perangkat ini</string>
     <string name="gym_not_saved">Gym tidak bisa menyimpan perubahan ini. Coba lagi.</string>
+    <string name="have_a_written_program">Punya program tertulis? Minta Coach menyusunnya menjadi rutinitas.</string>
     <string name="heaviest">Terberat · %1$s</string>
     <string name="help_barbell">Masukkan beban total, termasuk batangnya.</string>
     <string name="help_bodyweight">Masukkan beban tambahan, atau angka negatif untuk bantuan dari band. 0 berarti hanya berat badan. Volume hanya menghitung beban tambahan.</string>
     <string name="help_external">Masukkan beban eksternal yang kamu angkat.</string>
     <string name="help_one_dumbbell">Masukkan berat dumbel. Volume menghitung satu dumbel.</string>
     <string name="help_two_dumbbells">Masukkan berat satu dumbel. Volume menghitung keduanya.</string>
+    <string name="help_with_written_program">Bantu aku mengubah program tertulisku menjadi rutinitas.</string>
     <string name="hide_workout">Sembunyikan latihan</string>
     <string name="history_needs_a_connection">Seluruh riwayat latihanmu perlu koneksi untuk menyelesaikan sinkronisasi.</string>
     <string name="in_the_log_still">Semua yang kamu catat untuknya masih ada di log.</string>
@@ -200,6 +205,7 @@
     <string name="movement_already_logged">Gerakan itu sudah punya set yang tercatat.</string>
     <string name="movement_in_form">Gerakan</string>
     <string name="movement_is_missing">Ada gerakan yang hilang — perbaiki set-nya, lalu coba lagi.</string>
+    <string name="movement_logged_now">%1$s sekarang punya set yang tercatat. Tidak ada yang berubah.</string>
     <string name="movement_logged_since">Kamu mencatat satu gerakan sejak saran ini. Tidak ada yang diterapkan.</string>
     <string name="movement_logged_stays">Gerakan dengan set yang tercatat tetap ada di latihan ini.</string>
     <string name="movement_name">Nama</string>
@@ -444,6 +450,7 @@
     <string name="workout_changed_since">Latihan ini berubah setelah saran ini. Tidak ada yang diterapkan.</string>
     <string name="workout_finished">Selesai</string>
     <string name="workout_has_finished">Latihan ini sudah selesai. Tidak ada yang diterapkan.</string>
+    <string name="workout_in_progress">%1$s, sedang berjalan</string>
     <string name="workout_link_dead">Tautan sudah mati</string>
     <string name="workout_link_live">Tautan aktif</string>
     <string name="workout_link_opens">Siapa pun yang punya tautannya bisa membaca latihan ini.\nTermasuk catatan set.\nTautan berlaku 30 hari. Hentikan berbagi kapan saja.</string>

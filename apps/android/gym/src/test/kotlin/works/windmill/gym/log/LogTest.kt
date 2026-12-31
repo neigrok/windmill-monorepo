@@ -41,6 +41,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -59,10 +60,13 @@ import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.GymWay
 import works.windmill.gym.routines.Numbers
+import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.Lift
+import works.windmill.gym.workout.Place
+import works.windmill.gym.workout.Workout
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutRefusal
 import works.windmill.gym.workout.WorkoutWork
@@ -233,6 +237,28 @@ class LogTest {
     }
 
     @Test
+    fun `Done on a receipt leads to its workout in the log, which nobody calls gone while the log is being read`() = inLog {
+        runOnUiThread { runBlocking { store.discard("legs") } }
+        rack.open = Workout("legs", null, rack.time, null, rack.closesAt(rack.time), listOf(rack.walked(PlanLine("back-squat"))), Place(null, isHidden = true))
+        waitForIdle()
+        onNode(startsWith("Workout time")).performClick()
+        waitForIdle()
+        tap("Finish")
+        store.finish()
+        store.held = CompletableDeferred()
+        tap("Done")
+        onNodeWithText("This workout is no longer here").assertDoesNotExist()
+
+        store.held!!.complete(Unit)
+        waitForIdle()
+        onNodeWithText("Lower B").assertIsDisplayed()
+        onNode(startsWith("Set 1, logged, 100")).assertIsDisplayed()
+
+        goBack()
+        onNodeWithContentDescription("Weigh in").assertIsDisplayed()
+    }
+
+    @Test
     fun `a set is put right, and another deleted, in a workout that is over`() = inLog {
         tap("Lower B")
         onNode(startsWith("Set 2, logged, 105")).performClick()
@@ -241,6 +267,7 @@ class LogTest {
         waitForIdle()
         tap("Save")
         onNode(startsWith("Set 2, logged, 102.5")).assertIsDisplayed()
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
 
         onNode(startsWith("Set 4, logged, 100")).performTouchInput { swipeLeft() }
         waitForIdle()
@@ -289,6 +316,7 @@ class LogTest {
         onNodeWithText("Save").assertIsEnabled()
         tap("Save")
         assertEquals(81.5, weighed(before))
+        assertEquals(List(2) { HapticFeedbackType.Confirm }, felt)
 
         hold("81.5\u00A0kg")
         tap("Delete weigh-in")
@@ -398,6 +426,13 @@ class LogTest {
         inLog {
             assertSays("Your full training history needs a connection to finish syncing.")
             onNodeWithText("No workouts yet").assertDoesNotExist()
+
+            // It stands until it is closed, and is not told again on the way back.
+            mainClock.advanceTimeBy(60_000)
+            tapSymbol("Dismiss")
+            goBack()
+            tap("The log")
+            onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
 
             store.complete()
             assertSays("No workouts yet")

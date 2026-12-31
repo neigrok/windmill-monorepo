@@ -139,7 +139,7 @@ class LargestTextTest {
     fun `the sets of a movement are whole`() = assertWhole {
         val acts = PlanActs(onChange = {}, onSave = {}, onSwap = {}, onRemove = {}, onClose = {})
 
-        EditSets(PlanDraft(program.press, plan), program, isBusy = false, acts, snackbar = {})
+        EditSets(PlanDraft(program.press, plan), last = null, program, isBusy = false, acts, snackbar = {})
     }
 
     @Test

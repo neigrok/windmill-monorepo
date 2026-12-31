@@ -24,6 +24,7 @@
     <string name="bodyweight_alone">bodyweight</string>
     <string name="bodyweight_chart">Bodyweight chart</string>
     <string name="build_my_own">Build my own</string>
+    <string name="build_my_routine">Build my routine</string>
     <string name="cable">Cable</string>
     <string name="cannot_undo">%1$s, %2$s. You can’t undo this.</string>
     <string name="change_already_exists">This change already exists.</string>
@@ -34,10 +35,12 @@
     <string name="chart_window">Window</string>
     <string name="check_current_set">The workout changed. Check the current set.</string>
     <string name="check_load_and_reps">Check the weight and reps before logging.</string>
+    <string name="check_my_last_workout">Check my last workout.</string>
     <string name="check_start_and_finish">Check the workout’s start and finish times.</string>
     <string name="check_target">Check this target.</string>
     <string name="choose_first_movement">Choose your first movement</string>
     <string name="choose_today_or_earlier">Choose today or an earlier day.</string>
+    <string name="clear_note">Clear note</string>
     <string name="closed_after_four_hours">Closed after four hours without a set</string>
     <string name="coach_builds">%1$s — a program from a screenshot or your own words.</string>
     <string name="coach_hello">Hi, I’m Coach. I can help you with:</string>
@@ -144,12 +147,14 @@
     <string name="gym_not_read">Gym could not be read from this phone</string>
     <string name="gym_not_read_on_device">Gym could not be read from this device</string>
     <string name="gym_not_saved">Gym could not save this change. Try again.</string>
+    <string name="have_a_written_program">Have a written program? Ask Coach to build it into a routine.</string>
     <string name="heaviest">Heaviest · %1$s</string>
     <string name="help_barbell">Enter the total weight, including the bar.</string>
     <string name="help_bodyweight">Enter the added weight, or a negative number for help from a band. 0 means bodyweight only. Volume counts only the added weight.</string>
     <string name="help_external">Enter the external weight you lift.</string>
     <string name="help_one_dumbbell">Enter the dumbbell’s weight. Volume counts one dumbbell.</string>
     <string name="help_two_dumbbells">Enter the weight of one dumbbell. Volume counts both.</string>
+    <string name="help_with_written_program">Help me turn my written program into a routine.</string>
     <string name="hide_workout">Hide workout</string>
     <string name="history_needs_a_connection">Your full training history needs a connection to finish syncing.</string>
     <string name="in_the_log_still">Everything you logged against it is still in the log.</string>
@@ -215,6 +220,7 @@
     <string name="movement_already_logged">That movement already has a logged set.</string>
     <string name="movement_in_form">Movement</string>
     <string name="movement_is_missing">A movement is missing — fix its sets, then retry.</string>
+    <string name="movement_logged_now">%1$s has a logged set now. Nothing changed.</string>
     <string name="movement_logged_since">You logged a movement since this suggestion. Nothing was applied.</string>
     <string name="movement_logged_stays">A movement with a logged set stays in this workout.</string>
     <string name="movement_name">Name</string>
@@ -469,6 +475,7 @@
     <string name="workout_changed_since">This workout changed after this suggestion. Nothing was applied.</string>
     <string name="workout_finished">Finished</string>
     <string name="workout_has_finished">This workout has finished. Nothing was applied.</string>
+    <string name="workout_in_progress">%1$s, in progress</string>
     <string name="workout_link_dead">The link is dead</string>
     <string name="workout_link_live">The link is live</string>
     <string name="workout_link_opens">Anyone with the link can read this workout.\nIncludes set notes.\nLinks last 30 days. End sharing anytime.</string>

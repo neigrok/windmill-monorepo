@@ -31,12 +31,17 @@ impl CheckReads {
     // None while an answer may still come.
     fn answers(&self, now: u64) -> Option<CheckAnswers> {
         let is_whole = self.plan_answer.is_some() && self.allowance_answer.is_some();
+
+        (is_whole || now >= self.until).then(|| self.answers_so_far())
+    }
+
+    fn answers_so_far(&self) -> CheckAnswers {
         let lost = AllowanceAnswer::Failed(AnswerFault::Lost);
 
-        (is_whole || now >= self.until).then(|| CheckAnswers {
+        CheckAnswers {
             plan: self.plan_answer.unwrap_or(PlanAnswer::NoAnswer),
             allowance: self.allowance_answer.unwrap_or(lost),
-        })
+        }
     }
 }
 
@@ -83,8 +88,22 @@ impl TalkCheck {
         &self.account
     }
 
-    pub fn awaits_journal(&self) -> bool {
-        matches!(self.stage, CheckStage::AwaitsJournal)
+    // Why the take that waits for it came to nothing, by what is here until now.
+    pub fn refusal_so_far(&self, phone: &dyn TalkPhone) -> Option<TalkRefusal> {
+        let is_connected = phone.is_connected();
+
+        match self.stage {
+            CheckStage::AwaitsJournal => {
+                let awaits = phone.awaits_pages()?;
+                Some(TalkRefusal::at_journal(awaits, is_connected))
+            }
+            CheckStage::Reads(reads) => {
+                let is_turned_on = phone.is_turned_on(&self.account);
+                let refusal = reads.answers_so_far().refusal(is_connected, is_turned_on)?;
+                Some(refusal.why)
+            }
+            CheckStage::AsksMicrophone => None,
+        }
     }
 
     pub fn wakes_at(&self, now: u64) -> Option<u64> {
@@ -134,16 +153,17 @@ impl TalkCheck {
             return CheckTold::Waits;
         };
 
-        // It says what keeps the pages, and never that the network is gone where the service answered.
+        let is_connected = phone.is_connected();
         let is_too_late = now >= self.pressed_at + Take::OPEN_WAIT.unsigned_abs();
-        let why = match awaits {
-            Awaits::SignIn => TalkRefusal::SignedOut,
-            Awaits::Update => TalkRefusal::UpdateRequired,
-            Awaits::Answers | Awaits::Network if !phone.is_connected() => TalkRefusal::Offline,
-            Awaits::Answers | Awaits::Network if !is_too_late => return CheckTold::Waits,
-            Awaits::Answers => TalkRefusal::Busy,
-            Awaits::Network => TalkRefusal::Offline,
+        let may_come = match awaits {
+            Awaits::SignIn | Awaits::Update => false,
+            Awaits::Answers | Awaits::Network => is_connected && !is_too_late,
         };
+        if may_come {
+            return CheckTold::Waits;
+        }
+
+        let why = TalkRefusal::at_journal(awaits, is_connected);
         CheckTold::Refused(CheckRefusal::new(why))
     }
 

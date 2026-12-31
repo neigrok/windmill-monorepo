@@ -22,6 +22,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.FloatingButton
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.pages.whileOpen
@@ -56,18 +57,26 @@ internal sealed interface LogRead {
 
     data object Unread : LogRead
 
-    data class Told(val history: History) : LogRead
+    // `isNewest` is false while a newer moment is being read.
+    data class Told(val history: History, val isNewest: Boolean = true) : LogRead
 }
+
+// What was read last, and the log that it was read from.
+private class LastRead(val log: Log?, val read: LogRead)
 
 // Has the log of the newest moment read while somebody looks at it. Until that has come the one before it stays in sight.
 @Composable
 internal fun readLog(log: Log, isInSight: Boolean): LogRead {
-    var read by retain { mutableStateOf<LogRead>(LogRead.Waiting) }
+    var last by retain { mutableStateOf(LastRead(log = null, LogRead.Waiting)) }
 
     LaunchedEffect(log, isInSight) {
-        if (isInSight) read = log.read()?.let(LogRead::Told) ?: LogRead.Unread
+        if (isInSight) last = LastRead(log, log.read()?.let { LogRead.Told(it) } ?: LogRead.Unread)
     }
-    return read
+
+    return when (val read = last.read) {
+        is LogRead.Told -> read.copy(isNewest = last.log === log)
+        LogRead.Waiting, LogRead.Unread -> read
+    }
 }
 
 // Everything that the pages of the log share, from the room's side.
@@ -136,6 +145,23 @@ internal fun LogTab(place: LogPlace, scroll: LazyListState, above: List<@Composa
     }
 }
 
+// Over the foot of the log for as long as some of it is on its way, or until the person closes it.
+@Composable
+internal fun WaitLine(place: LogPlace, line: SnackbarHostState) {
+    val words = stringResource(R.string.history_needs_a_connection)
+    val isWhole = place.history?.isWhole
+    val isTold = isWhole == false && !place.open.isWaitKnown
+
+    LaunchedEffect(isTold, words) {
+        if (!isTold) return@LaunchedEffect
+
+        line.showSnackbar(words, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        place.pages.knowWait(true)
+    }
+    // Another account may bring another log, which has a line of its own.
+    LaunchedEffect(isWhole) { if (isWhole == true) place.pages.knowWait(false) }
+}
+
 @Composable
 internal fun WeighInButton(place: LogPlace, scroll: LazyListState) {
     val history = place.history ?: return
@@ -180,7 +206,7 @@ internal fun LogWorkoutPage(place: LogPlace) {
             // A sheet has it at its own foot.
             snackbar = if (place.open.set != null) ({}) else place.snackbar,
         )
-        place.read == LogRead.Waiting -> LoadingPage()
+        place.read == LogRead.Waiting || (place.read as? LogRead.Told)?.isNewest == false -> LoadingPage()
         place.read == LogRead.Unread -> ClosedPage(pages::goBack) {
             StatePage(
                 StateSymbol.Unread,
@@ -379,6 +405,7 @@ private fun AskToDelete(title: String, what: String, which: String, words: Strin
 internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
     val pages = place.pages
     val answer = place.work.answer
+    val touch = rememberTouch()
     val refusal = when (val end = answer?.end) {
         is LogEnd.Refused -> refusalWords(end.why, answer.act)
         LogEnd.NotWritten -> notWrittenWords(answer.act)
@@ -389,7 +416,10 @@ internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
         if (answer == null) return@LaunchedEffect
 
         when (val end = answer.end) {
-            LogEnd.Done -> pages.closeAfter(answer.act)
+            LogEnd.Done -> {
+                if (answer.act.isFelt) touch.done()
+                pages.closeAfter(answer.act)
+            }
             is LogEnd.Refused -> pages.closeAfter(end.why)
             LogEnd.NotWritten -> Unit
         }
@@ -397,6 +427,8 @@ internal fun LogAnswers(place: LogPlace, snacks: SnackbarHostState) {
         place.work.take(answer)
     }
 }
+
+private val LogAct.isFelt get() = this is LogAct.Weigh || this is LogAct.Fix
 
 @Composable
 private fun notWrittenWords(act: LogAct): String = when (act) {

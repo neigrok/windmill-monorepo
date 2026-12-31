@@ -40,8 +40,12 @@ sealed interface Act {
 
     data object Discard : Within
 
-    data object SaveToRoutine : Within
+    // The last thing on a receipt. Once it is done the person goes where they were going.
+    data class SaveToRoutine(val leadsTo: AfterReceipt) : Within
 }
+
+// Where a receipt leads: to its workout in the log, or to Coach with a question about it.
+enum class AfterReceipt { Log, Coach }
 
 // What a person asks of the store, from the tap to its answer. It outlives the screen, and lives on the main thread.
 class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
@@ -74,7 +78,7 @@ class WorkoutWork(val store: WorkoutStore, private val scope: CoroutineScope) {
             is Act.KeepMovement -> store.keepMovement(workout, act.change)
             Act.Finish -> store.finish(workout)
             Act.Discard -> store.discard(workout)
-            Act.SaveToRoutine -> store.saveToRoutine(workout)
+            is Act.SaveToRoutine -> store.saveToRoutine(workout)
         }
     }
 

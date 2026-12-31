@@ -100,6 +100,8 @@ class RoomsAsLeftTest {
     private fun ComposeUiTest.typed(): String? =
         onAllNodes(hasSetTextAction()).fetchSemanticsNodes().singleOrNull()?.config?.get(SemanticsProperties.EditableText)?.text
 
+    private val logSet = hasContentDescription("Log set", substring = true) and hasClickAction()
+
     // Goes from the journal into the room, and stops the clock at the first frame that shows the page it was left on.
     private fun ComposeUiTest.firstLook(room: String, title: String) {
         tap("Journal")
@@ -142,6 +144,27 @@ class RoomsAsLeftTest {
         writeTonight(phone)
         firstLook("Gym", title = "New routine")
         assertEquals("Big day", typed())
+    }
+
+    @Test
+    fun `a workout that Done has opened in the log is there at the first look`() = inApp { phone ->
+        tap("Skip")
+        writeRoutine("Big day")
+        tap("Add movement")
+        tap("Back Squat")
+        tap("Add")
+        tap("Save")
+
+        tap("Start")
+        waitUntilSo { onAllNodes(logSet).fetchSemanticsNodes().isNotEmpty() }
+        onNode(logSet).performClick()
+        tap("Finish")
+        tap("Done")
+        waitUntilSo { shows("Big day") && shows("Back Squat") }
+
+        writeTonight(phone)
+        firstLook("Gym", title = "Big day")
+        assertEquals(true, shows("Back Squat"))
     }
 
     @Test

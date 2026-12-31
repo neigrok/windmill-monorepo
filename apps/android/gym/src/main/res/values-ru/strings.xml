@@ -24,6 +24,7 @@
     <string name="bodyweight_alone">свой вес</string>
     <string name="bodyweight_chart">График веса тела</string>
     <string name="build_my_own">Составить свою</string>
+    <string name="build_my_routine">Составить мой комплекс</string>
     <string name="cable">Блок</string>
     <string name="cannot_undo">%1$s, %2$s — это нельзя отменить.</string>
     <string name="change_already_exists">Такое изменение уже есть.</string>
@@ -34,10 +35,12 @@
     <string name="chart_window">Период</string>
     <string name="check_current_set">Тренировка изменилась. Проверь текущий подход.</string>
     <string name="check_load_and_reps">Проверь вес и повторения перед записью.</string>
+    <string name="check_my_last_workout">Посмотри мою последнюю тренировку.</string>
     <string name="check_start_and_finish">Проверь время начала и окончания тренировки.</string>
     <string name="check_target">Проверь эту цель.</string>
     <string name="choose_first_movement">Выбери первое упражнение</string>
     <string name="choose_today_or_earlier">Выбери сегодня или более ранний день.</string>
+    <string name="clear_note">Очистить заметку</string>
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
     <string name="coach_hello">Привет, я Coach. Чем могу помочь:</string>
@@ -166,12 +169,14 @@
     <string name="gym_not_read">Не удалось загрузить тренировки на этом телефоне</string>
     <string name="gym_not_read_on_device">Не удалось загрузить тренировки на этом устройстве</string>
     <string name="gym_not_saved">Не удалось сохранить это изменение. Попробуй ещё раз.</string>
+    <string name="have_a_written_program">Есть готовая программа? Попроси Coach превратить её в комплекс.</string>
     <string name="heaviest">Макс. вес · %1$s</string>
     <string name="help_barbell">Введи общий вес вместе с грифом.</string>
     <string name="help_bodyweight">Введи дополнительный вес или отрицательное число, если помогает резинка. 0 — только вес тела. В объём идёт только дополнительный вес.</string>
     <string name="help_external">Введи внешний вес, который поднимаешь.</string>
     <string name="help_one_dumbbell">Введи вес гантели. В объём идёт одна гантель.</string>
     <string name="help_two_dumbbells">Введи вес одной гантели. В объём идут обе.</string>
+    <string name="help_with_written_program">Помоги превратить мою программу в комплекс.</string>
     <string name="hide_workout">Скрыть тренировку</string>
     <string name="history_needs_a_connection">Чтобы вся история тренировок синхронизировалась до конца, нужна связь.</string>
     <string name="in_the_log_still">Всё, что записано по нему, осталось в журнале.</string>
@@ -245,6 +250,7 @@
     <string name="movement_already_logged">В этом упражнении уже есть записанный подход.</string>
     <string name="movement_in_form">Упражнение</string>
     <string name="movement_is_missing">Не хватает упражнения — исправь подходы и повтори.</string>
+    <string name="movement_logged_now">В упражнении «%1$s» уже есть записанный подход. Ничего не изменилось.</string>
     <string name="movement_logged_since">После этого предложения в тренировке записано упражнение. Ничего не применено.</string>
     <string name="movement_logged_stays">Упражнение с записанным подходом остаётся в тренировке.</string>
     <string name="movement_name">Название</string>
@@ -519,6 +525,7 @@
     <string name="workout_changed_since">Тренировка изменилась после этого предложения. Ничего не применено.</string>
     <string name="workout_finished">Окончание</string>
     <string name="workout_has_finished">Тренировка уже завершена. Ничего не применено.</string>
+    <string name="workout_in_progress">%1$s, идёт</string>
     <string name="workout_link_dead">Ссылка отключена</string>
     <string name="workout_link_live">Ссылка работает</string>
     <string name="workout_link_opens">Любой, у кого есть ссылка, может посмотреть эту тренировку.\nВместе с заметками к подходам.\nСсылки действуют 30 дней. Отключить доступ можно в любой момент.</string>
