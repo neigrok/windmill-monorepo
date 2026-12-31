@@ -241,7 +241,7 @@ impl<T: Tools> Endpoint<T> {
                     .catalogue
                     .tools()
                     .iter()
-                    .filter(|tool| caller.holds(tool.grant()))
+                    .filter(|tool| tool.is_listed_to(caller))
                     .map(DeclaredTool::entry)
                     .collect();
                 Answered::protocol(json!({"tools": tools}))
@@ -329,9 +329,10 @@ mod tests {
     enum GardenTool {
         ListBeds,
         WaterBed,
+        ReadGauge,
     }
 
-    // A made-up product of two tools and one document. It waters its lawn at length, and no other bed has a pump.
+    // A made-up product of two tools, one more its pump alone calls, and one document. It waters its lawn at length, and no other bed has a pump.
     struct Garden;
 
     impl Tools for Garden {
@@ -352,6 +353,10 @@ mod tests {
                     "additionalProperties": false,
                 },
             });
+            let read_gauge = json!({
+                "name": "garden_read_gauge",
+                "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
+            });
             let almanac =
                 json!({"uri": "garden://almanac", "name": "almanac", "mimeType": "text/plain"});
 
@@ -361,6 +366,13 @@ mod tests {
                 vec![
                     DeclaredTool::new(GardenTool::ListBeds, "list_beds", "garden:read", list_beds),
                     DeclaredTool::new(GardenTool::WaterBed, "water_bed", "garden:write", water_bed),
+                    DeclaredTool::new(
+                        GardenTool::ReadGauge,
+                        "read_gauge",
+                        "garden:read",
+                        read_gauge,
+                    )
+                    .with_listed(false),
                 ],
                 vec![Resource::new(almanac, "Water at dawn.")],
             )
@@ -373,6 +385,9 @@ mod tests {
             caller: &Caller,
         ) -> Result<ToolAnswer, ToolRefusal> {
             match tool {
+                GardenTool::ReadGauge => {
+                    Ok(ToolAnswer::new(json!({"millimetres": 12}), Effect::Read))
+                }
                 GardenTool::ListBeds => {
                     Ok(ToolAnswer::new(json!({"beds": ["Roses"]}), Effect::Read))
                 }
@@ -619,6 +634,53 @@ mod tests {
                     ),
                     Called::new(Some("water_bed"), "answer-too-long", None)
                 ),
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_is_not_listed_is_named_to_no_caller_and_answers_a_call_behind_the_same_gate()
+     {
+        let endpoint = garden();
+        let reader = caller(&["garden:read"]);
+        let writer = caller(&["garden:write"]);
+        let named = json!({"name": "garden_read_gauge"});
+
+        let listed = endpoint.answer("tools/list", &Value::Null, &reader).await;
+        let read = endpoint.answer("tools/call", &named, &reader).await;
+        let refused = endpoint.answer("tools/call", &named, &writer).await;
+
+        let listed = json!(listed.envelope(&json!(1)));
+        let names: Vec<&Value> = listed["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|tool| &tool["name"])
+            .collect();
+        assert_eq!(names, ["garden_list_beds"]);
+        assert_eq!(
+            [&read, &refused].map(|answered| json!(answered.envelope(&json!(1)))["result"].take()),
+            [
+                json!({
+                    "content": [{"type": "text", "text": "{\"millimetres\":12}"}],
+                    "isError": false,
+                    "structuredContent": {"millimetres": 12},
+                }),
+                json!({
+                    "content": [{
+                        "type": "text",
+                        "text": "garden_read_gauge: this connection was not granted garden:read, so it cannot run this \
+                                 tool. Reconnect and allow it.",
+                    }],
+                    "isError": true,
+                }),
+            ]
+        );
+        assert_eq!(
+            [&read, &refused].map(|answered| answered.called().unwrap().clone()),
+            [
+                Called::new(Some("read_gauge"), "ok", None),
+                Called::new(Some("read_gauge"), "not-granted", None),
             ]
         );
     }

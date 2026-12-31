@@ -129,6 +129,16 @@ pub enum Refusal {
         name: &'static str,
         hint: &'static str,
     },
+    AgentIdMark {
+        agent: String,
+    },
+    KindNameCount {
+        max: usize,
+    },
+    AgentsFull {
+        most: usize,
+        wait_millis: u64,
+    },
     StepGone {
         step: String,
     },
@@ -242,7 +252,9 @@ impl Refusal {
             | Refusal::OpensAsRead { .. }
             | Refusal::NodeTextsTooLong { .. }
             | Refusal::LinksBoth { .. }
-            | Refusal::MissingHandle { .. } => ArgumentRefusal::OUTCOME,
+            | Refusal::MissingHandle { .. }
+            | Refusal::AgentIdMark { .. }
+            | Refusal::KindNameCount { .. } => ArgumentRefusal::OUTCOME,
             Refusal::CursorUnknown { .. }
             | Refusal::NoSuchTree { .. }
             | Refusal::NoSuchFolder { .. }
@@ -254,7 +266,8 @@ impl Refusal {
             | Refusal::EngineRefused { .. }
             | Refusal::EngineRefusedPartly { .. }
             | Refusal::EngineRefusedEarlier { .. }
-            | Refusal::OpensGone { .. } => "refused",
+            | Refusal::OpensGone { .. }
+            | Refusal::AgentsFull { .. } => "refused",
         }
     }
 }
@@ -451,6 +464,19 @@ impl fmt::Display for Refusal {
                 "subtrees go at most {limit} levels below their roadmap, and this tree sits {limit} levels below it \
                  already"
             ),
+            Refusal::AgentIdMark { agent } => write!(
+                formatter,
+                "agent \"{agent}\" may hold only the letters a to z and A to Z, digits, \"-\" and \"_\""
+            ),
+            Refusal::KindNameCount { max } => {
+                write!(formatter, "kinds must contain 1 to {max} names of kinds")
+            }
+            Refusal::AgentsFull { most, wait_millis } => write!(
+                formatter,
+                "you have {most} agents, the most an account may, and each has asked within a day. Ask under the id of \
+                 one that no longer runs, or again in {} h, when the longest silent gives up its place.",
+                wait_millis.div_ceil(60 * 60_000)
+            ),
             Refusal::Busy {
                 resend: Resend::Same,
                 ..
@@ -529,6 +555,7 @@ impl<'a> CallParts<'a> {
             | Tool::ChangeEdges
             | Tool::CreateSubtree
             | Tool::ListTrees
+            | Tool::TakeNode
             | Tool::GetTree
             | Tool::UpdateTree
             | Tool::GetDiagnostics
@@ -597,6 +624,7 @@ impl fmt::Display for CallPart<'_> {
                 | Tool::ChangeEdges
                 | Tool::CreateTree
                 | Tool::ListTrees
+                | Tool::TakeNode
                 | Tool::DeleteTree
                 | Tool::GetTree
                 | Tool::UpdateFolders
@@ -870,6 +898,7 @@ impl fmt::Display for PlanSentence<'_> {
                 | Tool::CreateTree
                 | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::TakeNode
                 | Tool::DeleteTree
                 | Tool::GetTree
                 | Tool::UpdateTree
@@ -1026,6 +1055,7 @@ impl fmt::Display for PlanSentence<'_> {
                 | Tool::CreateTree
                 | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::TakeNode
                 | Tool::DeleteTree
                 | Tool::GetTree
                 | Tool::UpdateTree
@@ -1070,6 +1100,7 @@ impl fmt::Display for PlanSentence<'_> {
                 | Tool::CreateTree
                 | Tool::CreateSubtree
                 | Tool::ListTrees
+                | Tool::TakeNode
                 | Tool::DeleteTree
                 | Tool::GetTree
                 | Tool::UpdateTree

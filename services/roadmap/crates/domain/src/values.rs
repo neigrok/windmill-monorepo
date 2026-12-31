@@ -77,6 +77,27 @@ impl fmt::Debug for AgentName {
     }
 }
 
+// What an owner reads one of their agents as, `windmill · Developer`, which its runner made; two may share one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentLabel(BoundedText);
+
+impl AgentLabel {
+    pub const MAX_CHARS: usize = 60;
+
+    pub fn new(text: &str) -> Result<AgentLabel, TextError> {
+        let label = BoundedText::new(text, AgentLabel::MAX_CHARS)?;
+        if label.is_blank() {
+            return Err(TextError::Blank);
+        }
+
+        Ok(AgentLabel(label))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TreeTitle(BoundedText);
 
@@ -389,6 +410,35 @@ mod tests {
         assert_eq!(
             StepIcon::new("star").map(|icon| icon.as_str().to_owned()),
             Ok("star".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_agent_is_read_as_1_to_60_characters_that_are_not_all_blank() {
+        let longest = "é".repeat(60);
+        let too_long = "é".repeat(61);
+
+        let labels = [
+            "windmill · Developer",
+            &longest,
+            &too_long,
+            " \n",
+            "Big\0laptop",
+        ]
+        .map(|text| AgentLabel::new(text).map(|label| label.as_str().chars().count()));
+
+        assert_eq!(
+            labels,
+            [
+                Ok(20),
+                Ok(60),
+                Err(TextError::TooLong {
+                    chars: 61,
+                    max_chars: 60
+                }),
+                Err(TextError::Blank),
+                Err(TextError::Nul),
+            ]
         );
     }
 

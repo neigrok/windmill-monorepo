@@ -20,5 +20,10 @@ pub const MIGRATOR: Migrator = Migrator::new(
             "activity_agent",
             include_str!("../../../migrations/0003_activity_agent.sql"),
         ),
+        Migration::new(
+            4,
+            "agents",
+            include_str!("../../../migrations/0004_agents.sql"),
+        ),
     ],
 );

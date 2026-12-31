@@ -102,8 +102,8 @@ services/roadmap/
                 and the ports of the product's own tables
     binding/    the engine binding: registry, record codec, rules, commands, projection
     actions/    one file per operation the doors call, over the engine and the domain's ports
-    storage/    the `roadmap` schema: activity, forks and listings, implementing the domain's ports
-    mcp/        the tool catalog, the 19 tools, their arguments and error sentences, read shapes, quickstart
+    storage/    the `roadmap` schema: activity, agents, forks and listings, implementing the domain's ports
+    mcp/        the tool catalog, the 20 tools, their arguments and error sentences, read shapes, quickstart
     rest/       the REST routes' answers as the apps parse them, which the server ships
     server/     the composition root: config, HTTP routes, pages, the sign-up fork doors, the listing worker
   migrations/   the `roadmap` schema (the `sync` schema is the library's own)
@@ -122,7 +122,7 @@ services/roadmap/
 | `server` | every crate above, `service_process`, `service_shell`, `service_web`, `sync_core`, `sync_server`, `sync_postgres`, `sync_http` |
 
 `check-dependencies.sh` enforces the table. The domain owns the ports of the product's own tables,
-`ActivityRepository`, `ForkRepository` and `ListingRepository`. `storage` implements them, `actions` reads through them,
+`ActivityRepository`, `AgentRepository`, `ForkRepository`, `ListingRepository` and `RefreshRepository`. `storage` implements them, `actions` reads through them,
 and `server` wires the two together.
 
 What every product's service has around its product is not roadmap's own: it is `packages/service`
@@ -374,7 +374,11 @@ and a fork's death does not carry its meta.
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
     source is an alive public root with a title (`domain::Source`).
 
-`scopes_purged` and `account_erased` delete what each projection keyed by that scope or account.
+- **`roadmap.agents`** (roadmap-agents.md §5): the agents that ask an account for steps. No admission writes it and it is
+  no projection: `take_node` alone does, in the account's own write, each row at the version it was loaded at.
+
+`scopes_purged` and `account_erased` delete what each projection keyed by that scope or account, and an erased account's
+agents with it.
 
 ## §7 MCP (`mcp`)
 
@@ -399,12 +403,16 @@ origins, the version its header names, the limit on an address, and where a toke
 
 ### §7.2 Tools
 
-There are 19 tools, keeping today's names with the `roadmap_` prefix, arguments, limits and receipts.
+`tools/list` names 19 tools, keeping today's names with the `roadmap_` prefix, arguments, limits and receipts.
 `requestId` stays optional, as roadmap-on-the-engine.md §7 has it:
 - **Read:** `get_nodes`, `list_trees`, `get_tree`, `get_diagnostics`, `get_progress`, `find_nodes`.
 - **Write:** `update_nodes`, `change_edges`, `create_tree`, `create_subtree`, `update_tree`,
   `create_node`, `add_kind`, `update_kind`, `import_subgraph`, `update_folders`.
 - **Delete:** `delete_tree`, `delete_node`, `remove_kind`.
+
+One more answers a call and is not listed: `take_node`, which an agent's runner asks for a step with
+(roadmap-agents.md §6). It needs the read grant, and is annotated as a read since it changes no roadmap. What it saves is
+the agent's own row.
 
 A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
 reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
@@ -507,9 +515,16 @@ name, a dry run under a `requestId`), the service's answer is a line of `service
 change by the id the contract's README gives it, and the review reads that line. A difference that no line names fails
 the replay, and so does a tool, an argument or a listed value of the catalogue that no successful step sends.
 
-The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no tool reads the
-product's own tables, and the engine's conformance corpora hold the memory store and PostgreSQL to the same answers;
+The replay runs on the memory store. Every tool's action is written against the engine's `Store`, no listed tool reads
+the product's own tables, and the engine's conformance corpora hold the memory store and PostgreSQL to the same answers;
 so it needs no database, and every plain `cargo test` runs it.
+
+`take_node` is the exception to both: it reads and writes `roadmap.agents`, and the replay, which goes by `tools/list`,
+does not see it. C++ never had it, so there is no answer of its to hold it to. It is tested by its parts instead: what a
+request decides in the domain's unit tests, its arguments and sentences in `mcp`'s, the action on PostgreSQL in
+`crates/actions/tests/postgres/take_node.rs`, and one call over the service's own `/mcp` in `tests/api/internal/mcp.rs`,
+which also pins that the list leaves it out. A tool that is not listed and has no such tests is not caught by the
+replay, so a unit test of the catalogue names every unlisted one.
 
 ## §8 Doors
 

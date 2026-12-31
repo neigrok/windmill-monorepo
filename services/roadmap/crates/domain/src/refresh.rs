@@ -2,23 +2,9 @@ use crate::account::Account;
 use crate::batch::{Batch, VersionedBatch};
 use crate::errors::RefreshError;
 use crate::gallery::{Exhibit, OwnScopeEditedAt};
-use crate::ids::TreeId;
+use crate::ids::{TreeId, Version};
 use crate::reads::neighbourhood::Reach;
 use crate::time::EpochMillis;
-
-// The version a refresh was stored at: the store moves it at every write, and a write names the one it loaded.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Version(u64);
-
-impl Version {
-    pub fn new(value: u64) -> Version {
-        Version(value)
-    }
-
-    pub fn value(self) -> u64 {
-        self.0
-    }
-}
 
 // Why a listing is stale: `Counted` if the counts its openers read may have moved, `Shown` if only its own did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use domain::batch::{Batch, VersionedBatch};
-use domain::errors::{BatchError, OptimisticLockingError};
+use domain::errors::{BatchError, OptimisticLockingError, VersionedRow};
 use domain::ids::{AccountId, TreeId, TreeSeq};
 use domain::repositories::BatchWriter;
 use sqlx::PgConnection;
@@ -9,6 +9,7 @@ use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
+use crate::agents::PgAgents;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
@@ -19,6 +20,7 @@ pub struct PgBatchWriter {
     forks: PgForks,
     listings: PgListings,
     refreshes: PgRefreshes,
+    agents: PgAgents,
 }
 
 impl PgBatchWriter {
@@ -27,12 +29,14 @@ impl PgBatchWriter {
         forks: PgForks,
         listings: PgListings,
         refreshes: PgRefreshes,
+        agents: PgAgents,
     ) -> PgBatchWriter {
         PgBatchWriter {
             activity,
             forks,
             listings,
             refreshes,
+            agents,
         }
     }
 
@@ -43,6 +47,7 @@ impl PgBatchWriter {
             PgForks::new(),
             PgListings::new(),
             PgRefreshes::new(),
+            PgAgents::new(),
         )
     }
 
@@ -88,21 +93,9 @@ impl PgBatchWriter {
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
         self.listings.erase(connection, &erased).await?;
+        self.agents.erase(connection, &erased).await?;
 
         Ok(())
-    }
-
-    // How many rows each of roadmap's tables holds, by its name: a copy fills them while they hold none.
-    pub async fn count_rows(
-        &self,
-        connection: &mut PgConnection,
-    ) -> Result<BTreeMap<&'static str, u64>, StoreFault> {
-        Ok(BTreeMap::from([
-            ("roadmap.activity", self.activity.count(connection).await?),
-            ("roadmap.forks", self.forks.count(connection).await?),
-            ("roadmap.listings", self.listings.count(connection).await?),
-            ("roadmap.refreshes", self.refreshes.count(connection).await?),
-        ]))
     }
 }
 
@@ -127,8 +120,26 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
         let connection = handle.connection();
         let batch = saved.batch();
 
+        // The agents that go make the places of those that come.
+        for agent in saved.forgotten_agents().values() {
+            let stood = self.agents.delete(connection, agent).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Agent(agent.id().clone());
+                let conflict = OptimisticLockingError::new(row, agent.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+        for agent in saved.agents().values() {
+            let stood = self.agents.save(connection, agent).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Agent(agent.id().clone());
+                let conflict = OptimisticLockingError::new(row, agent.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+
         let saved_trees = saved.refreshes().keys();
-        let forgotten_trees = saved.forgotten().keys();
+        let forgotten_trees = saved.forgotten_refreshes().keys();
         let marked_trees = batch.stale().keys();
         let refreshed_rows: BTreeSet<TreeId> =
             saved_trees.chain(forgotten_trees).chain(marked_trees).copied().collect();
@@ -137,15 +148,17 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
                 let stood =
                     self.refreshes.save(connection, refresh).await.map_err(BatchError::Fault)?;
                 if !stood {
-                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    let row = VersionedRow::Refresh(tree);
+                    let conflict = OptimisticLockingError::new(row, Some(refresh.version()));
                     return Err(BatchError::Conflict(conflict));
                 }
             }
-            if let Some(refresh) = saved.forgotten().get(&tree) {
+            if let Some(refresh) = saved.forgotten_refreshes().get(&tree) {
                 let stood =
                     self.refreshes.delete(connection, refresh).await.map_err(BatchError::Fault)?;
                 if !stood {
-                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    let row = VersionedRow::Refresh(tree);
+                    let conflict = OptimisticLockingError::new(row, Some(refresh.version()));
                     return Err(BatchError::Conflict(conflict));
                 }
             }

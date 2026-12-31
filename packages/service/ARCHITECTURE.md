@@ -57,7 +57,8 @@ error enum of its own with a `From` into it.
   A person typed it, so its `Debug` prints none of it, and no line, span or report may be given its `as_str()`.
   `Catalogue::new` answers a `CatalogueError` for a tool behind a grant its server does not publish, one without an
   `inputSchema` and two of one name. `DeclaredTool::admit` is the gate every call passes before its tool: the grant, then
-  only keys the tool's schema declares. `DeclaredTool::fit` is the one every `ToolAnswer` passes after it: past
+  only keys the tool's schema declares. A tool declared `with_listed(false)` passes the same gate and answers, and
+  `tools/list` names it to nobody: it is for a program that knows it by name, not for an agent to choose. `DeclaredTool::fit` is the one every `ToolAnswer` passes after it: past
   `MOST_BYTES` (16 MiB) an answer is refused by its call's `Effect`. A `Read` is told how long its answer is, and to ask
   for fewer `fields` or a smaller `limit` where the tool's schema takes them; a `Change` is told as made, with the tool
   that shows it. An answer's length is counted without writing it.

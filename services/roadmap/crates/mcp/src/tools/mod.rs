@@ -13,6 +13,7 @@ pub mod get_tree;
 pub mod import_subgraph;
 pub mod list_trees;
 pub mod remove_kind;
+pub mod take_node;
 pub mod update_folders;
 pub mod update_kind;
 pub mod update_nodes;
