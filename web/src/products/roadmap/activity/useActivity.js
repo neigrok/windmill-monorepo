@@ -5,9 +5,6 @@ import { t } from '../i18n/index.js';
 const FLASH_MS = 1400;
 const TICKER_MS = 4500;
 
-// An event of the server's feed as the log holds it.
-const serverEvent = (event) => new ActivityEvent({ ...event, actor: event.actor || null });
-
 export function useActivity({ sceneRef, selectedId }) {
   const [logVersion, setLogVersion] = useState(0);
   const [ticker, setTicker] = useState([]);
@@ -39,7 +36,7 @@ export function useActivity({ sceneRef, selectedId }) {
 
     // silent: the growth ceremony animates and summarizes these beats itself.
     if (!options.silent) {
-      sceneRef.current?.pulseNode(event.nodeId);
+      sceneRef.current?.pulseNode(partial.nodeId);
       setTicker((prev) => [...prev, event].slice(-3));
       setTimeout(() => setTicker((prev) => prev.filter((entry) => entry.id !== event.id)), TICKER_MS);
     }
@@ -48,7 +45,7 @@ export function useActivity({ sceneRef, selectedId }) {
 
   const seedActivity = useCallback(({ tree, states, completedAt, serverActivity }) => {
     const built = ActivityLog.fromTree(tree, states, completedAt).events;
-    logRef.current = new ActivityLog([...built, ...serverActivity.map(serverEvent)]);
+    logRef.current = new ActivityLog([...built, ...serverActivity.map((event) => new ActivityEvent(event))]);
     feedSummonedRef.current = false;
     setLogVersion((version) => version + 1);
     setTicker([]);
@@ -58,7 +55,7 @@ export function useActivity({ sceneRef, selectedId }) {
 
   // The server's tail when it answers after the room has opened: its events join the log, and nothing open closes.
   const addServerActivity = useCallback((serverActivity) => {
-    logRef.current = new ActivityLog([...logRef.current.events, ...serverActivity.map(serverEvent)]);
+    logRef.current = new ActivityLog([...logRef.current.events, ...serverActivity.map((event) => new ActivityEvent(event))]);
     setLogVersion((version) => version + 1);
   }, []);
 

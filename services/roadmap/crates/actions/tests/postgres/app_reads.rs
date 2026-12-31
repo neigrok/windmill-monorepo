@@ -275,7 +275,7 @@ async fn activity_tells_the_latest_rows_after_since_by_the_roadmap_as_it_stands_
             events
                 .iter()
                 .map(|event| {
-                    let first = event.first();
+                    let first = &event.changes()[0].named()[0];
                     (
                         event.seq().value(),
                         first.label().to_owned(),
@@ -288,7 +288,7 @@ async fn activity_tells_the_latest_rows_after_since_by_the_roadmap_as_it_stands_
         assert_eq!(
             told(&paged),
             [
-                (3, "gone".to_owned(), "".to_owned(), "removed gone".to_owned()),
+                (3, "".to_owned(), "".to_owned(), "removed a step".to_owned()),
                 (4, "Small task".to_owned(), "terracotta".to_owned(), "linked 2 links".to_owned()),
             ]
         );

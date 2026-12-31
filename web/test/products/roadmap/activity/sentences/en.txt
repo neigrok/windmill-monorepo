@@ -1,0 +1,140 @@
+Big laptop added a step Big task
+New step Big task
+
+Big laptop removed Big task
+Big task removed
+
+Big laptop renamed Big task
+Big task renamed
+
+Big laptop changed the description of Big task
+Description of Big task changed
+
+Big laptop recolored Big task
+Big task recolored
+
+Big laptop linked Big task → Small task
+New link Big task → Small task
+
+Big laptop removed the link Big task → Small task
+Link Big task → Small task removed
+
+Big laptop added the kind Build
+New kind Build
+
+Big laptop removed the kind Build
+Kind Build removed
+
+Big laptop changed the name of the kind Build
+Kind Build: name changed
+
+Big laptop added the kind Gold
+New kind Gold
+
+Big laptop changed the guide
+Guide changed
+
+Big laptop renamed the roadmap to Big plan
+Roadmap renamed to Big plan
+
+Big laptop added 2 steps
+2 new steps
+
+Big laptop added 5 steps
+5 new steps
+
+Big laptop added 21 steps
+21 new steps
+
+Big laptop removed 2 steps
+2 steps removed
+
+Big laptop removed 5 steps
+5 steps removed
+
+Big laptop removed 21 steps
+21 steps removed
+
+Big laptop renamed 2 steps
+2 steps renamed
+
+Big laptop renamed 5 steps
+5 steps renamed
+
+Big laptop renamed 21 steps
+21 steps renamed
+
+Big laptop changed 2 descriptions
+2 descriptions changed
+
+Big laptop changed 5 descriptions
+5 descriptions changed
+
+Big laptop changed 21 descriptions
+21 descriptions changed
+
+Big laptop recolored 2 steps
+2 steps recolored
+
+Big laptop recolored 5 steps
+5 steps recolored
+
+Big laptop recolored 21 steps
+21 steps recolored
+
+Big laptop added 2 links
+2 new links
+
+Big laptop added 5 links
+5 new links
+
+Big laptop added 21 links
+21 new links
+
+Big laptop removed 2 links
+2 links removed
+
+Big laptop removed 5 links
+5 links removed
+
+Big laptop removed 21 links
+21 links removed
+
+Big laptop added 2 kinds
+2 new kinds
+
+Big laptop removed 2 kinds
+2 kinds removed
+
+Big laptop changed 2 kinds
+2 kinds changed
+
+Big laptop changed the name and description of Big task
+Big task: name and description changed
+
+Big laptop · Big task: name, description, and color changed · New link Small task → Big task
+Big task: name, description, and color changed · New link Small task → Big task
+
+Big laptop changed the name, description, and color of the kind Build
+Kind Build: name, description, and color changed
+
+Big laptop · Big task renamed · Description of Small task changed
+Big task renamed · Description of Small task changed
+
+Big laptop · Big task renamed · 2 descriptions changed
+Big task renamed · 2 descriptions changed
+
+Big laptop changed 2 kinds
+2 kinds changed
+
+Big laptop renamed the roadmap to Untitled roadmap
+Roadmap renamed to Untitled roadmap
+
+Big laptop · New step Big task · Description of Big task changed · New link Small task → Big task
+New step Big task · Description of Big task changed · New link Small task → Big task
+
+Big laptop · New step Big task · 2 descriptions changed · 3 new links
+New step Big task · 2 descriptions changed · 3 new links
+
+Big laptop · Big task removed · Description of Small task changed · Guide changed
+Big task removed · Description of Small task changed · Guide changed

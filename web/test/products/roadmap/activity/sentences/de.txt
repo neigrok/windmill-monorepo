@@ -1,0 +1,140 @@
+Big laptop: neuer Schritt Big task
+Neuer Schritt Big task
+
+Big laptop: Big task rausgenommen
+Big task rausgenommen
+
+Big laptop: Big task umbenannt
+Big task umbenannt
+
+Big laptop: Beschreibung von Big task geändert
+Beschreibung von Big task geändert
+
+Big laptop: Big task umgefärbt
+Big task umgefärbt
+
+Big laptop: Big task → Small task verknüpft
+Big task → Small task verknüpft
+
+Big laptop: Verknüpfung Big task → Small task rausgenommen
+Verknüpfung Big task → Small task rausgenommen
+
+Big laptop: neue Kategorie Build
+Neue Kategorie Build
+
+Big laptop: Kategorie Build rausgenommen
+Kategorie Build rausgenommen
+
+Big laptop: Kategorie Build geändert (Name)
+Kategorie Build geändert (Name)
+
+Big laptop: neue Kategorie Gold
+Neue Kategorie Gold
+
+Big laptop: Guide geändert
+Guide geändert
+
+Big laptop: Roadmap heißt jetzt Big plan
+Roadmap heißt jetzt Big plan
+
+Big laptop: 2 neue Schritte
+2 neue Schritte
+
+Big laptop: 5 neue Schritte
+5 neue Schritte
+
+Big laptop: 21 neue Schritte
+21 neue Schritte
+
+Big laptop: 2 Schritte rausgenommen
+2 Schritte rausgenommen
+
+Big laptop: 5 Schritte rausgenommen
+5 Schritte rausgenommen
+
+Big laptop: 21 Schritte rausgenommen
+21 Schritte rausgenommen
+
+Big laptop: 2 Schritte umbenannt
+2 Schritte umbenannt
+
+Big laptop: 5 Schritte umbenannt
+5 Schritte umbenannt
+
+Big laptop: 21 Schritte umbenannt
+21 Schritte umbenannt
+
+Big laptop: 2 Beschreibungen geändert
+2 Beschreibungen geändert
+
+Big laptop: 5 Beschreibungen geändert
+5 Beschreibungen geändert
+
+Big laptop: 21 Beschreibungen geändert
+21 Beschreibungen geändert
+
+Big laptop: 2 Schritte umgefärbt
+2 Schritte umgefärbt
+
+Big laptop: 5 Schritte umgefärbt
+5 Schritte umgefärbt
+
+Big laptop: 21 Schritte umgefärbt
+21 Schritte umgefärbt
+
+Big laptop: 2 neue Verknüpfungen
+2 neue Verknüpfungen
+
+Big laptop: 5 neue Verknüpfungen
+5 neue Verknüpfungen
+
+Big laptop: 21 neue Verknüpfungen
+21 neue Verknüpfungen
+
+Big laptop: 2 Verknüpfungen rausgenommen
+2 Verknüpfungen rausgenommen
+
+Big laptop: 5 Verknüpfungen rausgenommen
+5 Verknüpfungen rausgenommen
+
+Big laptop: 21 Verknüpfungen rausgenommen
+21 Verknüpfungen rausgenommen
+
+Big laptop: 2 neue Kategorien
+2 neue Kategorien
+
+Big laptop: 2 Kategorien rausgenommen
+2 Kategorien rausgenommen
+
+Big laptop: 2 Kategorien geändert
+2 Kategorien geändert
+
+Big laptop: Big task geändert (Name und Beschreibung)
+Big task geändert (Name und Beschreibung)
+
+Big laptop · Big task geändert (Name, Beschreibung und Farbe) · Small task → Big task verknüpft
+Big task geändert (Name, Beschreibung und Farbe) · Small task → Big task verknüpft
+
+Big laptop: Kategorie Build geändert (Name, Beschreibung und Farbe)
+Kategorie Build geändert (Name, Beschreibung und Farbe)
+
+Big laptop · Big task umbenannt · Beschreibung von Small task geändert
+Big task umbenannt · Beschreibung von Small task geändert
+
+Big laptop · Big task umbenannt · 2 Beschreibungen geändert
+Big task umbenannt · 2 Beschreibungen geändert
+
+Big laptop: 2 Kategorien geändert
+2 Kategorien geändert
+
+Big laptop: Roadmap heißt jetzt Roadmap ohne Namen
+Roadmap heißt jetzt Roadmap ohne Namen
+
+Big laptop · Neuer Schritt Big task · Beschreibung von Big task geändert · Small task → Big task verknüpft
+Neuer Schritt Big task · Beschreibung von Big task geändert · Small task → Big task verknüpft
+
+Big laptop · Neuer Schritt Big task · 2 Beschreibungen geändert · 3 neue Verknüpfungen
+Neuer Schritt Big task · 2 Beschreibungen geändert · 3 neue Verknüpfungen
+
+Big laptop · Big task rausgenommen · Beschreibung von Small task geändert · Guide geändert
+Big task rausgenommen · Beschreibung von Small task geändert · Guide geändert

@@ -1,0 +1,140 @@
+Big laptop adicionou o passo Big task
+Passo novo: Big task
+
+Big laptop tirou Big task
+Passo Big task apagado
+
+Big laptop mudou o nome de Big task
+Nome novo: Big task
+
+Big laptop mudou a descrição de Big task
+Descrição de Big task mudou
+
+Big laptop mudou a cor de Big task
+Cor nova: Big task
+
+Big laptop ligou Big task → Small task
+Ligação nova: Big task → Small task
+
+Big laptop desfez a ligação Big task → Small task
+Ligação desfeita: Big task → Small task
+
+Big laptop adicionou o tipo Build
+Tipo novo: Build
+
+Big laptop tirou o tipo Build
+Tipo Build apagado
+
+Big laptop mudou o tipo Build (nome)
+Tipo Build mudou (nome)
+
+Big laptop adicionou o tipo Dourado
+Tipo novo: Dourado
+
+Big laptop mudou o guia
+O guia mudou
+
+Big laptop mudou o nome do roadmap pra Big plan
+Nome novo do roadmap: Big plan
+
+Big laptop adicionou 2 passos
+2 passos novos
+
+Big laptop adicionou 5 passos
+5 passos novos
+
+Big laptop adicionou 21 passos
+21 passos novos
+
+Big laptop tirou 2 passos
+2 passos apagados
+
+Big laptop tirou 5 passos
+5 passos apagados
+
+Big laptop tirou 21 passos
+21 passos apagados
+
+Big laptop mudou o nome de 2 passos
+2 passos com nome novo
+
+Big laptop mudou o nome de 5 passos
+5 passos com nome novo
+
+Big laptop mudou o nome de 21 passos
+21 passos com nome novo
+
+Big laptop mudou 2 descrições
+2 descrições mudaram
+
+Big laptop mudou 5 descrições
+5 descrições mudaram
+
+Big laptop mudou 21 descrições
+21 descrições mudaram
+
+Big laptop mudou a cor de 2 passos
+2 passos com cor nova
+
+Big laptop mudou a cor de 5 passos
+5 passos com cor nova
+
+Big laptop mudou a cor de 21 passos
+21 passos com cor nova
+
+Big laptop fez 2 ligações
+2 ligações novas
+
+Big laptop fez 5 ligações
+5 ligações novas
+
+Big laptop fez 21 ligações
+21 ligações novas
+
+Big laptop desfez 2 ligações
+2 ligações desfeitas
+
+Big laptop desfez 5 ligações
+5 ligações desfeitas
+
+Big laptop desfez 21 ligações
+21 ligações desfeitas
+
+Big laptop adicionou 2 tipos
+2 tipos novos
+
+Big laptop tirou 2 tipos
+2 tipos apagados
+
+Big laptop mudou 2 tipos
+2 tipos mudaram
+
+Big laptop mudou Big task (nome e descrição)
+Passo Big task mudou (nome e descrição)
+
+Big laptop · Passo Big task mudou (nome, descrição e cor) · Ligação nova: Small task → Big task
+Passo Big task mudou (nome, descrição e cor) · Ligação nova: Small task → Big task
+
+Big laptop mudou o tipo Build (nome, descrição e cor)
+Tipo Build mudou (nome, descrição e cor)
+
+Big laptop · Nome novo: Big task · Descrição de Small task mudou
+Nome novo: Big task · Descrição de Small task mudou
+
+Big laptop · Nome novo: Big task · 2 descrições mudaram
+Nome novo: Big task · 2 descrições mudaram
+
+Big laptop mudou 2 tipos
+2 tipos mudaram
+
+Big laptop mudou o nome do roadmap pra Roadmap sem nome
+Nome novo do roadmap: Roadmap sem nome
+
+Big laptop · Passo novo: Big task · Descrição de Big task mudou · Ligação nova: Small task → Big task
+Passo novo: Big task · Descrição de Big task mudou · Ligação nova: Small task → Big task
+
+Big laptop · Passo novo: Big task · 2 descrições mudaram · 3 ligações novas
+Passo novo: Big task · 2 descrições mudaram · 3 ligações novas
+
+Big laptop · Passo Big task apagado · Descrição de Small task mudou · O guia mudou
+Passo Big task apagado · Descrição de Small task mudou · O guia mudou

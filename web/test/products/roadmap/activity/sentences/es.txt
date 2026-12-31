@@ -1,0 +1,140 @@
+Big laptop · nuevo paso: Big task
+Nuevo paso: Big task
+
+Big laptop · borrado: Big task
+Borrado: Big task
+
+Big laptop · nuevo nombre: Big task
+Nuevo nombre: Big task
+
+Big laptop · descripción cambiada: Big task
+Descripción cambiada: Big task
+
+Big laptop · color nuevo: Big task
+Color nuevo: Big task
+
+Big laptop · conexión nueva: Big task → Small task
+Conexión nueva: Big task → Small task
+
+Big laptop · conexión borrada: Big task → Small task
+Conexión borrada: Big task → Small task
+
+Big laptop · nuevo tipo: Build
+Nuevo tipo: Build
+
+Big laptop · tipo borrado: Build
+Tipo borrado: Build
+
+Big laptop · cambios en el tipo Build: nombre
+Cambios en el tipo Build: nombre
+
+Big laptop · nuevo tipo: Dorado
+Nuevo tipo: Dorado
+
+Big laptop · cambios en la guía
+Cambios en la guía
+
+Big laptop · nuevo nombre del roadmap: Big plan
+Nuevo nombre del roadmap: Big plan
+
+Big laptop · 2 pasos nuevos
+2 pasos nuevos
+
+Big laptop · 5 pasos nuevos
+5 pasos nuevos
+
+Big laptop · 21 pasos nuevos
+21 pasos nuevos
+
+Big laptop · 2 pasos borrados
+2 pasos borrados
+
+Big laptop · 5 pasos borrados
+5 pasos borrados
+
+Big laptop · 21 pasos borrados
+21 pasos borrados
+
+Big laptop · 2 pasos con nombre nuevo
+2 pasos con nombre nuevo
+
+Big laptop · 5 pasos con nombre nuevo
+5 pasos con nombre nuevo
+
+Big laptop · 21 pasos con nombre nuevo
+21 pasos con nombre nuevo
+
+Big laptop · 2 descripciones cambiadas
+2 descripciones cambiadas
+
+Big laptop · 5 descripciones cambiadas
+5 descripciones cambiadas
+
+Big laptop · 21 descripciones cambiadas
+21 descripciones cambiadas
+
+Big laptop · 2 pasos con color nuevo
+2 pasos con color nuevo
+
+Big laptop · 5 pasos con color nuevo
+5 pasos con color nuevo
+
+Big laptop · 21 pasos con color nuevo
+21 pasos con color nuevo
+
+Big laptop · 2 conexiones nuevas
+2 conexiones nuevas
+
+Big laptop · 5 conexiones nuevas
+5 conexiones nuevas
+
+Big laptop · 21 conexiones nuevas
+21 conexiones nuevas
+
+Big laptop · 2 conexiones borradas
+2 conexiones borradas
+
+Big laptop · 5 conexiones borradas
+5 conexiones borradas
+
+Big laptop · 21 conexiones borradas
+21 conexiones borradas
+
+Big laptop · 2 tipos nuevos
+2 tipos nuevos
+
+Big laptop · 2 tipos borrados
+2 tipos borrados
+
+Big laptop · cambios en 2 tipos
+Cambios en 2 tipos
+
+Big laptop · cambios en Big task: nombre y descripción
+Cambios en Big task: nombre y descripción
+
+Big laptop · Cambios en Big task: nombre, descripción y color · Conexión nueva: Small task → Big task
+Cambios en Big task: nombre, descripción y color · Conexión nueva: Small task → Big task
+
+Big laptop · cambios en el tipo Build: nombre, descripción y color
+Cambios en el tipo Build: nombre, descripción y color
+
+Big laptop · Nuevo nombre: Big task · Descripción cambiada: Small task
+Nuevo nombre: Big task · Descripción cambiada: Small task
+
+Big laptop · Nuevo nombre: Big task · 2 descripciones cambiadas
+Nuevo nombre: Big task · 2 descripciones cambiadas
+
+Big laptop · cambios en 2 tipos
+Cambios en 2 tipos
+
+Big laptop · nuevo nombre del roadmap: Roadmap sin nombre
+Nuevo nombre del roadmap: Roadmap sin nombre
+
+Big laptop · Nuevo paso: Big task · Descripción cambiada: Big task · Conexión nueva: Small task → Big task
+Nuevo paso: Big task · Descripción cambiada: Big task · Conexión nueva: Small task → Big task
+
+Big laptop · Nuevo paso: Big task · 2 descripciones cambiadas · 3 conexiones nuevas
+Nuevo paso: Big task · 2 descripciones cambiadas · 3 conexiones nuevas
+
+Big laptop · Borrado: Big task · Descripción cambiada: Small task · Cambios en la guía
+Borrado: Big task · Descripción cambiada: Small task · Cambios en la guía

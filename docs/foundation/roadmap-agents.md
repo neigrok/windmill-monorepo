@@ -424,8 +424,8 @@ one the owner made.
 - **Who is shown it.** `ActivityEvent` decides, by the reader the row is told to. The route never holds a name it must
   not send.
 - **What an agent could change unseen.** A step's description and a roadmap's title and guide say what the owner asked
-  for and what other agents are told. The feed tells of a change of each, and before a row's other deeds, so a step
-  added in the same call never hides one.
+  for and what other agents are told. The feed tells of a change of each, whatever else its row did: a row tells
+  every change it holds, or how many there were. So a step added and described again later under one `requestId` tells both.
 - **One row, one hand.** The edits of one gesture share a row, and a call's gesture is the `requestId` its agent chose,
   which outlives the receipt that keeps it from being used twice. So an edit joins a row only of the same agent, or of
   the person as the person. Any other stands in a row of its own.

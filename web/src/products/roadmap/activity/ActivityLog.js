@@ -1,22 +1,47 @@
 import { t } from '../i18n/index.js';
 import { FORMAT_LOCALE, capitalized } from '../../../platform/i18n/index.js';
 
+// One act and its `changes`: by each verb, how many steps, links or kinds, the first of them `{ nodeId, from, kindId, label, kind }`.
+// An event of the room's own names the one step it is about. Only a service older than `changes` leaves its `summary` to show.
 export class ActivityEvent {
-  constructor({ id, actor, verb, nodeId, label, kind, at, summary }) {
+  constructor({ id, actor, at, changes, summary, verb, nodeId, label, kind }) {
     this.id = id;
-    this.actor = actor ?? null; // A progress snapshot or an unlock names no actor.
-    this.verb = verb;
-    this.nodeId = nodeId ?? null;
-    this.label = label ?? ''; // snapshot at emit
-    this.kind = kind ?? null; // snapshot kind hue
+    this.actor = actor || null; // A progress snapshot, an unlock and an edit made in an app name no actor.
     this.at = at ?? null; // epoch ms; null = no stamp
-    this.summary = summary ?? null; // server-composed sentence for structural verbs
+    this.changes = changes ?? [{ verb, count: 1, named: [{ nodeId, label: label ?? '', kind }] }];
+    this.summary = changes ? null : summary ?? null;
+  }
+
+  get verb() {
+    return this.changes[0].verb;
+  }
+
+  names(nodeId) {
+    return this.changes.some((change) => change.named.some((told) => isAbout(told, nodeId)));
+  }
+
+  // The first step the act changed that still stands, which its row opens; null where none does.
+  standingStep(nodesById) {
+    const ids = this.changes.flatMap((change) => change.named.map((told) => told.nodeId));
+    return nodesById.get(ids.find((id) => nodesById.has(id))) ?? null;
+  }
+
+  // The act as one step's history tells it: what it did to that step, and nothing of the others.
+  aboutStep(nodeId) {
+    if (this.summary) return this;
+    const changes = this.changes.flatMap(({ verb, named }) => {
+      const own = named.filter((told) => isAbout(told, nodeId));
+      return own.length > 0 ? [{ verb, count: own.length, named: own }] : [];
+    });
+    return new ActivityEvent({ id: this.id, actor: this.actor, at: this.at, changes });
   }
 }
 
+const isAbout = (told, nodeId) => told.nodeId === nodeId || told.from?.nodeId === nodeId;
+
 const DAY_MS = 86400000;
 
-const alike = (a, b) => a.verb === b.verb && a.actor === b.actor && a.summary === b.summary && a.label === b.label;
+const alike = (a, b) => a.actor === b.actor && a.summary === b.summary && JSON.stringify(a.changes) === JSON.stringify(b.changes);
 
 // Undated deeds first, then real instants ascending.
 function chronological(a, b) {
@@ -45,8 +70,9 @@ export class ActivityLog {
     return this.events.slice(start).reverse();
   }
 
+  // One step's history, newest first, each act told of that step alone.
   forNode(nodeId) {
-    return this.events.filter((event) => event.nodeId === nodeId).reverse();
+    return this.events.filter((event) => event.names(nodeId)).map((event) => event.aboutStep(nodeId)).reverse();
   }
 
   // One step's history by day, newest first, each day's alike deeds that follow one another told once with how many

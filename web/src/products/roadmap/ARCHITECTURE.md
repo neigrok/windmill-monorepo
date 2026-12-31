@@ -851,6 +851,16 @@ opened from the head's ⋯; Escape, the scrim and Close return focus to that ⋯
 opening its step. `activity/ActivityRows.jsx` owns the shared rows, the tablet panel, the phone's sheet, the
 removed-step treatment and the empty state.
 
+An `ActivityEvent` is what one act did: its `changes`, one for each verb, each with how many steps, links or kinds and
+the first of them by name. The room's own events do one thing to one step. `EventSentence` in `activity/grammar.jsx` words
+an act in the reader's language: one change is a sentence with its actor; several stand one after another behind the
+actor's name, each by its thing or its number, and a step changed in several ways is said once with what changed. What an
+edit made in an app can say has a plain form too, with no actor. A row takes the lines it needs. Only the dock's History
+keeps one change to one line, since nothing there may move as a name is saved, and shortens the names instead. A step's
+History holds every act that names the step, told of that step alone (`aboutStep`); the service names at most 50 of one
+kind of change, and the History of a step past them misses it. `test/products/roadmap/activity/sentences/` holds every
+sentence in each language as read and accepted; `sentences.mjs` writes one of them.
+
 ## The Board
 
 ### Query

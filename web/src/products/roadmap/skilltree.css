@@ -920,6 +920,7 @@
 .st-event-text {
   flex: 1;
   min-width: 0;
+  overflow-wrap: anywhere;
   font-size: var(--text-sm);
   line-height: 1.45;
   color: var(--text-secondary);
@@ -932,13 +933,19 @@
   color: var(--text-primary);
   font-weight: 700;
 }
+/* The dot stands in the name's own padding, so no line ends between the two. */
+.st-event-obj:has(i) {
+  --dot: 7px;
+  position: relative;
+  padding-left: calc(var(--dot) + 4px);
+}
 .st-event-obj i {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  margin: 0 3px 0 1px;
+  position: absolute;
+  top: calc(0.65em - var(--dot) / 2);
+  left: 1px;
+  width: var(--dot);
+  height: var(--dot);
   border-radius: 50%;
-  vertical-align: baseline;
 }
 .st-event-obj--dead {
   color: var(--text-tertiary);
@@ -1046,11 +1053,24 @@
   padding-left: 0;
   padding-right: 0;
 }
-/* One line, whatever the step is called: the name stands whole at the top, and what is under the history holds its place. */
+/* One line, whatever the step is called: the name stands whole at the top, and what is under the history holds its place.
+   So a name gives way here to what was done to it. An act of several changes shows them all. */
 .st-step-history .st-event-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.st-step-history .st-event-obj {
+  display: inline-block;
+  box-sizing: border-box;
+  max-width: 7em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+.st-step-history .st-event--several .st-event-text {
+  white-space: normal;
 }
 
 /* ---- Activity ticker: transient arrival toasts, bottom-center ---- */
@@ -2080,8 +2100,8 @@ button.st-graph-step-title {
   overscroll-behavior: contain;
 }
 
+/* A row takes the lines its act needs: a long name never hides what was done to it, nor one change another. */
 .st-roadmap-activity-rows .st-event {
-  height: 48px;
   min-height: 48px;
   align-items: center;
   gap: 8px;
@@ -2089,11 +2109,6 @@ button.st-graph-step-title {
 }
 
 .st-roadmap-activity-rows .st-event-text {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  white-space: normal;
   font-size: 14px;
   line-height: 20px;
 }
@@ -2117,9 +2132,8 @@ button.st-graph-step-title {
   color: var(--text-secondary);
 }
 
-.st-roadmap-activity-rows .st-event-obj i {
-  width: 11px;
-  height: 11px;
+.st-roadmap-activity-rows .st-event-obj:has(i) {
+  --dot: 11px;
 }
 
 .st-roadmap-activity-rows .st-event-avatar > div {
