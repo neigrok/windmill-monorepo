@@ -95,18 +95,6 @@ impl ReadingFunction for ReadHeldPage {
     }
 }
 
-// Whether every page that the account has is here, as far as the phone knows. Signed out they all are.
-#[derive(Clone)]
-pub struct ReadCaughtUp;
-
-impl ReadingFunction for ReadCaughtUp {
-    type Answer = bool;
-
-    fn run(self, store: &mut LentStore<'_, '_>) -> Result<bool, TurnError> {
-        store.has_caught_up(JournalScope::new()?.scope())
-    }
-}
-
 // The one write of a take and of its recovery: the page with the spoken words in it, and the mark, both or neither.
 #[derive(Clone, Debug)]
 pub struct SpokenSave {

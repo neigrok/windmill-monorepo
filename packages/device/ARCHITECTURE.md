@@ -201,8 +201,14 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   asks the queue what is pending, so beside 300 workouts one that waits costs under a millisecond on an M-series Mac.
   The sets of the workout under way are marked at every drawing of the gym, so for them (`UnsentSets`) it reads what waits
   of those sets and nothing else of the queue.
-- No screen says that it opens a roadmap (`Subscribe`): the replica follows every roadmap of the person's own by itself,
-  and no other can be opened here yet. The door for a roadmap somebody shares has to say it.
+- **A scope that somebody else shows is asked for as long as it is open here** (`ProductStore::follow`, `let_go_of`). The
+  replica follows all of the person's own by itself. It knows only its live subscriptions, so an engine that opened the
+  store subscribes again to what is open, and once lets go of the rest: what a killed process had open, and what came
+  with the copy of another phone.
+- **Nobody may ask too** (`Speaker`): with an account the request goes with its credential, and signed out it goes
+  with none, for what somebody shows and for nothing else. A phone where nobody is signed in and nothing of others is open asks for
+  nothing. Such a request says the scope and its cursor, and names no replica. Its answers come by pulls alone, since a
+  socket needs an account.
 - **An answer to a request that is not out is let go of.** One that is out is given up once its time is over, once its
   store was opened again, and with every change of its account, also where the same person signs in again. That is this
   host's duty: the replica cannot tell an old credential from a new one. So what every answer is held to is one thing,
@@ -217,6 +223,10 @@ request at a time: what is sent, a hello or a push, and what is pulled. Neither 
   a day for what is sent and as many for what is pulled, and never while the app is behind.
 - Of a process that dies nothing here is missed. What was sent and not answered is on the disk under its numbers, and
   goes again as it was.
+
+A `ServiceCall` (`service_call.rs`) is one call to a door of our services beside the sync: its method, its path, its body.
+Each product makes its own of them and reads their answers (`ServiceAnswer`), whose faults go by the same three words. The
+phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone.
 
 A `Draft` (`draft.rs`) is what one act writes, all of it or nothing: the `RecordWrite`s it makes and the gestures of
 earlier acts it takes the place of, with the fields it is guarded by, what it ends of the queue, its rows on the phone
@@ -274,9 +284,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   services names it (`refused_features`): Coach and Talk go by the phone's answer, and echoes are made by the account's.
   `Device` holds it in a lock through each change, and seats it in the
   same turn as the events, where a change of account comes to rest: whose the answers are is written with the answers.
-- **AccountCall** (`account_call.rs`): one call to the account's own doors, and what any of their answers may refuse alike.
-  The phone adds the credential. What must reach no log is a `Secret`, whose text form is that word alone. The report of
-  an answer of Coach's goes through the same doors, with a session or without one.
+- **AccountCall** (`account_call.rs`): the calls to the account's own doors, and what any of their answers may refuse alike.
+  The report of an answer of Coach's goes through the same doors, with a session or without one.
 - **SignInMethods** (`sign_in_methods.rs`): how the account is opened, read from its own answer, and what came of taking a
   provider away. One that is not there is gone, as was asked.
 - **Plan** (`plan.rs`): what the account holds of Windmill One, from whichever shop, read from its service's one answer. It
@@ -497,6 +506,9 @@ A deletion is asked about before it is made and has no Undo here, so none is hel
 act too.
 
 - **StoredRecord** (`records.rs`): a stored record read into the gym's values, and a routine's lines written back.
+- **WorkoutLink** (`workout_link.rs`): what anybody reads one workout by. The gym's service makes it and ends it, so here are
+  the two calls and what the answers to them say. The phone keeps none: a workout has one at a time, and asked for again it
+  is the same one.
 
 An edit is guarded by the fields it changes. Loads mean what they say only while a movement is loaded as the form showed, so
 an edit that sets them is guarded by the loading as well. The acts answer the contract's `routines-actions.json`,
@@ -705,6 +717,19 @@ product's too (`written_plan`).
 - **RoadmapSharing** (`sharing.rs`): whether everybody who has its link can see a roadmap, and whether the account was heard
   to hold that already, which its `reach` says. One that a step opens is seen by whoever sees the roadmap of that step, so
   `SetVisibility` refuses it. A step's link is the roadmap's with the step in it (`product_roadmap`'s `AppOrigin`).
+- **A roadmap that somebody else shows** is an `OpenRoadmap` too, for its readers (`for_readers`), once all of it came: the
+  pages of the person's own show it, with nothing to change. Its address is read by `product_roadmap`'s `RoadmapAddress`. It
+  is on no list, in no search and no count, nothing exports it, and Coach is not told of it among the person's own.
+- **OwnersProgress** (`owners_progress.rs`): how far the owner of such a roadmap is. No record that its readers receive says
+  so, so a door of the service tells it, by `answers.json`. Until it is heard the steps stand as they were planted.
+- **ForkCall** (`fork_call.rs`) has the service copy it. The phone names the copy before it asks, and the request by it: so
+  asked for once more after an answer was lost, it is made once, and the phone derives no id by the service's rules.
+- **PersonBlock** (`blocked_people.rs`): the person who made a roadmap is blocked, or no longer. Nobody is told who that is,
+  so the roadmap names them, and only a `BlockEnd::Done` changed anything. **BlockedPeople** are those of an account, by the
+  roadmaps they were blocked by, so many at a time. The store holds none of it: what a blocked person shows is refused by the
+  service, as something private is.
+- **RoadmapReport** (`roadmap_report.rs`): what a person tells us of somebody else's roadmap, short enough in every script for
+  the service to take it.
 - **StepDrafts** (`step/draft.rs`): what was typed on the pages of a roadmap's steps and not saved, in the device row
   `stepDrafts:<roadmap>`. It lies there and not with Android's saved state, which has a limit, and not in `phone.db`, which
   another transaction writes: a save lets go of the words in the same gesture that writes them, and a delete can say that

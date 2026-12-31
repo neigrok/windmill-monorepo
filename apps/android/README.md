@@ -12,13 +12,18 @@ does below the screens is Rust, in [packages/device](../../packages/device/ARCHI
 | `journal`, `gym`, `roadmap` | a room each; so far the journal's page, the gym's routines and its workout, and the roadmap's Board and its Graph, a step's page and a roadmap's details, with the list of all roadmaps |
 | `app` | the one activity, the pages that can stand on it and the ways between them, what stands outside the app (`outside`: the workout's notification and its receiver, the tile, the shortcuts and the ways they lead in by), what goes on while nobody looks (`behind`: the one job), and what fails told to Sentry |
 | `pictures` | takes a picture of what a module draws and holds it to the one kept; for tests alone |
+| `eye` | the drives' eye: a small app of its own that tells a drive what stands on the screen. No build of the app holds it |
 
 `check-modules.sh` says which of them may name which. What their build files have in common is in `conventions/`: a
 module of screens takes `windmill.screens`, and one whose tests draw its screens `windmill.pictures`.
 
 `drive/` holds the programs that run the app on a phone from the Mac, and the one that starts an emulator for them on
 GitHub's machines. Each begins from a phone that is awake, unlocked and upright, however the one before it ended. Their
-pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it.
+pictures lie in `build/drive`, and at every FAIL one of that moment with the phone's log beside it. A walk that played
+the services and failed ends with what the app told them of itself. What stands on the screen a drive asks the `eye`,
+which it puts on the phone at its first look and closes at its end; a phone that somebody carries keeps nothing of it.
+When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that begins with `took:` and says
+where its time went, and so do the build and the start of the emulator.
 
 ## What a build needs
 
@@ -38,8 +43,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `./gradlew :design:testDebugUnitTest` | the theme against what Figma says, what may stand on each colour, and what puts a sheet away |
 | `./gradlew :pictures:testDebugUnitTest` | how far a picture may be from what is drawn |
 | `./gradlew :gallery:testDebugUnitTest` | every part against its picture, and how the sheet beside a page goes up and down |
-| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, and how its echoes are opened, read, answered and followed to their pages |
-| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, what its activity tells of, how it is shared, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
+| `./gradlew :journal:testDebugUnitTest` | the journal's page against its pictures, where a tap writes, when what is typed is saved, how a page is deleted, how its echoes are opened, read, answered and followed to their pages, and what a finger on Talk does and is told |
+| `./gradlew :roadmap:testDebugUnitTest` | the Board and a step's page against their pictures, how steps are ticked off, found, chosen, made and deleted, what is typed on a page and kept, how a roadmap is named, guided, ordered and exported and its kinds changed, what its activity tells of, how it is shared, how somebody else's is found by its link and copied, how a step opens another roadmap and Back leads out of it, and how much of 5,000 steps is read; the Graph, its gestures and what TalkBack finds on it |
 | `./gradlew :shell:testDebugUnitTest` | the way in against its pictures, and how large its own may be |
 | `./gradlew :system:testDebugUnitTest` | what a request to a service of ours says, over a socket of this machine: whose it is, what counts as an answer, that no redirect is followed and that nothing leaves without TLS |
 | `./gradlew :app:testProbeUnitTest` | the app's own tests on the Mac: Back, the pages after Android has ended the app, the frame against its pictures, what a report of a failure holds, and two phones that send what was written to the services' own rules, which Cargo builds and the test runs on a port of this machine |
@@ -54,7 +59,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/roadmap-coach.mjs` | Roadmap's Coach on a phone on the cable: a question asked from the foot of the Board, which tells of its answer, and a change to the roadmap that is reviewed on the Graph and in words, applied, there after the end of the app and found by the Board's search. This machine plays the services. It clears what the app has kept |
 | `node drive/new-phone.mjs --abi x86_64` | a new phone set up from an old one through Android's own copy, on an emulator: a workout under way goes straight from phone to phone and through an encrypted cloud copy, the stores whole and nothing beside them, and stays behind where the copy is not encrypted. Every file the app keeps has to be on its list. With `--release` it looks at the files of the release alone, cut off from every network. It takes the app off the emulator |
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
-| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe nor the gallery is in it, and that a new phone gets the stores and nothing else |
+| `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
+| `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe, nor the gallery, nor the drives' eye is in it, and that a new phone gets the stores and nothing else |
 | `./check-address.sh release debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
 | `node drive/probe.mjs` | the same with the probe's own page, and says what the library does and costs on that phone |
@@ -66,6 +72,39 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
 ([android.md](../../docs/foundation/android.md), §7.1).
+
+## The oldest Android
+
+The app serves Android 11 and is built against the newest, so the compiler takes a call that an older phone does not
+have, and the tests here run on a Java that has it: `list.removeLast()` is Java's own since Android 15, and ends the app
+on any before it. Lint knows since when each call is there (`NewApi`), and no release is built with one that Android 11
+lacks. The probe is, and lint looks at our own code alone.
+
+## Every file by its sum
+
+`gradle/verification-metadata.xml` holds the SHA-256 of every library, plugin and tool that Gradle fetches, and of the
+files that say what each brings along. Gradle stops at one that is not in it, and at one whose bytes are others. After
+a version has changed, all of it is taken anew:
+
+```sh
+rm gradle/verification-metadata.xml
+for client in "" any; do
+  ./gradlew --write-verification-metadata sha256 --refresh-dependencies -Pwindmill.googleClient=$client help
+done
+```
+
+It builds nothing. It runs twice, since a build with Google's half takes some libraries in another version, and
+`--refresh-dependencies` asks for every file again: Gradle leaves out some that this machine has read before, and
+another machine would then stop at them.
+
+All of the first list was compared with what the makers publish beside their files, and nothing differed: 621 of its 982
+sums by SHA-256, and 361 by SHA-1, since Maven Central has nothing stronger for those. The list itself holds SHA-256 for
+every one.
+
+The change may hold the versions that you changed and what those bring, and nothing else. A new sum beside an old
+version is a file that somebody has replaced: find out why before anything is built. CI fetches the files by itself,
+so it stops where this machine was given others. `aapt2` is a file for each system, and its number in
+`libs.versions.toml` follows the build plugin's: a build that lacks it says which one it wants.
 
 ## The look
 

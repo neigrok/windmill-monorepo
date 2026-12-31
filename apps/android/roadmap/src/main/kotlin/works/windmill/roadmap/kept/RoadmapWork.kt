@@ -12,6 +12,8 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import works.windmill.coach.AskedActs
+import works.windmill.design.over.ReportTrouble
 
 // How long a step that has been ticked off stands where it stood.
 val STANDS = 2.seconds
@@ -46,6 +48,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
 
     // The plan that was read last.
     private var reading: ReadPlan? = null
+
+    // The copy that was asked for last.
+    var fork by mutableStateOf<Fork?>(null)
+        private set
 
     // Rows that are lit, since they have just been unlocked or made.
     var lit by mutableStateOf<Set<String>>(emptySet())
@@ -128,6 +134,31 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
             if (file == null || !write(file.text)) refuse(Refusal.NotExported)
         }
     }
+
+    // Of somebody else's roadmap, under the name that the copy is to have.
+    fun fork(roadmap: String, copyId: String) {
+        val asked = Fork(copyId)
+        if (fork == asked) return
+
+        fork = asked
+        scope.launch {
+            val end = store.shared.fork(roadmap, copyId)
+            if (fork == asked) fork = asked.copy(end = end)
+        }
+    }
+
+    // Nobody waits for what came of it any more.
+    fun leaveFork() {
+        fork = null
+    }
+
+    // Each waits for the network, and nothing else waits for it.
+    val blocks = AskedActs<Block, Outcome.Blocked>(scope)
+    val reports = AskedActs<RoadmapReport, Outcome.Reported>(scope)
+
+    fun block(block: Block) = blocks.ask(block) { Outcome.Blocked(it, store.shared.put(it)) }
+
+    fun report(report: RoadmapReport) = reports.ask(report) { Outcome.Reported(it, store.shared.report(it)) }
 
     // None for a step that has not been touched.
     fun mark(step: String): Boolean? = settling[step]
@@ -348,5 +379,12 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
         data object Recoloured : Answer
 
         data class Refused(val why: Refusal) : Answer
+    }
+
+    // What came of something that a service was asked for.
+    sealed interface Outcome {
+        data class Blocked(val block: Block, val end: BlockEnd) : Outcome
+
+        data class Reported(val report: RoadmapReport, val trouble: ReportTrouble?) : Outcome
     }
 }

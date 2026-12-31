@@ -221,7 +221,7 @@ impl RoadmapAct for OpenTurn {
                 };
                 let about = conversation.thread();
                 let about = Chat::new(about.tree(), about.step().cloned());
-                (about, conversation.messages().to_vec())
+                (about, conversation.remembered())
             }
         };
         let drafts = reading.drafts(&self.chat)?;

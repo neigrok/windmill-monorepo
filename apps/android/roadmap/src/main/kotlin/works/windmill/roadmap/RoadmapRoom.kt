@@ -1,7 +1,6 @@
 package works.windmill.roadmap
 
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -134,9 +133,9 @@ private sealed interface RoomPlace {
 // The Board of the roadmap that is open, and all that is done from it. Until there are roadmaps to show, the room's bar on its
 // ground.
 @Composable
-fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
+fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: OpenPages = OpenPages()) {
     // Held above every page, since a page that is replaced takes along what it holds.
-    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages() }
+    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages(start) }
 
     if (roadmap == null) {
         Scaffold(topBar = { TopBar(lead = menu) }) { }
@@ -160,19 +159,12 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
     val about = about(shown.takeIf { open.about != null })
 
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val copy = rememberCopy(snacks)
 
     val noText = stringResource(R.string.no_text_to_paste)
-    // A second one takes the place of the first, and does not wait for it to pass.
-    val tell = { words: String ->
-        haptics.performHapticFeedback(HapticFeedbackType.Reject)
-        snacks.currentSnackbarData?.dismiss()
-        scope.launch { snacks.showSnackbar(words, duration = SnackbarDuration.Long) }
-        Unit
-    }
+    val tell = rememberTelling(snacks)
     val nameRoadmap = { folder: Folder? ->
         scope.launch { work.minted(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it, folder)) } }
         Unit
@@ -293,7 +285,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                 if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
                 val step = StandingStep(place.step, opened.id, work)
-                StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closeStepList, snackbar)
+                StepListPage(place.list, step, opened, roadmap, pages::closeStepList, snackbar)
             }
 
             is RoomPlace.Placing -> whileOpen(open.step)?.let { draft ->
@@ -301,7 +293,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null) {
                     if (place.list == StepList.Roadmap) ListInSight(roadmap)
 
                     val step = DraftedStep(draft.step, pages)
-                    StepListPage(place.list, step, opened, work, roadmap.roadmaps, pages::closePlace, snackbar)
+                    StepListPage(place.list, step, opened, roadmap, pages::closePlace, snackbar)
                 }
             }
 

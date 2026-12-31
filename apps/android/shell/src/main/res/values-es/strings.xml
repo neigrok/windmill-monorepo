@@ -204,7 +204,6 @@
     <string name="not_backed_up_yet">Aún sin copia de seguridad</string>
     <string name="not_signed_in">Sin sesión iniciada</string>
     <string name="nothing_is_charged">Esta cuenta tiene Windmill One sin suscripción. No se cobra nada.</string>
-    <string name="nothing_opens_policy">Ninguna app de aquí abre este enlace.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">En todos tus dispositivos</string>
     <string name="on_all_devices_words">Inicia sesión donde quieras y Windmill One estará activo.</string>
@@ -248,6 +247,8 @@
     <string name="set_broken_aside">Apartarlo</string>
     <string name="sign_in">Iniciar sesión</string>
     <string name="sign_in_to_share_roadmap">Inicia sesión para compartir esta hoja de ruta.</string>
+    <string name="sign_in_to_fork_roadmap">Inicia sesión para copiar esta hoja de ruta.</string>
+    <string name="sign_in_to_open_roadmap">Inicia sesión para abrir esta hoja de ruta.</string>
     <string name="sign_in_again">Volver a iniciar sesión</string>
     <string name="sign_in_needs_connection">Para iniciar sesión hace falta conexión.</string>
     <string name="sign_in_needs_connection_pages">Para iniciar sesión hace falta conexión. Tus páginas están guardadas en este teléfono.</string>
@@ -268,6 +269,8 @@
     <string name="store_shut">No se pudo abrir tu trabajo</string>
     <string name="syncing_paused">Sincronización en pausa</string>
     <string name="system">Sistema</string>
+    <string name="talk_signed_out">Talk forma parte de Windmill One.</string>
+    <string name="talk_signed_out_words">Inicia sesión para usarlo en una cuenta que lo tenga.</string>
     <string name="talk_to_your_journal">Talk para tu diario</string>
     <string name="talk_to_your_journal_words">Cuenta cómo te fue el día y tus palabras aparecen en la página mientras hablas.</string>
     <string name="test_purchase">Compra de prueba. No se cobra dinero.</string>
@@ -318,4 +321,10 @@
     <string name="you">Tú</string>
     <string name="you_pay_twice">Estás pagando dos veces</string>
     <string name="your_windmill_email">Tu correo de Windmill</string>
+    <string name="sign_in_to_block_person">Inicia sesión para bloquear a esta persona.</string>
+    <string name="signing_in_agrees_to_terms">Al iniciar sesión aceptas las condiciones.</string>
+    <string name="blocked_people">Personas bloqueadas</string>
+    <string name="who_blocked_people_are">Bloqueaste a quienes hicieron estas hojas de ruta.</string>
+    <string name="roadmap_not_public_now">Una hoja de ruta que ahora no es pública</string>
+    <string name="nobody_is_blocked">No hay nadie bloqueado</string>
 </resources>

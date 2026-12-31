@@ -34,7 +34,6 @@ import androidx.compose.ui.unit.dp
 import works.windmill.roadmap.R
 import works.windmill.roadmap.board.StepActs
 import works.windmill.roadmap.board.openedLine
-import works.windmill.roadmap.board.rowMenu
 import works.windmill.roadmap.kept.Counts
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.StepRow
@@ -100,7 +99,7 @@ private fun ReadStep(
 ) {
     val state = graph.state(step)
     val said = saidOf(row, state)
-    val menu = rowMenu(row, state, acts.work.mark(row.id), acts)
+    val menu = acts.menu(row, state)
 
     Box(
         Modifier

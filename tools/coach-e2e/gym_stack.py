@@ -234,7 +234,7 @@ class GymStack(LocalStack):
         return {**self.exposed(), "removed": self.removed, "errors": self.errors(),
                 "writtenLogged": sorted(kind for kind, values in WRITTEN.items() if any(value in products for value in values)),
                 "emailLogged": self.account.email in products,
-                "passesSigned": (self.scratch / "server.log").read_text(errors="replace").count("ai.pass.sign"),
+                "passesSigned": len(self.passes),
                 "calls": sum(1 for request in self.requests if request.startswith("PUT /v1/calls/")),
                 "picturesPut": sum(1 for request in self.requests if request.startswith("PUT /v1/pictures/")), "pictured": self.pictured,
                 **left, "missing": sorted({count for question, count in LEAVES.items() if question in self.asked and not left[count]}),

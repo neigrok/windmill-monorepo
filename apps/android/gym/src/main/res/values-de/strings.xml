@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — erzähl mir deine Ziele, und ich plane dafür.</string>
     <string name="coach_remembers">%1$s — ich speichere wichtige Fakten, etwa eine alte Verletzung.</string>
     <string name="coach_suggests">%1$s — frag mich, und ich schlage Änderungen an deinen Routinen vor.</string>
+    <string name="copy_workout_link">Link kopieren</string>
     <plurals name="count_of_characters">
         <item quantity="one">Höchstens %1$s Zeichen.</item>
         <item quantity="other">Höchstens %1$s Zeichen.</item>
@@ -138,6 +139,7 @@
     <string name="free_workout">Freies Training</string>
     <string name="from_a_connected_tool">Von einem verbundenen Tool</string>
     <string name="from_whom">Von %1$s</string>
+    <string name="get_link">Link erstellen</string>
     <string name="gym_not_read">Das Protokoll ließ sich von diesem Smartphone nicht lesen</string>
     <string name="gym_not_read_on_device">Das Protokoll ließ sich von diesem Gerät nicht lesen</string>
     <string name="gym_not_saved">Diese Änderung ließ sich nicht speichern. Versuch es noch einmal.</string>
@@ -169,6 +171,10 @@
     <string name="later_weigh_in">Späterer Gewichtseintrag</string>
     <string name="later_workout">Späteres Training</string>
     <string name="line_not_closed">Diese Meldung ließ sich nicht ausblenden. Versuch es noch einmal.</string>
+    <string name="link_live_offline">Zum Teilen braucht es eine Verbindung. Der Link ist weiterhin aktiv.</string>
+    <string name="link_live_still">das Protokoll hat nicht geantwortet — der Link ist weiterhin aktiv</string>
+    <string name="link_not_made">das Protokoll hat nicht geantwortet — der Link wurde nicht erstellt</string>
+    <string name="link_not_made_offline">Zum Teilen braucht es eine Verbindung. Der Link wurde nicht erstellt.</string>
     <string name="linked_to">Verknüpft mit %1$s</string>
     <string name="load">Gewicht</string>
     <string name="load_not_under_zero">Gewicht: 0 oder mehr.</string>
@@ -343,6 +349,7 @@
     <string name="rest_of">Pause %1$s</string>
     <string name="rest_target">Pausenvorgabe %1$s</string>
     <string name="retry">Wiederholen</string>
+    <string name="revoke_workout_link">Link widerrufen</string>
     <string name="room_for">Es ist Platz für %1$s. Entferne zuerst etwas, bevor du mehr hinzufügst.</string>
     <string name="routine">Routine</string>
     <string name="routine_changed_after">%1$s wurde nach diesem Vorschlag geändert. Nichts wurde übernommen.</string>
@@ -398,6 +405,8 @@
         <item quantity="other">%1$s von %2$s Sätzen</item>
     </plurals>
     <string name="sets_out_of_range">Sätze: 1 bis %1$s.</string>
+    <string name="share_workout">Dieses Training teilen</string>
+    <string name="share_workout_link">Teilen</string>
     <plurals name="short_workout">
         <item quantity="one">%1$s Min.</item>
         <item quantity="other">%1$s Min.</item>
@@ -405,6 +414,7 @@
     <string name="show">Anzeigen</string>
     <string name="show_less">Weniger anzeigen</string>
     <string name="show_on_lock_screen_question">Auf dem Sperrbildschirm zeigen?</string>
+    <string name="sign_in_to_share_workout">Zum Teilen anmelden</string>
     <string name="since_last_set">Seit letztem Satz</string>
     <string name="spoken_change">%1$s, %2$s auf %3$s</string>
     <string name="start">Starten</string>
@@ -456,6 +466,11 @@
     <string name="workout_changed_since">Dieses Training wurde nach diesem Vorschlag geändert. Nichts wurde übernommen.</string>
     <string name="workout_finished">Beendet</string>
     <string name="workout_has_finished">Dieses Training ist beendet. Nichts wurde übernommen.</string>
+    <string name="workout_link_dead">Der Link ist deaktiviert</string>
+    <string name="workout_link_live">Der Link ist aktiv</string>
+    <string name="workout_link_opens">Alle mit dem Link können dieses Training lesen.\nEnthält Satznotizen.\nLinks gelten 30 Tage. Du kannst das Teilen jederzeit beenden.</string>
+    <string name="workout_link_opens_nothing">Wer ihn noch hat, bekommt nichts. Du kannst jederzeit einen neuen erstellen.</string>
+    <string name="workout_link_until">Alle, die diesen Link haben, können genau dieses Training lesen. Ab %1$s funktioniert er nicht mehr, und Widerrufen beendet ihn sofort.</string>
     <string name="workout_more">Mehr</string>
     <string name="workout_no_longer_here">Dieses Training ist nicht mehr da</string>
     <string name="workout_no_longer_open">Dieses Training ist nicht mehr offen</string>

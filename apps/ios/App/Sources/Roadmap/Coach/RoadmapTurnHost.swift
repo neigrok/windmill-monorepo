@@ -79,8 +79,8 @@ import WindmillPlatform
     guard let opened = next, opened.turn.coach.description == input.turnId else { throw HostFailure.recordGone }
     let lease = try leased(input.turnId, seat: input.seat)
     let setting = profile.setting(try opened.tools.setting(step: opened.step))
-    let history = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }?.messages ?? []
-    let earlier = history.filter { $0.id != opened.turn.person && $0.id != opened.turn.coach }
+    let conversation = try runner.read(CoachThread.scope) { try Conversation.read($0, thread: opened.turn.thread) }
+    let earlier = conversation?.earlier(than: opened.turn) ?? []
     (next, writing) = (nil, Writing(opened))
     return Agent.OpenTurn(lease: lease, history: profile.history(earlier), context: [setting], pictures: input.pictures)
   }

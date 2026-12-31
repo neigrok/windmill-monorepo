@@ -1,4 +1,4 @@
-# By hand only, from main: pause the whole site for a planned maintenance, or lift the pause (backend/deploy/README.md,
+# By hand only, from main: pause the whole site for a planned maintenance, or lift the pause (deploy/README.md,
 # "Pause the site").
 name: Ops · maintenance
 

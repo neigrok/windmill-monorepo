@@ -1,7 +1,5 @@
 package works.windmill.roadmap.sharing
 
-import android.content.Context
-import android.content.Intent
 import androidx.annotation.StringRes
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Column
@@ -30,6 +28,7 @@ import works.windmill.design.acts.Button
 import works.windmill.design.acts.OnOff
 import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.SheetHead
+import works.windmill.design.over.handOn
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
@@ -40,6 +39,7 @@ import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.SharingSeat
+import works.windmill.roadmap.SharingWish
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.RoadmapChange
 import works.windmill.roadmap.kept.Sharing
@@ -82,7 +82,11 @@ internal fun ShareSheet(opened: OpenRoadmap?, room: Roadmap, onCopy: (String) ->
                     }
                 }
                 if (!seat.isSignedIn) {
-                    Button(stringResource(R.string.share_sign_in), seat.onSignIn, Modifier.fillMaxWidth().padding(Space.close))
+                    Button(
+                        stringResource(R.string.share_sign_in),
+                        { seat.onSignIn(SharingWish.Share) },
+                        Modifier.fillMaxWidth().padding(Space.close),
+                    )
                 }
             }
         }
@@ -135,14 +139,4 @@ private fun Sharing.sentence(seat: SharingSeat): Int {
         hasSubtrees -> R.string.anyone_can_view_with_subtrees
         else -> R.string.anyone_can_view
     }
-}
-
-// To another app, by the phone's own sheet of them, which shows what it is a link to.
-private fun Context.handOn(link: String, title: String) {
-    val send = Intent(Intent.ACTION_SEND)
-        .setType("text/plain")
-        .putExtra(Intent.EXTRA_TEXT, link)
-        .putExtra(Intent.EXTRA_TITLE, title)
-
-    startActivity(Intent.createChooser(send, null))
 }

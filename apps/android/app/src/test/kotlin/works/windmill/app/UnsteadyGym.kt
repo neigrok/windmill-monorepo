@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.CoroutineScope
 import works.windmill.core.Device
 import works.windmill.core.DeviceStart
 import works.windmill.core.Report
@@ -12,6 +13,12 @@ import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.RoutineSave
+import works.windmill.gym.sharing.LinkEnd
+import works.windmill.gym.sharing.LinkSeat
+import works.windmill.gym.sharing.LinkTrouble
+import works.windmill.gym.sharing.LinkWork
+import works.windmill.gym.sharing.WorkoutLinks
+import works.windmill.gym.sharing.WorkoutSharing
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.LoggedSet
 import works.windmill.gym.workout.NewSet
@@ -55,6 +62,15 @@ object NoEchoes : Echoes {
 object NothingOutside : GymOutside {
     override suspend fun show(gym: GymMoment) = Unit
 }
+
+// For a gym whose workouts nobody shares.
+object NoLinks : WorkoutLinks {
+    override suspend fun make(account: String, workout: String) = LinkEnd.NotDone(LinkTrouble.NoConnection)
+
+    override suspend fun revoke(account: String, workout: String) = LinkEnd.NotDone(LinkTrouble.NoConnection)
+}
+
+fun sharesNothing(scope: CoroutineScope) = WorkoutSharing(LinkWork(NoLinks, scope), LinkSeat())
 
 // A workout is under way where a test says so.
 class NoTraining : Training {

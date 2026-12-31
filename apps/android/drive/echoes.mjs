@@ -12,7 +12,8 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, isEmulator, keyboardIsUp, OPTIONS, phone, say, within } from './phone.mjs';
+import { Account, CODE, USER } from './account.mjs';
+import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, keyboardIsUp, OPTIONS, phone, say, within } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
@@ -28,8 +29,7 @@ const COUNT = '1 passage you wrote before';
 
 const { values: asked } = parseArgs({ options: OPTIONS });
 
-const unasked = { answer: 'unasked', answeredAt: null };
-const answers = { coach: unasked, talk: unasked, echoes: unasked };
+const account = new Account();
 const found = [];
 const followed = [];
 
@@ -37,19 +37,10 @@ const followed = [];
 // whole without them.
 function answer(method, address, body) {
   const [path] = address.split('?');
+  const played = account.answer(method, path, body);
+  if (played) return played;
+
   const request = `${method} ${path}`;
-  if (request === 'POST /v1/auth/magic-link') return { status: 200, told: { ok: true } };
-  if (request === 'POST /v1/auth/verify-code') {
-    const user = { id: 'john-doe', email: 'john@example.com', name: 'John Doe' };
-    return { status: 200, told: { session: 'session-of-john', user } };
-  }
-
-  if (request === 'GET /v1/me/ai-services') return { status: 200, told: answers };
-  if (request === 'PUT /v1/me/ai-services/echoes') {
-    answers.echoes = JSON.parse(body);
-    return { status: 200, told: answers };
-  }
-
   if (request === 'GET /journal/v1/echoes') return { status: 200, told: { floorWaived: true, pagesWritten: 2, pages: found } };
   if (/^POST \/journal\/v1\/echoes\/.*\/opened$/.test(request)) {
     followed.push(path);
@@ -91,7 +82,7 @@ async function signIn() {
   await walk.tap('Sign in');
   await walk.tap('Continue with email');
 
-  await type('john@example.com');
+  await type(USER.email);
   await walk.makesRoomForKeyboard(['Back', 'john@example.com', 'Send code']);
   await walk.keepPicture('address');
   await walk.tap('Send code');
@@ -99,7 +90,7 @@ async function signIn() {
   await walk.shows('6-digit code');
   await walk.makesRoomForKeyboard(['Back', '6-digit code']);
   await walk.keepPicture('code');
-  await type('123456');
+  await type(CODE);
   say(await walk.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
 }
 
@@ -110,7 +101,7 @@ async function turnOn() {
   await walk.keepPicture('asked');
   await walk.tap('Turn on');
   say(await walk.isGone(ECHOES_ASKED), 'the question goes once it is answered');
-  say((await within(10_000, () => answers.echoes.answer === 'on')) !== null, 'and the account has the yes');
+  say((await within(10_000, () => account.aiAnswers.echoes.answer === 'on')) !== null, 'and the account has the yes');
 }
 
 // It is longer than the screen, so that whoever stands at its beginning does not see tonight.
@@ -142,7 +133,7 @@ async function writeTonight() {
 }
 
 async function standsOnEarlier() {
-  return (await walk.shows('Back to tonight')) && (await walk.holds(EARLIER_WORDS)) && !walk.find(TONIGHT_WORDS);
+  return (await walk.shows('Back to tonight')) && (await walk.holds(EARLIER_WORDS)) && walk.isGone(TONIGHT_WORDS);
 }
 
 async function followAndReturn() {
@@ -155,6 +146,8 @@ async function followAndReturn() {
   await walk.tap('Big task');
   await walk.keepPicture('lit');
   say(await standsOnEarlier(), 'a tap on it leads to the beginning of the page it comes from');
+  await within(10_000, () => followed.length > 0);
+  await giveMoment();
   const way = `/journal/v1/echoes/${TONIGHT}/${EARLIER}/opened`;
   say(followed.length === 1 && followed[0] === way, `and the service hears of it once: ${followed.join(', ')}`);
 
@@ -191,7 +184,7 @@ try {
     await writeEarlier();
     await writeTonight();
     await followAndReturn();
-  });
+  }, () => services.told);
 } finally {
   phone(`am force-stop ${APP}`);
   setClock(Date.now());

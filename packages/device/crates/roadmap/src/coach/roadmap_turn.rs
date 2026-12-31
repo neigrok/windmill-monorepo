@@ -72,25 +72,14 @@ enum TurnStage {
     Recovered(MessageId),
 }
 
-// The answer as its record holds it, and when that was written.
-#[derive(Default)]
-struct ShownText {
-    text: String,
-    at: Option<u64>,
-}
-
 // One turn of Roadmap's Coach over the phone's store: its records, and what the model may do. It has no way to apply what Coach proposes, for that is the person's own act.
 pub struct RoadmapTurn {
     store: TurnStore,
     coach: Arc<RoadmapCoach>,
     stage: TurnStage,
-    shown: ShownText,
 }
 
 impl RoadmapTurn {
-    // An answer is written to its record so often while it grows. The beginning of a round and the turn's end write all of it.
-    const SHOWN_EVERY_MS: u64 = 1000;
-
     pub fn new(
         roadmaps: Arc<Roadmaps>,
         coach: Arc<RoadmapCoach>,
@@ -102,7 +91,6 @@ impl RoadmapTurn {
             store: TurnStore::new(roadmaps, clock, binding),
             coach,
             stage: TurnStage::Unopened(subject),
-            shown: ShownText::default(),
         }
     }
 
@@ -194,13 +182,6 @@ impl RoadmapTurn {
         self.finish_left(left.mark())?;
         let forgotten = self.store.settle(ForgetTurn::new(message));
         forgotten.map_err(|fault| self.store.report(fault))
-    }
-
-    fn keep_shown(&mut self, text: &Words) {
-        self.shown = ShownText {
-            text: text.as_str().to_owned(),
-            at: Some(self.store.now()),
-        };
     }
 
     // The subtasks that a write left for a commit of their own. Where the store never takes them, the turn's row says that they are missing.
@@ -507,7 +488,6 @@ impl TurnRecords for RoadmapTurn {
 
             self.finish_left(Some(turn.mark()))?;
             let text = Words::new(text.to_owned());
-            self.keep_shown(&text);
             return Ok(Some(MarkedTurn::new(text, turn.mark().round().cloned())));
         }
         Ok(None)
@@ -520,24 +500,12 @@ impl TurnRecords for RoadmapTurn {
             TurnStage::Unopened(_) | TurnStage::Recovered(_) => None,
         };
         let round = KeepRound::new(message, round.clone(), text.as_str().to_owned());
-        self.record(round.with_latest(latest))?;
-
-        self.keep_shown(text);
-        Ok(())
+        self.record(round.with_latest(latest))
     }
 
     fn show(&mut self, text: &Words) -> Result<(), ProductFailure> {
         let message = self.running()?;
-        let now = self.store.now();
-        let is_early =
-            self.shown.at.is_some_and(|at| now.abs_diff(at) < RoadmapTurn::SHOWN_EVERY_MS);
-        if is_early || self.shown.text == text.as_str() {
-            return Ok(());
-        }
-
-        self.record(ShowText::new(message, text.as_str().to_owned()))?;
-        self.keep_shown(text);
-        Ok(())
+        self.record(ShowText::new(message, text.as_str().to_owned()))
     }
 
     // An end that its record refuses still ends the turn, by its state alone, and one that is refused even that is let go of. So no turn runs for ever.

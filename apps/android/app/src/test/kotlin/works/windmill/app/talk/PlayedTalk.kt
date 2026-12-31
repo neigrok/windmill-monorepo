@@ -24,9 +24,21 @@ object NobodyListens : LiveNetwork {
 // Everything of ours that Talk asks, for somebody who has Windmill One and has turned Talk on. Whatever syncs goes to services that do.
 class PlayedTalk(private val synced: Network) : Network by synced, LiveNetwork {
     private val ai = PlayedAiService()
+    private val isSlow = MutableStateFlow(false)
     val doors = CopyOnWriteArrayList<PlayedDoor>()
 
-    override suspend fun send(request: ServiceRequest): ServiceAnswer? = when {
+    override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+        if (request.path == "/v1/me/ai-services") isSlow.first { !it }
+
+        return answered(request)
+    }
+
+    // What the account says about AI takes long to come.
+    fun slows(isSlowNow: Boolean) {
+        isSlow.value = isSlowNow
+    }
+
+    private suspend fun answered(request: ServiceRequest): ServiceAnswer? = when {
         "/v1/sync/" in request.path -> synced.send(request)
         request.path == "/v1/subscription" -> ServiceAnswer(200, PLAN.toByteArray())
         request.path == "/v1/allowance" -> ServiceAnswer(200, ALLOWANCE.toByteArray())

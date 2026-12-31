@@ -197,7 +197,6 @@
     <string name="not_backed_up_yet">Not backed up yet</string>
     <string name="not_signed_in">Not signed in</string>
     <string name="nothing_is_charged">This account has Windmill One without a subscription. Nothing is charged.</string>
-    <string name="nothing_opens_policy">No app here opens this link.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">On all your devices</string>
     <string name="on_all_devices_words">Sign in anywhere, and Windmill One is on.</string>
@@ -241,6 +240,8 @@
     <string name="set_broken_aside">Set it aside</string>
     <string name="sign_in">Sign in</string>
     <string name="sign_in_to_share_roadmap">Sign in to share this roadmap.</string>
+    <string name="sign_in_to_fork_roadmap">Sign in to fork this roadmap.</string>
+    <string name="sign_in_to_open_roadmap">Sign in to open this roadmap.</string>
     <string name="sign_in_again">Sign in again</string>
     <string name="sign_in_needs_connection">Sign-in needs a connection.</string>
     <string name="sign_in_needs_connection_pages">Sign-in needs a connection. Your pages are saved on this phone.</string>
@@ -261,6 +262,8 @@
     <string name="store_shut">Couldn’t open your work</string>
     <string name="syncing_paused">Syncing paused</string>
     <string name="system">System</string>
+    <string name="talk_signed_out">Talk is part of Windmill One.</string>
+    <string name="talk_signed_out_words">Sign in to use it on an account that has it.</string>
     <string name="talk_to_your_journal">Talk to your journal</string>
     <string name="talk_to_your_journal_words">Say how the day went, and your words land on the page as you speak.</string>
     <string name="test_purchase">Test purchase. No money is taken.</string>
@@ -310,4 +313,10 @@
     <string name="you_pay_twice">You’re paying twice</string>
     <string name="your_windmill_email">Your Windmill email</string>
     <string name="windmill" translatable="false">Windmill</string>
+    <string name="sign_in_to_block_person">Sign in to block this person.</string>
+    <string name="signing_in_agrees_to_terms">By signing in you agree to the Terms.</string>
+    <string name="blocked_people">Blocked people</string>
+    <string name="who_blocked_people_are">You blocked the people who made these roadmaps.</string>
+    <string name="roadmap_not_public_now">A roadmap that isn’t public now</string>
+    <string name="nobody_is_blocked">Nobody is blocked</string>
 </resources>

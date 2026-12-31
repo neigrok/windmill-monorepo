@@ -2,7 +2,6 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Duration;
 
-use device_account::account_call::AccountAnswer;
 use device_account::account_desk::{FirstHello, Standstill};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::closing::NotClosed;
@@ -14,14 +13,15 @@ use device_app::account::Progress;
 use device_app::report::{CallName, Cause, Report};
 use device_app::turn::{Lane, Turn};
 use device_kit::day::EpochMillis;
+use device_kit::service_call::ServiceAnswer;
 use sync_core::id::{AccountId, ProductName};
 use sync_core::limits::{REQUEST_TIMEOUT, SIGNOUT_FLUSH};
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
 use sync_replica::sender::server_answer::ServerAnswer;
 
-use crate::account_doors::AccountDoorCall;
 use crate::device::Device;
+use crate::door_call::DoorCall;
 use crate::events::ApiFailure;
 use crate::store_on_phone::StoreOnPhoneIo;
 use crate::sync::{LaneIo, MomentIo, RequestOut};
@@ -135,7 +135,7 @@ impl Device {
         body: Vec<u8>,
         credentials: Vec<String>,
     ) -> ClosingTurnOut {
-        let answer = AccountAnswer::new(status.map(|status| (status, body.as_slice())));
+        let answer = ServiceAnswer::new(status.map(|status| (status, body.as_slice())));
         let (progress, turn, fault) = self.0.hear_closing(answer, &known(&credentials));
 
         ClosingTurnOut {
@@ -463,7 +463,7 @@ pub enum ProgressOut {
     // The phone makes the call with the session of the account and says what came by `hear_closing`, whoever stops waiting: nothing takes such a call back.
     Calls {
         account: String,
-        call: Arc<AccountDoorCall>,
+        call: Arc<DoorCall>,
     },
     // A deletion did not come to its end, and nothing of the account is touched. `resume_account` looks for the account again, as the phone does by itself where no answer came, and `begin_closing` asks anew.
     NotClosed {
@@ -519,7 +519,7 @@ impl From<Progress> for ProgressOut {
             },
             Standstill::Calls { account, call } => ProgressOut::Calls {
                 account: account.as_str().to_owned(),
-                call: Arc::new(AccountDoorCall::new(call)),
+                call: Arc::new(DoorCall::from(&call)),
             },
             Standstill::NotClosed(why) => ProgressOut::NotClosed {
                 why: why.into(),
@@ -561,6 +561,7 @@ fn millis(longest: Duration) -> u64 {
 #[uniffi(name = "FirstHello")]
 pub struct FirstHelloOut {
     pub lane: LaneIo,
+    pub account: String,
     pub request: RequestOut,
 }
 
@@ -570,7 +571,8 @@ impl From<&FirstHello> for FirstHelloOut {
 
         FirstHelloOut {
             lane: lane.into(),
-            request: RequestOut::new(lane, hello.request()),
+            account: hello.account().as_str().to_owned(),
+            request: RequestOut::new(lane, &hello.request()),
         }
     }
 }
@@ -711,8 +713,11 @@ mod tests {
             panic!("nobody is greeted: {progress:?}");
         };
         let said = hellos.iter().map(|hello| {
-            let request = &hello.request;
-            (hello.lane, request.path.clone(), request.account.clone())
+            (
+                hello.lane,
+                hello.request.path.clone(),
+                hello.account.clone(),
+            )
         });
         said.collect()
     }

@@ -3,6 +3,7 @@ use device_ai::refusals::CallRefusal;
 use device_ai::wire::allowance::Allowance;
 use device_ai::wire::whole_answer::AnswerFault;
 use device_journal::talk::take::Take;
+use device_kit::syncing::awaits::Awaits;
 use sync_core::id::AccountId;
 
 use crate::talk::answers::{AllowanceAnswer, CheckAnswers, CheckRefusal, PlanAnswer};
@@ -121,7 +122,7 @@ impl TalkCheck {
         errands: &mut Errands,
         phone: &dyn TalkPhone,
     ) -> CheckTold {
-        if phone.has_caught_up() {
+        let Some(awaits) = phone.awaits_pages() else {
             self.stage = CheckStage::Reads(CheckReads {
                 plan: errands.read_plan(&self.account),
                 allowance: errands.read(&self.account, Allowance::PATH, None),
@@ -131,13 +132,19 @@ impl TalkCheck {
                 has_new_pass: false,
             });
             return CheckTold::Waits;
-        }
+        };
 
+        // It says what keeps the pages, and never that the network is gone where the service answered.
         let is_too_late = now >= self.pressed_at + Take::OPEN_WAIT.unsigned_abs();
-        match is_too_late || !phone.is_connected() {
-            true => CheckTold::Refused(CheckRefusal::new(TalkRefusal::Offline)),
-            false => CheckTold::Waits,
-        }
+        let why = match awaits {
+            Awaits::SignIn => TalkRefusal::SignedOut,
+            Awaits::Update => TalkRefusal::UpdateRequired,
+            Awaits::Answers | Awaits::Network if !phone.is_connected() => TalkRefusal::Offline,
+            Awaits::Answers | Awaits::Network if !is_too_late => return CheckTold::Waits,
+            Awaits::Answers => TalkRefusal::Busy,
+            Awaits::Network => TalkRefusal::Offline,
+        };
+        CheckTold::Refused(CheckRefusal::new(why))
     }
 
     fn judge(

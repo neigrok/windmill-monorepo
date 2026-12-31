@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="added_to_today">Ditambahkan ke hari ini</string>
     <string name="answer_not_sent">Pilihanmu tidak bisa disimpan. Coba lagi.</string>
     <string name="back_to_tonight">Kembali ke malam ini</string>
     <string name="copy">Salin</string>
@@ -12,13 +13,18 @@
     <string name="from_your_voice_note">dari catatan suaramu</string>
     <string name="just_start_typing">Langsung mulai mengetik</string>
     <string name="just_start_typing_on_two_lines">Langsung\nmulai mengetik</string>
-    <string name="not_useful">Tidak membantu</string>
+    <string name="microphone_gone">Mikrofon terputus, jadi Talk berhenti.</string>
+    <string name="microphone_lost">Talk kehilangan mikrofon dan berhenti.</string>
+    <string name="microphone_off">Mikrofon dimatikan untuk Windmill.</string>
+    <string name="microphone_taken">Aplikasi lain mengambil mikrofon, jadi Talk berhenti.</string>
     <plurals name="months_before">
         <item quantity="other">%1$s BLN</item>
     </plurals>
+    <string name="not_useful">Tidak membantu</string>
     <string name="older_lines">Baris lama yang menggemakan tulisanmu hari ini.</string>
     <string name="open_days">Buka menu</string>
     <string name="open_page">Buka</string>
+    <string name="open_settings">Buka Pengaturan</string>
     <string name="page_full">Halaman ini penuh. Persingkat untuk menyimpan yang kamu ketik.</string>
     <string name="page_not_backed_up">Tulisanmu masih ada di ponsel ini. Halaman ini belum dicadangkan.</string>
     <string name="page_not_backed_up_on_device">Tulisanmu masih ada di perangkat ini. Halaman ini belum dicadangkan.</string>
@@ -31,8 +37,34 @@
     <string name="show_passages">Tampilkan</string>
     <string name="something_copied">sesuatu yang kamu salin</string>
     <string name="start_anywhere">Mulai dari mana saja.</string>
+    <string name="stop">Hentikan</string>
+    <string name="talk">Talk</string>
+    <string name="talk_after_midnight">Talk bisa dipakai lagi setelah tengah malam.</string>
+    <string name="talk_allowance_used">Jatah AI-mu sudah terpakai.</string>
+    <string name="talk_allowance_used_until">Jatah AI-mu sudah terpakai. Talk kembali pada %1$s.</string>
+    <string name="talk_before_midnight">Talk berhenti sesaat sebelum tengah malam.</string>
+    <string name="talk_busy">Talk sedang sibuk. Coba lagi sebentar lagi.</string>
+    <string name="talk_connection_lost">Talk kehilangan koneksi. Kata-kata terakhir mungkin hilang.</string>
+    <string name="talk_connects">Menghubungkan…</string>
+    <string name="talk_did_not_fit">Halaman hari ini sudah penuh. Kata-kata terakhir tidak muat.</string>
+    <string name="talk_finishes">Menyelesaikan…</string>
+    <string name="talk_heard_no_words">Talk tidak mendengar kata apa pun selama beberapa saat, jadi berhenti.</string>
+    <string name="talk_is_part">Talk adalah bagian dari Windmill One.</string>
+    <string name="talk_left_windmill">Talk berhenti saat kamu meninggalkan Windmill.</string>
+    <string name="talk_listens">Mendengarkan</string>
+    <string name="talk_needs_connection">Talk memerlukan koneksi. Mengetik tetap bisa offline.</string>
+    <string name="talk_needs_update">Perbarui Windmill untuk memakai Talk.</string>
+    <string name="talk_not_available">Talk sedang tidak tersedia.</string>
+    <string name="talk_other_request">Permintaan AI lain masih berjalan. Tidak ada yang direkam.</string>
+    <string name="talk_page_is_full">Halaman hari ini sudah penuh.</string>
+    <string name="talk_period_unpaid">Talk kembali saat periode Windmill One-mu sudah dibayar.</string>
+    <string name="talk_stopped">Talk berhenti. Kata-katamu sudah ada di halaman.</string>
+    <string name="talk_ten_minutes">Talk berhenti setelah sepuluh menit. Ketuk Talk untuk melanjutkan.</string>
+    <string name="talk_writes">Menuliskan apa yang kamu ucapkan di halaman hari ini.</string>
+    <string name="time_left">sisa %1$s</string>
     <string name="tonight">Malam ini</string>
     <string name="too_long_for_a_page">Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.</string>
+    <string name="update">Perbarui</string>
     <string name="useful">Membantu</string>
     <plurals name="weeks_before">
         <item quantity="other">%1$s MGG</item>

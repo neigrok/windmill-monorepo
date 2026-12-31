@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { allHolds, APP, installProbe, keyboardIsUp, open, OPTIONS, parts, phone, picture, pictures, say, within } from './phone.mjs';
+import { allHolds, APP, giveMoment, installProbe, keyboardIsUp, open, OPTIONS, parts, phone, picture, pictureAtRest, pictures, say, within } from './phone.mjs';
 
 const BACK = 4;
 const HOME = 3;
@@ -38,10 +38,9 @@ const openPage = (extras = '') => open(PAGE, extras);
 const reads = (words) => becomes(() => field()?.text === words);
 
 let taken = 0;
-async function keepPicture(name, afterMs = 1_000) {
-  await sleep(afterMs);
+async function keepPicture(name) {
   taken += 1;
-  writeFileSync(join(pictures, `journal-${taken}-${name}.png`), picture());
+  writeFileSync(join(pictures, `journal-${taken}-${name}.png`), pictureAtRest());
 }
 
 async function tap(what, holds) {
@@ -112,10 +111,10 @@ async function readBack() {
 async function askToDelete() {
   await tap("yesterday's date", (part) => part.says.endsWith(', read only'));
   await sleep(1_000);
-  await keepPicture('menu', 0);
+  await keepPicture('menu');
   await tap('Delete page', (part) => part.text === 'Delete page');
   say(await becomes(() => parts().some((part) => part.text === 'You can’t undo this.')), 'a page is asked for once more');
-  await keepPicture('question', 0);
+  await keepPicture('question');
 }
 
 async function deletePage() {
@@ -125,14 +124,14 @@ async function deletePage() {
   await tap('Delete page', (part) => part.text === 'Delete page');
   say(await becomes(() => parts().some((part) => part.text === KEPT)), 'one that could not be deleted is said');
   say(parts().some((part) => part.text === 'Small task 1'), 'and stands as it was');
-  await keepPicture('not-deleted', 0);
+  await keepPicture('not-deleted');
   await tap('Dismiss', (part) => part.says === 'Dismiss');
   say(await becomes(() => !parts().some((part) => part.text === KEPT)), 'until it is closed');
 
   await openPage('--ez keeps false');
   await askToDelete();
   await tap('Cancel', (part) => part.text === 'Cancel');
-  await sleep(1_000);
+  await giveMoment();
   say(parts().some((part) => part.text === 'Small task 1'), 'Cancel leaves the page');
   await askToDelete();
   await tap('Delete page', (part) => part.text === 'Delete page');
@@ -144,6 +143,7 @@ async function writeTonight() {
   console.log('\nWriting');
   await openPage();
   say(await becomes(() => parts().some((part) => part.text === 'Small task 1')), 'the page opens on the last days');
+  await giveMoment();
   say(!keyboardIsUp(), 'without the keyboard');
   await keepPicture('at-rest');
 
@@ -205,8 +205,9 @@ async function meetAnotherPhone() {
   await keepPicture('joined');
 }
 
-// The long one last, for Android 11 on an emulator takes nothing onto the clipboard after it, and on a page begun anew,
-// for one of 20,000 letters takes longer to read out than the sentence stays.
+// The long one last: Android 11 on an emulator hands each copied text on to its host, that one breaks the way there, and the
+// next to copy hangs for good. So no walk follows this one on the same emulator. It comes on a page begun anew, for one of
+// 20,000 letters takes longer to read out than the sentence stays.
 async function pasteLongTexts() {
   console.log('\nPastes');
   if (!keyboardIsUp()) await write();
@@ -221,7 +222,7 @@ async function pasteLongTexts() {
   await paste(200_000);
   say(await becomes(() => parts().some((part) => part.text === REFUSED)), '200,000 are refused, and the page says so');
   say(keyboardIsUp(), 'above the keyboard');
-  await keepPicture('too-long', 0);
+  await keepPicture('too-long');
   // A journal with pages in it has no hint left to be read out.
   say(field()?.text === '', 'whole');
 }

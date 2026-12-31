@@ -48,6 +48,7 @@ import works.windmill.gym.log.LogWork
 import works.windmill.gym.log.Logs
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
@@ -65,6 +66,7 @@ class NotTakenTest {
     private val programWork = ProgramWork(program, scope)
     private val workoutWork = WorkoutWork(rack, scope)
     private val logWork = LogWork(log, scope)
+    private val sharing = sharesNothing(scope)
     private val work = NotTakenWork(store, scope)
 
     @Before
@@ -80,7 +82,7 @@ class NotTakenTest {
             restoration.setContent {
                 WindmillTheme(Palette.Gym) {
                     val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(log.log, logWork), notTaken = store.notTaken(work)))
+                    GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(log.log, logWork, sharing), notTaken = store.notTaken(work)))
                 }
             }
             tap("The log")

@@ -13,9 +13,9 @@ on:
       - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/test/deploy/product_compose_test.py'
-      - 'backend/test/deploy/unread_answers.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
+      - 'deploy/test/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -25,9 +25,9 @@ on:
       - 'services/agents-gateway/**'
       - 'packages/sync/**'
       - 'packages/service/**'
-      - 'backend/deploy/docker-compose.yml'
-      - 'backend/test/deploy/product_compose_test.py'
-      - 'backend/test/deploy/unread_answers.py'
+      - 'deploy/docker-compose.yml'
+      - 'deploy/test/product_compose_test.py'
+      - 'deploy/test/unread_answers.py'
       - '.github/workflows/agents-gateway.yml'
       - '!services/agents-gateway/**/*.md'
       - '!packages/sync/**/*.md'
@@ -62,6 +62,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: services/agents-gateway
+          # All branches share 10 GB, and a branch reads main's: a copy of its own would push main's out.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -99,7 +101,7 @@ jobs:
           tags: windmill-agents-gateway:ci
           build-args: SENTRY_RELEASE=${{ github.sha }}
           cache-from: type=gha,scope=agents-gateway
-          cache-to: type=gha,scope=agents-gateway,mode=max
+          cache-to: ${{ github.ref == 'refs/heads/main' && 'type=gha,scope=agents-gateway,mode=max' || '' }}
 
       - name: Drive the container
         run: |
@@ -124,4 +126,4 @@ jobs:
           docker logs gateway | grep '"message":"the gateway stopped"'
 
       - name: As the production compose runs it, it starts with no product, and its memory holds at its bounds
-        run: python3 backend/test/deploy/product_compose_test.py agents-gateway windmill-agents-gateway:ci -v
+        run: python3 deploy/test/product_compose_test.py agents-gateway windmill-agents-gateway:ci -v

@@ -28,6 +28,9 @@ interface Roadmaps {
     // it is deleted.
     fun standing(seen: Folder): Folder?
 
+    // The listed one that a roadmap of the person's own stands in, itself where it is listed. None of any other.
+    fun root(roadmap: String): String?
+
     // What the roadmaps of a folder are for, which each of them says before its own guide. Empty where nobody wrote it, and
     // none once the folder is deleted.
     fun guide(folder: Folder): String?
@@ -92,6 +95,9 @@ interface OpenRoadmap {
     val id: String
     val title: String?
     val counts: Counts
+
+    // It stands under a step of another one.
+    val isSubtree: Boolean
 
     // The six kinds there are to choose from, and those of them that narrow a Board, each in the legend's order. Steps that
     // all wear one leave nothing to narrow.

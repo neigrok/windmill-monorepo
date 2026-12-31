@@ -60,6 +60,7 @@ import works.windmill.gym.GymRoom
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.Lift
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutRefusal
@@ -76,6 +77,7 @@ class LogTest {
     private val programWork = ProgramWork(program, scope)
     private val workoutWork = WorkoutWork(rack, scope)
     private val work by lazy { LogWork(store, scope) }
+    private val sharing = sharesNothing(scope)
     private val felt = mutableListOf<HapticFeedbackType>()
 
     @Before
@@ -98,7 +100,7 @@ class LogTest {
                 CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                     WindmillTheme(Palette.Gym) {
                         val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                        GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(store.log, work)))
+                        GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(store.log, work, sharing)))
                     }
                 }
             }

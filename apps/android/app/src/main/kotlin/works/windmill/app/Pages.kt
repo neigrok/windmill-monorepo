@@ -58,6 +58,10 @@ sealed interface Page {
     data object AiServices : Page
 
     @Serializable
+    @SerialName("blocked-people")
+    data object BlockedPeople : Page
+
+    @Serializable
     @SerialName("delete-account")
     data object DeleteAccount : Page
 
@@ -65,6 +69,11 @@ sealed interface Page {
     @Serializable
     @SerialName("account-deleted")
     data object AccountDeleted : Page
+
+    // What a link leads to, over whatever stood there. Back from it leads to the app that the link was tapped in.
+    @Serializable
+    @SerialName("link")
+    data class OfLink(val address: String, val isFromOtherApp: Boolean) : Page
 
     // The code that went to the address is typed here.
     @Serializable
@@ -80,11 +89,13 @@ val Page.isOfSignIn: Boolean
         Page.WhereToStart,
         Page.BringingBack,
         is Page.InRoom,
+        is Page.OfLink,
         Page.You,
         Page.AboutWindmill,
         Page.Account,
         Page.Plan,
         Page.AiServices,
+        Page.BlockedPeople,
         Page.DeleteAccount,
         Page.AccountDeleted,
         -> false
@@ -104,6 +115,18 @@ class Pages private constructor(private val stack: SnapshotStateList<Page>) {
     // A second tap, while the first is still on its way, asks for what is there already.
     fun open(page: Page) {
         if (stack.last() != page) stack += page
+    }
+
+    // One link at a time. What it lies over stays as it was.
+    fun open(link: Page.OfLink) {
+        if (stack.last() == link) return
+
+        stack.removeAll { it is Page.OfLink }
+        stack += link
+    }
+
+    fun close(link: Page.OfLink) {
+        stack.remove(link)
     }
 
     // Nothing of what stood before stays under it.

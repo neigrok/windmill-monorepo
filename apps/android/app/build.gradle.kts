@@ -1,5 +1,4 @@
 import com.android.build.api.variant.BuildConfigField
-import org.gradle.api.tasks.testing.logging.TestExceptionFormat
 
 plugins {
     alias(libs.plugins.android.application)
@@ -34,6 +33,11 @@ android {
         // Ours and no other of a library's, so that a page never mixes two. Android's own page offers these same ones.
         localeFilters += listOf("en", "bn", "de", "es", "fr", "in", "pt-rBR", "ru")
         generateLocaleConfig = true
+    }
+
+    lint {
+        // What our own modules do wrong is told by the app they go into.
+        checkDependencies = true
     }
 
     buildFeatures {
@@ -120,9 +124,6 @@ abstract class HostLibrary : CommandLineArgumentProvider {
 }
 
 tasks.withType<Test>().configureEach {
-    // On GitHub the log is all that is left of a failure.
-    testLogging.exceptionFormat = TestExceptionFormat.FULL
-
     val library = objects.newInstance<HostLibrary>()
     library.folder.from(hostLibraryFolder)
     jvmArgumentProviders.add(library)

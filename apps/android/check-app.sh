@@ -7,13 +7,14 @@ BUILD="${1:?usage: check-app.sh <release|probe> [processors]}"
 
 # The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets). The
 # probe's holds the shared cases and calls of its own, and goes to nobody, so its size is only told.
-LIBRARY_BUDGET=8003000
+LIBRARY_BUDGET=8073000
 
 # What an app may ask of the system, exactly. The first says when there is a network again, and the second reaches it. The last is the build's own, by which no other app reaches its receivers.
 PERMISSIONS='android.permission.ACCESS_NETWORK_STATE
 android.permission.INTERNET
 android.permission.POST_NOTIFICATIONS
 android.permission.POST_PROMOTED_NOTIFICATIONS
+android.permission.RECORD_AUDIO
 works.windmill.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'
 
 # What other apps can start, exactly: the app itself, its tile, which the system alone may bind, and what a library brings for the system.
@@ -154,6 +155,11 @@ expect_probe "the app holds the gallery" grep -aq 'works/windmill/gallery/Galler
 asked="$("$build_tools/aapt2" dump permissions "$apk" | sed -n "s/^uses-permission: name='\([^']*\)'.*/\1/p" | sort)"
 [[ "$asked" == "$(sort <<<"$PERMISSIONS")" ]] || fail "the app asks for ${asked//$'\n'/, }, and PERMISSIONS names what it may"
 
+# A permission for the microphone alone would hide the app from whoever has none.
+"$build_tools/aapt2" dump badging "$apk" >"$opened/badging"
+grep -q "uses-feature-not-required: name='android.hardware.microphone'" "$opened/badging" ||
+  fail "Google Play would not offer the app to a device without a microphone"
+
 # The shrinker takes out a sentence that nothing says, and whatever is left of ours has every language.
 "$build_tools/aapt2" dump resources "$apk" >"$opened/resources"
 spoken=0
@@ -182,6 +188,18 @@ done
 
 "$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$opened/manifest"
 grep -q 'android:targetSdkVersion' "$opened/manifest" || fail "the app's manifest could not be read"
+
+# The drives' eye reads every screen of a phone, so no build of the app may hold any of it. It is looked for in itself first, so
+# that the search is known to see it.
+eye='eye/build/outputs/apk/debug/eye-debug.apk'
+[[ -f "$eye" ]] || { echo "check-app.sh: :eye:assembleDebug has not been built, so it is not known what to look for" >&2; exit 1; }
+unzip -qo "$eye" -d "$opened/eye"
+"$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$eye" >"$opened/eye/manifest"
+holds_eye() { grep -aqF 'windmill-eye' "$1"/*.dex || grep -q 'E: instrumentation' "$2"; }
+{ grep -aqF 'windmill-eye' "$opened"/eye/*.dex && grep -q 'E: instrumentation' "$opened/eye/manifest"; } ||
+  fail "the eye's name is not found in the eye itself, so nothing is known of the app either"
+! holds_eye "$opened/app" "$opened/manifest" || fail "the app holds the drives' eye, which reads every screen of a phone"
+
 expect_probe "the manifest starts the app with the probe's Coach in it" grep -q 'probe\.ProbeApplication' "$opened/manifest"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then

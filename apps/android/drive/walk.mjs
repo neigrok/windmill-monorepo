@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { APP, keyboardIsUp, open, phone, picture, pictures, say, screen, within } from './phone.mjs';
+import { allHolds, APP, keyboardIsUp, open, phone, pictureAtRest, pictures, say, screen, within } from './phone.mjs';
 
 // The clocks of a workout beat each second, and a screen that moves is read only once it rests between two beats.
 const WAIT = 40_000;
@@ -25,9 +25,8 @@ export class Walk {
   }
 
   async keepPicture(name) {
-    await sleep(1_000);
     this.#taken += 1;
-    writeFileSync(join(pictures, `${this.#name}-${this.#taken}-${name}.png`), picture());
+    writeFileSync(join(pictures, `${this.#name}-${this.#taken}-${name}.png`), pictureAtRest());
   }
 
   // What is said of a set goes on with what was lifted.
@@ -101,11 +100,12 @@ export class Walk {
     await sleep(2_000);
     phone(`input text ${name.replaceAll(' ', '%s')}`);
     await this.tap('Save');
-    say(await this.shows(name), 'a routine stands in the list once it is saved');
+    say((await this.isGone('Save')) && (await this.shows(name)), 'a routine stands in the list once it is saved');
   }
 
-  // Walks to the end or to the first thing that cannot be found, and answers whether all of it held and the app stood.
-  async run(steps) {
+  // Walks to the end or to the first thing that cannot be found, and says whether all of it held and the app stood. `told` has
+  // what the app told of itself, which says of a walk that failed what no picture shows.
+  async run(steps, told = () => []) {
     phone('logcat -b crash -c');
     try {
       await steps();
@@ -116,5 +116,11 @@ export class Walk {
     const crashes = phone('logcat -b crash -d -v raw');
     const whole = !crashes.includes(APP);
     say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
+    if (allHolds()) return;
+
+    // It posts the last of it as it leaves the front.
+    phone('input keyevent KEYCODE_HOME');
+    await sleep(5_000);
+    for (const each of told()) console.log(`         the app told: ${each}`);
   }
 }

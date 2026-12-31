@@ -3,6 +3,13 @@ use std::time::Duration;
 
 use device_app::device::Device;
 use device_app::turn::{End, Lane};
+use device_gym::workout_link::WorkoutLink;
+use device_kit::service_call::ServiceAnswer;
+use gym_rest::workout_share::WorkoutShareOut;
+use product_gym::addresses::AppOrigin as GymOrigin;
+use product_gym::ids::WorkoutId;
+use product_gym::share::{ShareToken, WorkoutShare};
+use product_gym::time::EpochMillis;
 use product_roadmap::addresses::AppOrigin;
 use product_roadmap::records::Visibility;
 
@@ -92,4 +99,17 @@ fn a_roadmap_shared_on_one_phone_and_closed_on_the_other_at_once_ends_as_the_lat
 
     assert_eq!(first.sharing(), (false, true));
     assert_eq!(second.sharing(), (false, true));
+}
+
+#[test]
+fn a_phone_reads_a_workouts_link_as_the_gyms_service_says_it() {
+    let workout = WorkoutId::new("workout-1").unwrap();
+    let share = WorkoutShare::minted(workout, ShareToken::new("link-1"), EpochMillis::new(1000));
+    let said = WorkoutShareOut::new(&share, &GymOrigin::new(Device::APP_ORIGIN));
+
+    let body = serde_json::to_vec(&said).unwrap();
+    let link = WorkoutLink::heard(ServiceAnswer::new(Some((200, &body)))).unwrap();
+
+    assert_eq!(link.url(), "https://windmill.works/#/gym/shared/link-1");
+    assert_eq!(link.ends_at(), share.expires_at());
 }

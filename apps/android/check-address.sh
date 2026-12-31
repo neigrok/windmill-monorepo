@@ -19,7 +19,8 @@ SHRUNK='release probe'
 
 # The pages of the site that the app opens for a person, each written whole. Whatever else names the host is taken for a
 # service's address.
-PAGES='https://windmill.works/privacy.html#processors'
+PAGES='https://windmill.works/privacy.html#processors
+https://windmill.works/terms.html'
 
 # The site as a sentence names it: bare, with the next word or the sentence's end behind it. No address stands so.
 IN_A_SENTENCE='(^| )windmill\.works( |\.( |$))'

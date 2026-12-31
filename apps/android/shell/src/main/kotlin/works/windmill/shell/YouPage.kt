@@ -56,6 +56,7 @@ import works.windmill.design.rows.SectionHead
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.largeText
+import works.windmill.design.words.number
 
 // How light a person wants the app to be. The rooms keep their own colours in each.
 enum class Appearance(@StringRes internal val words: Int) {
@@ -123,6 +124,7 @@ fun YouPage(
     aiServices: AiServicesDoor? = null,
     plan: PlanDoor? = null,
     onUpdate: (() -> Unit)? = null,
+    blocked: BlockedDoor? = null,
 ) {
     Scaffold(topBar = { TopBar(stringResource(R.string.you), lead = { BackButton(onBack) }) }) { bars ->
         Column(
@@ -150,6 +152,14 @@ fun YouPage(
                 aiServices?.let {
                     ListRow(
                         RowWords(stringResource(R.string.ai_services), second = it.answers.named()),
+                        voice = RowVoice.Body,
+                        place = RowPlace.Middle,
+                        acts = RowActs(it.onOpen),
+                    )
+                }
+                blocked?.let {
+                    ListRow(
+                        RowWords(stringResource(R.string.blocked_people), meta = number(it.count)),
                         voice = RowVoice.Body,
                         place = RowPlace.Middle,
                         acts = RowActs(it.onOpen),

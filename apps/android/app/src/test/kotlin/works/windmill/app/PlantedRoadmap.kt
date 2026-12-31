@@ -34,7 +34,7 @@ fun plantedRoadmap(title: String, steps: List<PlantedStep>): Roadmap = runBlocki
     val start = DeviceStart(backedUp.path, leftOut.path, isPresent = true, boot = "1", appVersion = "1.0.0", "/usr/share/zoneinfo")
     val device = PhoneDevice({ Device(start) }) { throw AssertionError("${it.call} failed") }
 
-    val keeper = RoadmapKeeper(StoredRoadmap(device), this)
+    val keeper = RoadmapKeeper(StoredRoadmap(device), NobodyShares, this)
     keeper.look()
     coroutineContext.job.children.forEach { it.join() }
     val id = checkNotNull(keeper.newRoadmapId())

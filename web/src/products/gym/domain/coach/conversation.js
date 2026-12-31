@@ -67,6 +67,10 @@ export const MessageStates = Object.freeze({
   isTerminal: (state) => state !== 'running',
   /** @param {MessageState} state */
   isWritersTerminal: (state) => state !== 'running' && state !== 'interrupted',
+  // A turn that ended so is told to the model with the next question, whether or not Coach finished it. A declined one is
+  // not: the provider declines a conversation that still holds it.
+  /** @param {MessageState} state */
+  isRemembered: (state) => ['completed', 'failed', 'stopped', 'interrupted'].includes(state),
 });
 
 export class CoachThreadValue {
@@ -352,6 +356,9 @@ export class CoachMessageValue {
 
   get isCoach() { return this.role === 'coach'; }
 
+  // An answer that stopped before Coach was done.
+  get isUnfinished() { return this.isCoach && (this.truncated || this.state !== 'completed'); }
+
   // A lifter message carries its thread, role, text, pictures and moment only (gym Coach §9.1).
   /** @returns {Record<string, Json>} */
   fields() {
@@ -447,8 +454,8 @@ export class Conversation {
     Object.freeze(this);
   }
 
-  // gym Coach §4.1 step 4: the messages of the newest completed turns within the bounds, oldest first; the turn being
-  // opened is not among them.
+  // gym Coach on the AI service §4.1: the messages of the newest turns a next question is told, within the bounds, oldest
+  // first; the turn being opened is not among them.
   /** @param {Id<CoachMessageValue>} before */
   history(before, turns = CoachTurnBounds.contextTurns, bytes = CoachTurnBounds.contextBytes) {
     /** @type {CoachMessageValue[][]} */
@@ -457,7 +464,7 @@ export class Conversation {
     for (let index = this.messages.length - 1; index > 0; index -= 1) {
       const answer = /** @type {CoachMessageValue} */ (this.messages[index]);
       const question = /** @type {CoachMessageValue} */ (this.messages[index - 1]);
-      if (!answer.isCoach || answer.id.equals(before) || answer.state !== 'completed' || question.isCoach) continue;
+      if (!answer.isCoach || answer.id.equals(before) || !MessageStates.isRemembered(answer.state) || question.isCoach) continue;
       const cost = lengthIn('bytes', question.text) + lengthIn('bytes', answer.text);
       if (newestFirst.length >= turns || used + cost > bytes) break;
       newestFirst.push([question, answer]);
@@ -466,12 +473,11 @@ export class Conversation {
     return newestFirst.reverse().flat();
   }
 
-  // gym Coach §4.1 step 5: the pictures of the lifter message being sent and of the one before it, newest first.
-  /** @param {Id<CoachMessageValue>} sending */
-  contextPictures(sending, limit = CoachTurnBounds.contextPictures) {
-    const questions = this.messages.filter((message) => !message.isCoach);
-    const at = questions.map((message) => message.id.equals(sending)).lastIndexOf(true);
-    if (at < 0) return [];
-    return [questions[at], questions[at - 1]].flatMap((message) => message?.pictures ?? []).slice(0, limit);
+  // gym Coach on the AI service §4.1: the pictures of the question being asked, then those of the last question it is told.
+  /** @param {{ lifter: Id<CoachMessageValue>, coach: Id<CoachMessageValue> }} turn */
+  contextPictures(turn, limit = CoachTurnBounds.contextPictures) {
+    const asked = this.messages.find((message) => message.id.equals(turn.lifter));
+    const told = this.history(turn.coach).filter((message) => !message.isCoach).at(-1);
+    return [asked, told].flatMap((message) => message?.pictures ?? []).slice(0, limit);
   }
 }

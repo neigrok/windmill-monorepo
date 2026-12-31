@@ -40,8 +40,9 @@ use crate::landing::LandingNote;
 use crate::list::RoadmapList;
 use crate::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use crate::made_note::MadeNote;
-use crate::open::Asked;
+use crate::open::{Asked, OpenRoadmap};
 use crate::openable::OpenableRoadmaps;
+use crate::owners_progress::OwnersProgress;
 use crate::roadmap_names::RoadmapNames;
 use crate::set_aside::changes::SetAside;
 use crate::set_aside::known_names::KnownNames;
@@ -191,6 +192,45 @@ impl ReadingFunction for ReadOpenable {
             Ok(OpenableRoadmaps::new(&account, &own, self.tree))
         });
         ReadingError::answered(openable)
+    }
+}
+
+// A roadmap that somebody else shows, once all of it came since the phone follows it, with what its owner did there where that was heard. It is in no list of the person's.
+#[derive(Clone)]
+pub struct ReadShared {
+    tree: TreeId,
+    progress: Option<Arc<OwnersProgress>>,
+    awaits: Awaits,
+}
+
+impl ReadShared {
+    pub fn new(tree: TreeId, progress: Option<Arc<OwnersProgress>>, awaits: Awaits) -> ReadShared {
+        ReadShared {
+            tree,
+            progress,
+            awaits,
+        }
+    }
+}
+
+impl ReadingFunction for ReadShared {
+    type Answer = Result<Asked, Unreadable>;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
+        let asked = RoadmapReading::new(store).and_then(|mut reading| {
+            let pulled = reading.store.pulled(&RoadmapScope::Tree(self.tree).reference()?)?;
+            if !pulled.is_first_complete() {
+                return Ok(Asked::OnItsWay(self.awaits));
+            }
+
+            let roadmap = reading.steps(self.tree)?;
+            let open = OpenRoadmap::for_readers(roadmap, self.progress.as_deref());
+            Ok(match open.map_err(Unreadable::from)? {
+                Some(open) => Asked::Open(Box::new(Held::new(reading.binding, open))),
+                None => Asked::Missing,
+            })
+        });
+        ReadingError::answered(asked)
     }
 }
 
@@ -596,7 +636,7 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         Ok(self.trees(&Records::Of(BTreeSet::from([tree])))?.pop())
     }
 
-    // Whether its person has deleted the step on this phone, or its roadmap, and no server is known to have done it yet. What went elsewhere is gone there first.
+    // Whether its person has deleted the step on this phone, or its roadmap. What a server says is deleted has no record here any more.
     pub fn has_deleted(&mut self, tree: TreeId, step: &StepId) -> Result<bool, ReadingError> {
         let step = RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
         if self.is_deleted_here(RoadmapScope::Tree(tree), step)? {
@@ -612,11 +652,9 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
         name: RecordName,
     ) -> Result<bool, ReadingError> {
         let named = ScopeNames::new(scope.reference()?, BTreeSet::from([name.clone()]));
-        let (view, received) = self.scope(ScopePart::Named(named), Drawing::Once)?;
+        let view = self.store.read(&ViewQuery::new(ScopePart::Named(named), ViewKind::Drawn))?;
 
-        let is_gone = view.record(&name).is_some_and(|record| !record.is_alive());
-        let received = received.as_ref().and_then(|received| received.row(&name));
-        Ok(is_gone && received.is_none_or(|row| row.record().is_alive()))
+        Ok(view.record(&name).is_some_and(|record| !record.is_alive()))
     }
 
     pub fn meta(&mut self, tree: TreeId) -> Result<Option<Meta>, ReadingError> {

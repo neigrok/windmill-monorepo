@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.savedstate.serialization.decodeFromSavedState
 import androidx.savedstate.serialization.encodeToSavedState
@@ -15,40 +16,48 @@ import works.windmill.shell.Room
 // What a person asked for as they opened the app from outside it. It is followed once.
 @Serializable
 sealed interface Way {
-    val room: Room
+    // By what the app itself shows outside, and what the system follows when a person taps that.
+    @Serializable
+    sealed interface IntoRoom : Way {
+        val room: Room
+
+        fun intent(context: Context): Intent {
+            val door = Intent().setComponent(ComponentName(context.packageName, DOOR)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+            return when (this) {
+                WriteTonight -> door.setAction(WRITE_TONIGHT)
+                is InGym -> when (way) {
+                    is GymWay.OpenWorkout -> door.setAction(OPEN_WORKOUT).putExtra(ID, way.workout)
+                    is GymWay.Start -> door.setAction(START_ROUTINE).putExtra(ID, way.routine)
+                    GymWay.Routines -> door.setAction(ROUTINES)
+                }
+            }
+        }
+
+        fun tapped(context: Context): PendingIntent = PendingIntent.getActivity(
+            context,
+            0,
+            intent(context),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
 
     @Serializable
     @SerialName("write")
-    data object WriteTonight : Way {
+    data object WriteTonight : IntoRoom {
         override val room get() = Room.Journal
     }
 
     @Serializable
     @SerialName("gym")
-    data class InGym(val way: GymWay) : Way {
+    data class InGym(val way: GymWay) : IntoRoom {
         override val room get() = Room.Gym
     }
 
-    fun intent(context: Context): Intent {
-        val door = Intent().setComponent(ComponentName(context.packageName, DOOR)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-
-        return when (this) {
-            WriteTonight -> door.setAction(WRITE_TONIGHT)
-            is InGym -> when (way) {
-                is GymWay.OpenWorkout -> door.setAction(OPEN_WORKOUT).putExtra(ID, way.workout)
-                is GymWay.Start -> door.setAction(START_ROUTINE).putExtra(ID, way.routine)
-                GymWay.Routines -> door.setAction(ROUTINES)
-            }
-        }
-    }
-
-    // For the system to follow when a person taps what it shows.
-    fun tapped(context: Context): PendingIntent = PendingIntent.getActivity(
-        context,
-        0,
-        intent(context),
-        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
-    )
+    // By a link to the site, in another app or in this one. Any app can send any address.
+    @Serializable
+    @SerialName("link")
+    data class ByLink(val address: String, val isFromOtherApp: Boolean) : Way
 
     companion object {
         // A name of the one activity that no other app can call it by, so nobody else starts a workout with it.
@@ -62,10 +71,21 @@ sealed interface Way {
         private const val ID = "id"
         private const val KEPT = "way"
 
-        // The system gives an app that is opened from the list of the last ones the intent it was once started with.
-        fun asked(intent: Intent): Way? {
-            val isOld = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
-            if (isOld || intent.component?.className != DOOR) return null
+        // As the system names this app where it says who sent an intent.
+        private const val OURSELVES = "android-app://works.windmill.app"
+
+        // Which the walk to Apple's page hears of by itself.
+        private const val APPLES_WAY_BACK = "/signin/apple"
+
+        // The system gives an app that is opened from the list of the last ones the intent it was once started with. A link whose
+        // sender it does not name came from another app.
+        fun asked(intent: Intent, sender: Uri?): Way? {
+            if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
+            if (intent.action == Intent.ACTION_VIEW) {
+                val address = intent.data?.takeIf { it.path != APPLES_WAY_BACK } ?: return null
+                return ByLink("$address", isFromOtherApp = sender?.toString() != OURSELVES)
+            }
+            if (intent.component?.className != DOOR) return null
 
             return when (intent.action) {
                 WRITE_TONIGHT -> WriteTonight

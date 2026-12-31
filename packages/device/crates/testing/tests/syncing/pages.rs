@@ -266,7 +266,7 @@ impl Person for Phone {
     fn requests(&mut self) -> Vec<String> {
         let sent = self.line().sent().iter();
         let requests = sent.filter_map(|request| {
-            let account = request.account().as_str();
+            let account = request.speaker().account().unwrap().as_str();
             let body = match request.question() {
                 Question::Hello => return Some(format!("{} {account}", request.path())),
                 Question::Push(body) => body,
@@ -301,7 +301,10 @@ impl Person for Phone {
                 }
             });
             let scopes = scopes.collect::<Vec<String>>().join(",");
-            Some(format!("{} {scopes}", request.account().as_str()))
+            Some(format!(
+                "{} {scopes}",
+                request.speaker().account().unwrap().as_str()
+            ))
         });
         pulls.collect()
     }

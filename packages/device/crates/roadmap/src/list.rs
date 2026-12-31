@@ -125,6 +125,8 @@ impl ListedFolder {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RoadmapList {
     listings: Vec<Listing>,
+    // The listed one that each of the person's own stands in, itself where it is listed.
+    roots: BTreeMap<TreeId, TreeId>,
     folders: Vec<ListedFolder>,
     has_twins: bool,
     // What the rest of the list waits for. None where all of it is here.
@@ -135,25 +137,31 @@ pub struct RoadmapList {
 impl RoadmapList {
     // Each roadmap in the person's own list comes with its dates.
     pub fn new(account: &Account, own: &BTreeMap<TreeId, RoadmapDates>) -> RoadmapList {
-        let mut roots: Vec<(TreeId, RoadmapDates)> = own
-            .iter()
-            .map(|(&tree, &dates)| (tree, dates))
-            .filter(|&(tree, _)| match account.standing(tree) {
-                Standing::Stands { depth, .. } => depth == 0,
-                Standing::Hidden | Standing::Unknown => false,
+        let roots: BTreeMap<TreeId, TreeId> = own
+            .keys()
+            .filter_map(|&tree| match account.standing(tree) {
+                Standing::Stands { root, .. } => Some((tree, root)),
+                Standing::Hidden | Standing::Unknown => None,
             })
             .collect();
+
+        let mut listed: Vec<(TreeId, RoadmapDates)> = own
+            .iter()
+            .map(|(&tree, &dates)| (tree, dates))
+            .filter(|(tree, _)| roots.get(tree) == Some(tree))
+            .collect();
         // One without any time comes last.
-        roots.sort_by_key(|&(tree, dates)| (Reverse(dates.latest()), tree));
+        listed.sort_by_key(|&(tree, dates)| (Reverse(dates.latest()), tree));
 
         let listings =
-            roots.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
+            listed.into_iter().filter_map(|(tree, dates)| Listing::new(account, tree, dates));
         let listings: Vec<Listing> = listings.collect();
         let folders = account.folders().listed().into_iter();
         RoadmapList {
             folders: folders.map(|folder| ListedFolder::new(folder, &listings)).collect(),
             has_twins: !account.folders().twins_ending().is_empty(),
             listings,
+            roots,
             awaits: None,
             set_aside: SetAside::default(),
         }
@@ -178,6 +186,11 @@ impl RoadmapList {
 
     pub fn listings(&self) -> &[Listing] {
         &self.listings
+    }
+
+    // None of a roadmap that is not the person's own.
+    pub fn root(&self, tree: TreeId) -> Option<TreeId> {
+        self.roots.get(&tree).copied()
     }
 
     pub fn folders(&self) -> &[ListedFolder] {
@@ -314,6 +327,31 @@ mod tests {
 
         let nothing = RoadmapList::new(&account, &BTreeMap::new());
         assert_eq!(nothing.first(Some(id("Old"))), None);
+    }
+
+    #[test]
+    fn a_roadmap_of_the_persons_own_is_found_by_the_listed_one_that_it_stands_in() {
+        let records: Vec<RoadmapRecord> = serde_json::from_value(json!([
+            { "id": "Home", "nodes": [{ "id": "garden" }] },
+            { "id": "Garden", "parent": { "tree": "Home", "step": "garden" }, "nodes": [{ "id": "pond" }] },
+            { "id": "Pond", "parent": { "tree": "Garden", "step": "pond" }, "nodes": [] },
+            { "id": "Deleted", "present": false, "nodes": [] },
+            { "id": "Somebody else's", "nodes": [] },
+        ]))
+        .unwrap();
+        let names = Names::new(&records, None).unwrap();
+        let account = RoadmapRecord::account(&records, &names).unwrap();
+        let id = |name: &str| names.id(name).unwrap();
+
+        let own = ["Home", "Garden", "Pond", "Deleted"].map(|name| (id(name), Default::default()));
+        let list = RoadmapList::new(&account, &BTreeMap::from(own));
+        let asked = ["Home", "Garden", "Pond", "Deleted", "Somebody else's"];
+        let found = asked.map(|name| list.root(id(name)).map(|root| names.name(root)));
+
+        assert_eq!(
+            found,
+            [Some("Home"), Some("Home"), Some("Home"), None, None]
+        );
     }
 
     #[test]

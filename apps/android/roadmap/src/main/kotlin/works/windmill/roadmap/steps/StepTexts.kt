@@ -28,8 +28,6 @@ import androidx.compose.ui.unit.dp
 import works.windmill.roadmap.R
 import works.windmill.roadmap.kept.Emphasis
 import works.windmill.roadmap.kept.NoteBlock
-import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepLink
 
 // A long text at rest: its first lines, and the rest of them once a person asks.
@@ -83,23 +81,23 @@ internal fun noteWords(blocks: List<NoteBlock>, onLink: (String) -> Unit): Annot
     }
 }
 
-// Opens an address in whatever the phone has for it. Where it has nothing, the room says so.
+// Opens an address in whatever the phone has for it, which may be nothing.
 @Composable
-internal fun addressOpener(work: RoadmapWork): (String) -> Unit {
+internal fun addressOpener(onNothing: () -> Unit): (String) -> Unit {
     val opener = LocalUriHandler.current
 
     return { address ->
         try {
             opener.openUri(address)
         } catch (_: IllegalArgumentException) {
-            work.refuse(Refusal.NothingOpens)
+            onNothing()
         }
     }
 }
 
 @Composable
-internal fun linkOpener(work: RoadmapWork): (StepLink) -> Unit {
-    val open = addressOpener(work)
+internal fun linkOpener(onNothing: () -> Unit): (StepLink) -> Unit {
+    val open = addressOpener(onNothing)
 
     return { link -> link.opens?.let(open) }
 }

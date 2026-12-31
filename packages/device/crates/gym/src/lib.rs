@@ -19,3 +19,4 @@ pub mod routine_save;
 pub mod routines;
 pub mod seeds;
 pub mod workout;
+pub mod workout_link;

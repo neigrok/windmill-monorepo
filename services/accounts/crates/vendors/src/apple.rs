@@ -75,7 +75,7 @@ pub struct Apple {
 }
 
 impl Apple {
-    // An app gives a sign-in up after 8 s, and the longest of them asks Apple twice.
+    // An app gives a sign-in up after 8 s.
     pub const DEADLINE: Duration = Duration::from_secs(3);
     // A revoke is asked by a sweep, where no person waits.
     const REVOKE_DEADLINE: Duration = Duration::from_secs(10);

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- It names itself as what it looks into, so Android starts it beside whatever app is on the screen and leaves that alone. -->
+    <instrumentation
+        android:name=".Eye"
+        android:targetPackage="works.windmill.eye" />
+
+    <application
+        android:allowBackup="false"
+        android:label="Windmill’s eye" />
+</manifest>

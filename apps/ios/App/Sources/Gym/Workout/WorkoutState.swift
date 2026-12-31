@@ -67,6 +67,7 @@ nonisolated struct MovementLedger: Equatable {
     let target: SetTarget?
     let place: Place
     var set: TrainingSet? { if case .logged(let set) = place { set } else { nil } }
+    var note: String? { if let note = set?.note, !note.isEmpty { note } else { nil } }
     var reading: String { reps.map { GymReadout.effort(load: load ?? "—", reps: $0) } ?? GymReadout.open }
   }
   let sets: [TrainingSet]

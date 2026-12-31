@@ -78,10 +78,10 @@ private const val LIGHT_FADES = 1_200
 internal val MenuWidth = 224.dp
 
 // An act on a step, which its menu shows, TalkBack offers on the row, and a swipe does where it is the main one.
-internal class RowAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
+class RowAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
 
 // All that can be done to a step as it stands, from the main act down to the one that destroys.
-internal class RowMenu(val main: RowAct?, others: List<RowAct>, val deletion: RowAct?) {
+class RowMenu(val main: RowAct?, others: List<RowAct>, val deletion: RowAct?) {
     val all = listOfNotNull(main) + others + listOfNotNull(deletion)
 }
 
@@ -89,8 +89,8 @@ internal class RowMenu(val main: RowAct?, others: List<RowAct>, val deletion: Ro
 // deed, one to the left asks to delete it, and a held finger opens the menu of them all.
 @Composable
 internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: StepActs, dates: Dates, modifier: Modifier = Modifier) {
-    val ticked = acts.work.mark(row.id)
-    val menu = rowMenu(row, state, ticked, acts)
+    val ticked = acts.mark(row.id)
+    val menu = acts.menu(row, state)
     val main = menu.main
     val all = menu.all
 
@@ -126,10 +126,10 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
                 place = place,
                 acts = RowActs(
                     onTap = { acts.open(row.id) },
-                    holdSays = stringResource(R.string.open_menu),
-                    onHold = { isMenuOpen = all.isNotEmpty() },
+                    holdSays = stringResource(R.string.open_menu).takeIf { all.isNotEmpty() },
+                    onHold = { isMenuOpen = true }.takeIf { all.isNotEmpty() },
                 ),
-                ground = rowGround(state, isLit = row.id in acts.work.lit),
+                ground = rowGround(state, isLit = acts.isLit(row.id)),
                 lead = { StepSymbol(row, state, ticked == true, onRing = main?.takeIf { row.opens == null }?.act) },
             )
         }
@@ -160,7 +160,8 @@ internal fun RowMenuItems(menu: RowMenu, onPicked: () -> Unit) {
 }
 
 @Composable
-internal fun rowMenu(row: StepRow, state: StepState, ticked: Boolean?, acts: StepActs): RowMenu {
+internal fun rowMenu(row: StepRow, state: StepState, acts: OwnStepActs): RowMenu {
+    val ticked = acts.mark(row.id)
     val main = mainAct(row, state, ticked, acts)
     if (state == StepState.Done || ticked != null) return RowMenu(main, others = emptyList(), deletion = null)
 
@@ -170,7 +171,7 @@ internal fun rowMenu(row: StepRow, state: StepState, ticked: Boolean?, acts: Ste
 
 // What the ring does, and the swipe to the right.
 @Composable
-private fun mainAct(row: StepRow, state: StepState, ticked: Boolean?, acts: StepActs): RowAct? {
+private fun mainAct(row: StepRow, state: StepState, ticked: Boolean?, acts: OwnStepActs): RowAct? {
     val opened = row.opens
     val reset = stringResource(R.string.reset)
 
@@ -192,7 +193,7 @@ private fun mainAct(row: StepRow, state: StepState, ticked: Boolean?, acts: Step
 internal fun openWords(opened: OpenedRoadmap) = if (opened.isOwned) R.string.open_subtree else R.string.open_roadmap
 
 @Composable
-private fun otherActs(row: StepRow, acts: StepActs): List<RowAct> {
+private fun otherActs(row: StepRow, acts: OwnStepActs): List<RowAct> {
     val ask = acts.coach?.let { coach -> RowAct(stringResource(R.string.ask_coach), Design.drawable.forum) { coach.ask(row.id) } }
 
     return listOfNotNull(

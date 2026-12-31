@@ -84,7 +84,7 @@ impl TokenPairRepository {
         Ok(dropped.rows_affected())
     }
 
-    // The C++ server refuses a token whose account was closed since, by its generation.
+    // A rollback's server refuses a token whose account was closed since, by its generation.
     pub async fn save(connection: &mut PgConnection, pair: &TokenPair) -> Result<(), SaveError> {
         let statement = if pair.version().is_new() {
             "insert into oauth_tokens (token_hash, refresh_hash, client_id, user_id, resource, scope, expires_ms,

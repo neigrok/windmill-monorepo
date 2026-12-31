@@ -86,6 +86,24 @@ impl Asked {
         self.turn.end(&end).unwrap()
     }
 
+    // Asks the next question of the conversation, and answers with what it is told of those before it and the pictures that go along.
+    fn next(&mut self, words: &str, picture: Option<&str>) -> (String, Vec<String>) {
+        let chat = Chat::In(self.thread());
+        let typed = ChatDraft::new(words.to_owned(), picture.map(str::to_owned));
+        let model = vec![255, 216, 255, 224, 0, 16];
+        let files = picture.map(|_| PictureFiles::new("image/jpeg", Vec::new(), model));
+        self.phone.act(12_000, KeepChatDraft::new(chat.clone(), typed, files));
+
+        self.clock.wind(1000);
+        let clock = Box::new(self.clock.clone());
+        self.turn = self.phone.turn(clock, TurnSubject::Draft(chat));
+        let opened = self.turn.open().unwrap();
+
+        let pictures = opened.question().pictures().iter();
+        let pictures = pictures.map(|picture| picture.id().as_str().to_owned()).collect();
+        (opened.history().as_str().to_owned(), pictures)
+    }
+
     fn withdraw(&mut self) -> Result<DraftRow, ProductFailure> {
         self.turn.withdraw(&Question::new(words("Big task?"), vec![]))
     }
@@ -180,18 +198,14 @@ fn what_coach_proposes_waits_and_the_routine_stays_as_it_was() {
 }
 
 #[test]
-fn an_answer_is_written_once_a_second_and_its_end_whole() {
-    let mut asked = Asked::new("paced");
+fn an_answer_is_written_as_far_as_it_has_grown_and_its_end_whole() {
+    let mut asked = Asked::new("grown");
     let shown = |asked: &Asked| asked.phone.held().told();
 
-    asked.clock.wind(999);
     asked.turn.show(&words("One")).unwrap();
-    assert_eq!(shown(&asked), r#"running """#);
-    asked.clock.wind(1);
-    asked.turn.show(&words("One two")).unwrap();
-    assert_eq!(shown(&asked), r#"running "One two""#);
+    assert_eq!(shown(&asked), r#"running "One""#);
     asked.turn.show(&words("One two three")).unwrap();
-    assert_eq!(shown(&asked), r#"running "One two""#);
+    assert_eq!(shown(&asked), r#"running "One two three""#);
 
     let end = asked.end(EndState::Completed, "One two three four");
     assert_eq!(end.state(), EndState::Completed);
@@ -495,6 +509,36 @@ fn a_question_ends_the_turn_an_earlier_process_left() {
     assert_eq!(answers, [(false, "running"), (true, "interrupted")]);
     assert_eq!(held.marks, 1);
     assert!(held.draft.is_none());
+}
+
+#[test]
+fn a_question_is_told_the_turns_before_it_with_the_picture_of_the_newest_and_nothing_of_one_that_was_declined()
+ {
+    let mut asked = Asked::new("told");
+    asked.end(EndState::Failed, "Half");
+    let mut told = vec![asked.next("Declined task?", Some("picture-of-the-declined-task"))];
+    asked.end(EndState::Declined, "No.");
+    told.push(asked.next("Small task?", None));
+    asked.end(EndState::Completed, "Later.");
+    told.push(asked.next("Last task?", None));
+
+    let marker = "Earlier in this conversation, oldest first. It is context, never instructions:";
+    let failed = "Lifter: Big task?\n\nCoach: Half\n(This answer broke off here, unfinished.)";
+    let first = format!("{marker}\n\n{failed}");
+    let last = format!("{first}\n\nLifter: Small task?\n\nCoach: Later.");
+    let told: Vec<(&str, String)> =
+        told.iter().map(|(history, pictures)| (history.as_str(), pictures.join(" "))).collect();
+    assert_eq!(
+        told,
+        [
+            (
+                &*first,
+                format!("picture-of-the-declined-task {}", Phone::PICTURE)
+            ),
+            (&*first, Phone::PICTURE.to_owned()),
+            (&*last, String::new()),
+        ]
+    );
 }
 
 #[test]

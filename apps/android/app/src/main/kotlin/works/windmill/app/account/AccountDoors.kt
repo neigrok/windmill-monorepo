@@ -5,12 +5,12 @@ import kotlin.time.TimeSource
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONException
 import org.json.JSONObject
-import works.windmill.core.AccountDoorCall
+import works.windmill.app.ServiceCalls
 import works.windmill.core.ApiFailure
 import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.AppleWalk
-import works.windmill.core.CallMethod
+import works.windmill.core.DoorCall
 import works.windmill.core.DoorSession
 import works.windmill.core.GoogleDoor
 import works.windmill.core.GoogleEnd
@@ -23,13 +23,13 @@ import works.windmill.core.ProviderRefusal
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInMethods
 import works.windmill.core.SignInOutcome
-import works.windmill.core.hearAnswerReport
 import works.windmill.core.hearMethodRemoval
 import works.windmill.core.hearSignInMethods
 import works.windmill.core.hearSubscription
+import works.windmill.core.reportFailure
+import works.windmill.design.over.ReportTrouble
 import works.windmill.system.Credential
 import works.windmill.system.GoogleAnswer
-import works.windmill.system.Method
 import works.windmill.system.Network
 import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
@@ -67,6 +67,8 @@ sealed interface CodeAnswer {
 
 // The account's own doors at the server: a code by email, the providers that open it too, and the end of a session.
 class AccountDoors(private val network: Network, private val tell: (AppEvent) -> Unit) {
+    private val calls = ServiceCalls(network, tell)
+
     suspend fun requestCode(email: String): CodeRequest {
         tell(AppEvent.AuthCodeRequested)
         val answer = post(ApiOperation.REQUEST_CODE, "/v1/auth/magic-link", JSONObject().put("email", email).put("door", "app").toString())
@@ -108,23 +110,29 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     }
 
     // How the account of the session is opened, and none where the server does not say.
-    suspend fun methods(session: Credential): SignInMethods? = AccountDoorCall.readsMethods().use { call ->
-        carry(call, session) { status, body -> hearSignInMethods(status, body).let { it.methods to it.failure } }
+    suspend fun methods(session: Credential): SignInMethods? = DoorCall.readsMethods().use { call ->
+        calls.carry(call, session) { status, body -> hearSignInMethods(status, body).let { it.methods to it.failure } }
     }
 
     // Why the provider still opens the account, and none where it does no more.
-    suspend fun remove(provider: Provider, session: Credential): ProviderRefusal? = AccountDoorCall.removes(provider).use { call ->
-        carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
+    suspend fun remove(provider: Provider, session: Credential): ProviderRefusal? = DoorCall.removes(provider).use { call ->
+        calls.carry(call, session) { status, _ -> hearMethodRemoval(status).let { it.refusal to it.failure } }
     }
 
     // What the account of the session holds of Windmill One, or why nobody can say.
-    suspend fun plan(session: Credential): HeardSubscription = AccountDoorCall.readsSubscription().use { call ->
-        carry(call, session) { status, body -> hearSubscription(status, body).let { it to it.failure } }
+    suspend fun plan(session: Credential): HeardSubscription = DoorCall.readsSubscription().use { call ->
+        calls.carry(call, session) { status, body -> hearSubscription(status, body).let { it to it.failure } }
     }
 
     // Why a report did not come through, and none where it did. It may go without a session.
-    suspend fun report(call: AccountDoorCall, session: Credential?): ApiFailure? = carry(call, session) { status, _ ->
-        hearAnswerReport(status).let { it to it }
+    suspend fun report(call: DoorCall, session: Credential?): ReportTrouble? = calls.carry(call, session) { status, _ ->
+        val failure = reportFailure(status)
+        val trouble = when (failure) {
+            null -> null
+            ApiFailure.TRANSPORT -> ReportTrouble.NoConnection
+            ApiFailure.HTTP, ApiFailure.DECODE -> ReportTrouble.NotTaken
+        }
+        trouble to failure
     }
 
     // The way through Google's door, as the library leads it. With a session it adds the door to its account, and without one it opens a session.
@@ -136,7 +144,7 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
             while (end == null) {
                 when (val next = door.next()) {
                     is GoogleNext.Calls -> next.call.use { call ->
-                        carry(call, session) { status, body -> Unit to door.hearCall(status, body) }
+                        calls.carry(call, session) { status, body -> Unit to door.hearCall(status, body) }
                     }
                     is GoogleNext.ShowsSheet -> when (val answer = sheet(next.nonce)) {
                         is GoogleAnswer.Statement -> door.hearStatement(answer.token)
@@ -152,26 +160,8 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
     }
 
     // One call of the walk to Apple's page, which hears the answer.
-    suspend fun apple(walk: AppleWalk, call: AccountDoorCall, session: Credential?) =
-        carry(call, session) { status, body -> Unit to walk.hearCall(status, body) }
-
-    // A call that the library makes and whose answer it reads. What it finds wrong with the answer is told.
-    suspend fun <Read> carry(call: AccountDoorCall, session: Credential?, read: suspend (UShort?, ByteArray) -> Pair<Read, ApiFailure?>): Read {
-        val method = when (call.method()) {
-            CallMethod.GET -> Method.GET
-            CallMethod.POST -> Method.POST
-            CallMethod.DELETE -> Method.DELETE
-        }
-        val request = ServiceRequest(call.path(), headers = emptyMap(), session, call.body(), LONGEST_ANSWER, method)
-        val began = TimeSource.Monotonic.markNow()
-        val answer = withTimeoutOrNull(LONGEST_WAIT) { network.send(request) }
-        val took = began.took()
-
-        val status = answer?.status?.toUShort()
-        val (said, failure) = read(status, answer?.body ?: ByteArray(0))
-        failure?.let { tell(AppEvent.ApiRequestFailed(call.operation(), it, status, took)) }
-        return said
-    }
+    suspend fun apple(walk: AppleWalk, call: DoorCall, session: Credential?) =
+        calls.carry(call, session) { status, body -> Unit to walk.hearCall(status, body) }
 
     private suspend fun post(operation: ApiOperation, path: String, body: String, credential: Credential? = null): ServiceAnswer? {
         val request = ServiceRequest(path, headers = emptyMap(), credential, body, LONGEST_ANSWER)
@@ -181,12 +171,11 @@ class AccountDoors(private val network: Network, private val tell: (AppEvent) ->
         val status = answer?.status
         if (status == null || status !in 200..299) {
             val failure = if (status == null) ApiFailure.TRANSPORT else ApiFailure.HTTP
-            tell(AppEvent.ApiRequestFailed(operation, failure, status?.toUShort(), began.took()))
+            val took = began.elapsedNow().inWholeMilliseconds.toUInt()
+            tell(AppEvent.ApiRequestFailed(operation, failure, status?.toUShort(), took))
         }
         return answer
     }
-
-    private fun TimeSource.Monotonic.ValueTimeMark.took(): UInt = elapsedNow().inWholeMilliseconds.toUInt()
 
     // None where a page of the network's stands in the server's place.
     private fun session(answer: ServiceAnswer): OpenedSession? = try {

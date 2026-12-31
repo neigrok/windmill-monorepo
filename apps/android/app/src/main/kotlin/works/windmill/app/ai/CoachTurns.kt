@@ -10,6 +10,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -175,10 +177,10 @@ class CoachTurns(
         val found = phoneFile.ask { it.signedIn() }
         phone.tell(found.turn)
 
+        // The library begins nothing of nobody's while the phone holds an account, as where that is paused.
         val account = when (val signedIn = found.signedIn) {
             is SignedIn.Account -> signedIn.account
-            SignedIn.Nobody -> null
-            is SignedIn.Paused, null -> return null
+            SignedIn.Nobody, is SignedIn.Paused, null -> null
         }
         return phoneFile.ask { begin(it, account) }
     }
@@ -199,7 +201,7 @@ class CoachTurns(
         }
     }
 
-    private class Done(val turn: Turn, val textWrites: Int)
+    private class Done(val turn: Turn, val textWrites: Int, val showsInMillis: ULong?)
 
     // Whatever a call has written is shown again: of an answer that grows its words, and else the whole product.
     private fun tell(lane: LaneName, turn: Turn) {
@@ -208,12 +210,22 @@ class CoachTurns(
         if (lane in turn.changed) onChanged(lane)
     }
 
-    private suspend fun carryToItsEnd(turn: CoachTurn, shown: RunningTurn) {
+    private suspend fun carryToItsEnd(turn: CoachTurn, shown: RunningTurn) = coroutineScope {
         val lane = phone.lane(shown.lane)
+        // Waits for the moment to show the words that came last, for it may be long before the service says anything more.
+        var showing: Job? = null
         suspend fun act(call: () -> Turn) {
-            val done = lane.ask { Done(call(), turn.textWrites().toInt()) }
+            val done = lane.ask { Done(call(), turn.textWrites().toInt(), turn.showsInMillis()) }
             tell(shown.lane, done.turn)
             shown.textWrites = done.textWrites
+
+            val left = done.showsInMillis ?: return
+            if (showing != null) return
+            showing = launch {
+                delay(left.toLong())
+                showing = null
+                act { turn.showText() }
+            }
         }
         val way = AiWay(network, passes)
         val reader = TurnReader(turn, lane, ::act)
@@ -240,7 +252,7 @@ class CoachTurns(
                     is TurnNext.Over -> {
                         if (next.over != TurnOver.Gone) onOver(turn, shown, next.over)
                         shown.ended.complete(next.over)
-                        return
+                        return@coroutineScope
                     }
                     is TurnNext.Steps -> act { turn.step() }
                     is TurnNext.Waits -> {
@@ -258,6 +270,7 @@ class CoachTurns(
                 }
             }
         } finally {
+            showing?.cancel()
             if (isStaying) staying.end()
         }
     }

@@ -1,6 +1,5 @@
 package works.windmill.roadmap
 
-import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ComponentName
 import androidx.activity.ComponentActivity
@@ -109,11 +108,6 @@ class RoadmapRoomTest {
             .sortedBy { it.boundsInRoot.top }
             .drop(1)
             .map { it.config[SemanticsProperties.Text].first().text }
-    }
-
-    private fun copy(words: String) {
-        val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
-        clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
     }
 
     @Test
@@ -500,13 +494,20 @@ class RoadmapRoomTest {
     }
 
     @Test
-    fun `a roadmap deleted on another device closes, and the one it was opened from is seen`() = inRoom {
-        does("Open roadmap", "Small tasks")
-        onNodeWithText("Only task").assertIsDisplayed()
+    fun `a roadmap deleted on another device closes, and the one it was opened from is seen`() {
+        val other = FakeRoadmap("other", "Other roadmap", listOf(FakeStep("one", "Other task")))
+        store = RoadmapFake(listOf(other, big, small))
 
-        store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
-        waitForIdle()
-        onNodeWithText("Big roadmap").assertIsDisplayed()
+        inRoom {
+            tap("Other roadmap")
+            tap("Big roadmap")
+            does("Open roadmap", "Small tasks")
+            onNodeWithText("Only task").assertIsDisplayed()
+
+            store.change { roadmaps -> roadmaps.filter { it.id != "small" } }
+            waitForIdle()
+            onNodeWithText("Big roadmap").assertIsDisplayed()
+        }
     }
 
     @Test
@@ -558,7 +559,8 @@ class RoadmapRoomTest {
         val home = FakeRoadmap("home", "Home roadmap", listOf(toBig))
         val toHome = FakeStep("way", "Home tasks", opens = OpenedRoadmap("home", counts = Counts(0, 1)))
         val old = FakeRoadmap("old", "Old roadmap", listOf(toHome))
-        store = RoadmapFake(listOf(old, home, big, small))
+        val other = FakeRoadmap("other", "Other roadmap", listOf(FakeStep("one", "Other task")))
+        store = RoadmapFake(listOf(old, other, home, big, small))
 
         inRoom {
             does("Open roadmap", "Home tasks")

@@ -45,6 +45,7 @@
     <string name="coach_plans">%1$s — me conte seus objetivos, e eu planejo para eles.</string>
     <string name="coach_remembers">%1$s — eu guardo fatos importantes, como uma lesão antiga.</string>
     <string name="coach_suggests">%1$s — me pergunte, e eu sugiro alterações nas suas rotinas.</string>
+    <string name="copy_workout_link">Copiar link</string>
     <plurals name="count_of_characters">
         <item quantity="one">Use no máximo %1$s caractere.</item>
         <item quantity="many">Use no máximo %1$s de caracteres.</item>
@@ -149,6 +150,7 @@
     <string name="free_workout">Treino livre</string>
     <string name="from_a_connected_tool">De uma ferramenta conectada</string>
     <string name="from_whom">De: %1$s</string>
+    <string name="get_link">Gerar um link</string>
     <string name="gym_not_read">Não foi possível ler o Treino neste celular</string>
     <string name="gym_not_read_on_device">Não foi possível ler o Treino neste dispositivo</string>
     <string name="gym_not_saved">Não foi possível salvar esta alteração. Tente de novo.</string>
@@ -180,6 +182,10 @@
     <string name="later_weigh_in">Pesagem seguinte</string>
     <string name="later_workout">Treino seguinte</string>
     <string name="line_not_closed">Não foi possível dispensar esta mensagem. Tente de novo.</string>
+    <string name="link_live_offline">Para compartilhar, é preciso conexão. O link continua ativo.</string>
+    <string name="link_live_still">o registro não respondeu — o link continua ativo</string>
+    <string name="link_not_made">o registro não respondeu — o link não foi criado</string>
+    <string name="link_not_made_offline">Para compartilhar, é preciso conexão. O link não foi criado.</string>
     <string name="linked_to">Vinculado a %1$s</string>
     <string name="load">Carga</string>
     <string name="load_not_under_zero">Carga, 0 ou mais.</string>
@@ -362,6 +368,7 @@
     <string name="rest_of">descanso %1$s</string>
     <string name="rest_target">Meta de descanso %1$s</string>
     <string name="retry">Tentar de novo</string>
+    <string name="revoke_workout_link">Revogar o link</string>
     <string name="room_for">Cabem %1$s. Remova um antes de adicionar outro.</string>
     <string name="routine">Rotina</string>
     <string name="routine_changed_after">%1$s mudou depois desta sugestão. Nada foi aplicado.</string>
@@ -422,6 +429,8 @@
         <item quantity="other">%1$s de %2$s séries</item>
     </plurals>
     <string name="sets_out_of_range">Séries, de 1 a %1$s.</string>
+    <string name="share_workout">Compartilhar este treino</string>
+    <string name="share_workout_link">Compartilhar</string>
     <plurals name="short_workout">
         <item quantity="one">%1$s min</item>
         <item quantity="many">%1$s min</item>
@@ -430,6 +439,7 @@
     <string name="show">Mostrar</string>
     <string name="show_less">Mostrar menos</string>
     <string name="show_on_lock_screen_question">Mostrar na tela de bloqueio?</string>
+    <string name="sign_in_to_share_workout">Entre para compartilhar</string>
     <string name="since_last_set">Desde a última série</string>
     <string name="spoken_change">%1$s, de %2$s para %3$s</string>
     <string name="start">Começar</string>
@@ -481,6 +491,11 @@
     <string name="workout_changed_since">Este treino mudou depois desta sugestão. Nada foi aplicado.</string>
     <string name="workout_finished">Fim</string>
     <string name="workout_has_finished">Este treino já terminou. Nada foi aplicado.</string>
+    <string name="workout_link_dead">O link está desativado</string>
+    <string name="workout_link_live">O link está ativo</string>
+    <string name="workout_link_opens">Quem tiver o link pode ver este treino.\nInclui as notas das séries.\nOs links duram 30 dias. Encerre o compartilhamento quando quiser.</string>
+    <string name="workout_link_opens_nothing">Quem ainda tiver o link não vê nada. Você pode criar um novo quando quiser.</string>
+    <string name="workout_link_until">Quem tiver este link pode ver só este treino. Ele para de funcionar em %1$s, e revogar desativa o link na hora.</string>
     <string name="workout_more">Mais</string>
     <string name="workout_no_longer_here">Este treino não está mais aqui</string>
     <string name="workout_no_longer_open">Este treino não está mais aberto</string>

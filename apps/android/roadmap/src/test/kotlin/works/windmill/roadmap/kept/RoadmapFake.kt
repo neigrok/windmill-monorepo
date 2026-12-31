@@ -1,12 +1,18 @@
 package works.windmill.roadmap.kept
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset.UTC
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import works.windmill.design.over.ReportTrouble
 
 // A step that waits for those of `after`.
 data class FakeStep(
@@ -111,6 +117,8 @@ class RoadmapFake(
     private val now = Instant.parse("2030-01-31T12:00:00Z")
 
     override val limits = Limits(stepTitle = 60, description = 200, roadmapTitle = 40, note = 300, subtask = 60, linkTitle = 60, guide = 1_000, kindName = 24, kindDescription = 80, folderName = 40)
+
+    override val shared = Shared()
 
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
@@ -420,6 +428,13 @@ class RoadmapFake(
         return before ?: Opened(roadmap, folders).also { boards[roadmap.id] = it }
     }
 
+    private fun opening(asked: FakeRoadmap?) = when {
+        asked == null -> Opening.Gone
+        asked.awaits != null -> Opening.OnItsWay(asked.awaits)
+        asked.isRead -> Opening.Read(read(asked))
+        else -> Opening.Unread
+    }
+
     private fun listing(roadmap: FakeRoadmap): Listing {
         val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
         val isOnItsWay = roadmap.awaits != null
@@ -444,19 +459,81 @@ class RoadmapFake(
             return standing.find { it.id == seen.id } ?: standing.find { it.name == seen.name }
         }
 
+        override fun root(roadmap: String): String? {
+            val asked = roadmaps.find { it.id == roadmap } ?: return null
+            return asked.under?.let(::root) ?: asked.id
+        }
+
         override fun guide(folder: Folder) = kept.folders.find { it.id == folder.id }?.guide
 
         override suspend fun open(roadmap: String): Opening {
             val asked = roadmaps.find { it.id == roadmap }
-            return when {
-                asked == null -> {
-                    refreshList()
-                    Opening.Gone
-                }
-                asked.awaits != null -> Opening.OnItsWay(asked.awaits)
-                asked.isRead -> Opening.Read(read(asked))
-                else -> Opening.Unread
+            if (asked == null) refreshList()
+            return opening(asked)
+        }
+    }
+
+    // What others show, each at the address that ends with its id.
+    inner class Shared : SharedRoadmaps {
+        val known = mutableStateMapOf<String, FakeRoadmap>()
+
+        // Those that somebody looks at just now, and each time that anybody began to.
+        val lookedAt = mutableListOf<String>()
+        val followed = mutableListOf<String>()
+
+        // The copies that were asked for, and what the next ones come to where they are not made.
+        val asked = mutableListOf<Fork>()
+        var end: ForkEnd? = null
+        var held: CompletableDeferred<Unit>? = null
+
+        override suspend fun addressed(words: String): RoadmapLink? {
+            val named = words.substringAfter("https://windmill.works/t/", "").ifEmpty { return null }
+            return RoadmapLink(named.substringBefore("#"), named.substringAfter("?step=", "").ifEmpty { null })
+        }
+
+        override fun seen(roadmap: String) = flow {
+            lookedAt += roadmap
+            followed += roadmap
+            try {
+                emitAll(snapshotFlow { opening(known[roadmap].takeUnless { roadmap in blocked }) })
+            } finally {
+                lookedAt -= roadmap
             }
+        }
+
+        override fun seenWithProgress(roadmap: String) = seen(roadmap)
+
+        override suspend fun fork(roadmap: String, copyId: String): ForkEnd {
+            held?.await()
+            val came = end ?: ForkEnd.Made(copyId)
+            asked += Fork(copyId, came)
+            return came
+        }
+
+        // The roadmaps that somebody was blocked by, and what the service answers where it does not do what it is asked.
+        val blocked = mutableStateListOf<String>()
+        var blockEnd: BlockEnd? = null
+
+        override suspend fun put(block: Block): BlockEnd {
+            held?.await()
+            blockEnd?.let { return it }
+
+            if (block.isBlocked) blocked += block.roadmap else blocked -= block.roadmap
+            return BlockEnd.Done
+        }
+
+        override suspend fun isBlocked(roadmap: String) = roadmap in blocked
+
+        // What Windmill was told, and why the next report does not come through.
+        val reports = mutableListOf<RoadmapReport>()
+        var trouble: ReportTrouble? = null
+
+        override val reportLetters = 600
+
+        override suspend fun report(report: RoadmapReport): ReportTrouble? {
+            held?.await()
+            if (trouble == null) reports += report
+            return trouble
         }
     }
 
@@ -479,6 +556,7 @@ class RoadmapFake(
         override val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
         override val kinds = Hue.entries.map(::kind)
         override val kindsInUse = kinds.filter { kind -> roadmap.steps.any { it.hue == kind.hue } }
+        override val isSubtree = roadmap.under != null
         override val takesSteps = roadmap.steps.size < 5_000
         override val sharing = roadmap.sharing.takeIf { roadmap.under == null }
 
@@ -669,21 +747,26 @@ private class FakeOpenable(private val roadmaps: List<FakeRoadmap>, private val 
         return above(under) + under
     }
 
+    override suspend fun row(roadmap: String) = byId[roadmap]?.let { row(it) }
+
     override suspend fun rows(words: String, unfolded: Set<String>): List<OpenableRow> {
         val named = roadmaps.filter { it.title.orEmpty().contains(words, ignoreCase = true) }.map { it.id }
         val found = named.flatMap { above(it) + it }.toSet()
         val shown = if (words.isEmpty()) roadmaps.filter { unfolded.containsAll(above(it.id)) } else roadmaps.filter { it.id in found }
 
-        return shown.map { roadmap ->
-            val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
-            val leadsBack = when {
-                roadmap.id == from -> LeadsBack.This
-                roadmap.id in above(from) -> LeadsBack.Holds
-                from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
-                else -> null
-            }
-            OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
+        return shown.map { row(it) }
+    }
+
+    private suspend fun row(roadmap: FakeRoadmap): OpenableRow {
+        val counts = Counts(roadmap.steps.count { it.doneAt != null }, roadmap.steps.size)
+        val leadsBack = when {
+            roadmap.id == from -> LeadsBack.This
+            roadmap.id in above(from) -> LeadsBack.Holds
+            from in reached(roadmap.id, emptySet()) -> LeadsBack.Opens
+            else -> null
         }
+
+        return OpenableRow(roadmap.id, roadmap.title, counts, above(roadmap.id).size, roadmaps.any { it.under == roadmap.id }, leadsBack)
     }
 
     private fun reached(roadmap: String, before: Set<String>): Set<String> {

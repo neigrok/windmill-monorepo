@@ -2,6 +2,8 @@
 
 package works.windmill.roadmap
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -21,6 +23,7 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import java.util.concurrent.TimeUnit.SECONDS
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.shadows.ShadowDialog
 
@@ -45,6 +48,11 @@ internal fun AndroidComposeUiTest<ComponentActivity>.does(act: String, row: Sema
 internal fun AndroidComposeUiTest<ComponentActivity>.type(words: String, field: String) {
     onNode(hasSetTextAction() and (hasContentDescription(field) or hasText(field))).performTextReplacement(words)
     waitForIdle()
+}
+
+internal fun copy(words: String) {
+    val clipboard = RuntimeEnvironment.getApplication().getSystemService(ClipboardManager::class.java)
+    clipboard.setPrimaryClip(ClipData.newPlainText(null, words))
 }
 
 internal fun AndroidComposeUiTest<ComponentActivity>.goBack() {

@@ -12,7 +12,7 @@ from idle_stack import idle_stack  # noqa: E402
 class GymStackTest(unittest.TestCase):
     def setUp(self):
         self.stack = idle_stack(self, GymStack)
-        (self.stack.scratch / "server.log").write_text("ai.pass.sign\n")
+        self.stack.passes.add("a pass the server signed")
         self.stack.events = [{"session": "", "name": "coach_turn", "props": {}, "clientMs": 0}]
 
     def test_the_signed_out_suite_alone_passes_since_its_stories_share_nothing_and_read_nothing_again(self):

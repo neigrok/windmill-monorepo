@@ -1,8 +1,5 @@
 package works.windmill.app
 
-import android.view.View
-import android.view.ViewGroup
-import android.widget.EditText
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
@@ -85,14 +82,7 @@ class KeptJournalTest {
         var isOpen by mutableStateOf(true)
         var asksToWrite by mutableStateOf(true)
 
-        // None until the journal is open.
-        val field get() = edit(activity.get().window.decorView)
-
-        private fun edit(view: View): EditText? = when (view) {
-            is EditText -> view
-            is ViewGroup -> (0 until view.childCount).firstNotNullOfOrNull { edit(view.getChildAt(it)) }
-            else -> null
-        }
+        val field get() = activity.get().pageField()
     }
 
     // A person comes to the journal by a way that asks to write.

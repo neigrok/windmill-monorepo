@@ -137,7 +137,7 @@ pub trait TurnRecords {
 
     fn keep_round(&mut self, round: &RoundMark, text: &Words) -> Result<(), ProductFailure>;
 
-    // The whole text so far. The product writes it at its own pace, so a call may write nothing.
+    // The whole text so far, as it grows.
     fn show(&mut self, text: &Words) -> Result<(), ProductFailure>;
 
     // The end and the mark's removal. The answer is the end the record took, which may be another.

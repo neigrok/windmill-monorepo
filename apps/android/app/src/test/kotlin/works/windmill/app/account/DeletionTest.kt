@@ -194,8 +194,8 @@ class DeletionTest {
                 journal = { JournalRoom(it) },
                 gym = { GymRoom(it) },
                 roadmap = { RoadmapRoom(it) },
-                app.way,
-                app.signIn,
+                way = app.way,
+                signIn = app.signIn,
                 deletion = app.deletion,
                 plans = app.plans,
             )

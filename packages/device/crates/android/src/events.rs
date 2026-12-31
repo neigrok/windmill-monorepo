@@ -163,6 +163,16 @@ pub enum AppEvent {
     JournalEcho {
         step: EchoStep,
     },
+    JournalTalkBand {
+        step: TalkBandStep,
+    },
+}
+
+// Where a person followed what Talk said to.
+#[derive(uniffi::Enum)]
+pub enum TalkBandStep {
+    Update,
+    Settings,
 }
 
 // What a person does with the echoes on a page. None of it says which page, which words, or how many.
@@ -283,7 +293,7 @@ pub enum AccountAction {
     CreateAccount,
 }
 
-#[derive(uniffi::Enum)]
+#[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum ApiOperation {
     RequestCode,
     VerifyCode,
@@ -306,7 +316,15 @@ pub enum ApiOperation {
     CreateAppleAccount,
     ReadEchoes,
     MarkEchoes,
-    ReportAnswer,
+    Report,
+    ForkRoadmap,
+    RoadmapProgress,
+    BlockPerson,
+    UnblockPerson,
+    AskAboutBlock,
+    ReadBlockedPeople,
+    ShareWorkout,
+    RevokeWorkoutLink,
 }
 
 #[derive(Debug, PartialEq, uniffi::Enum)]
@@ -479,6 +497,14 @@ impl From<AppEvent> for Event {
                     EchoStep::Dismissed => Event::new("journal_echo_dismissed", vec![]),
                 }
             }
+            AppEvent::JournalTalkBand { step } => {
+                let step = match step {
+                    TalkBandStep::Update => "update",
+                    TalkBandStep::Settings => "settings",
+                };
+                let followed = vec![label("step", step), label("door", "band")];
+                Event::new("journal_talk_band", followed)
+            }
         }
     }
 }
@@ -585,7 +611,15 @@ impl ApiOperation {
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
-            ApiOperation::ReportAnswer => ("POST", "/v1/feedback", "feedback"),
+            ApiOperation::Report => ("POST", "/v1/feedback", "feedback"),
+            ApiOperation::ForkRoadmap => ("POST", "/v1/trees", "roadmap_fork"),
+            ApiOperation::RoadmapProgress => ("GET", "/v1/trees", "roadmap_progress"),
+            ApiOperation::BlockPerson => ("PUT", "/v1/trees", "roadmap_block"),
+            ApiOperation::UnblockPerson => ("DELETE", "/v1/trees", "roadmap_block"),
+            ApiOperation::AskAboutBlock => ("GET", "/v1/trees", "roadmap_block"),
+            ApiOperation::ReadBlockedPeople => ("GET", "/v1/blocks", "roadmap_blocks"),
+            ApiOperation::ShareWorkout => ("POST", "/gym/v1", "gym_rest"),
+            ApiOperation::RevokeWorkoutLink => ("DELETE", "/gym/v1", "gym_rest"),
         }
     }
 }

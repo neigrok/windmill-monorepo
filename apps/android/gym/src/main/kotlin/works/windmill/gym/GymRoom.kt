@@ -236,7 +236,8 @@ fun GymRoom(
         null
     } else {
         val read = readLog(gym.logs.log, isLogInSight)
-        LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, workouts.open != null, snackbar)
+        val isTraining = workouts.open != null
+        LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, isTraining, gym.logs.sharing, snackbar)
     }
     log?.let { LogAnswers(it, snacks) }
 

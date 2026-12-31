@@ -8,13 +8,13 @@ on:
     branches: [main]
     paths:
       - 'tools/**'
-      - 'backend/deploy/Caddyfile'
+      - 'deploy/Caddyfile'
       - '.github/workflows/tools.yml'
       - '!tools/**/*.md'
   pull_request:
     paths:
       - 'tools/**'
-      - 'backend/deploy/Caddyfile'
+      - 'deploy/Caddyfile'
       - '.github/workflows/tools.yml'
       - '!tools/**/*.md'
   workflow_dispatch:

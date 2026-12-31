@@ -194,7 +194,6 @@
     <string name="not_backed_up_yet">এখনো ব্যাকআপ হয়নি</string>
     <string name="not_signed_in">সাইন ইন করা নেই</string>
     <string name="nothing_is_charged">এই অ্যাকাউন্টে সাবস্ক্রিপশন ছাড়াই Windmill One আছে। কোনো চার্জ করা হয় না।</string>
-    <string name="nothing_opens_policy">এখানে কোনো অ্যাপ এই লিংক খোলে না।</string>
     <string name="ok">ঠিক আছে</string>
     <string name="on_all_devices">আপনার সব ডিভাইসে</string>
     <string name="on_all_devices_words">যেখানেই সাইন ইন করুন, Windmill One চালু থাকে।</string>
@@ -237,6 +236,8 @@
     <string name="set_broken_aside">সরিয়ে রাখুন</string>
     <string name="sign_in">সাইন ইন করুন</string>
     <string name="sign_in_to_share_roadmap">এই রোডম্যাপ শেয়ার করতে সাইন ইন করুন।</string>
+    <string name="sign_in_to_fork_roadmap">এই রোডম্যাপের কপি নিতে সাইন ইন করুন।</string>
+    <string name="sign_in_to_open_roadmap">এই রোডম্যাপ খুলতে সাইন ইন করুন।</string>
     <string name="sign_in_again">আবার সাইন ইন করুন</string>
     <string name="sign_in_needs_connection">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে।</string>
     <string name="sign_in_needs_connection_pages">সাইন ইন করতে ইন্টারনেট সংযোগ লাগে। আপনার পাতাগুলো এই ফোনে সেভ করা আছে।</string>
@@ -257,6 +258,8 @@
     <string name="store_shut">আপনার কাজ খোলা যায়নি</string>
     <string name="syncing_paused">সিঙ্ক থেমে আছে</string>
     <string name="system">সিস্টেম</string>
+    <string name="talk_signed_out">Talk হলো Windmill One-এর অংশ।</string>
+    <string name="talk_signed_out_words">যে অ্যাকাউন্টে এটি আছে, সেটিতে সাইন ইন করে ব্যবহার করুন।</string>
     <string name="talk_to_your_journal">আপনার জার্নালের জন্য Talk</string>
     <string name="talk_to_your_journal_words">দিনটা কেমন গেল বলুন, আর আপনি বলতে বলতেই কথাগুলো পাতায় লেখা হয়ে যায়।</string>
     <string name="test_purchase">পরীক্ষামূলক কেনাকাটা। কোনো টাকা নেওয়া হয় না।</string>
@@ -304,4 +307,10 @@
     <string name="you">আপনি</string>
     <string name="you_pay_twice">আপনি দুবার টাকা দিচ্ছেন</string>
     <string name="your_windmill_email">আপনার Windmill ইমেইল</string>
+    <string name="sign_in_to_block_person">এই ব্যক্তিকে ব্লক করতে সাইন ইন করুন।</string>
+    <string name="signing_in_agrees_to_terms">সাইন ইন করলে আপনি শর্তাবলি মেনে নিচ্ছেন।</string>
+    <string name="blocked_people">ব্লক করা ব্যক্তি</string>
+    <string name="who_blocked_people_are">এই রোডম্যাপগুলো যাঁরা বানিয়েছেন, আপনি তাঁদের ব্লক করেছেন।</string>
+    <string name="roadmap_not_public_now">একটি রোডম্যাপ, যা এখন পাবলিক নয়</string>
+    <string name="nobody_is_blocked">কাউকে ব্লক করা নেই</string>
 </resources>

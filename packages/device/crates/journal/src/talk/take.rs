@@ -327,6 +327,15 @@ impl Take {
         EpochMillis::new(midnight - Take::DAY_MARGIN)
     }
 
+    fn longest_until(&self) -> EpochMillis {
+        self.pressed_at.plus_millis(Take::LONGEST)
+    }
+
+    // It ends by itself then, if nothing ends it before.
+    pub fn ends_by(&self) -> EpochMillis {
+        self.longest_until().min(self.last_end_at())
+    }
+
     // The last instant it may be ended at and still wait for its last words.
     fn last_end_at(&self) -> EpochMillis {
         self.day_ends_at().plus_millis(-Take::END_WAIT)
@@ -501,7 +510,6 @@ impl Take {
             Opening::Slow => Take::OPEN_WAIT,
             Opening::Quick => Take::BRIDGE_WAIT,
         };
-        let limit = self.pressed_at.plus_millis(Take::LONGEST);
         let open_wait = self.pressed_at.plus_millis(open_wait);
         let bridge_wait = self.bridge.map(|bridge| bridge.ends_at);
         let bridge_retry = self.bridge.and_then(|bridge| bridge.retry_at);
@@ -509,7 +517,10 @@ impl Take {
 
         let standing = [
             (is_running.then(|| self.last_end_at()), DeadlineKind::DayEnd),
-            (is_running.then_some(limit), DeadlineKind::LongestTake),
+            (
+                is_running.then(|| self.longest_until()),
+                DeadlineKind::LongestTake,
+            ),
             (
                 (!self.has_started()).then_some(open_wait),
                 DeadlineKind::OpenWait,

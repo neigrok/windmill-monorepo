@@ -204,7 +204,6 @@
     <string name="not_backed_up_yet">Sem backup ainda</string>
     <string name="not_signed_in">Sem login</string>
     <string name="nothing_is_charged">Esta conta tem o Windmill One sem assinatura. Nada é cobrado.</string>
-    <string name="nothing_opens_policy">Nenhum app aqui abre este link.</string>
     <string name="ok">OK</string>
     <string name="on_all_devices">Em todos os seus dispositivos</string>
     <string name="on_all_devices_words">Entre na sua conta em qualquer lugar, e o Windmill One está ativo.</string>
@@ -248,6 +247,8 @@
     <string name="set_broken_aside">Deixar de lado</string>
     <string name="sign_in">Entrar</string>
     <string name="sign_in_to_share_roadmap">Entre para compartilhar este roteiro.</string>
+    <string name="sign_in_to_fork_roadmap">Entre para fazer uma cópia deste roteiro.</string>
+    <string name="sign_in_to_open_roadmap">Entre para abrir este roteiro.</string>
     <string name="sign_in_again">Entrar de novo</string>
     <string name="sign_in_needs_connection">Para entrar, é preciso conexão.</string>
     <string name="sign_in_needs_connection_pages">Para entrar, é preciso conexão. Suas páginas estão salvas neste celular.</string>
@@ -268,6 +269,8 @@
     <string name="store_shut">Não foi possível abrir o que você fez</string>
     <string name="syncing_paused">Sincronização pausada</string>
     <string name="system">Sistema</string>
+    <string name="talk_signed_out">O Talk faz parte do Windmill One.</string>
+    <string name="talk_signed_out_words">Entre numa conta que tenha esse recurso para usar.</string>
     <string name="talk_to_your_journal">Talk para o seu diário</string>
     <string name="talk_to_your_journal_words">Conte como foi o dia, e suas palavras aparecem na página enquanto você fala.</string>
     <string name="test_purchase">Compra de teste. Nenhum valor é cobrado.</string>
@@ -318,4 +321,10 @@
     <string name="you">Você</string>
     <string name="you_pay_twice">Você está pagando duas vezes</string>
     <string name="your_windmill_email">Seu e-mail do Windmill</string>
+    <string name="sign_in_to_block_person">Entre para bloquear esta pessoa.</string>
+    <string name="signing_in_agrees_to_terms">Ao entrar, você concorda com os Termos.</string>
+    <string name="blocked_people">Pessoas bloqueadas</string>
+    <string name="who_blocked_people_are">Você bloqueou quem fez estes roteiros.</string>
+    <string name="roadmap_not_public_now">Um roteiro que não está público agora</string>
+    <string name="nobody_is_blocked">Ninguém está bloqueado</string>
 </resources>

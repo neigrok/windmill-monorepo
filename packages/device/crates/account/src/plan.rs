@@ -1,7 +1,6 @@
 use device_kit::day::EpochMillis;
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use sync_core::json::Json;
-
-use crate::account_call::{AccountAnswer, CallFault};
 
 // Where Windmill One is sold.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -155,7 +154,7 @@ impl Price {
 
 impl Plan {
     // What the account answered about its plan. A shop or a state that this build does not know is no fault of the answer's, and a wrong form is.
-    pub fn heard(answer: AccountAnswer<'_>) -> Result<Plan, CallFault> {
+    pub fn heard(answer: ServiceAnswer<'_>) -> Result<Plan, CallFault> {
         let read = answer.done(200).and_then(|told| Plan::parse(&told));
 
         read.ok_or_else(|| answer.fault())
@@ -354,7 +353,7 @@ mod tests {
     use super::*;
 
     fn heard(status: u16, body: &str) -> Result<Plan, CallFault> {
-        Plan::heard(AccountAnswer::new(Some((status, body.as_bytes()))))
+        Plan::heard(ServiceAnswer::new(Some((status, body.as_bytes()))))
     }
 
     // Its period ends at 2,000, and what is told of its shop's own days comes last.
@@ -662,7 +661,7 @@ mod tests {
         assert_eq!(read, [const { Err(CallFault::Unreadable) }; 8]);
 
         assert_eq!(heard(401, "{}"), Err(CallFault::Refused));
-        let none = Plan::heard(AccountAnswer::new(None));
+        let none = Plan::heard(ServiceAnswer::new(None));
         assert_eq!(none, Err(CallFault::NoAnswer));
     }
 }

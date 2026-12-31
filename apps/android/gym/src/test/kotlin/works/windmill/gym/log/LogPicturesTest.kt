@@ -17,6 +17,8 @@ import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import java.time.Instant
+import kotlinx.coroutines.CoroutineScope
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -28,12 +30,19 @@ import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
+import works.windmill.gym.sharing.LinkSeat
+import works.windmill.gym.sharing.LinkTrouble
+import works.windmill.gym.sharing.LinkWork
+import works.windmill.gym.sharing.LinksFake
+import works.windmill.gym.sharing.WorkoutSharing
+import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
 import works.windmill.pictures.Phone
 import works.windmill.pictures.Picture
 import works.windmill.pictures.Pictures
+import works.windmill.pictures.waitUntilSo
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -82,6 +91,26 @@ class LogPicturesTest {
             act(says("Set 2, logged, 105 kilograms, 5 reps, +5 over plan"), SemanticsActions.OnLongClick)
             act(hasText("Delete set"))
         },
+
+        link("get-day", day),
+        link("signed-out", night, LinkSeat()),
+        link("live-night", night) { getLink() },
+        link("live-day", day) { getLink() },
+        link("live-german", german, share = "Dieses Training teilen") { getLink("Link erstellen") },
+        link("live-bengali", bengali, share = "এই ওয়ার্কআউট শেয়ার করুন") { getLink("লিংক নিন") },
+        link("live-text-200", largeText) { getLink() },
+        link("live-small", small) { getLink() },
+        link("live-on-its-side", onItsSide) { getLink() },
+        link("copied", night) {
+            getLink()
+            act(hasText("Copy link"))
+            waitUntilSo("the button shows a check") { onAllNodes(says("Copy link")).fetchSemanticsNodes().isNotEmpty() }
+        },
+        link("dead", day) {
+            getLink()
+            act(hasText("Revoke the link"))
+        },
+        link("not-made", day, trouble = LinkTrouble.NoConnection) { getLink() },
 
         record("night", night),
         record("day", day),
@@ -134,6 +163,7 @@ class LogPicturesTest {
         folder: String = "log",
         layers: Int = 0,
         before: (LogFake) -> Unit = {},
+        sharing: (CoroutineScope) -> WorkoutSharing = ::sharesNothing,
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
         val program = ProgramFake(emptyList())
@@ -153,7 +183,7 @@ class LogPicturesTest {
             remember { before(store) }
             val programWork = remember { ProgramWork(program, scope) }
             val workouts = Workouts(rack.open, remember { WorkoutWork(rack, scope) }, rack.isRead, onKeep = {})
-            val logs = Logs(store.log, remember { LogWork(store, scope) })
+            val logs = Logs(store.log, remember { LogWork(store, scope) }, remember { sharing(scope) })
 
             WindmillTheme(Palette.Gym) {
                 GymRoom(menu = { IconButton(Design.drawable.exercise, "Gym", {}) }, Gym(program.program, programWork, workouts, logs))
@@ -172,6 +202,31 @@ class LogPicturesTest {
         act(hasText(of))
         lead()
     }
+
+    // Of the log's own Friday, so the link ends in November.
+    private fun link(
+        name: String,
+        phone: Phone,
+        seat: LinkSeat = LinkSeat("John Doe"),
+        share: String = "Share this workout",
+        trouble: LinkTrouble? = null,
+        lead: ComposeUiTest.() -> Unit = {},
+    ) = log(
+        name,
+        phone,
+        folder = "workout-link",
+        layers = 1,
+        sharing = { scope ->
+            val links = LinksFake(Instant.parse("2026-11-22T12:00:00Z")).also { it.trouble = trouble }
+            WorkoutSharing(LinkWork(links, scope), seat)
+        },
+    ) {
+        act(hasText("Lower B"))
+        act(says(share))
+        lead()
+    }
+
+    private fun ComposeUiTest.getLink(words: String = "Get a link") = act(hasText(words))
 
     private fun record(
         name: String,
@@ -225,6 +280,9 @@ class LogPicturesTest {
 
     @Test
     fun `a workout that is over`() = pictures.assertUnchanged("workout")
+
+    @Test
+    fun `the link of a workout`() = pictures.assertUnchanged("workout-link")
 
     @Test
     fun `a movement's record`() = pictures.assertUnchanged("record")

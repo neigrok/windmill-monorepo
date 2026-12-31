@@ -43,6 +43,7 @@ on:
       - 'packages/api-contract/journal/domain/**'
       - 'packages/api-contract/journal/talk/**'
       - 'packages/api-contract/journal/sync/journal.registry.json'
+      - 'packages/api-contract/sync/reference/**'
       - 'packages/api-contract/domain-kit/time/day.json'
       - 'packages/api-contract/subscriptions/subscription.json'
       - '.github/workflows/android.yml'
@@ -88,12 +89,12 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      # A pull request reads the caches of the branch it goes into and keeps none: all of them share 10 GB, and each copy
-      # of a pull request's pushes another branch's out.
+      # Every other branch reads the caches of these two and keeps none: all of them share 10 GB, and each copy pushes
+      # another branch's out.
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: packages/device
-          save-if: ${{ github.event_name != 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/main' || github.ref == 'refs/heads/android-app' }}
 
       # Reads cargo metadata only, so a broken rule fails here before anything compiles.
       - name: The dependency rule
@@ -113,7 +114,8 @@ jobs:
   app:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    # It takes 15 to 25 minutes, by the runner, and one may be slower still.
+    timeout-minutes: 40
     defaults:
       run:
         working-directory: apps/android
@@ -147,7 +149,7 @@ jobs:
         run: ./within-limits.sh ./gradlew :core:testProbeUnitTest
 
       - name: The release
-        run: ./gradlew :app:assembleRelease
+        run: ./gradlew :app:assembleRelease :eye:assembleDebug
 
       - name: What the release holds
         run: ./check-app.sh release
@@ -175,7 +177,9 @@ jobs:
           rust-target: x86_64-linux-android
 
       - name: The probe, for the emulator's processor
-        run: ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+        run: |
+          ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+          echo "took: the build $SECONDS s"
 
       - name: What the probe holds
         run: ./check-app.sh probe x86_64
@@ -189,11 +193,6 @@ jobs:
       - name: Go through the app
         timeout-minutes: 10
         run: node drive/app.mjs --built --abi x86_64
-
-      - name: Write on the journal's page
-        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
-        timeout-minutes: 10
-        run: node drive/journal.mjs --built --abi x86_64
 
       - name: Grow a roadmap
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
@@ -225,14 +224,26 @@ jobs:
         timeout-minutes: 10
         run: node drive/echoes.mjs --built --abi x86_64
 
+      - name: Talk to the journal
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/talk.mjs --built --abi x86_64
+
       - name: Set up a new phone
         if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/new-phone.mjs --built --abi x86_64
 
       - name: Drive the probe
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
         timeout-minutes: 10
         run: node drive/probe.mjs --built --abi x86_64 --starts 5
+
+      # The last walk: whatever copies after its long text hangs Android 11 on an emulator.
+      - name: Write on the journal's page
+        if: ${{ !cancelled() && steps.emulator.outcome == 'success' }}
+        timeout-minutes: 10
+        run: node drive/journal.mjs --built --abi x86_64
 
       - name: Keep what it saw
         if: always()
@@ -243,7 +254,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Keep what the emulator said
-        if: failure()
+        if: ${{ failure() && steps.emulator.outcome != 'skipped' }}
         run: |
           tail -50 emulator.log
           timeout 30 "$ANDROID_HOME/platform-tools/adb" logcat -d > said.log
