@@ -1,8 +1,9 @@
 use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
+use device_kit::store::Drafting;
 use sync_replica::queries::arguments::ScopeType;
 use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
+use sync_replica_sqlite::function::{Drafted, WritingDesk};
 
 use crate::drawn::RoadmapScope;
 use crate::errors::{ActError, Refusal, Unreadable};
@@ -35,6 +36,22 @@ impl<M> Decision<M> {
 
     pub fn into_parts(self) -> (M, Option<(RoadmapScope, Draft)>, Option<MadeNote>) {
         (self.made, self.written, self.note)
+    }
+}
+
+impl Decision<()> {
+    // What an act writes, whatever it made. It stands here once for all acts, and in `Acting::draft` it would stand in the library once for each.
+    fn drafted(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let Some((scope, draft)) = self.written else {
+            return Ok(Drafted::new((), None));
+        };
+        let draft = match self.note {
+            Some(note) => draft.with_device_row(&MadeNote::key(note.tree()), note.into_row()?),
+            None => draft,
+        };
+
+        let gesture = draft.gesture(desk.store().registry(), &scope.reference()?)?;
+        Ok(Drafted::new((), Some(gesture)))
     }
 }
 
@@ -72,40 +89,42 @@ impl IdMint {
     }
 }
 
-// An act as the store runs it.
-#[derive(Clone)]
-pub struct Acting<A>(A);
+// An act on its way to the store, and what it answered there.
+pub struct Acting<A: RoadmapAct> {
+    act: A,
+    answer: Option<Result<A::Made, Undrafted<Refusal, Unreadable>>>,
+}
 
-impl<A> Acting<A> {
+impl<A: RoadmapAct> Acting<A> {
     pub fn new(act: A) -> Acting<A> {
-        Acting(act)
+        Acting { act, answer: None }
+    }
+
+    pub fn into_answer(self) -> Result<A::Made, Undrafted<Refusal, Unreadable>> {
+        match self.answer {
+            Some(answer) => answer,
+            None => unreachable!("a store that has answered has asked the act"),
+        }
     }
 }
 
-impl<A: RoadmapAct> WritingFunction for Acting<A> {
-    type Answer = Result<A::Made, Undrafted<Refusal, Unreadable>>;
-
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<Self::Answer>, TurnError> {
-        let decision = match self.0.decide(desk) {
+impl<A: RoadmapAct> Drafting for Acting<A> {
+    fn draft(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let decision = match self.act.clone().decide(desk) {
             Ok(decision) => decision,
-            Err(ActError::Refused(refusal)) => {
-                return Ok(Drafted::new(Err(Undrafted::Refused(refusal)), None));
+            Err(error) => {
+                self.answer = Some(Err(error.undrafted()?));
+                return Ok(Drafted::new((), None));
             }
-            Err(ActError::Unreadable(unreadable)) => {
-                return Ok(Drafted::new(Err(Undrafted::Unreadable(unreadable)), None));
-            }
-            Err(ActError::Turn(error)) => return Err(error),
         };
 
         let (made, written, note) = decision.into_parts();
-        let Some((scope, draft)) = written else {
-            return Ok(Drafted::new(Ok(made), None));
+        self.answer = Some(Ok(made));
+        let writes = Decision {
+            made: (),
+            written,
+            note,
         };
-        let draft = match note {
-            Some(note) => draft.with_device_row(&MadeNote::key(note.tree()), note.into_row()?),
-            None => draft,
-        };
-        let gesture = draft.gesture(desk.store().registry(), &scope.reference()?)?;
-        Ok(Drafted::new(Ok(made), Some(gesture)))
+        writes.drafted(desk)
     }
 }

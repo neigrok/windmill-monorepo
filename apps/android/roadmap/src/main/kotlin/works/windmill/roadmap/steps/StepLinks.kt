@@ -62,8 +62,8 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
     val opensLink = linkOpener { work.refuse(Refusal.NothingOpens) }
     var page by retain { mutableStateOf<StepPage?>(null) }
 
-    val words = rememberTextFieldState()
-    var isAdding by rememberSaveable { mutableStateOf(false) }
+    val words = rememberTextFieldState(step.line)
+    var isAdding by rememberSaveable { mutableStateOf(step.line.isNotEmpty()) }
     // The address of the link whose name is being changed.
     var renamed by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }

@@ -17,7 +17,7 @@ use sync_replica::outcome::LocalRefusal;
 use sync_replica_sqlite::function::WritePlan;
 
 use crate::acts::act::{Acting, RoadmapAct};
-use crate::acts::drop_left::DropLeft;
+use crate::acts::drop_notes::DropNotes;
 use crate::acts::write_left::WriteLeft;
 use crate::coach::proposals::readings::ReadApplying;
 use crate::coach::proposals::settle_applying::SettleApplying;
@@ -173,9 +173,10 @@ impl Roadmaps {
     where
         A::Made: Clone,
     {
-        let written = self.store.write(plan, Acting::new(act))?;
+        let mut acting = Acting::new(act);
+        let written = self.store.write_through(&plan, &mut acting)?;
 
-        Ok(Acted::new(written))
+        Ok(Acted::new(written.with_answer(acting.into_answer())))
     }
 
     // Writes what acts left to write, as each reading is to find all of it. Every roadmap has its turn, and one that stays unfinished is told of once.
@@ -185,8 +186,13 @@ impl Roadmaps {
             Err(unreadable) => return Ok(vec![Unwritten::Unreadable(unreadable)]),
         };
 
+        for &gone in held.shown().gone() {
+            let plan = WritePlan::new(held.binding().cloned(), moment.clone());
+            self.act(plan, DropNotes::new(gone))?;
+        }
+
         let mut met = Vec::new();
-        for note in held.shown() {
+        for note in held.shown().notes() {
             if self.stuck().get(note.row().row_key()) == Some(note.row().value()) {
                 continue;
             }
@@ -250,7 +256,7 @@ impl Roadmaps {
                 Outcome::Done(true) => {}
                 Outcome::Done(false) => return Ok(None),
                 Outcome::NotTaken(LocalRefusal::ScopeDead) => {
-                    self.act(plan.clone(), DropLeft::new(tree))?;
+                    self.act(plan.clone(), DropNotes::new(tree))?;
                     return Ok(None);
                 }
                 Outcome::NotTaken(refusal) => return Ok(Some(Unwritten::NotTaken(refusal))),
@@ -404,7 +410,7 @@ mod tests {
         fn left(&self, tree: &str) -> Option<Json> {
             let held = self.roadmaps.store().read(ReadUnfinished).unwrap().into_parts().0.unwrap();
             let key = format!("{}:{tree}", MadeNote::KIND);
-            let note = held.shown().iter().find(|note| note.row().row_key() == key);
+            let note = held.shown().notes().iter().find(|note| note.row().row_key() == key);
             note.map(|note| note.row().value().clone())
         }
 

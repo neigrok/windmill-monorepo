@@ -2,6 +2,7 @@ package works.windmill.app
 
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelChildren
@@ -10,10 +11,12 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -60,11 +63,14 @@ import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.GuideAbove
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.Meeting
 import works.windmill.roadmap.kept.NewLink
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -81,6 +87,8 @@ import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.Unlocks
 import works.windmill.system.Credential
 import works.windmill.system.Holding
+import works.windmill.system.Network
+import works.windmill.system.ServiceRequest
 
 // Over the library and a store of its own, as in the app.
 class RoadmapKeeperTest {
@@ -99,7 +107,7 @@ class RoadmapKeeperTest {
         assertEquals(second, keeper.roadmaps.first)
 
         val start = keeper.idOf(first, "Original roadmap")
-        val step = checkNotNull(keeper.newStepId(first))
+        val step = keeper.newStepId(first)
         val landing = Landing(StepState.Locked, waitsFor = 1, needs = "Original roadmap")
         assertEquals(landing, keeper.open(first).landing(listOf(start)))
         assertEquals(done, keeper.create(NewStep(step, first, "Big task", "Read the BIG book", requires = listOf(start))))
@@ -145,7 +153,7 @@ class RoadmapKeeperTest {
         assertEquals(listOf("Original roadmap"), keeper.board(first).upNext.titles)
 
         val elsewhere = keeper(shelf)
-        val step = checkNotNull(elsewhere.newStepId(first))
+        val step = elsewhere.newStepId(first)
         assertEquals(done, elsewhere.create(NewStep(step, first, "Big task")))
         elsewhere.plant("Second roadmap", "")
         keeper.readAgain()
@@ -162,9 +170,7 @@ class RoadmapKeeperTest {
         val earlier = keeper(shelf)
         val roadmap = earlier.plant("Original roadmap", "")
         val opened = earlier.open(roadmap)
-        val link = NewLink("https://example.com/one", "First page")
-        val form = NewStep(checkNotNull(earlier.newStepId(roadmap)), roadmap, "New task", "All about it.", links = listOf(link))
-        val step = checkNotNull(earlier.newStepId(roadmap))
+        val (step, other) = List(2) { earlier.newStepId(roadmap) }
         val lists = shelf.lists
         assertEquals(done, earlier.keep(opened, step, StepWords(note = Typed("Two", ""))))
         assertEquals(lists, shelf.lists)
@@ -172,16 +178,17 @@ class RoadmapKeeperTest {
         // The roadmap that they were typed in is none that this one has read, as one that is gone.
         val keeper = keeper(shelf)
         assertEquals(done, keeper.keep(opened, step, StepWords(note = Typed("Two at a time.", ""))))
+        val typed = StepWords(name = Typed("New task", ""), description = Typed("All about it.", ""))
         shelf.writes = false
-        assertEquals(Ended.NotWritten, keeper.keep(opened, form))
+        assertEquals(Ended.NotWritten, keeper.keep(opened, other, typed))
         shelf.writes = true
-        assertEquals(done, keeper.keep(opened, form))
+        assertEquals(done, keeper.keep(opened, other, typed))
 
         val shown = keeper.roadmaps
         val changes = shown.setAside.single().changes.sortedBy { it.title }
         val (first, second) = changes.map { it.id }
         val expected = listOf(
-            AsideChange(first, "New task", AsideDeed.NewStep, "New task\n\nAll about it.\n\nFirst page\n\nhttps://example.com/one"),
+            AsideChange(first, "New task", AsideDeed.StepEdited, "New task\n\nAll about it."),
             AsideChange(second, "Two at a time.", AsideDeed.StepEdited, "Two at a time."),
         )
         val group = AsideGroup("Original roadmap", AsideReason.StepDeleted, expected)
@@ -193,6 +200,36 @@ class RoadmapKeeperTest {
         shelf.writes = true
         assertEquals(done, keeper.discard(shown, setOf(first, second)))
         assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
+    }
+
+    @Test
+    fun `a step that was left half made is begun again as its form stood, until it is let go`() = runBlocking {
+        val shelf = phone.shelf()
+        val earlier = keeper(shelf)
+        val (roadmap, other) = listOf("Original roadmap", "Second roadmap").map { earlier.plant(it, "- Big task") }
+        val opened = earlier.open(roadmap)
+        val start = earlier.idOf(roadmap, "Original roadmap")
+        val step = checkNotNull(earlier.beginStep(roadmap, "New task", after = null)).step.copy(
+            description = "All about it.",
+            hue = Hue.Plum,
+            opens = listOf(earlier.idOf(roadmap, "Big task")),
+            opened = other,
+            links = listOf(NewLink("https://example.com/one", "First page")),
+        )
+        val left = HalfMadeStep(step, "example.com/two")
+        assertEquals("New task", step.title)
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, earlier.keep(opened, left))
+        shelf.writes = true
+        assertEquals(done, earlier.keep(opened, left))
+
+        val keeper = keeper(shelf)
+        val begun = left.copy(step = step.copy(requires = listOf(start)))
+        assertEquals(begun, keeper.beginStep(roadmap, "Another task", after = start))
+        assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
+
+        assertEquals(done, keeper.keep(opened, step.id, StepWords()))
+        assertNotEquals(step.id, keeper.newStepId(roadmap))
     }
 
     @Test
@@ -243,7 +280,7 @@ class RoadmapKeeperTest {
         val reads = shelf.reads
 
         val elsewhere = keeper(shelf.shelf)
-        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(second)), second, "Big task")))
+        assertEquals(done, elsewhere.create(NewStep(elsewhere.newStepId(second), second, "Big task")))
         keeper.readAgain()
         assertEquals(listOf(1, 2), listOf(first, second).map { keeper.open(it).counts.total })
         assertEquals(listOf(lists, reads + 1), listOf(shelf.lists, shelf.reads))
@@ -373,7 +410,7 @@ class RoadmapKeeperTest {
         assertNotSame(shown, second)
 
         val elsewhere = keeper(shelf.shelf)
-        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(roadmap)), roadmap, "Big task")))
+        assertEquals(done, elsewhere.create(NewStep(elsewhere.newStepId(roadmap), roadmap, "Big task")))
         keeper.readAgain()
         val third = keeper.roadmaps
         keeper.refreshList()
@@ -430,7 +467,7 @@ class RoadmapKeeperTest {
         assertEquals(listOf(done, done), answers)
         assertEquals(listOf(Listing(roadmap.id, "Original roadmap", Counts(0, 1))), keeper.roadmaps.listed)
 
-        val step = NewStep(checkNotNull(keeper.newStepId(roadmap.id)), roadmap.id, "Big task")
+        val step = NewStep(keeper.newStepId(roadmap.id), roadmap.id, "Big task")
         assertEquals(listOf(done, done), listOf(keeper.create(step), keeper.create(step)))
         assertEquals(listOf("Big task", "Original roadmap"), keeper.board(roadmap.id).upNext.titles.sortedBy { it })
     }
@@ -441,15 +478,15 @@ class RoadmapKeeperTest {
         val earlier = keeper(StoredRoadmap(device))
         val id = earlier.plant("Big task", "")
         val big = earlier.idOf(id, "Big task")
-        val small = checkNotNull(earlier.newStepId(id))
+        val small = earlier.newStepId(id)
         earlier.create(NewStep(small, id, "Small task"))
 
         // The room makes no step that waits for two.
-        val last = checkNotNull(earlier.newStepId(id))
+        val last = earlier.newStepId(id)
         device.Lane().ask {
             val opened = (it.openRoadmap(id).roadmap as AskedRoadmap.Open).roadmap
             val step = StoredNewStep(last, RoadmapHue.SKY, requires = listOf(big, small), opens = emptyList(), roadmap = null, links = emptyList())
-            it.createStep(opened, TypedStep(step, "Last task", ""))
+            it.createStep(opened, TypedStep(step, "Last task", "", line = ""))
         }
         val keeper = keeper(StoredRoadmap(device))
 
@@ -488,7 +525,7 @@ class RoadmapKeeperTest {
         val keeper = keeper(shelf)
         val id = keeper.plant("Original roadmap", "")
         val start = keeper.idOf(id, "Original roadmap")
-        val step = NewStep(checkNotNull(keeper.newStepId(id)), id, "Big task", requires = listOf(start))
+        val step = NewStep(keeper.newStepId(id), id, "Big task", requires = listOf(start))
         val another = NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Second roadmap", plan = null)
         val copied = checkNotNull(keeper.readPlan("- Small task\n", into = id))
         shelf.isKnown = false
@@ -704,6 +741,74 @@ class RoadmapKeeperTest {
         coroutineContext.job.cancelChildren()
     }
 
+    // A phone that comes and goes out of reach of the services.
+    private class Reach(private val network: Network) : Network by network {
+        var isLost = false
+
+        override suspend fun send(request: ServiceRequest) = if (isLost) null else network.send(request)
+
+        // Over a socket it would hear of the other phone while it is lost.
+        override suspend fun open(path: String, credential: Credential) = null
+    }
+
+    @Test
+    fun `steps that met what another phone deleted are told of once, under the names around them`() = runBlocking {
+        val folders = listOf("first", "second").map(phone::newFolder)
+        ServicesOnLoopback(folders).use { services ->
+            val devices = folders.map { phoneDevice(it) }
+            val (here, there) = devices.map { keeper(StoredRoadmap(it)) }
+            val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
+            val reach = Reach(PlainNetwork(services.origin, lostAnswers = 0))
+            val mine = Driver(devices[0], reach, sessions, { }, this)
+            val theirs = Driver(devices[1], PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
+            val id = here.plant("Original roadmap", "- Big task\n  - Small task\n- Last task\n")
+            val small = here.idOf(id, "Small task")
+            val last = here.idOf(id, "Last task")
+
+            suspend fun until(driver: Driver, isSo: suspend () -> Boolean) = withTimeout(30_000) {
+                while (!isSo()) {
+                    driver.hear(Heard.InFront)
+                    for (keeper in listOf(here, there)) {
+                        keeper.readAgain()
+                        keeper.refreshList()
+                    }
+                    delay(200)
+                }
+            }
+
+            suspend fun isOnServer(step: String) = withContext(Dispatchers.IO) { services.records("roadmap") }.any { it.endsWith(" node \"$step\"") }
+
+            listOf(mine, theirs).forEach { it.start() }
+            until(mine) { isOnServer(last) }
+            until(theirs) { (there.roadmaps.open(id) as? Opening.Read)?.roadmap?.counts?.total == 4 }
+
+            reach.isLost = true
+            val deletion = (there.deletionOfSteps(id, there.board(id).chosen(Choice(setOf(small, last)))) as Ended.Made).value
+            assertEquals(done, there.delete(deletion))
+            theirs.hear(Heard.Behind)
+            until(theirs) { !isOnServer(small) && !isOnServer(last) }
+
+            val made = checkNotNull(here.newStepId(id))
+            assertEquals(done, here.create(NewStep(made, id, "New task", requires = listOf(small))))
+            assertEquals(emptyList<LandedStep>(), here.open(id).landed)
+
+            reach.isLost = false
+            until(mine) { here.open(id).landed.isNotEmpty() }
+            assertEquals(done, here.change(id, last, StepChange.Rename("Renamed")))
+            val landed = here.open(id).landed
+            val madeAt = checkNotNull((landed.first().meeting as Meeting.Follows).madeAt)
+            val follows = Meeting.Follows(listOf(small), listOf("Small task"), listOf("Big task"), madeAt)
+            assertEquals(listOf(LandedStep(made, "New task", follows), LandedStep(last, "Renamed", Meeting.CameBack)), landed)
+            assertEquals(emptyList<LandedStep>(), there.open(id).landed)
+
+            assertEquals(done, here.clearLanded(id, landed.first()))
+            assertEquals(landed.drop(1), here.open(id).landed)
+            assertEquals(done, here.clearLanded(id, landed.last()))
+            assertEquals(emptyList<LandedStep>(), here.open(id).landed)
+        }
+        coroutineContext.job.cancelChildren()
+    }
+
     @Test
     fun `roadmaps that could not be read are opened when a person asks again`() = runBlocking {
         val shelf = phone.shelf()
@@ -767,7 +872,7 @@ class RoadmapKeeperTest {
         assertEquals(limits, shelf.limits)
         val id = keeper.plant("Original roadmap", "")
 
-        val unfit = NewStep(checkNotNull(keeper.newStepId(id)), id, "a".repeat(201))
+        val unfit = NewStep(keeper.newStepId(id), id, "a".repeat(201))
         val alone = keeper.newRoadmapId().let { NewRoadmap(checkNotNull(it), " ", plan = null) }
         val refusals = listOf(
             keeper.create(unfit),

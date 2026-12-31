@@ -24,6 +24,7 @@ import works.windmill.core.HeldPlan
 import works.windmill.core.HeldRoadmap
 import works.windmill.core.HeldRoadmaps
 import works.windmill.core.KindWearers
+import works.windmill.core.LandedStep as StoredLanded
 import works.windmill.core.LandingStep
 import works.windmill.core.LaneName
 import works.windmill.core.LeadsBack
@@ -32,7 +33,8 @@ import works.windmill.core.LinkedSide as StoredSide
 import works.windmill.core.LinkedStep as StoredLinked
 import works.windmill.core.ListedFolder as StoredFolder
 import works.windmill.core.ListedRoadmap
-import works.windmill.core.NewLink
+import works.windmill.core.Meeting as StoredMeeting
+import works.windmill.core.NewLink as StoredNewLink
 import works.windmill.core.NewStep as StoredNewStep
 import works.windmill.core.OpenedRoadmap as StoredOpening
 import works.windmill.core.OpenedRoadmapState
@@ -78,9 +80,11 @@ import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Graph
 import works.windmill.roadmap.kept.GuideAbove
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
 import works.windmill.roadmap.kept.KindKey
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.Landing
 import works.windmill.roadmap.kept.LegendKind
 import works.windmill.roadmap.kept.Limits
@@ -88,6 +92,8 @@ import works.windmill.roadmap.kept.LinkedSide
 import works.windmill.roadmap.kept.LinkedStep
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
+import works.windmill.roadmap.kept.Meeting
+import works.windmill.roadmap.kept.NewLink
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -183,8 +189,8 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
     override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) =
         done { it.keepStepDraft((roadmap as Opened).held, step, storedWords(words)) }
 
-    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) =
-        done { it.keepNewStep((roadmap as Opened).held, typedStep(step)) }
+    override suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep) =
+        done { it.keepNewStep((roadmap as Opened).held, typedStep(step.step, step.line)) }
 
     override suspend fun keepLast(roadmap: String) = phone.tell(lane.ask { it.keepLastRoadmap(roadmap) })
 
@@ -284,7 +290,12 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
         override suspend fun isOutdated() = isOutdated { it.isRoadmapOutdated(held) }
 
-        override suspend fun newStepId() = minted { it.mintStepId(held) }
+        override suspend fun beginStep(named: String, after: String?): HalfMadeStep? {
+            val begun = lane.ask { it.beginStep(held, wellFormed(named), after) }
+            phone.tell(begun.turn)
+
+            return begun.step?.let { shownHalfMade(it, roadmap.id) }
+        }
 
         override suspend fun holds(step: String) = lane.ask { held.step(step) != null }
 
@@ -302,7 +313,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             return end(answer) { unlocked }
         }
 
-        override suspend fun create(step: NewStep) = done { it.createStep(held, typedStep(step)) }
+        override suspend fun create(step: NewStep) = done { it.createStep(held, typedStep(step, line = "")) }
 
         override suspend fun recolour(steps: Set<String>, hue: Hue) = done { it.recolorSteps(held, steps.toList(), storedHue(hue)) }
 
@@ -310,6 +321,15 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
             done { it.saveStep(held, step, storedWords(saved), storedWords(left)) }
 
         override suspend fun change(step: String, change: StepChange) = done { stored(change, step, it) }
+
+        override suspend fun clearLanded(landed: LandedStep): RoadmapEnd<Unit> {
+            val linkedFrom = when (val meeting = landed.meeting) {
+                is Meeting.Follows -> meeting.linkedFrom
+                Meeting.CameBack -> emptyList()
+            }
+
+            return done { it.clearLanded(held, landed.step, linkedFrom) }
+        }
 
         private fun stored(change: StepChange, step: String, device: Device): RoadmapAnswer = when (change) {
             is StepChange.Rename -> device.renameStep(held, step, wellFormed(change.title))
@@ -398,8 +418,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         val end = end(lane.ask(mint)) { made ->
             when (made) {
                 is RoadmapMade.Roadmap -> made.id
-                is RoadmapMade.Steps -> made.ids.single()
-                is RoadmapMade.Kind, is RoadmapMade.Folder, RoadmapMade.Nothing -> null
+                is RoadmapMade.Steps, is RoadmapMade.Kind, is RoadmapMade.Folder, RoadmapMade.Nothing -> null
             }
         }
 
@@ -441,6 +460,7 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
         override val kinds = held.kinds().map(::shownKind)
         override val kindsInUse = held.filters().map(::shownKind)
         override val sharing = held.sharing()?.let { Sharing(it.link, it.isHeard, it.hasSubtrees) }
+        override val landed = held.landed().map(::shownLanded)
 
         private val kindByHue = kinds.associateBy(Kind::hue)
 
@@ -650,6 +670,20 @@ private fun shownAbout(held: StoredDetails) = RoadmapAbout(
     folder = held.folder,
 )
 
+private fun shownLanded(held: StoredLanded): LandedStep {
+    val meeting = when (val meeting = held.meeting) {
+        is StoredMeeting.Follows -> Meeting.Follows(
+            meeting.linkedFrom,
+            removed = meeting.removed.map { it.ifBlank { null } },
+            followed = meeting.followed.map { it.ifBlank { null } },
+            meeting.madeAt?.let { Instant.ofEpochMilli(it.toLong()) },
+        )
+        StoredMeeting.CameBack -> Meeting.CameBack
+    }
+
+    return LandedStep(held.step, held.name.ifBlank { null }, meeting)
+}
+
 private fun shownKind(held: StepKind) = Kind(shownHue(held.hue), held.name.ifBlank { null })
 
 internal fun shownRow(held: BoardStep, kinds: Map<Hue, Kind>) = StepRow(
@@ -713,7 +747,25 @@ internal fun shownHue(hue: RoadmapHue): Hue = when (hue) {
     RoadmapHue.PLUM -> Hue.Plum
 }
 
-private fun typedStep(step: NewStep) = TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description))
+private fun shownHalfMade(typed: TypedStep, roadmap: String): HalfMadeStep {
+    val links = typed.step.links.map { NewLink(it.url, it.title) }
+    val step = NewStep(
+        typed.step.id,
+        roadmap,
+        typed.name,
+        typed.description,
+        typed.step.hue?.let(::shownHue),
+        typed.step.requires,
+        typed.step.opens,
+        typed.step.roadmap,
+        links,
+    )
+
+    return HalfMadeStep(step, typed.line)
+}
+
+private fun typedStep(step: NewStep, line: String) =
+    TypedStep(storedStep(step), wellFormed(step.title), wellFormed(step.description), wellFormed(line))
 
 private fun storedStep(step: NewStep) = StoredNewStep(
     step.id,
@@ -721,7 +773,7 @@ private fun storedStep(step: NewStep) = StoredNewStep(
     step.requires,
     step.opens,
     step.opened,
-    step.links.map { NewLink(it.url, wellFormed(it.title)) },
+    step.links.map { StoredNewLink(it.url, wellFormed(it.title)) },
 )
 
 private fun storedHue(hue: Hue): RoadmapHue = when (hue) {

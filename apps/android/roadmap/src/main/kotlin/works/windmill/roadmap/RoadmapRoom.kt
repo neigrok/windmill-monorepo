@@ -80,6 +80,7 @@ import works.windmill.roadmap.lists.RoadmapListPage
 import works.windmill.roadmap.lists.copiedText
 import works.windmill.roadmap.sharing.ShareSheet
 import works.windmill.roadmap.steps.DraftedStep
+import works.windmill.roadmap.steps.KeptForm
 import works.windmill.roadmap.steps.NewStepSheet
 import works.windmill.roadmap.steps.PasteStepsSheet
 import works.windmill.roadmap.steps.PastedText
@@ -171,7 +172,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
     val noText = stringResource(R.string.no_text_to_paste)
     val tell = rememberTelling(snacks)
     val nameRoadmap = { folder: Folder? ->
-        scope.launch { work.minted(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it, folder)) } }
+        scope.launch { work.begun(RoadmapStore::newRoadmapId)?.let { pages.startRoadmap(RoadmapDraft(it, folder)) } }
         Unit
     }
 
@@ -265,7 +266,10 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
                 GroupPage(place.group, reading, roadmap, pages, snackbar)
             }
 
-            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let { StepScreen(place.step, it, roadmap, pages, copy, snackbar) }
+            is RoomPlace.Step -> whileOpen(opened(place.roadmap))?.let {
+                val landings = remember { readings.getOrPut(place.roadmap, ::BoardReading).landings }
+                StepScreen(place.step, it, landings, roadmap, pages, copy, snackbar)
+            }
 
             is RoomPlace.Coach -> InChat(place.roadmap, pages, chats) { chat, of ->
                 val reading = remember { readings.getOrPut(place.roadmap, ::BoardReading) }
@@ -410,9 +414,13 @@ private fun readings(
 
                 val form = pages.at(id)?.step
                 val last = reading.last
-                if (form != null && last != null) roadmap.work.setAside(form.withLine, last)
+                if (form != null && last != null) roadmap.work.keep(form.halfMade, last)
                 pages.forget(id)
             }
+
+            val form = of.step
+            val last = reading.last
+            if (form != null && last != null) KeptForm(form.halfMade, last, roadmap.work)
 
             val coach = of.coach
             if (coach != null && chats != null) {
@@ -439,7 +447,10 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
             onCreate = { work.create(draft.step.trimmed) },
             onList = pages::openPlace,
             onKinds = { pages.openAbout(AboutPage.Kinds) },
-            onClose = pages::closeStep,
+            onClose = {
+                work.letGo(draft.step, opened)
+                pages.closeStep()
+            },
         )
     }
 

@@ -95,7 +95,7 @@ impl Written<()> {
         }
     }
 
-    pub(crate) fn with_answer<A>(self, answer: A) -> Written<A> {
+    pub fn with_answer<A>(self, answer: A) -> Written<A> {
         Written {
             answer,
             written: self.written,

@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use device_app::turn::Turn;
+use device_app::turn::{End, Turn};
 use device_roadmap::acts::change_beside::BesideChange;
 use device_roadmap::acts::change_links::LinkChange;
 use device_roadmap::board::BoardRow;
@@ -16,13 +16,33 @@ use product_roadmap::typed_address::TypedAddress;
 use product_roadmap::values::{Links, StepNoteText};
 
 use crate::device::Device;
-use crate::roadmap::{BoardStepOut, HeldRoadmap, NewStepIn, RoadmapAnswerOut, TypedStepIn};
+use crate::roadmap::{BoardStepOut, HeldRoadmap, NewStepIo, RoadmapAnswerOut, TypedStepIo};
 use crate::turn::{FailureOut, TurnOut};
 
 #[uniffi::export]
 impl Device {
+    // The step that was left half made here, or a new one with an id of its own. It takes the name that was looked for where it has none, and stands after the step whose menu asked for it.
+    pub fn begin_step(
+        &self,
+        roadmap: Arc<HeldRoadmap>,
+        name: String,
+        after: Option<String>,
+    ) -> BegunStepOut {
+        let after = after.and_then(|after| StepId::new(&after).ok());
+        let begun = self.0.begin_step(roadmap.held(), &name, after);
+        let step = match begun.end() {
+            End::Done(step) => Some(TypedStepIo::from(step)),
+            End::Refused(_) | End::NotWritten | End::NotKnown => None,
+        };
+
+        BegunStepOut {
+            step,
+            turn: TurnOut::from(begun.turn()),
+        }
+    }
+
     // A step that is still to be made, as its page will show it, with the roadmap it is to open.
-    pub fn new_step_page(&self, roadmap: Arc<HeldRoadmap>, step: NewStepIn) -> NewStepPageReadOut {
+    pub fn new_step_page(&self, roadmap: Arc<HeldRoadmap>, step: NewStepIo) -> NewStepPageReadOut {
         let Some(step) = step.chosen() else {
             return NewStepPageReadOut {
                 page: None,
@@ -51,8 +71,8 @@ impl Device {
         })
     }
 
-    // What was typed of a step whose roadmap went elsewhere before it was made. What was set aside shows it.
-    pub fn keep_new_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIn) -> RoadmapAnswerOut {
+    // What was typed of a step that is still to be made. What was set aside shows it once its roadmap is gone.
+    pub fn keep_new_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIo) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.keep_new_step", || {
             Some(self.0.keep_new_step(roadmap.held(), step.typed()?))
         })
@@ -188,6 +208,14 @@ pub fn typed_address(text: String) -> Result<Option<TypedAddressOut>, FailureOut
             is_whole: TypedAddress::is_whole(&text),
         })
     })
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "BegunStep")]
+pub struct BegunStepOut {
+    // None where the phone could not begin one.
+    pub step: Option<TypedStepIo>,
+    pub turn: TurnOut,
 }
 
 #[derive(uniffi::Record)]
@@ -551,7 +579,7 @@ impl From<LinkChangeIn> for LinkChange {
 #[uniffi(name = "LinkedStep")]
 pub enum LinkedStepIn {
     Standing { step: String },
-    New { step: NewStepIn },
+    New { step: NewStepIo },
 }
 
 impl LinkedStepIn {

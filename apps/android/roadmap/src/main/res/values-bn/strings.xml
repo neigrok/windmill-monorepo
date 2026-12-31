@@ -350,6 +350,15 @@
     </plurals>
     <string name="save_words">সেভ করুন</string>
     <string name="step_deleted_elsewhere">ধাপটি অন্য কোথাও মুছে ফেলা হয়েছে।</string>
+    <string name="landed">%1$s সিঙ্ক হয়েছে</string>
+    <string name="follows_now">এখন এর পূর্বশর্ত %1$s</string>
+    <string name="landed_and_follows">%1$s সিঙ্ক হয়েছে · এখন এর পূর্বশর্ত %2$s</string>
+    <string name="came_back">%1$s ফিরে এসেছে</string>
+    <string name="edited_while_removed">অন্য কোথাও সরানোর সময় আপনি এটি এডিট করেছিলেন</string>
+    <string name="came_back_and_was_edited">%1$s ফিরে এসেছে · অন্য কোথাও সরানোর সময় আপনি এটি এডিট করেছিলেন</string>
+    <string name="deleted_before_landing">সিঙ্ক হওয়ার আগেই %1$s অন্য একটি ডিভাইসে মুছে ফেলা হয়েছে, তাই এখন এই ধাপের পূর্বশর্ত %2$s।</string>
+    <string name="several_deleted_before_landing">সিঙ্ক হওয়ার আগেই %1$s অন্য একটি ডিভাইসে মুছে ফেলা হয়েছে, তাই এখন এই ধাপের পূর্বশর্ত %2$s।</string>
+    <string name="made_here">এই ফোনে তৈরি, %1$s। %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">আনলক করে: %1$sটি ধাপ</item>
         <item quantity="other">আনলক করে: %1$sটি ধাপ</item>
