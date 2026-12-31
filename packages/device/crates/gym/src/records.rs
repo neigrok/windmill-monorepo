@@ -850,3 +850,39 @@ impl DiffLines {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cases::{Case, CaseFile};
+
+    // Any other message would be looked at again each minute, and for nothing.
+    #[test]
+    fn only_an_answer_that_still_runs_may_have_been_left_by_its_phone() {
+        let said = |id: &str, fields: &str| {
+            format!(
+                r#"{{"t":"message","id":"{id}","seq":1,"born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"],"f":{{{fields}}}}}"#
+            )
+        };
+        let role = |role: &str| format!(r#""role":["{role}","1000:0:r_aaaaaaaaaaaa"]"#);
+        let answer = |state: &str| {
+            let of_coach = role("coach");
+            format!(r#"{of_coach},"state":["{state}","1000:0:r_aaaaaaaaaaaa"]"#)
+        };
+        let rows = [
+            said("question0001", &role("person")),
+            said("begun0000001", &role("coach")),
+            said("running00001", &answer("running")),
+            said("completed001", &answer("completed")),
+            said("interrupted1", &answer("interrupted")),
+        ];
+
+        let rows = Json::parse(format!("[{}]", rows.join(",")).as_bytes()).unwrap();
+        let file = CaseFile::new("[]");
+        let gym = Case::view(file.registry(), rows.as_array().unwrap());
+        let answers = gym.records(GymScope::MESSAGE, StoredRecord::running_answer).unwrap();
+
+        let running: Vec<&str> = answers.iter().flatten().map(MessageId::as_str).collect();
+        assert_eq!(running, ["begun0000001", "running00001"]);
+    }
+}

@@ -363,7 +363,7 @@ impl<'s> PhoneStores<'s> {
         store.ask_account(cleared).map(|_| ())
     }
 
-    // A deleted account leaves the store with all of its work, whatever that is by now. What was answered under its seat goes first, since nothing names the seat afterwards.
+    // A deleted account leaves the store with all of its work, whatever that is by now, and in one write: the app may never be opened again to do the rest. What was answered under its seat goes first, since nothing names the seat afterwards.
     pub fn discard_all(&self, name: &StoreName) -> Result<(), StoreError> {
         let binding = self.store(name).read(ReadBinding)?.into_parts().0;
         if let Some(binding) = binding {
