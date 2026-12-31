@@ -87,7 +87,8 @@ sealed interface WhyNotTaken {
     // A load that its movement does not take. A form alone can come to it, by another movement.
     data object LoadUnderZero : WhyNotTaken
 
-    data object Other : WhyNotTaken
+    // The code is the account's own word for it. None where the form itself is at fault.
+    data class Other(val code: String?) : WhyNotTaken
 }
 
 // What a person does first about it.

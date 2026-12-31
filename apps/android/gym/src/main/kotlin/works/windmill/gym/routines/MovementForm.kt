@@ -49,17 +49,18 @@ import works.windmill.gym.R
 private val Choices = listOf(
     Equipment.Barbell,
     Equipment.Dumbbell,
-    Equipment.Bodyweight,
     Equipment.Machine,
     Equipment.Cable,
     Equipment.Kettlebell,
+    Equipment.Bodyweight,
 )
 
 // The rests that the menu offers, in seconds.
 private val Rests = listOf(30, 60, 90, 120, 150, 180, 240, 300)
 
 // A movement and what it aims at in this routine. Its verb puts it into the editor's draft, and nothing is kept before the
-// routine is. A workout plans its sets elsewhere, so there `isPlanned` is false and its verb keeps the movement at once.
+// routine is. A workout plans its sets elsewhere, so there `isPlanned` is false and its verb keeps the movement at once. Where
+// what was begun `stays` for whoever comes back, leaving asks nothing.
 @Composable
 fun MovementForm(
     draft: MovementDraft,
@@ -70,6 +71,7 @@ fun MovementForm(
     isPlanned: Boolean = true,
     isSaving: Boolean = false,
     snackbar: @Composable () -> Unit = {},
+    stays: Boolean = false,
 ) {
     val now by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
@@ -78,7 +80,7 @@ fun MovementForm(
     val isAssistable = store.takesAssistance(draft.equipment, draft.isPair)
     val canBe = draft.targets.fault(store.limits, isAssistable) == null
 
-    val leave = asksBeforeLeaving(draft.isChanged, stringResource(R.string.discard_movement_changes), onClose)
+    val leave = asksBeforeLeaving(draft.isChanged && !stays, stringResource(R.string.discard_movement_changes), onClose)
 
     PageColumn(
         bar = {

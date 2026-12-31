@@ -164,7 +164,6 @@ internal fun LogList(
         verticalArrangement = Arrangement.spacedBy(RowGap),
     ) {
         items(above.size, key = { "above $it" }) { above[it]() }
-        if (!isWhole) item("still syncing") { QuietLine(stringResource(R.string.history_needs_a_connection)) }
         itemsIndexed(items, key = { _, item -> item.key }, contentType = { _, item -> item::class }) { _, item ->
             Box(Modifier.animateItem()) {
                 when (item) {

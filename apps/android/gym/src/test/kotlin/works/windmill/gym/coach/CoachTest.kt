@@ -20,7 +20,9 @@ import androidx.compose.ui.test.StateRestorationTester
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
@@ -34,6 +36,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -80,6 +83,8 @@ import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.routines.Routine
 import works.windmill.gym.routines.SetTarget
+import works.windmill.gym.workout.Place
+import works.windmill.gym.workout.Workout
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
@@ -205,6 +210,78 @@ class CoachTest {
             ),
             spoken(),
         )
+    }
+
+    // What was sent, from which field, and the conversation that it begins.
+    private val sent = mutableListOf<String>()
+    private fun sends() = CoachCalls(
+        onSend = { field, _ ->
+            sent += checkNotNull(talks.typed[field]).text
+            "small"
+        },
+    )
+
+    private fun AndroidComposeUiTest<ComponentActivity>.finishLegs() {
+        tap("Legs")
+        tap("Start")
+        tap("Finish")
+    }
+
+    @Test
+    fun `Coach on a receipt is asked about the workout at once, after its plan was saved if that was wanted`() {
+        calls = sends()
+        inRoom {
+            finishLegs()
+            tap("Save to Legs")
+            rack.writes = false
+            tap("Coach")
+            mainClock.advanceTimeBy(500)
+            assertShows("This routine could not be saved. Try again.")
+            assertEquals(0 to emptyList<String>(), program.saves.size to sent)
+
+            rack.writes = true
+            tap("Coach")
+            assertEquals(1 to listOf("Check my last workout."), program.saves.size to sent)
+            onNodeWithContentDescription("History").assertIsDisplayed()
+            assertGone("Well done.")
+        }
+    }
+
+    @Test
+    fun `what was typed for Coach before is not lost to a question that is brought, and nothing is sent`() {
+        calls = sends()
+        inRoom {
+            tap("Coach")
+            onNode(hasSetTextAction()).performTextInput("My own question")
+            waitForIdle()
+            tap("Routines")
+            finishLegs()
+            tap("Coach")
+
+            onNode(hasSetTextAction()).assertTextEquals("Check my last workout.\nMy own question")
+            assertEquals(emptyList<String>(), sent)
+        }
+    }
+
+    @Test
+    fun `whoever trains for the first time can have Coach build a routine from a program on paper`() {
+        calls = sends()
+        runBlocking { program.delete("legs") }
+        rack.open = Workout("workout 9", null, rack.time, null, rack.closesAt(rack.time), emptyList(), Place(null, isHidden = false))
+        inRoom {
+            tap("Add movement")
+            onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Build my routine"))
+            assertShows("Have a written program? Ask Coach to build it into a routine.")
+            tap("Build my routine")
+
+            onNode(hasSetTextAction()).assertIsFocused().assertTextEquals("Help me turn my written program into a routine.")
+            assertEquals(emptyList<String>(), sent)
+            onNodeWithContentDescription("Free workout, in progress", useUnmergedTree = true).assertIsDisplayed()
+
+            onNode(hasContentDescription("Workout time", substring = true)).performClick()
+            waitForIdle()
+            assertShows("Choose your first movement")
+        }
     }
 
     @Test

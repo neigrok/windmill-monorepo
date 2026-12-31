@@ -22,6 +22,9 @@ data class OpenTalk(
     // The person came to write. The keyboard comes by itself then, and only once.
     val wantsKeyboard: Boolean = false,
 
+    // What another page has given the person to ask, until it stands in the field.
+    val brought: BroughtWords? = null,
+
     // The conversation that is asked about before it is deleted.
     val deleting: String? = null,
 
@@ -48,6 +51,10 @@ data class OpenTalk(
     // One page at a time, from the top.
     fun back() = if (photo != null) copy(photo = null) else copy(isHistory = false)
 }
+
+// Words that a page brings to Coach. Those that are `asked` are sent as they come, where nothing else stands in the field.
+@Serializable
+data class BroughtWords(val words: String, val areAsked: Boolean)
 
 @Serializable
 data class OpenReport(val answer: String, val trouble: ReportTrouble? = null)

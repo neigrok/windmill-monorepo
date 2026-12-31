@@ -41,6 +41,7 @@ import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import java.time.Instant
 import java.time.LocalDate
 import java.util.Locale
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,10 +59,13 @@ import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
 import works.windmill.gym.routines.Numbers
+import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
 import works.windmill.gym.sharing.sharesNothing
 import works.windmill.gym.workout.Lift
+import works.windmill.gym.workout.Place
+import works.windmill.gym.workout.Workout
 import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutRefusal
 import works.windmill.gym.workout.WorkoutWork
@@ -207,6 +211,28 @@ class LogTest {
         onNode(hasScrollToIndexAction()).performScrollToNode(hasText("45 workouts"))
 
         assertSays("45 workouts")
+        onNodeWithContentDescription("Weigh in").assertIsDisplayed()
+    }
+
+    @Test
+    fun `Done on a receipt leads to its workout in the log, which nobody calls gone while the log is being read`() = inLog {
+        runOnUiThread { runBlocking { store.discard("legs") } }
+        rack.open = Workout("legs", null, rack.time, null, rack.closesAt(rack.time), listOf(rack.walked(PlanLine("back-squat"))), Place(null, isHidden = true))
+        waitForIdle()
+        onNode(startsWith("Workout time")).performClick()
+        waitForIdle()
+        tap("Finish")
+        store.finish()
+        store.held = CompletableDeferred()
+        tap("Done")
+        onNodeWithText("This workout is no longer here").assertDoesNotExist()
+
+        store.held!!.complete(Unit)
+        waitForIdle()
+        onNodeWithText("Lower B").assertIsDisplayed()
+        onNode(startsWith("Set 1, logged, 100")).assertIsDisplayed()
+
+        goBack()
         onNodeWithContentDescription("Weigh in").assertIsDisplayed()
     }
 
@@ -376,6 +402,13 @@ class LogTest {
         inLog {
             assertSays("Your full training history needs a connection to finish syncing.")
             onNodeWithText("No workouts yet").assertDoesNotExist()
+
+            // It stands until it is closed, and is not told again on the way back.
+            mainClock.advanceTimeBy(60_000)
+            tapSymbol("Dismiss")
+            goBack()
+            tap("The log")
+            onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
 
             store.complete()
             assertSays("No workouts yet")

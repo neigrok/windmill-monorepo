@@ -77,6 +77,10 @@ private fun FootOf(
     val focus = remember { FocusRequester() }
     val send = calls.onSend?.let { sent -> { work.send(field, conversation, sent) } }
     val maySend = isReady && tooLongBy == 0 && isFree
+    val ask = { words: String ->
+        question.words.setTextAndPlaceCursorAtEnd(words)
+        if (isFree) send?.invoke()
+    }
 
     LaunchedEffect(isOpen && place.open.wantsKeyboard) {
         if (!isOpen || !place.open.wantsKeyboard) return@LaunchedEffect
@@ -85,14 +89,19 @@ private fun FootOf(
         focus.requestFocus()
     }
 
+    LaunchedEffect(isOpen && place.open.brought != null) {
+        val brought = place.open.brought
+        if (!isOpen || brought == null) return@LaunchedEffect
+
+        val isAsked = brought.areAsked && question.isEmpty
+        place.pages.turn { copy(brought = null, wantsKeyboard = !isAsked) }
+        if (isAsked) ask(brought.words) else question.putAbove(brought.words)
+    }
+
     // As a question leaves its field nothing stands over it, and its own conversation shows its answer.
     val isLeaving = question.stands == TypedQuestion.Stands.Leaving || work.outcome is TalkWork.Outcome.Begun
     val awaitedIn = calls.awaited?.conversation?.takeIf { it != conversation && !isLeaving }
     val choose = { source: PhotoSource -> place.sources.open(source, field) }
-    val ask = { words: String ->
-        question.words.setTextAndPlaceCursorAtEnd(words)
-        if (isFree) send?.invoke()
-    }
 
     Column(
         Modifier.fillMaxWidth().navigationBarsPadding().padding(start = Space.side, end = Space.side, bottom = Space.close),

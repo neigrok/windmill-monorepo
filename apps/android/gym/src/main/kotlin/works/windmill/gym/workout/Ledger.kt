@@ -10,6 +10,7 @@ import androidx.compose.foundation.gestures.animateScrollBy
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -32,6 +33,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.onSizeChanged
@@ -40,7 +42,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.theme.Space
@@ -60,9 +62,10 @@ internal class LedgerActs(val onLogged: (LoggedSet) -> Unit, val onAhead: ((SetA
 internal fun Ledger(movement: WorkoutMovement, numbers: Numbers, acts: LedgerActs, modifier: Modifier = Modifier) {
     val list = rememberLazyListState()
     val current = movement.logged.size
+    val notes = movement.logged.map { it.note }
     var height by remember { mutableIntStateOf(0) }
 
-    LaunchedEffect(current, height) { list.showWhole(current) }
+    LaunchedEffect(current, notes, height) { list.showWhole(current) }
 
     LazyColumn(
         modifier
@@ -86,13 +89,16 @@ internal fun Ledger(movement: WorkoutMovement, numbers: Numbers, acts: LedgerAct
                     logged.number,
                     if (logged.isSent) SetMark.Sent else SetMark.OnlyHere,
                     says = logged.spoken(numbers),
+                    opens = stringResource(R.string.fix_set),
                     onTap = { acts.onLogged(logged) },
+                    note = logged.note,
                 ) { Reading(logged.lift.words(numbers), ink) }
             } else if (ahead != null) {
                 LedgerRow(
                     ahead.number,
                     if (at == current) SetMark.Current else SetMark.Waiting,
                     says = ahead.spoken(isCurrent = at == current, numbers),
+                    opens = stringResource(R.string.edit_sets),
                     onTap = acts.onAhead?.let { open -> { open(ahead) } },
                 ) { AimReading(ahead.aim, numbers, ink) }
             }
@@ -112,28 +118,43 @@ private suspend fun LazyListState.showWhole(row: Int) {
     if (isBeyond) scrollBy(past.toFloat()) else if (past > 0) animateScrollBy(past.toFloat())
 }
 
+// A note stands under what was lifted, two lines of it. The whole of it is where a tap leads.
 @Composable
-private fun LedgerRow(number: Int, mark: SetMark, says: String, onTap: (() -> Unit)?, reading: @Composable () -> Unit) {
+private fun LedgerRow(
+    number: Int,
+    mark: SetMark,
+    says: String,
+    opens: String,
+    onTap: (() -> Unit)?,
+    note: String = "",
+    reading: @Composable () -> Unit,
+) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+    val small = MaterialTheme.typography.bodyMedium
+    val place = Modifier.widthIn(min = 24.dp)
+    val beside = Arrangement.spacedBy(Space.close)
 
-    Row(
+    Column(
         Modifier
             .fillMaxWidth()
-            .then(if (onTap == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onTap))
-            .semantics(mergeDescendants = true) { contentDescription = says }
+            .then(if (onTap == null) Modifier else Modifier.clickable(onClickLabel = opens, role = Role.Button, onClick = onTap))
+            .clearAndSetSemantics { contentDescription = says }
             .heightIn(min = 48.dp)
-            .padding(horizontal = Space.side, vertical = Space.hair),
-        horizontalArrangement = Arrangement.spacedBy(Space.close),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = Space.side, vertical = if (note.isEmpty()) Space.hair else Space.close),
+        Arrangement.Center,
     ) {
-        Text(
-            "$number",
-            Modifier.widthIn(min = 24.dp).clearAndSetSemantics { },
-            color = if (mark == SetMark.Current) MaterialTheme.colorScheme.primary else quiet,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Box(Modifier.weight(1f).clearAndSetSemantics { }) { reading() }
-        Mark(mark)
+        Row(horizontalArrangement = beside, verticalAlignment = Alignment.CenterVertically) {
+            Text("$number", place, color = if (mark == SetMark.Current) MaterialTheme.colorScheme.primary else quiet, style = small)
+            Box(Modifier.weight(1f)) { reading() }
+            Mark(mark)
+        }
+        if (note.isNotEmpty()) {
+            Row(horizontalArrangement = beside) {
+                // As wide as the number above it.
+                Text("$number", place.alpha(0f), style = small)
+                Text(note, color = quiet, overflow = TextOverflow.Ellipsis, maxLines = 2, style = small)
+            }
+        }
     }
 }
 

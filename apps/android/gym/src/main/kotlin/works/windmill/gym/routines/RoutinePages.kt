@@ -85,6 +85,12 @@ class RoutinePages(kept: OpenPages = OpenPages()) {
         open = OpenPages(routine = open.routine)
     }
 
+    // What was saved is in sight, a new routine too.
+    fun closeSaved() {
+        val saved = open.draft ?: return
+        open = OpenPages(routine = saved.id)
+    }
+
     fun closeAll() {
         open = OpenPages()
     }

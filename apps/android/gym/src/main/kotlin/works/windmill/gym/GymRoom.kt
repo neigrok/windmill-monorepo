@@ -39,6 +39,8 @@ import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
+import works.windmill.coach.BroughtWords
+import works.windmill.coach.CoachStands
 import works.windmill.coach.FieldKey
 import works.windmill.coach.PartsInSight
 import works.windmill.coach.PhotoPage
@@ -84,6 +86,7 @@ import works.windmill.gym.log.LogTab
 import works.windmill.gym.log.LogWorkoutPage
 import works.windmill.gym.log.Logs
 import works.windmill.gym.log.OverTheLog
+import works.windmill.gym.log.WaitLine
 import works.windmill.gym.log.WeighInButton
 import works.windmill.gym.log.logDates
 import works.windmill.gym.log.readLog
@@ -112,6 +115,7 @@ import works.windmill.gym.routines.RoutinePages
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.numbers
 import works.windmill.gym.workout.Act
+import works.windmill.gym.workout.AfterReceipt
 import works.windmill.gym.workout.FinishedPage
 import works.windmill.gym.workout.NextMovementPage
 import works.windmill.gym.workout.PlanPage
@@ -182,6 +186,7 @@ fun GymRoom(
     val open = pages.open
     val snacks = remember { SnackbarHostState() }
     val refusedLine = remember { SnackbarHostState() }
+    val waitLine = remember { SnackbarHostState() }
     // What passes goes before what stands until it is closed.
     val snackbar = @Composable { SnackbarPlace(if (snacks.currentSnackbarData != null) snacks else refusedLine) }
     val scope = rememberCoroutineScope()
@@ -190,6 +195,13 @@ fun GymRoom(
     DeletionQuestion(gym.work)
 
     val workouts = gym.workouts
+    val asksCoach = gym.coach != null && gym.coach.calls.stands != CoachStands.Absent
+    val bring = { words: BroughtWords ->
+        coachPages.bring(words)
+        choose(GymTab.Coach)
+    }
+    val aboutLastWorkout = BroughtWords(stringResource(R.string.check_my_last_workout), areAsked = true)
+    val aboutWrittenProgram = BroughtWords(stringResource(R.string.help_with_written_program), areAsked = false)
     val place = workouts?.let {
         WorkoutPlace(
             it,
@@ -198,7 +210,17 @@ fun GymRoom(
             gym.work,
             notice,
             snackbar,
+            onReceipt = { workout, way ->
+                when (way) {
+                    AfterReceipt.Log -> if (gym.logs != null) {
+                        choose(GymTab.Log)
+                        logPages.openWorkout(workout)
+                    }
+                    AfterReceipt.Coach -> bring(aboutLastWorkout)
+                }
+            },
             onCoach = if (gym.coach != null) coachPages::openOverWorkout else null,
+            onWrittenProgram = { bring(aboutWrittenProgram) }.takeIf { asksCoach },
         )
     }
     val front = workoutPages.open
@@ -239,7 +261,10 @@ fun GymRoom(
         val isTraining = workouts.open != null
         LogPlace(read, gym.logs.work, logPages, gym.program, gym.work, workouts.work.store, isTraining, gym.logs.sharing, snackbar)
     }
-    log?.let { LogAnswers(it, snacks) }
+    log?.let {
+        LogAnswers(it, snacks)
+        WaitLine(it, waitLine)
+    }
 
     val notTaken = if (workouts == null || gym.notTaken == null) {
         null
@@ -346,7 +371,11 @@ fun GymRoom(
                 menu,
                 onNew = create,
                 // A sheet has it at its own foot.
-                snackbar = if (log?.open?.weighIn != null) ({}) else snackbar,
+                snackbar = when {
+                    log?.open?.weighIn != null -> ({})
+                    chosen == GymTab.Log && listOf(snacks, refusedLine).all { it.currentSnackbarData == null } -> ({ SnackbarPlace(waitLine) })
+                    else -> snackbar
+                },
                 foot = { if (it == GymTab.Coach) coach?.let { coach -> CoachTabFoot(coach, talk) } },
                 coachActs = { coach?.let { CoachBarActs(it) } },
                 button = { if (it == GymTab.Log) log?.let { log -> WeighInButton(log, logScroll) } },
@@ -483,12 +512,12 @@ private fun AnswersOf(gym: Gym, pages: RoutinePages, snacks: SnackbarHostState) 
 
     LaunchedEffect(answer, wasKept) {
         when (answer) {
-            is ProgramWork.Answer.Saved -> if (pages.open.draft?.id == answer.routine) pages.closeEditor()
+            is ProgramWork.Answer.Saved -> if (pages.open.draft?.id == answer.routine) pages.closeSaved()
             is ProgramWork.Answer.Deleted ->
                 if (answer.routine == pages.open.routine || answer.routine == pages.open.draft?.id) pages.closeAll()
             is ProgramWork.Answer.NotSaved, ProgramWork.Answer.NotDeleted ->
                 refusal?.let { snacks.showSnackbar(it, duration = SnackbarDuration.Long) }
-            null -> if (wasKept) pages.closeEditor()
+            null -> if (wasKept) pages.closeSaved()
         }
         answer?.let(gym.work::take)
     }

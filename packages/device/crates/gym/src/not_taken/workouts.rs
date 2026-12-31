@@ -32,8 +32,8 @@ pub enum WhyNotTaken {
     ThereAlready,
     // What stood in its way is gone.
     Waits,
-    // For what a person can mend only by leaving something out.
-    Other,
+    // For what a person can mend only by leaving something out. The code is the account's own word for it.
+    Other { code: String },
 }
 
 // What a person does first about a workout that was not taken.
@@ -129,6 +129,9 @@ impl NotTakenWorkout {
         let Some(refusal) = self.parts.last().map(RefusedPart::refusal) else {
             return WhyNotTaken::Waits;
         };
+        let other = || WhyNotTaken::Other {
+            code: refusal.code().to_owned(),
+        };
         match refusal.code() {
             "session-open" if self.is_account_training(gym) => WhyNotTaken::AccountWorkoutOpen,
             "session-overlap" if self.is_still_crossed(refusal.detail(), gym) => {
@@ -142,10 +145,10 @@ impl NotTakenWorkout {
                     Place::Missed(_) => WhyNotTaken::SetsMissed,
                     Place::Apart if self.is_placed => WhyNotTaken::WorkoutDiscarded,
                     Place::Apart => WhyNotTaken::SetsMissed,
-                    Place::Own(_) => WhyNotTaken::Other,
+                    Place::Own(_) => other(),
                 }
             }
-            _ => WhyNotTaken::Other,
+            _ => other(),
         }
     }
 
@@ -245,7 +248,7 @@ impl NotTakenWorkout {
             | WhyNotTaken::Undated { .. }
             | WhyNotTaken::TooManySets { .. }
             | WhyNotTaken::MovementGone
-            | WhyNotTaken::Other => Some(Remedy::Fix),
+            | WhyNotTaken::Other { .. } => Some(Remedy::Fix),
             WhyNotTaken::SetsMissed | WhyNotTaken::WorkoutDiscarded | WhyNotTaken::Waits => {
                 Some(Remedy::Retry)
             }

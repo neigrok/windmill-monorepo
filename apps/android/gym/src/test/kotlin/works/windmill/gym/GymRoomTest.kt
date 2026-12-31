@@ -292,7 +292,30 @@ class GymRoomTest {
         assertEquals(listOf("Legs", "Arms", "Big routine"), store.program.routines.map { it.name })
         assertEquals(listOf(sleds), store.saves.single().lines)
         assertEquals(listOf(MovementChange(null, sled)), store.saves.single().movements)
+
+        // It is in sight on its own page, over the list.
         onNodeWithText("Big routine").assertIsDisplayed()
+        onNodeWithContentDescription("Edit").assertIsDisplayed()
+        goBack()
+        onNodeWithContentDescription("New routine").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a new routine without a name is asked for one at Save, and what was built stays`() = inRoom {
+        tapSymbol("New routine")
+        tap("Add movement")
+        tap("Back Squat")
+        tap("Add")
+        onNodeWithText("Name it to save it.", useUnmergedTree = true).assertDoesNotExist()
+        tap("Save")
+        onNodeWithText("Name it to save it.", useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0, store.saves.size)
+
+        onNode(field("Routine name")).performTextInput("Big routine")
+        waitForIdle()
+        onNodeWithText("Name it to save it.", useUnmergedTree = true).assertDoesNotExist()
+        tap("Save")
+        assertEquals(listOf("back-squat"), store.saves.single().lines.map { it.movement })
     }
 
     @Test

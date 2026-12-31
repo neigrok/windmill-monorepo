@@ -32,6 +32,9 @@ data class OpenLog(
     val set: SetDraft? = null,
     val weighIn: WeighInDraft? = null,
     val question: LogQuestion? = null,
+
+    // Whether the person has closed the line which says that the log is still on its way.
+    val isWaitKnown: Boolean = false,
 )
 
 // `marked` is the workout whose best led here. Until a person chooses a window, it is the one that shows that.
@@ -73,6 +76,10 @@ class LogPages(kept: OpenLog = OpenLog()) {
         private set
 
     val isAnyOpen get() = open.workout != null || open.isBodyweight || open.record != null
+
+    fun knowWait(isKnown: Boolean) {
+        open = open.copy(isWaitKnown = isKnown)
+    }
 
     fun showOlder() {
         open = open.copy(pages = open.pages + 1)

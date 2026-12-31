@@ -55,18 +55,27 @@ internal sealed interface LogRead {
 
     data object Unread : LogRead
 
-    data class Told(val history: History) : LogRead
+    // `isNewest` is false while a newer moment is being read.
+    data class Told(val history: History, val isNewest: Boolean = true) : LogRead
 }
 
 // Has the log of the newest moment read while somebody looks at it. Until that has come the one before it stays in sight.
 @Composable
 internal fun readLog(log: Log, isInSight: Boolean): LogRead {
     var read by remember { mutableStateOf<LogRead>(LogRead.Waiting) }
+    var readOf by remember { mutableStateOf<Log?>(null) }
 
     LaunchedEffect(log, isInSight) {
-        if (isInSight) read = log.read()?.let(LogRead::Told) ?: LogRead.Unread
+        if (!isInSight) return@LaunchedEffect
+
+        read = log.read()?.let { LogRead.Told(it) } ?: LogRead.Unread
+        readOf = log
     }
-    return read
+
+    return when (val last = read) {
+        is LogRead.Told -> last.copy(isNewest = readOf === log)
+        LogRead.Waiting, LogRead.Unread -> last
+    }
 }
 
 // Everything that the pages of the log share, from the room's side.
@@ -135,6 +144,23 @@ internal fun LogTab(place: LogPlace, scroll: LazyListState, above: List<@Composa
     }
 }
 
+// Over the foot of the log for as long as some of it is on its way, or until the person closes it.
+@Composable
+internal fun WaitLine(place: LogPlace, line: SnackbarHostState) {
+    val words = stringResource(R.string.history_needs_a_connection)
+    val isWhole = place.history?.isWhole
+    val isTold = isWhole == false && !place.open.isWaitKnown
+
+    LaunchedEffect(isTold, words) {
+        if (!isTold) return@LaunchedEffect
+
+        line.showSnackbar(words, withDismissAction = true, duration = SnackbarDuration.Indefinite)
+        place.pages.knowWait(true)
+    }
+    // Another account may bring another log, which has a line of its own.
+    LaunchedEffect(isWhole) { if (isWhole == true) place.pages.knowWait(false) }
+}
+
 @Composable
 internal fun WeighInButton(place: LogPlace, scroll: LazyListState) {
     val history = place.history ?: return
@@ -179,7 +205,7 @@ internal fun LogWorkoutPage(place: LogPlace) {
             // A sheet has it at its own foot.
             snackbar = if (place.open.set != null) ({}) else place.snackbar,
         )
-        place.read == LogRead.Waiting -> LoadingPage()
+        place.read == LogRead.Waiting || (place.read as? LogRead.Told)?.isNewest == false -> LoadingPage()
         place.read == LogRead.Unread -> ClosedPage(pages::goBack) {
             StatePage(
                 StateSymbol.Unread,

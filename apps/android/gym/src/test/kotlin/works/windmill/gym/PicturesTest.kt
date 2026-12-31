@@ -139,6 +139,9 @@ class PicturesTest {
         },
         editor("name-missing", day) { type("") },
         Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
+        Picture("editor", "name-asked", night, lead = { newRoutine(); addSquat(); act(hasText("Save"), SemanticsActions.OnClick) }) {
+            Room(routines)
+        },
 
         picker("night", night),
         picker("day", day),
@@ -232,6 +235,12 @@ class PicturesTest {
     }
 
     private fun ComposeUiTest.newRoutine() = act(hasContentDescription("New routine"), SemanticsActions.OnClick)
+
+    private fun ComposeUiTest.addSquat() {
+        act(hasText("Add movement"), SemanticsActions.OnClick)
+        act(hasText("Back Squat"), SemanticsActions.OnClick)
+        act(hasText("Add"), SemanticsActions.OnClick)
+    }
 
     private fun ComposeUiTest.askToDelete() {
         act(hasText("Legs"), SemanticsActions.OnLongClick)
