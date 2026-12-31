@@ -1301,6 +1301,9 @@ looks into a press and gives the orders 22, the calls and types for Kotlin 12.5,
 and constants. That is a lot of small rules, each there once. Its room, which is nearly all Kotlin, took 3 more, and its
 microphone is Kotlin alone.
 
+The key that opens a person's next phone (step 21) took 30,464 bytes for its ten calls, 20,944 of them code and most of the
+rest the tables a panic unwinds by. Its half on the phone is Kotlin, with one event more in the library.
+
 The one way under a question then took 79 KB away (2026-12-30). By that day mends had eaten 39 of the 50 KB of air, so 25 go back
 to it, and the limit falls by the other 54.
 
