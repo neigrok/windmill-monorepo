@@ -91,7 +91,7 @@ class TalkInAppTest {
     }
 
     @Test
-    fun `a take ends as its person leaves the app, its words still come, and one who signs out is heard no more`() = runEmptyComposeUiTest {
+    fun `a take ends as its person leaves the app, and its words still come`() = runEmptyComposeUiTest {
         val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
         app.signIn.typeCode("john@example.com", "123456")
         waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests }
@@ -116,11 +116,21 @@ class TalkInAppTest {
         waitUntilSo { "journal_talk_ended" in phoneFile() }
         val printed = ShadowLog.getLogs().map { "${it.msg} ${it.throwable}" } + phoneFile()
         assertEquals(false, printed.any { "Big task" in it })
-
-        listen(takes = 2)
-        signOut()
-        waitUntilSo { !app.heard.isOpen.value && service.doors.last().isClosed.value }
         phone.close()
+    }
+
+    // No room is open, which would end the take as it is left.
+    @Test
+    fun `whoever signs out is heard no more, and nothing more of theirs goes out`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.aiAnswers.answers?.isTalkOn == true }
+        app.journal.look()
+        waitUntilSo { app.journal.open != null }
+
+        listen(takes = 1)
+        signOut()
+        waitUntilSo { !app.heard.isOpen.value && service.doors.single().isClosed.value }
     }
 
     @Test

@@ -1090,9 +1090,10 @@ it, whose row says so.
   into the new version, which sends it. Coach's answer is held in its middle by the stack until the app is dead. After the
   six the same account is opened on another phone, one that never had the app.
 - **What it costs** that drive tells at its end, and judges by nothing: from the icon to each room with what is kept
-  there, and the memory after two and after ten passes through the rooms, each beside the same of an empty account. An
-  emulator says how two figures stand to each other and never how fast a phone is, so the gym's first reading alone waits
-  for a phone. After each sign-in it says how long it took to the first room, and to all of them, by the app's own events:
+  there, and the memory after two and after ten passes through the rooms, each beside the same of an empty account, and
+  the empty account beside the version before on the same emulator. An emulator says how two figures of its own stand to
+  each other and never how fast a phone is, so the gym's first reading alone waits for a phone. The figures of two runs
+  are never held against each other (§11.5). After each sign-in it says how long it took to the first room, and to all of them, by the app's own events:
   on the phone of a person with years behind them that is the first thing they wait for. The app itself tells Android when
   a room has its content and not its bar alone (`reportFullyDrawn`), and Android measures the start to there, for a drive
   as for Play's own figures.
@@ -1111,6 +1112,10 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **Whom Talk's microphone hears** no test can tell either, for each of these is one word to Android whose work only a
+  phone does. On the first real phone: a take with Bluetooth earbuds and one with LE ones, spoken from another room, so
+  that it is they who hear; one with a recorder running beside it, whose file must stay silent for as long as the take
+  lasts; and one in a noisy room, whose words come as they were spoken, without what Android does to a voice for a call.
 - **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
   has an x86_64 one, for which the tables are not made smaller, and on arm64 only gdb has read them (§11.5). So `node
   drive/probe.mjs --abi arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on
@@ -1176,6 +1181,36 @@ confirm them.
   8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
   earlier message is read again, but all are gone through. Hardly anybody has such a conversation, and none of it is on
   the screen's thread, so it is left. `long_conversation.rs` in `packages/device/crates/testing` measures it.
+
+**What an act costs as the work behind it grows,** measured on 2026-12-31 for somebody signed out, whose writes all wait.
+The times are those of a release build on an M-series Mac, the middle of a hundred acts:
+
+- **Journal.** A page is saved in 0.5 ms, however many others there are. The room that is read again after it read every
+  page each time, 8 ms beside 1,000. It asks for the kept view now, as Gym and Roadmap do, so it reads the page that
+  changed and takes 0.2 ms. The view holds 1.1 MB for 1,000 pages of 456 letters. The process takes 9.8 MB in place of
+  16.6, since the whole readings are gone. A page that is torn on the disk under a running app is found when it is read by
+  itself or as the app starts again, and no longer by a look at the room.
+- **Roadmap is left as it is.** One mark more takes 1 ms beside 300 steps, whether each was marked once or 1,000 marks
+  are spread over them. Only one single step that is marked again and again grows dearer, 1.5 ms after 100 marks, 6 after
+  300 and 23 after 1,000, since each mark reads those of its step that wait. Nobody does that.
+
+**A start is measured on one machine, or it says nothing.** Each run on GitHub gets a machine of its own, and they are
+not alike. On 2026-12-31 the release drive opened the empty Journal in 592 to 633 ms on three of them, in 726 and 776 on
+two more and in 943 on a sixth. It looked as if the app had become slower by a fifth, and then by as much again. It had
+not:
+
+- What no version of the app takes part in was slower on the same machines. The account was filled in 311 to 315 s, in
+  336 and 354, and in 403. The eye answered in 37 to 38 ms, in 43 and 44, and in 58.
+- Six versions, which hold every change between the drive that said 633 ms and the two after it, started in turn on one
+  emulator within 19 ms of the first of them. The same app, built twice, started 10 ms apart there in one run and 20 in
+  another.
+
+So no two runs are held against each other. Whoever says that a start became slower or quicker shows it by
+`.github/workflows/android-starts.yml`: it builds the commits it is given, puts them onto one emulator, and starts them
+in turn (`drive/starts.mjs`). Below 30 ms it says nothing. The release drive tells a start as a share, of the version
+before on the same emulator and of an empty account, and names the machine with a count that is timed on it. By such
+shares a year of workouts added 47 to 54 % to an empty start of the gym until each row was read once (#1348), and 26 to
+32 % since.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:

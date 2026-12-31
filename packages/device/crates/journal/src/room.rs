@@ -6,8 +6,6 @@ use product_journal::first_run::{FirstRun, Invitation};
 use product_journal::page::Page;
 use sync_replica::queries::arguments::ScopePart;
 use sync_replica::queries::binding::BindingQuery;
-use sync_replica::queries::view::ViewQuery;
-use sync_replica::views::view::ViewKind;
 use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
@@ -122,8 +120,7 @@ impl ReadingFunction for ReadRoom {
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Self::Answer, TurnError> {
         let journal = JournalScope::new()?;
         let first_run_name = journal.first_run();
-        let whole = ScopePart::Whole(journal.scope().clone());
-        let view = store.read(&ViewQuery::new(whole, ViewKind::Drawn))?;
+        let view = store.drawn(ScopePart::Whole(journal.scope().clone()))?;
 
         let refused = RefusedSave::all(&Refusals::read(store, JournalScope::PRODUCT)?);
 

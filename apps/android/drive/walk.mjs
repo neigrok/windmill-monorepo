@@ -12,7 +12,9 @@ const WAIT = 40_000;
 
 export const ECHOES_ASKED = 'Turn on echoes?';
 
-export const openApp = () => open(`${APP}/.MainActivity`);
+// What the app's icon opens.
+export const ICON = `${APP}/.MainActivity`;
+export const openApp = () => open(ICON);
 
 export class Walk {
   #name;

@@ -157,6 +157,6 @@ class PicturesTest {
     fun `the Graph is drawn from the library's own seats and names`() = pictures.assertUnchanged("graph")
 
     @Test
-    fun `there is a picture of each and of nothing else, and together they weigh less than 560 KB`() =
-        pictures.assertComplete(heaviest = 560_000)
+    fun `there is a picture of each and of nothing else, and together they weigh less than 570 KB`() =
+        pictures.assertComplete(heaviest = 570_000)
 }

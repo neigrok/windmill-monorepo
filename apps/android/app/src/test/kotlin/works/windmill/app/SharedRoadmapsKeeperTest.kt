@@ -1,6 +1,7 @@
 package works.windmill.app
 
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelAndJoin
@@ -55,6 +56,12 @@ class SharedRoadmapsKeeperTest {
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray) = closed
+    }
+
+    private object ShutSeal : Seal {
+        override fun close(bytes: ByteArray) = bytes
+
+        override fun open(closed: ByteArray) = throw IOException()
     }
 
     // Hears who asks for what, and says how far an owner is, which the played services do not know, or gives no answer to it.
@@ -179,6 +186,10 @@ class SharedRoadmapsKeeperTest {
                 ),
                 ends,
             )
+
+            // Whoever has a session that the phone cannot open just now is not told to sign in.
+            val shut = SessionVault({ File(folder.root, "sessions") }, ShutSeal) { }
+            assertEquals(ForkEnd.Unknown, asks(network, shut, told::add) { account }.fork(source, copy))
 
             val call = """POST /v1/trees/$source/fork John's session {"id":"$copy","requestId":"$copy"}"""
             assertEquals(List(6) { call }, network.asked)

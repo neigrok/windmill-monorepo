@@ -537,6 +537,7 @@ class RoadmapKeeperTest {
                 keeper.mark(id, start, isDone = true),
                 keeper.recolour(id, ofStart, Hue.Plum),
                 keeper.change(id, RoadmapChange.Rename(" Renamed ")),
+                keeper.change(id, RoadmapChange.Share(isPublic = true)),
                 keeper.create(another),
                 keeper.delete(Deletion.OfRoadmap(another.id, "Second roadmap", openers = null, losesWords = false)),
             )
@@ -544,10 +545,10 @@ class RoadmapKeeperTest {
 
         shelf.writes = false
         // What was never made is gone already.
-        assertEquals(List(5) { Ended.NotWritten } + done, answers())
+        assertEquals(List(6) { Ended.NotWritten } + done, answers())
         assertEquals(Ended.NotWritten, keeper.add(copied, id))
         shelf.writes = true
-        assertEquals(listOf(done, Ended.Made(setOf(step.id)), done, done, done, done), answers())
+        assertEquals(listOf(done, Ended.Made(setOf(step.id)), done, done, done, done, done), answers())
 
         val added = (keeper.add(copied, id) as Ended.Made).value
         assertEquals(listOf(keeper.idOf(id, "Small task")), added)
@@ -713,12 +714,14 @@ class RoadmapKeeperTest {
     }
 
     @Test
-    fun `a folder that two phones made under one name becomes one on both by itself`() = runBlocking {
+    fun `a folder that two phones made under one name becomes one on both by itself, with the guide of the younger one`() = runBlocking {
         val folders = listOf("first", "second").map(phone::newFolder)
         ServicesOnLoopback(folders).use { services ->
             val devices = folders.map { phoneDevice(it) }
             val keepers = devices.map { keeper(StoredRoadmap(it)) }
             for (keeper in keepers) assertEquals(done, keeper.createFolder("Work", roadmap = null))
+            val younger = keepers.last().roadmaps.folders.single().folder.id
+            assertEquals(done, keepers.last().writeGuide(younger, Typed("Weekdays only.", over = "")))
 
             val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
             val drivers = devices.map { Driver(it, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this) }
@@ -732,8 +735,10 @@ class RoadmapKeeperTest {
                         keeper.refreshList()
                     }
 
-                    val (first, second) = keepers.map { it.roadmaps.folders }
-                    if (first.size == 1 && first == second) break
+                    val (first, second) = keepers.map { it.roadmaps }.map { roadmaps ->
+                        roadmaps.folders.map { it to roadmaps.guide(it.folder) }
+                    }
+                    if (first == second && first.singleOrNull()?.second == "Weekdays only.") break
                     delay(200)
                 }
             }

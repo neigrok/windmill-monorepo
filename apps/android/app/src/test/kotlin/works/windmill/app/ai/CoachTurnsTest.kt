@@ -4,6 +4,8 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.measureTime
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -433,19 +435,45 @@ class CoachTurnsTest {
 
     // As while the model prepares a change: it says nothing more for long, and the last words are what a person looks at.
     @Test
-    fun `words that come right after others stand in the gym's conversation though nothing follows them`() = runBlocking {
+    fun `words that come right after others stand in the gym's conversation though nothing follows them, each time`() = runBlocking {
+        val more = CompletableDeferred<String>()
         val rest = CompletableDeferred<String>()
         val server = PlayedAiService()
-        server.says += events(later = listOf(CompletableDeferred(text(3, "plan")), rest)) { started(it) + text(2, "Big ") }
+        server.says += events(later = listOf(CompletableDeferred(text(3, "plan")), more, rest)) { started(it) + text(2, "Big ") }
         val app = Process(folder.root, server, this)
         app.turnsCoachOn()
 
         val running = checkNotNull(app.asksGym("Big task"))
         val conversation = checkNotNull(running.findConversation())
-        withTimeout(30_000) { while (app.gymAnswer(conversation) != "Big plan" to Standing.Working(latest = null)) delay(10) }
-        rest.complete(ended(4))
+        suspend fun untilItSays(words: String) =
+            withTimeout(10_000) { while (app.gymAnswer(conversation) != words to Standing.Working(latest = null)) delay(10) }
+        untilItSays("Big plan")
+        more.complete(text(4, " for tonight"))
+        untilItSays("Big plan for tonight")
+
+        rest.complete(ended(5))
         app.turns.finish()
-        assertEquals("Big plan" to Standing.Whole, app.gymAnswer(conversation))
+        assertEquals("Big plan for tonight" to Standing.Whole, app.gymAnswer(conversation))
+        app.dies()
+    }
+
+    // Its last words would wait up to a second to be shown. Of several answers the quickest tells it from a machine that is busy.
+    @Test
+    fun `an answer is over as soon as the service has ended it, whatever words still wait to be shown`() = runBlocking {
+        val server = PlayedAiService()
+        val app = Process(folder.root, server, this)
+        app.turnsCoachOn()
+
+        val took = List(5) {
+            val pieces = listOf(text(3, "plan "), text(4, "for tonight"), ended(5))
+            server.says += events(later = pieces.map(::CompletableDeferred)) { started(it) + text(2, "Big ") }
+            val conversation = checkNotNull(checkNotNull(app.asksGym("Big task")).findConversation())
+
+            val left = measureTime { app.turns.finish() }
+            assertEquals("Big plan for tonight" to Standing.Whole, app.gymAnswer(conversation))
+            left
+        }
+        assertTrue("$took", took.min() < 500.milliseconds)
         app.dies()
     }
 
