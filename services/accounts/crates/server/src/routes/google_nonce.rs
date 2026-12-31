@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
 use actions::action::Action;
-use actions::mint_google_nonce::MintGoogleNonce;
+use actions::mint_challenge::MintChallenge;
 use axum::Json;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
+use domain::challenge::Signer;
 
 use crate::app::App;
 use crate::errors::ApiError;
@@ -17,11 +18,11 @@ pub async fn google_nonce(
     app.pages.check(&headers)?;
     app.google.as_ref().ok_or_else(ApiError::no_google)?;
 
-    let minted = MintGoogleNonce::new(app.workbench.clone()).run(&()).await?;
+    let minted = MintChallenge::new(app.workbench.clone()).run(&Signer::Google).await?;
     Ok((
         StatusCode::CREATED,
         Json(NonceOut {
-            nonce: minted.nonce.as_str().to_owned(),
+            nonce: minted.challenge.as_str().to_owned(),
             expires_at: minted.expires_at.get(),
         }),
     ))

@@ -2,6 +2,7 @@ use std::time::Duration;
 
 use domain::account::Close;
 use domain::batch::Batch;
+use domain::challenge::Signer;
 use domain::clock::EpochMillis;
 use domain::secrets::Digest;
 
@@ -89,8 +90,8 @@ async fn a_row_goes_once_its_time_is_over_and_a_few_at_a_time() {
         .await
         .unwrap();
         sqlx::query(
-            "insert into google_nonces (nonce_hash, expires_ms)
-             values ('old', $1 - 1), ('older', $1 - 2), ('new', $1 + 1)",
+            "insert into challenges (challenge_hash, signer, expires_ms)
+             values ('old', 'google', $1 - 1), ('older', 'restore-key', $1 - 2), ('new', 'restore-key', $1 + 1)",
         )
         .bind(now.get())
         .execute(&mut connection)
@@ -99,14 +100,14 @@ async fn a_row_goes_once_its_time_is_over_and_a_few_at_a_time() {
 
         let pairs = database.token_pairs().drop_expired(now, now.before(2 * day), 10).await;
         let clients = database.agent_clients().drop_unapproved(now.before(30 * day), 10).await;
-        let nonces = [
-            database.google_nonces().drop_expired(now, 1).await,
-            database.google_nonces().drop_expired(now, 1).await,
-            database.google_nonces().drop_expired(now, 1).await,
+        let challenges = [
+            database.challenges().drop_expired(now, 1).await,
+            database.challenges().drop_expired(now, 1).await,
+            database.challenges().drop_expired(now, 1).await,
         ];
 
         assert_eq!((pairs, clients), (Ok(2), Ok(1)));
-        assert_eq!(nonces, [Ok(1), Ok(1), Ok(0)]);
+        assert_eq!(challenges, [Ok(1), Ok(1), Ok(0)]);
         let left: Vec<String> = sqlx::query_scalar(
             "select token_hash from oauth_tokens union all select client_id from oauth_clients order by 1",
         )
@@ -114,8 +115,10 @@ async fn a_row_goes_once_its_time_is_over_and_a_few_at_a_time() {
         .await
         .unwrap();
         assert_eq!(left, ["approved", "good", "just spent", "new"]);
-        let nonce = database.google_nonces().find(&Digest::stored("new".to_owned())).await;
-        assert!(nonce.unwrap().is_some());
+        let new = Digest::stored("new".to_owned());
+        let to_its_signer = database.challenges().find(&new, Signer::RestoreKey).await.unwrap();
+        let to_another = database.challenges().find(&new, Signer::Google).await.unwrap();
+        assert_eq!((to_its_signer.is_some(), to_another), (true, None));
     })
     .await;
 }

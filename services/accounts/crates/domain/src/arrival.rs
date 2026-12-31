@@ -1,5 +1,6 @@
 use crate::account::{Account, AccountId, DisplayName, Email, Welcome};
 use crate::batch::Batch;
+use crate::caller::SignedIn;
 use crate::clock::EpochMillis;
 use crate::owed::Owing;
 use crate::secrets::Token;
@@ -37,7 +38,8 @@ impl Arrival {
         let mut batch = Batch::new();
         batch.save_named_account(account.clone());
 
-        self.signed_in(account, batch, now)
+        self.begin_session(&account, &mut batch, now);
+        Opening::SignedIn { account, batch }
     }
 
     // The account is saved though it may not change, so a close written meanwhile makes this sign-in begin again.
@@ -46,7 +48,8 @@ impl Arrival {
         match account.welcomed(now) {
             Welcome::Standing(account) | Welcome::Revived(account) => {
                 batch.save_account(account.clone());
-                self.signed_in(account, batch, now)
+                self.begin_session(&account, &mut batch, now);
+                Opening::SignedIn { account, batch }
             }
             Welcome::Erasing(account) => {
                 batch.owe(Owing::AccountEnded {
@@ -57,7 +60,17 @@ impl Arrival {
         }
     }
 
-    fn signed_in(self, account: Account, mut batch: Batch, now: EpochMillis) -> Opening {
+    // A session beside one that lives, for a person's next phone. The account and that session are saved too, so an end written meanwhile wins.
+    pub fn enter_beside(self, standing: &SignedIn, now: EpochMillis) -> Batch {
+        let mut batch = Batch::new();
+        batch.save_account(standing.account().clone());
+        batch.save_session(standing.session().clone());
+
+        self.begin_session(standing.account(), &mut batch, now);
+        batch
+    }
+
+    fn begin_session(self, account: &Account, batch: &mut Batch, now: EpochMillis) {
         let digest = self.token.digest();
         batch.save_session(Session::new(
             self.session,
@@ -69,8 +82,6 @@ impl Arrival {
         if let Some(source) = self.fork_source {
             batch.owe(Owing::fork_followed(account.id(), source, now));
         }
-
-        Opening::SignedIn { account, batch }
     }
 }
 

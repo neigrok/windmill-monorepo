@@ -31,10 +31,10 @@ account answers `401`. Being used rolls a session forward, written at most once 
 with the session; its address is not.
 
 **Pages.** The doors that a page of another site must not reach with a person's cookie are the Apple doors, `google/nonce`,
-`google/native`, removing either one, `verify-code` with an Apple ticket, `oauth/decision` and `ai/passes`. There a request
-with a cookie or an `Origin` must come from a listed origin, else `403 untrusted-origin`. Those that take a body also ask for
-`Content-Type: application/json`, else `415 unsupported-media-type`. An app that sends neither a cookie nor an `Origin` is
-let through.
+`google/native`, removing either one, the three of a restore key, `verify-code` with an Apple ticket, `oauth/decision` and
+`ai/passes`. There a request with a cookie or an `Origin` must come from a listed origin, else `403 untrusted-origin`. Those
+that take a body also ask for `Content-Type: application/json`, else `415 unsupported-media-type`. An app that sends neither
+a cookie nor an `Origin` is let through.
 
 ## Signing in by mail
 
@@ -157,6 +157,35 @@ doors stay.
   token, `401 google-failed`, `410 google-nonce-expired` ("Continue with Google again"), `409 identity-taken`, and `404` when
   not set up.
 - **`DELETE /v1/me/sign-in-methods/google`** answers as Apple's does.
+
+## On a person's next phone
+
+An Android phone that is set up from another gets the app's records, but no session: a phone's session never leaves it. What
+does come along is a **restore key**, a WebAuthn key that Google Play services make for our app and carry over
+([Restore Credentials](https://developer.android.com/identity/sign-in/restore-credentials)). The service keeps its public
+half with the session that was signed in when it was made.
+
+- **`PUT /v1/me/restore-key`** `{ "answer" }` keeps the key a phone has just made: `204`, also when it is sent again. `answer`
+  is the registration that Google's services gave, as they wrote it. A session keeps one key, the last. It is
+  `400 restore-key-unfit` if the key is not for this app by one of its certificates, not for `windmill.works`, not of P-256, or
+  kept by another session, and `401` signed out.
+- **`POST /v1/auth/restore/challenge`** gives `201 { "challenge", "expiresAt" }`, good for 15 minutes and one sign-in.
+- **`POST /v1/auth/restore`** `{ "answer" }` takes that challenge signed by the key, and signs the phone in with a session of
+  its own: `200 { "user", "session" }` and the session cookie, like `verify`. A challenge that is spent, late or not ours is
+  `410 restore-challenge-expired`. Everything else that opens nothing is `401 restore-key-refused`, whatever the reason, and
+  leaves the challenge unspent.
+
+**The key hangs on its session.** Signing out, ending that device from another, the 90 days and closing the account each end
+the key at once, with nothing done to it. Nor does it open a closing account again, as a sign-in by a person's own hand does:
+a phone brings the key by itself while it is set up.
+
+**A made key is taken without a challenge of ours.** Google's guide asks for one, but nobody signs that answer, so a challenge
+in it would prove nothing. What says whose key it is, is the session it comes with.
+
+**Trying without end** costs an address its turn: the two open doors together take one request in 6 s from it, past a burst
+of 10, else `429 rate_limited`. There is no code to guess, only a signature.
+
+All three are `404` until `ANDROID_APP_CERTIFICATES` is set. The domain's `assetlinks.json` plays no part.
 
 ## Identities
 
@@ -354,10 +383,12 @@ place, and no test of ours sees that.
 |---|---|
 | A mail's link and code | 15 minutes, one use for the two; the code 5 tries |
 | A session | 90 days from its last use |
-| An Apple ticket, a walk to Apple's page, a Google nonce | 15 minutes, one use |
+| An Apple ticket, a walk to Apple's page, a Google nonce, a restore key's challenge | 15 minutes, one use |
+| A restore key | as long as the session that kept it, or until that session keeps another |
 | An OAuth code | 10 minutes, one use |
 | An access token | 1 hour |
 | A refresh token | 30 days, one use. Brought again within 30 s it is refused; later the whole connection ends |
 | A closed account | 30 days, then it is erased |
 
-A link, a session, a key or a token is kept only as its SHA-256 digest, so a copy of the database opens nothing.
+A link, a session, an agent's key or a token is kept only as its SHA-256 digest, and a restore key only as its public half,
+so a copy of the database opens nothing.

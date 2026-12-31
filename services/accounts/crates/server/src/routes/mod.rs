@@ -25,12 +25,14 @@ pub mod end_agent_key;
 pub mod end_connection;
 pub mod end_other_sessions;
 pub mod end_session;
+pub mod enter_by_restore_key;
 pub mod google_callback;
 pub mod google_native;
 pub mod google_nonce;
 pub mod google_start;
 pub mod issue_installation;
 pub mod issue_tokens;
+pub mod keep_restore_key;
 pub mod list_agent_keys;
 pub mod list_connections;
 pub mod list_sessions;
@@ -38,6 +40,7 @@ pub mod log_out;
 pub mod magic_link;
 pub mod me;
 pub mod mint_agent_key;
+pub mod mint_restore_challenge;
 pub mod oauth_metadata;
 pub mod read_ai_answers;
 pub mod read_client;
@@ -118,6 +121,18 @@ pub fn router(app: Arc<App>) -> Router {
         .route(
             "/v1/me/sign-in-methods/google",
             delete(remove_google::remove_google),
+        )
+        .route(
+            "/v1/auth/restore/challenge",
+            post(mint_restore_challenge::mint_restore_challenge),
+        )
+        .route(
+            "/v1/auth/restore",
+            post(enter_by_restore_key::enter_by_restore_key),
+        )
+        .route(
+            "/v1/me/restore-key",
+            put(keep_restore_key::keep_restore_key),
         )
         .route("/v1/auth/logout", post(log_out::log_out))
         .route(

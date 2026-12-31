@@ -129,6 +129,20 @@ pub struct NonceOut {
     pub expires_at: i64,
 }
 
+// The answer of a phone's Google services, as they wrote it.
+#[derive(Default, Deserialize)]
+pub struct KeyAnswerIn {
+    #[serde(default)]
+    pub answer: Value,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChallengeOut {
+    pub challenge: String,
+    pub expires_at: i64,
+}
+
 #[derive(Default, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TicketIn {

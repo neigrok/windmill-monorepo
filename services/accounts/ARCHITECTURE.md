@@ -8,9 +8,9 @@ its decisions and what is still to be built are in
 
 | Crate | Holds | Depends on |
 |---|---|---|
-| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a walk to Apple's page, a nonce of Google's, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
+| `domain` | what an account, a session, a sign-in mail, a door, an Apple ticket, a walk to Apple's page, a challenge of ours, a restore key, an agent's key and its connection are, who holds Windmill One and what a paid month funds, what a service or Apple is owed, and what may be done to them; the traits of what is outside | nothing of ours |
 | `storage` | one repository a table, `Database::commit`, the migrations, which begin with the whole schema | `domain` |
-| `vendors` | Apple, Google, the seal of Apple's tokens, the mail service, our other services' own doors, the machine's clock and randomness | `domain` |
+| `vendors` | Apple, Google, the answers of a restore key, the seal of Apple's tokens, the mail service, our other services' own doors, the machine's clock and randomness | `domain` |
 | `actions` | one file an action: load, decide, write | `domain`, `storage` |
 | `server` | the routes of both listeners, the sweeps, the follower of the subscriptions' ledger, the settings, the binary `windmill-accounts` | all of them |
 
@@ -45,13 +45,13 @@ A mail is kept before it is sent. One that cannot be sent answers `502`, and the
    (`SentCredentials`) and rolls the session forward, once a minute at most.
 4. A body's fields are read by type, and one of the wrong type is a missing one.
 
-5. The Apple doors and a phone's Google door take JSON from a listed page or from an app (`PagePolicy`), so no other site reaches them with a
+5. The Apple doors, a phone's Google door and a restore key's take JSON from a listed page or from an app (`PagePolicy`), so no other site reaches them with a
    person's cookies.
 
 ## Apple and Google
 
 `Apple::verify` proves the token an app sends: Apple's signature, this app, this nonce, the time. `Google::verify` does the same for the
-statement a phone is given, and the nonce in it is one this service gave (`GoogleNonce`), taken by the first who brings it.
+statement a phone is given, and the nonce in it is one this service gave (a `Challenge`), taken by the first who brings it.
 A statement is judged before its nonce, so a failed one takes none. A credential whose session has ended is refused there
 before either, since its sender asked for a door to that account and not for another account. A code is redeemed at the
 provider itself, over TLS and with the service's own secret, so the token that comes back is read without its signature. A
@@ -79,6 +79,19 @@ The state is in the row and in no cookie, because Apple's page posts from its ow
    answer is that of the other Apple doors: a session, `attached`, or an `appleTicket`. A code that is spent, late or brought
    without its verifier is `410 apple-return-expired`; the last leaves the walk as it was, for whoever holds the verifier.
    A credential whose session has ended is `401`, and spends nothing.
+
+### A key that comes along to the next phone
+
+The doors are in [AUTH.md](AUTH.md#on-a-persons-next-phone).
+
+- **A `RestoreKey` names its session and nothing else.** Its row goes with the session's, and until then
+  `EnterByRestoreKey` finds the session as every door does, live and of an open account, or refuses. So no ending has to
+  remember the key.
+- **The new session stands beside the old one** (`Arrival::enter_beside`). The old one and the account are saved as they
+  were loaded, so a sign-out or a close written meanwhile makes the sign-in begin again and be refused.
+- **`RestoreKeys` reads Google's answers** (`vendors`): the app by its certificates, the domain, the key's kind, and what the
+  signature is over. The domain sees a `MadeKey` or a `SignedChallenge` and asks a `SignatureJudge`.
+- A `Challenge` names whose signature it waits for, so one given for Google's statement opens nothing here.
 
 ## Agents
 
@@ -176,7 +189,7 @@ After that the close is final. The next sign-in there, or the hourly `Upkeep`, o
 (`OweErasures`); until all three have done it, a sign-in at the address is told to come back. Then `CompleteErasures` takes the
 account's row, with what cascades from it, and its events, feedback and errors, and the address is free.
 
-`Upkeep` also drops the rows whose time is over (`DropExpired`): mails, tickets, nonces, networks' counts, codes and tokens by
+`Upkeep` also drops the rows whose time is over (`DropExpired`): mails, tickets, challenges, networks' counts, codes and tokens by
 their own expiry, a spent token after 48 hours, a program nobody let in and a revoke Apple never took after 30 days, and events,
 feedback and errors by the days the settings give, where 0 keeps them for good.
 

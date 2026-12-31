@@ -8,6 +8,7 @@ pub struct DoorLimits {
     mails: RateLimit,
     all_mails: RateLimit<()>,
     codes: RateLimit,
+    restores: RateLimit,
     claims: RateLimit,
 }
 
@@ -17,6 +18,7 @@ impl DoorLimits {
             mails: RateLimit::with_pace(Duration::from_secs(20), 30),
             all_mails: RateLimit::with_pace(Duration::from_secs(2), 60),
             codes: RateLimit::with_pace(Duration::from_secs(6), 10),
+            restores: RateLimit::with_pace(Duration::from_secs(6), 10),
             claims: RateLimit::with_pace(Duration::from_secs(3), 10),
         }
     }
@@ -33,6 +35,11 @@ impl DoorLimits {
 
     pub fn admits_code(&self, client: Option<ClientAddress>) -> bool {
         client.is_none_or(|client| self.codes.admit(client, Instant::now()))
+    }
+
+    // Nobody guesses a signature. This keeps the challenges handed out, and the answers looked up, few.
+    pub fn admits_restore(&self, client: Option<ClientAddress>) -> bool {
+        client.is_none_or(|client| self.restores.admit(client, Instant::now()))
     }
 
     // Each claim waits on the ledger, so one address must not keep everyone's waiting.

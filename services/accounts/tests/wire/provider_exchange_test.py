@@ -402,5 +402,5 @@ class ProviderExchangeTest(WireTest):
         self.assertEqual(self.google(whole).status, 200)
 
         late = self.nonce()
-        self.sql(f"update google_nonces set expires_ms = 1 where nonce_hash = '{digest(late)}'")
+        self.sql(f"update challenges set expires_ms = 1 where challenge_hash = '{digest(late)}'")
         self.assertEqual(self.google(self.statement(email, subject, late)).said, SPENT)

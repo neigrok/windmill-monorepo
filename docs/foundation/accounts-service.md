@@ -52,7 +52,7 @@ needs it. `vendors` implements them, `actions` never names it, and only `server`
 | `account` | `Account`: its address, its name, whether it stands, is closing or is final. `close`, `revive`, `rename` |
 | `sign_in` | the mailed link and its code as one `SignInMail`; `spend_link`, `try_code`; the store reviewer's code |
 | `session` | `Session`: rolled forward once a minute at most, revoked, the replica each product last pushed for |
-| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits; `AppleWalk`, a sign-in at Apple's page in a browser; `GoogleNonce`, what a phone's Google statement is good for once |
+| `door` | `Door`, an Apple or Google identity that opens an account; `AppleTicket`, its question while it waits; `AppleWalk`, a sign-in at Apple's page in a browser; `Challenge`, our word in a phone's Google statement or a restore key's answer, good for once; `RestoreKey`, what signs a person in on their next phone |
 | `tool_scope`, `agent_key`, `agent_client`, `consent`, `connection` | what an agent may open and the address its tokens are bound to; a person's own key; the OAuth client, code, grant and tokens |
 | `credential` | whose a token is, as a product service is told |
 | `owed`, `owed_call` | `Owing`, a change the services must hear of; `OwedCall`, one service's part in it: its lane, its waits, its verdicts. `claimed`, `settle` |
