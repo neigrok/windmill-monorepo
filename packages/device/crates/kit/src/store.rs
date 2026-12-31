@@ -265,8 +265,10 @@ trait Reads {
     fn read(&mut self, store: &mut LentStore<'_, '_>) -> Result<(), TurnError>;
 }
 
-trait Writes {
-    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError>;
+// Whether a function or an act: what it answers stays with it.
+pub trait Drafting {
+    // Asked anew where the call is made again, and what it answers is of the last time.
+    fn draft(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError>;
 }
 
 impl<F: ReadingFunction + Clone> Reads for Repeatable<F, F::Answer> {
@@ -276,8 +278,8 @@ impl<F: ReadingFunction + Clone> Reads for Repeatable<F, F::Answer> {
     }
 }
 
-impl<F: WritingFunction + Clone> Writes for Repeatable<F, F::Answer> {
-    fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+impl<F: WritingFunction + Clone> Drafting for Repeatable<F, F::Answer> {
+    fn draft(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
         let (answer, drafted) = self.function.clone().run(desk)?.parted();
 
         self.answer = Some(answer);
@@ -293,11 +295,11 @@ impl ReadingFunction for &mut (dyn Reads + '_) {
     }
 }
 
-impl WritingFunction for &mut (dyn Writes + '_) {
+impl WritingFunction for &mut (dyn Drafting + '_) {
     type Answer = ();
 
     fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
-        self.write(desk)
+        self.draft(desk)
     }
 }
 
@@ -402,10 +404,11 @@ impl ProductStore {
         })
     }
 
-    fn write_through(
+    // The same of whatever drafts, which is asked for its own answer afterwards.
+    pub fn write_through(
         &self,
         plan: &WritePlan,
-        writes: &mut dyn Writes,
+        writes: &mut dyn Drafting,
     ) -> Result<Written<()>, StoreError> {
         let written = self.call(|engine| {
             let written = engine.write_through(plan.clone(), &mut *writes)?;
