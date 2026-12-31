@@ -247,15 +247,17 @@ fun GymRoom(
             }
             GymWay.Routines -> {
                 choose(GymTab.Routines)
-                while (logPages.isAnyOpen) logPages.goBack()
-                while (notTakenPages.isAnyOpen) notTakenPages.goBack()
+                pages.closePages()
+                logPages.closePages()
+                notTakenPages.closePages()
             }
             null -> return@LaunchedEffect
         }
         onArrived()
     }
 
-    val isLogInSight = place?.isInFront != true && (chosen == GymTab.Log || logPages.isAnyOpen)
+    val isLogOpen = chosen == GymTab.Log || logPages.isAnyOpen || logPages.open.weighIn != null
+    val isLogInSight = place?.isInFront != true && isLogOpen
     val log = if (workouts == null || gym.logs == null) {
         null
     } else {

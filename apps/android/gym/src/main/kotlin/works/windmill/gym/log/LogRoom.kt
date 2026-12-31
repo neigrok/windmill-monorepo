@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,22 +61,21 @@ internal sealed interface LogRead {
     data class Told(val history: History, val isNewest: Boolean = true) : LogRead
 }
 
+// What was read last, and the log that it was read from.
+private class LastRead(val log: Log?, val read: LogRead)
+
 // Has the log of the newest moment read while somebody looks at it. Until that has come the one before it stays in sight.
 @Composable
 internal fun readLog(log: Log, isInSight: Boolean): LogRead {
-    var read by remember { mutableStateOf<LogRead>(LogRead.Waiting) }
-    var readOf by remember { mutableStateOf<Log?>(null) }
+    var last by retain { mutableStateOf(LastRead(log = null, LogRead.Waiting)) }
 
     LaunchedEffect(log, isInSight) {
-        if (!isInSight) return@LaunchedEffect
-
-        read = log.read()?.let { LogRead.Told(it) } ?: LogRead.Unread
-        readOf = log
+        if (isInSight) last = LastRead(log, log.read()?.let { LogRead.Told(it) } ?: LogRead.Unread)
     }
 
-    return when (val last = read) {
-        is LogRead.Told -> last.copy(isNewest = readOf === log)
-        LogRead.Waiting, LogRead.Unread -> last
+    return when (val read = last.read) {
+        is LogRead.Told -> read.copy(isNewest = last.log === log)
+        LogRead.Waiting, LogRead.Unread -> read
     }
 }
 

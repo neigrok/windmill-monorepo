@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -36,7 +36,7 @@ import works.windmill.roadmap.kept.OpenRoadmap
 // until it is read.
 @Composable
 internal fun activity(roadmap: OpenRoadmap, step: String?, today: LocalDate): List<ActivityDay>? {
-    var days by remember(roadmap.id, step) { mutableStateOf<List<ActivityDay>?>(null) }
+    var days by retain(roadmap.id, step) { mutableStateOf<List<ActivityDay>?>(null) }
     LaunchedEffect(roadmap, today) { roadmap.activity(step)?.let { days = it } }
 
     return days

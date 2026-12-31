@@ -21,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -59,7 +60,7 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
     val scroll = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val opensLink = linkOpener { work.refuse(Refusal.NothingOpens) }
-    var page by remember { mutableStateOf<StepPage?>(null) }
+    var page by retain { mutableStateOf<StepPage?>(null) }
 
     val words = rememberTextFieldState()
     var isAdding by rememberSaveable { mutableStateOf(false) }

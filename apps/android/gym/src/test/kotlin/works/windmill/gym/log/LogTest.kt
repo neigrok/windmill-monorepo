@@ -58,6 +58,7 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.GymWay
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
@@ -83,6 +84,7 @@ class LogTest {
     private val work by lazy { LogWork(store, scope) }
     private val sharing = sharesNothing(scope)
     private val felt = mutableListOf<HapticFeedbackType>()
+    private var way by mutableStateOf<GymWay?>(null)
 
     @Before
     fun `the empty activity is known`() {
@@ -104,7 +106,8 @@ class LogTest {
                 CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                     WindmillTheme(Palette.Gym) {
                         val workouts = Workouts(rack.open, workoutWork, rack.isRead)
-                        GymRoom(menu = {}, Gym(program.program, programWork, workouts, Logs(store.log, work, sharing)))
+                        val gym = Gym(program.program, programWork, workouts, Logs(store.log, work, sharing))
+                        GymRoom(menu = {}, gym, way = way, onArrived = { way = null })
                     }
                 }
             }
@@ -204,6 +207,25 @@ class LogTest {
         val windows = opened.map { it.shownWindow(recent) }
 
         assertEquals(listOf(ChartWindow.Recent, ChartWindow.Recent, ChartWindow.All, ChartWindow.Recent), windows)
+    }
+
+    @Test
+    fun `asked for from outside, the routines close what lies over the log, and leave a weight that is half typed`() = inLog {
+        tap("Lower B")
+        way = GymWay.Routines
+        waitForIdle()
+        onNodeWithContentDescription("New routine").assertIsDisplayed()
+
+        tap("The log")
+        tapSymbol("Weigh in")
+        type("82.4")
+        way = GymWay.Routines
+        waitForIdle()
+        onNode(hasSetTextAction() and hasText("82.4")).assertIsDisplayed()
+
+        tap("Save")
+        onNodeWithContentDescription("New routine").assertIsDisplayed()
+        assertEquals(82.4, weighed(store.today))
     }
 
     @Test

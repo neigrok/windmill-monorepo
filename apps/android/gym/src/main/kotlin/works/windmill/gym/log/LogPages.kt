@@ -35,7 +35,9 @@ data class OpenLog(
 
     // Whether the person has closed the line which says that the log is still on its way.
     val isWaitKnown: Boolean = false,
-)
+) {
+    val holdsWords get() = set?.isChanged == true || form?.isChanged == true || weighIn?.isChanged == true
+}
 
 // `marked` is the workout whose best led here. Until a person chooses a window, it is the one that shows that.
 @Serializable
@@ -50,9 +52,10 @@ data class OpenRecord(val movement: String, val marked: String? = null, val wind
 
 // A weight as it is typed, for a day by its text. One that is put right has the weight that it had, and keeps its day.
 @Serializable
-data class WeighInDraft(val day: String, val openedKg: Double? = null, val typed: String = "") {
+data class WeighInDraft(val day: String, val openedKg: Double? = null, val typed: String = "", val opened: String = typed) {
     val date: LocalDate get() = LocalDate.parse(day)
     val isNew get() = openedKg == null
+    val isChanged get() = typed != opened
 }
 
 // What is asked before something is gone for good.
@@ -160,6 +163,12 @@ class LogPages(kept: OpenLog = OpenLog()) {
             open.record != null -> open.copy(record = null)
             else -> open.copy(workout = null, isBodyweight = false, set = null)
         }
+    }
+
+    // Down to the log, for something that is asked for from outside the app. Words that are typed stay, with what lies
+    // under them.
+    fun closePages() {
+        if (!open.holdsWords) open = OpenLog(pages = open.pages, isWaitKnown = open.isWaitKnown)
     }
 
     // What was done closes what it was asked from.

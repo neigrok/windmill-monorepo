@@ -9,6 +9,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalClipboard
@@ -358,7 +359,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
 // What the open roadmap says of itself, once it is asked for, and again after each change.
 @Composable
 private fun about(asked: OpenRoadmap?): RoadmapAbout? {
-    var about by remember(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
+    var about by retain(asked?.id) { mutableStateOf<RoadmapAbout?>(null) }
     LaunchedEffect(asked) { about = asked?.about() }
 
     return about
@@ -388,7 +389,7 @@ private fun readings(
     pages: RoadmapPages,
     chats: ChatPlace?,
 ): MutableMap<String, BoardReading> {
-    val readings = remember { mutableMapOf<String, BoardReading>() }
+    val readings = retain { mutableMapOf<String, BoardReading>() }
 
     LaunchedEffect(stack.keys) {
         stack.keys.firstOrNull()?.let(pages::stay)
@@ -438,7 +439,7 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
     }
 
     pages.open.pasted?.let { pasted ->
-        var plan by remember(pasted.text) { mutableStateOf<Plan?>(null) }
+        var plan by retain(pasted.text) { mutableStateOf<Plan?>(null) }
         LaunchedEffect(pasted.text) {
             plan = work.read(pasted.text, pasted.roadmap)
             // The text of a long plan went with an app that was ended.
