@@ -4,8 +4,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import java.time.LocalDate
@@ -55,7 +55,7 @@ val <T> Read<T>.told: T? get() = (this as? Read.Told)?.value
 // the reading before it stays in sight, and one reading waits for the other.
 @Composable
 fun <M : Any, T : Any> read(moment: M, what: Any?, isInSight: Boolean, growth: Int? = null, ask: suspend M.() -> T?): Read<T> {
-    var read by remember(what) { mutableStateOf<Read<T>>(Read.Waiting) }
+    var read by retain(what) { mutableStateOf<Read<T>>(Read.Waiting) }
     val newestGrowth by rememberUpdatedState(growth)
 
     LaunchedEffect(moment, what, isInSight) {

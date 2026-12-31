@@ -21,6 +21,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -110,8 +111,8 @@ fun AttachRoadmap(
 
     // None until the list was opened once. It begins with the way to the one that is open in sight.
     var unfolded by rememberSaveable { mutableStateOf<List<String>?>(null) }
-    var offered by remember { mutableStateOf<Offered?>(null) }
-    var rows by remember { mutableStateOf<List<OpenableRow>?>(null) }
+    var offered by retain { mutableStateOf<Offered?>(null) }
+    var rows by retain { mutableStateOf<List<OpenableRow>?>(null) }
     var refusal by remember { mutableStateOf<Refusal?>(null) }
     var isChoosing by remember { mutableStateOf(false) }
 
