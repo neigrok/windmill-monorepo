@@ -529,18 +529,20 @@ impl<'f> CallFrames<'f> {
             written.map_err(|error| FrameError::new(frame, FrameFault::NotJson(error)))?;
 
         // A text part is a string, and a number part its digits under `number`: a JSON number holds no more than 53 bits.
-        let part = |part: &Json| match part {
-            Json::String(text) => Some(KeyPart::Text(text.clone())),
-            Json::Object(number) => {
-                let [(name, digits)] = number.members() else {
-                    return None;
-                };
-                let digits = digits.as_str().filter(|_| &**name == "number")?;
-                let number =
-                    digits.parse::<u64>().ok().filter(|number| number.to_string() == digits);
-                number.map(KeyPart::Number)
+        let part = |part: &Json| -> Option<KeyPart<'static>> {
+            match part {
+                Json::String(text) => Some(KeyPart::Text(text.to_string().into())),
+                Json::Object(number) => {
+                    let [(name, digits)] = number.members() else {
+                        return None;
+                    };
+                    let digits = digits.as_str().filter(|_| &**name == "number")?;
+                    let number =
+                        digits.parse::<u64>().ok().filter(|number| number.to_string() == digits);
+                    number.map(KeyPart::Number)
+                }
+                Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) => None,
             }
-            Json::Null | Json::Bool(_) | Json::Number(_) | Json::Array(_) => None,
         };
         let parts = |place: &'static str, parts: Option<&Json>| {
             let parts = parts.and_then(Json::as_array);
@@ -562,7 +564,7 @@ impl<'f> CallFrames<'f> {
                 Self::object(frame, "keys", Some(key), &["parts", "table"])?;
                 let key = Key::new(
                     table(key.get("table"))?,
-                    parts("keys.parts", key.get("parts"))?,
+                    &parts("keys.parts", key.get("parts"))?,
                 );
 
                 // The frame is one this library wrote: its keys stand in their order, each once.
@@ -586,13 +588,13 @@ impl<'f> CallFrames<'f> {
         ];
         Self::object(frame, "a selection", Some(&written), &members)?;
         let table = table(written.get("table"))?;
-        let range = Range::new(parts("within", written.get("within"))?);
+        let range = Range::new(&parts("within", written.get("within"))?);
         let range = match written.get("after") {
-            Some(after) => range.with_after(parts("after", Some(after))?),
+            Some(after) => range.with_after(&parts("after", Some(after))?),
             None => range,
         };
         let range = match written.get("through") {
-            Some(through) => range.with_through(parts("through", Some(through))?),
+            Some(through) => range.with_through(&parts("through", Some(through))?),
             None => range,
         };
         let key_set = match by {
@@ -783,13 +785,13 @@ impl OutcomeFrames {
 
     // A selection as a frame only this library reads: its key set by its parts, as `CallFrames::selection` reads it back.
     fn selection(selection: &Selection) -> Vec<u8> {
-        let part = |part: &KeyPart| match part {
+        let part = |part: &KeyPart<'_>| match part {
             KeyPart::Number(number) => {
                 ObjectBuilder::new().str("number", &number.to_string()).object()
             }
-            KeyPart::Text(text) => Json::String(text.clone()),
+            KeyPart::Text(text) => Json::String(text.as_ref().into()),
         };
-        let parts = |parts: &[KeyPart]| Json::Array(parts.iter().map(part).collect());
+        let parts = |parts: &[KeyPart<'_>]| Json::Array(parts.iter().map(part).collect());
 
         let by = match selection.key_set() {
             KeySet::Keys(_) => "keys",
@@ -799,7 +801,7 @@ impl OutcomeFrames {
         let written = match selection.key_set() {
             KeySet::Keys(keys) => {
                 let keys = keys.iter().map(|key| {
-                    let parts = parts(key.parts());
+                    let parts = parts(&key.parts());
                     ObjectBuilder::new()
                         .json("parts", parts)
                         .str("table", key.table().name())
@@ -809,13 +811,13 @@ impl OutcomeFrames {
             }
             KeySet::KeyRange { table, range } | KeySet::SearchRange { table, range } => {
                 let written = ObjectBuilder::new().str("table", table.name());
-                let written = written.json("within", parts(range.within()));
+                let written = written.json("within", parts(&range.within()));
                 let written = match range.after() {
-                    Some(after) => written.json("after", parts(after)),
+                    Some(after) => written.json("after", parts(&after)),
                     None => written,
                 };
                 let written = match range.through() {
-                    Some(through) => written.json("through", parts(through)),
+                    Some(through) => written.json("through", parts(&through)),
                     None => written,
                 };
 
@@ -1723,7 +1725,7 @@ mod tests {
         // Under a range of search keys a record comes with the search key it was met at, and under no other selection.
         let taken_by_notices =
             br#"{"by":"searchRange","table":"Notice","within":["gesture","g_0001"]}"#;
-        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]);
+        let notice = Key::new(Table::Notice, &[KeyPart::text("replica")]);
         let notice = notice.bytes();
         let first_gesture = SearchKey::gesture(&GestureId::new("g_0001"));
         let second_gesture = SearchKey::gesture(&GestureId::new("g_0002"));

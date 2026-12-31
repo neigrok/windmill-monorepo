@@ -33,7 +33,7 @@ impl UnsentWork {
         let pending_rows = pending.len() as u64;
 
         let counted = unanswered.map(|entry| entry.local_id().text().into());
-        let counted = counted.chain(pending).chain(refused.iter().map(|id| Box::from(*id)));
+        let counted = counted.chain(pending).chain(refused.iter().map(|id| Box::from(&**id)));
         Self {
             ready: in_state(EntryState::Ready),
             sent: in_state(EntryState::Sent),

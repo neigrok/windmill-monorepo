@@ -645,7 +645,7 @@ impl InverseRequest {
 
     pub fn key(handle: &Handle, request_id: &GestureId) -> Key {
         let parts = [handle.as_str(), request_id.as_str()].map(KeyPart::text);
-        Key::new(Self::TABLE, parts.to_vec())
+        Key::new(Self::TABLE, &parts)
     }
 
     // A request of a replica from the law's form of it, which is its body. A newer build's own members are passed over.

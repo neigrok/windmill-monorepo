@@ -384,8 +384,8 @@ impl OutboxEntry {
 
     // When a held entry's hold ends, by the search key a walk of the holds met it at: no body is read for it.
     pub fn met_release_at(met_at: &SearchKey) -> Result<u64, BodyError> {
-        match met_at.parts() {
-            [_, _, KeyPart::Number(release_at)] => Ok(*release_at),
+        match met_at.parts()[..] {
+            [_, _, KeyPart::Number(release_at)] => Ok(release_at),
             [..] => {
                 let names = "a deadline, which the search key of a held entry ends with";
                 Err(KeyError::new(Self::TABLE, 2, names).into())
@@ -402,7 +402,7 @@ impl OutboxEntry {
             KeyPart::Text(type_name),
             KeyPart::Text(id),
             KeyPart::Text(scope),
-        ] = met_at.parts()
+        ] = &met_at.parts()[..]
         else {
             return Err(KeyError::new(Self::TABLE, 2, names).into());
         };
@@ -418,32 +418,24 @@ impl OutboxEntry {
     // The scope an entry writes, by the search key a walk of the queue's index met the entry at. No body is read for it.
     pub fn met_writing(met_at: &SearchKey) -> Result<ScopeRef, BodyError> {
         let scope = "the scope an entry writes, which the search key of one ends with";
-        let [_, _, KeyPart::Text(written)] = met_at.parts() else {
+        let [_, _, KeyPart::Text(written)] = &met_at.parts()[..] else {
             return Err(KeyError::new(Self::TABLE, 2, scope).into());
         };
         ScopeRef::new(written).map_err(|_| KeyError::new(Self::TABLE, 2, scope).into())
     }
 
-    // What the keys of an entry's two bodies begin with, and no other key does.
-    pub fn key(handle: &Handle, local_id: &LocalId) -> Vec<KeyPart> {
-        vec![
-            KeyPart::text(handle.as_str()),
-            KeyPart::text(&local_id.text()),
-        ]
-    }
-
-    // The keys of an entry's two bodies: its standing's, then its writing's.
+    // The keys of an entry's two bodies, which begin alike as no other key does: its standing's, then its writing's.
     pub fn keys(handle: &Handle, local_id: &LocalId) -> [Key; 2] {
-        let entry = Self::key(handle, local_id);
+        let local_id = local_id.text();
         Self::HALVES.map(|half| {
-            let parts = [&entry[..], &[KeyPart::text(half)]].concat();
-            Key::new(Self::TABLE, parts)
+            let parts = [handle.as_str(), &local_id, half].map(KeyPart::text);
+            Key::new(Self::TABLE, &parts)
         })
     }
 
     // The keys of the entry one of its bodies belongs to, by that body's key: its standing's, then its writing's. A key that is neither of the two is the key of no entry's body, whatever handle and local id it begins with: so a body met under its key is always one of the pair answered for it.
     pub fn pair(half: &Key) -> Result<[Key; 2], KeyError> {
-        let local_id = LocalId::parse(half.text(1, "a local id")?);
+        let local_id = LocalId::parse(&half.text(1, "a local id")?);
         let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
 
         let pair = Self::keys(&half.handle()?, &local_id);
@@ -1464,7 +1456,7 @@ impl Entity for OutboxEntry {
     fn decode(bodies: &Bodies<'_>, registry: &Registry) -> Result<Self, BodyError> {
         let key = bodies.whole().key();
         let handle = key.handle()?;
-        let local_id = LocalId::parse(key.text(1, "a local id")?);
+        let local_id = LocalId::parse(&key.text(1, "a local id")?);
         let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
 
         // Each key names its half before a body is read: one that names neither is no key of an entry.
@@ -1700,7 +1692,7 @@ mod tests {
 
         let under = |local_id: &str, half: &str, body: &Body| {
             let parts = [handle.as_str(), local_id, half].map(KeyPart::text);
-            Body::stored(Key::new(Table::OutboxEntry, parts.to_vec()), body.bytes())
+            Body::stored(Key::new(Table::OutboxEntry, &parts), body.bytes())
         };
         let read = |first: &Body, others: &[Body]| OutboxEntry::read(first, others, &registry);
         let key_fault = |part: usize, names: &'static str| -> Result<OutboxEntry, BodyError> {

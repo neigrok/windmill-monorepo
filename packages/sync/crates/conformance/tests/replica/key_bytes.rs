@@ -44,7 +44,7 @@ fn over_every_corpus_device_the_order_of_keys_and_of_search_keys_is_the_order_of
     let mut begun_otherwise = 0;
     for (key, bytes) in keys.iter().zip(&key_bytes) {
         for (other, other_bytes) in keys.iter().zip(&key_bytes) {
-            let begins = key.table() == other.table() && other.parts().starts_with(key.parts());
+            let begins = key.table() == other.table() && other.parts().starts_with(&key.parts());
             let followed = other_bytes.strip_prefix(*bytes);
             let begun = followed.is_some_and(|rest| rest.first() != Some(&KeyPart::PAST));
             begun_otherwise += usize::from(begins != begun);
@@ -74,15 +74,15 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
             by_bytes.request(&StepCall::seed_device(device.device())).unwrap();
 
             // Every range a key or a search key of the device lies in: each run of parts it begins with, alone, past its next part and up to it.
-            let ranges = |parts: &[KeyPart]| {
+            let ranges = |parts: &[KeyPart<'_>]| {
                 let mut ranges = Vec::new();
                 for begun in 0..=parts.len() {
-                    let whole = Range::new(parts[..begun].to_vec());
+                    let whole = Range::new(&parts[..begun]);
                     ranges.push(whole.clone());
 
-                    if let Some(next) = parts.get(begun) {
-                        ranges.push(whole.clone().with_after(vec![next.clone()]));
-                        ranges.push(whole.with_through(vec![next.clone()]));
+                    if let Some(next) = parts.get(begun..=begun) {
+                        ranges.push(whole.clone().with_after(next));
+                        ranges.push(whole.with_through(next));
                     }
                 }
                 ranges
@@ -91,7 +91,7 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
             for record in by_parts.store().records() {
                 let table = record.body().key().table();
 
-                for range in ranges(record.body().key().parts()) {
+                for range in ranges(&record.body().key().parts()) {
                     let bounds = ByteSet::KeyRange {
                         table: table.name().into(),
                         lower: range.lower(table),
@@ -101,7 +101,7 @@ fn over_every_corpus_device_a_ranges_two_bounds_find_in_a_store_of_bytes_what_it
                 }
 
                 for search_key in record.search_keys() {
-                    for range in ranges(search_key.parts()) {
+                    for range in ranges(&search_key.parts()) {
                         let bounds = ByteSet::SearchRange {
                             table: table.name().into(),
                             lower: range.lower(table),

@@ -252,7 +252,7 @@ mod tests {
 
     #[test]
     fn a_stored_body_is_canonical_text_only_as_the_bytes_an_entity_writes() {
-        let key = Key::new(Table::DeviceMeta, Vec::new());
+        let key = Key::new(Table::DeviceMeta, &[]);
         let written = Body::stored(key.clone(), br#"{"a":1,"b":[true,null]}"#);
         let spaced = Body::stored(key.clone(), br#"{"a":1, "b":[true,null]}"#);
         let turned = Body::stored(key, br#"{"b":[true,null],"a":1}"#);
@@ -274,11 +274,11 @@ mod tests {
     // A body may hold a person's words, so whatever prints one says how many bytes it holds and none of them.
     #[test]
     fn a_body_printed_says_its_key_and_its_size_and_nothing_it_holds() {
-        let draft = Body::stored(Key::new(Table::DeviceMeta, Vec::new()), br#""Dear diary""#);
+        let draft = Body::stored(Key::new(Table::DeviceMeta, &[]), br#""Dear diary""#);
 
         assert_eq!(
             format!("{draft:?}"),
-            "Body { key: Key { bytes: [1], table: DeviceMeta, parts: [] }, bytes: 12 }"
+            "Body { key: Key(DeviceMeta, []), bytes: 12 }"
         );
     }
 }

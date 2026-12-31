@@ -114,10 +114,10 @@ mod tests {
         let first = Json::String("First".into());
         let draft = DeviceRow::new(handle, &registry, "probe", "draft", first);
         let [written] = draft.stored().try_into().unwrap();
-        let named = written.body().key().parts();
+        let named = &written.body().key().parts()[..];
 
-        let read_under = |parts: Vec<KeyPart>| {
-            let body = Body::stored(Key::new(Table::DeviceRow, parts), written.body().bytes());
+        let read_under = |parts: Vec<KeyPart<'_>>| {
+            let body = Body::stored(Key::new(Table::DeviceRow, &parts), written.body().bytes());
             DeviceRow::read(&body, &[], &registry)
         };
         let refused = |part: usize, names: &'static str| -> Result<DeviceRow, BodyError> {

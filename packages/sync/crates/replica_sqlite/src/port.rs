@@ -317,12 +317,12 @@ mod tests {
         let pool: Vec<StoredRecord> = pool.into_values().collect();
 
         // A range every key or search key it begins with lies in: whole, past the next part, or up to it.
-        let range = |draws: &mut Draws, parts: &[KeyPart]| {
+        let range = |draws: &mut Draws, parts: &[KeyPart<'_>]| {
             let begun = usize::try_from(draws.below(parts.len() as u64 + 1)).unwrap();
-            let within = Range::new(parts[..begun].to_vec());
-            match (draws.below(3), parts.get(begun)) {
-                (1, Some(next)) => within.with_after(vec![next.clone()]),
-                (2, Some(next)) => within.with_through(vec![next.clone()]),
+            let within = Range::new(&parts[..begun]);
+            match (draws.below(3), parts.get(begun..=begun)) {
+                (1, Some(next)) => within.with_after(next),
+                (2, Some(next)) => within.with_through(next),
                 (0..=2, _) => within,
                 (_, _) => unreachable!("three ways are drawn"),
             }
@@ -338,9 +338,9 @@ mod tests {
                 }
                 (1, Some(search_key)) => KeySet::SearchRange {
                     table,
-                    range: range(draws, search_key.parts()),
+                    range: range(draws, &search_key.parts()),
                 },
-                (_, _) => KeySet::key_range(table, range(draws, key.parts())),
+                (_, _) => KeySet::key_range(table, range(draws, &key.parts())),
             }
         };
 
@@ -368,7 +368,7 @@ mod tests {
 
                 // Every table whole by its keys and by its search keys, so nothing is left that memory does not hold, and then selections as they are drawn.
                 let whole = Table::ALL.into_iter().flat_map(|table| {
-                    let range = Range::new(Vec::new());
+                    let range = Range::new(&[]);
                     [KeySet::table(table), KeySet::SearchRange { table, range }]
                 });
                 let mut selections: Vec<Selection> = whole.map(Selection::new).collect();

@@ -226,9 +226,10 @@ mod tests {
         // The whole queue of the replica, as the store walks it: every body under the handle, in the order of the keys.
         let whole_queue = [KeySet::replica(Table::OutboxEntry, &handle)];
         let read = |stray: &[&str], beside: &[Body]| {
-            let parts = [&[replica][..], stray].concat().into_iter().map(KeyPart::text);
+            let parts = [&[replica][..], stray].concat();
+            let parts: Vec<KeyPart<'_>> = parts.into_iter().map(KeyPart::text).collect();
             let stray = Body::new(
-                Key::new(Table::OutboxEntry, parts.collect()),
+                Key::new(Table::OutboxEntry, &parts),
                 sound[1].canonical().unwrap(),
             );
             let mut bodies: Vec<Body> = beside.iter().cloned().chain([stray]).collect();

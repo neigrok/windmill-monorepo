@@ -262,7 +262,7 @@ impl ReversibleAct {
 
     pub fn key(handle: &Handle, act_id: &GestureId) -> Key {
         let parts = [handle.as_str(), act_id.as_str()].map(KeyPart::text);
-        Key::new(Self::TABLE, parts.to_vec())
+        Key::new(Self::TABLE, &parts)
     }
 
     // An act of a replica from the law's form of it, which is its body. A newer build's own members are passed over.
