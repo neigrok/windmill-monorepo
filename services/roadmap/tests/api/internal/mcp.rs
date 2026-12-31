@@ -301,12 +301,25 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_reads_it_back_whole_and_h
         )
         .await;
         let folder = &foldered["result"]["structuredContent"]["rows"][0]["folderId"];
-        let asked = call(
+        let filed = call(
             12,
-            "roadmap_take_node",
-            json!({"agent": "laptop", "name": "Big laptop", "folder": folder, "kinds": ["Developer"], "ready": true}),
+            "roadmap_update_folders",
+            json!({"rows": [{"op": "file", "treeId": tree, "folderId": folder}]}),
         )
         .await;
+        let unlocked = call(
+            13,
+            "roadmap_update_nodes",
+            json!({"treeId": tree, "updates": [{"nodeId": "small-task", "status": "complete"}]}),
+        )
+        .await;
+
+        let ask = |ready: bool| {
+            json!({"agent": "laptop", "name": "Big laptop", "folder": folder, "kinds": ["Build"], "ready": ready})
+        };
+        let not_ready = call(14, "roadmap_take_node", ask(false)).await;
+        let taken = call(15, "roadmap_take_node", ask(true)).await;
+        let asked_again = call(16, "roadmap_take_node", ask(false)).await;
         let mut tool = PgConnection::connect(database_url).await.unwrap();
         let agents: Vec<(String, String, String, Vec<String>)> =
             sqlx::query_as("select owner, id, folder, kinds from roadmap.agents").fetch_all(&mut tool).await.unwrap();
@@ -447,9 +460,18 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_reads_it_back_whole_and_h
             "john-doe".to_owned(),
             "laptop".to_owned(),
             folder.as_str().unwrap().to_owned(),
-            vec!["Developer".to_owned()],
+            vec!["Build".to_owned()],
         );
-        assert_eq!(asked, answered(12, json!({"node": null, "holds": []})));
+        let new_task = json!({
+            "node": {"treeId": tree, "nodeId": "new-task"},
+            "holds": [{"treeId": tree, "nodeId": "new-task", "standing": "workable"}],
+        });
+        assert_eq!([filed, unlocked].map(|answer| answer["result"]["isError"].clone()), [false, false]);
+        assert_eq!(not_ready, answered(14, json!({"node": null, "holds": []})));
+        assert_eq!(
+            [taken, asked_again],
+            [answered(15, new_task.clone()), answered(16, new_task)]
+        );
         assert_eq!(agents, [laptop]);
 
         served.stop().await.unwrap();

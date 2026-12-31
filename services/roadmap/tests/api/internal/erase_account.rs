@@ -92,6 +92,9 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             "insert into roadmap.agents (owner, id, name, folder, kinds, running_since, lease_ends_at, version)
              select account, 'laptop', 'Big laptop', 'f_0000000000000001', '{Developer}', 1000, 2000, 1
              from (values ('u-john-doe'), ('u-jane-doe')) as accounts (account)",
+            "insert into roadmap.assignments (tree, step, owner, agent, taken_at, version) values
+               ('t_0000000000000001', 'big-task', 'u-john-doe', 'laptop', 1000, 1),
+               ('t_0000000000000003', 'big-task', 'u-jane-doe', 'laptop', 1000, 2)",
         ];
         for statement in written {
             sqlx::query(statement).execute(&mut tool).await.unwrap();
@@ -140,6 +143,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
                 vec!["t_0000000000000002 1", "t_0000000000000002 2", "t_0000000000000003 1", "t_0000000000000003 2"],
             ),
             ("roadmap.agents", vec!["u-jane-doe laptop"]),
+            ("roadmap.assignments", vec!["t_0000000000000003 big-task"]),
             ("roadmap.forks", vec!["t_0000000000000002"]),
             ("roadmap.listings", vec!["t_0000000000000002", "t_0000000000000003"]),
             ("roadmap.refreshes", vec!["t_0000000000000002", "t_0000000000000003"]),
@@ -196,6 +200,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             [
                 "roadmap.activity",
                 "roadmap.agents",
+                "roadmap.assignments",
                 "roadmap.forks",
                 "roadmap.listings",
                 "roadmap.refreshes",

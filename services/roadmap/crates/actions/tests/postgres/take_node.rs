@@ -1,14 +1,19 @@
+use std::future::Future;
 use std::sync::Arc;
 
+use actions::errors::TakeFailure;
 use actions::take_node::{TakeNode, Takes};
 use binding::binding::RoadmapBinding;
 use domain::agents::agent::{SentAgent, ServedKinds};
+use domain::agents::assignments::AgentSteps;
 use domain::ids::{AccountId, AgentId, FolderId};
 use domain::plans::planned::{Caller, Grant};
 use domain::values::AgentLabel;
+use futures_util::future::join_all;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use storage::agents::PgAgents;
+use storage::assignments::PgAssignments;
 use storage::batch::PgBatchWriter;
 use sync_core::clock::EpochMs;
 use sync_core::id::AccountId as EngineAccount;
@@ -18,9 +23,9 @@ use sync_postgres::store::PgStore;
 use sync_server::actions::erase_account::EraseAccount;
 use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
-use crate::support::{engine, json, wait_for_locked, with_postgres};
+use crate::support::{admit_as, engine, json, wait_for_locked, with_postgres};
 
-// Ann with folders 1 and 2 and a folder 3 she deleted, and Bob with a folder 4.
+// Ann with folders 1 and 2, a folder 3 she deleted, and 25 steps a developer could work in folder 1; Bob with a folder 4.
 fn two_accounts() -> Json {
     let stamp = "1000:0:r_aaaaaaaaaaaa";
     let zeros = "0".repeat(64);
@@ -41,11 +46,38 @@ fn two_accounts() -> Json {
         )
     };
 
+    let alive = format!(
+        r#""life": ["alive", "{stamp}"], "born": "{stamp}", "seq": 1, "rc": 100, "ru": 100"#
+    );
+    let steps: Vec<String> = (1..=25)
+        .map(|number| {
+            format!(
+                r#"{{"t": "node", "id": "step-{number:02}", {alive}, "f": {{"label": ["Task {number}", "{stamp}"],
+                    "color": ["olive", "{stamp}"], "ord": ["a0", "{stamp}"]}}}}"#
+            )
+        })
+        .collect();
+    let steps = steps.join(", ");
+
     json(&format!(
         r#"{{"epoch": "ep-1", "clock": {{"ms": 3000, "counter": 0}},
             "accounts": {{"A": {{"name": "Ann"}}, "B": {{"name": "Bob"}}}},
-            "scopes": {{{}, {}}},
-            "rows": {{"acct:A/roadmap": [{}, {}, {}], "acct:B/roadmap": [{}]}}}}"#,
+            "scopes": {{{}, {},
+                "tree:t_0000000000000001": {{"kind": "tree", "owner": "A", "state": "alive", "seq": 1,
+                    "counters": {{"node": 25, "kind": 1}}, "digest": "{zeros}",
+                    "governedBy": "acct:A/roadmap#tree#t_0000000000000001"}},
+                "acct:A/overlay/t_0000000000000001": {{"kind": "overlay", "owner": "A", "state": "alive", "seq": 1,
+                    "counters": {{}}, "digest": "{zeros}", "governedBy": "tree:t_0000000000000001"}}}},
+            "rows": {{
+                "acct:A/roadmap": [{}, {}, {},
+                    {{"t": "tree", "id": "t_0000000000000001", {alive},
+                      "f": {{"folder": ["f_0000000000000001", "{stamp}"]}}}}],
+                "acct:B/roadmap": [{}],
+                "tree:t_0000000000000001": [
+                    {{"t": "meta", "id": "meta", "f": {{"title": ["Big roadmap", "{stamp}"]}}, "seq": 1, "rc": 100, "ru": 100}},
+                    {{"t": "kind", "id": "build", {alive}, "f": {{"hue": ["olive", "{stamp}"],
+                      "label": ["Developer", "{stamp}"], "description": ["", "{stamp}"], "ord": ["a0", "{stamp}"]}}}},
+                    {steps}]}}}}"#,
         scope("A"),
         scope("B"),
         folder(1),
@@ -59,13 +91,13 @@ fn two_accounts() -> Json {
 struct Runners {
     store: Arc<PgStore>,
     clock: Arc<MemoryClock>,
-    take_node: TakeNode<PgStore, PgAgents, PgBatchWriter>,
+    take_node: TakeNode<PgStore, PgAgents, PgAssignments, PgBatchWriter>,
 }
 
 impl Runners {
     fn new(options: &PgConnectOptions) -> Runners {
         let binding = RoadmapBinding::new().unwrap();
-        let pool = PgPoolOptions::new().max_connections(6);
+        let pool = PgPoolOptions::new().max_connections(12);
         let store = PgStore::new(options.clone(), pool, Arc::clone(binding.registry()));
         let store = Arc::new(store);
         let clock = Arc::new(MemoryClock::new(EpochMs::new(0).unwrap()));
@@ -77,13 +109,32 @@ impl Runners {
                 store,
                 Arc::clone(binding.codec()),
                 PgAgents::new(),
+                PgAssignments::new(),
                 PgBatchWriter::tables(),
                 clock,
             ),
         }
     }
 
-    // The agent's request at `minute`: `ok`, or why not, after `busy` where its runner is to send it again.
+    async fn send(
+        &self,
+        account: &str,
+        id: &str,
+        folder: u64,
+        kinds: &[&str],
+        ready: bool,
+    ) -> Result<AgentSteps, TakeFailure> {
+        let caller = Caller::new(AccountId::new(account), &[Grant::Read]);
+        let sent = SentAgent::new(
+            AgentId::new(id).unwrap(),
+            AgentLabel::new("Big laptop").unwrap(),
+            ServedKinds::new(FolderId::derived(folder), kinds).unwrap(),
+        );
+
+        self.take_node.take_node(&caller, &sent, ready).await
+    }
+
+    // A request at `minute` of an agent that is not ready: `ok`, or why not, after `busy` where it is to be sent again.
     async fn ask(
         &self,
         account: &str,
@@ -93,38 +144,39 @@ impl Runners {
         minute: u64,
     ) -> String {
         self.clock.set(EpochMs::new(minute * 60_000).unwrap());
-        let caller = Caller::new(AccountId::new(account), &[Grant::Read]);
-        let folder = FolderId::new(&format!("f_{folder:016}")).unwrap();
-        let sent = SentAgent::new(
-            AgentId::new(id).unwrap(),
-            AgentLabel::new("Big laptop").unwrap(),
-            ServedKinds::new(folder, kinds).unwrap(),
-        );
 
-        match self.take_node.take_node(&caller, &sent).await {
-            Ok(()) => "ok".to_owned(),
+        match self.send(account, id, folder, kinds, false).await {
+            Ok(_) => "ok".to_owned(),
             Err(failure) if failure.is_transient() => format!("busy: {failure}"),
             Err(failure) => failure.to_string(),
         }
     }
 
-    // Two requests of Ann's that both read before either writes: she is held locked until both wait for her.
-    async fn ask_at_once(&self, tables: &PgPool, ids: [&str; 2], minute: u64) -> [String; 2] {
+    // The step a ready agent of Ann's that serves her folder 1 is told to work on: `none` where there is no more.
+    async fn take(&self, id: &str, kinds: &[&str]) -> String {
+        let steps = self.send("A", id, 1, kinds, true).await.unwrap();
+
+        steps.next().map_or("none", |place| place.step().as_str()).to_owned()
+    }
+
+    // Requests of Ann's that all read before any writes: she is held locked until every one waits for her.
+    async fn at_once(
+        &self,
+        tables: &PgPool,
+        requests: Vec<impl Future<Output = String>>,
+    ) -> Vec<String> {
         let epoch = self.store.read().await.unwrap().find_epoch().await.unwrap();
         let ann = EngineAccount::new("A").unwrap();
         let held = self.store.write(&ann, &epoch).await.unwrap();
 
+        let waiting = requests.len() as i64;
         let release = async {
-            wait_for_locked(tables, 2).await;
+            wait_for_locked(tables, waiting).await;
             held.rollback().await.unwrap();
         };
-        let (first, second, ()) = tokio::join!(
-            self.ask("A", ids[0], 1, &["Developer"], minute),
-            self.ask("A", ids[1], 1, &["Developer"], minute),
-            release,
-        );
+        let (answers, ()) = tokio::join!(join_all(requests), release);
 
-        [first, second]
+        answers
     }
 }
 
@@ -148,6 +200,14 @@ async fn stored_agents(tables: &PgPool) -> Vec<String> {
             )
         })
         .collect()
+}
+
+// Who took what: the agent and the step, in the steps' order.
+async fn stored_assignments(tables: &PgPool) -> Vec<String> {
+    sqlx::query_scalar("select agent || ' ' || step from roadmap.assignments order by step")
+        .fetch_all(tables)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
@@ -253,9 +313,12 @@ async fn two_first_requests_at_once_make_one_agent_of_one_id_and_never_a_51st_of
             assert_eq!(runners.ask("A", &id, 1, &["Developer"], 0).await, "ok");
         }
 
-        let same_id = runners.ask_at_once(tables, ["laptop", "laptop"], 5).await;
+        let developer = ["Developer"];
+        let same_id = ["laptop", "laptop"].map(|id| runners.ask("A", id, 1, &developer, 5));
+        let same_id = runners.at_once(tables, same_id.into()).await;
         let agents_then = stored_agents(tables).await.len();
-        let mut two_ids = runners.ask_at_once(tables, ["desktop", "tablet"], 6).await;
+        let two_ids = ["desktop", "tablet"].map(|id| runners.ask("A", id, 1, &developer, 6));
+        let mut two_ids = runners.at_once(tables, two_ids.into()).await;
         two_ids.sort();
         let agents_at_last = stored_agents(tables).await.len();
 
@@ -279,18 +342,96 @@ async fn an_erased_account_s_agents_go_with_it_and_a_request_of_its_runner_s_mak
     with_postgres("take_node_erased", async |stores, tables, options| {
         let seeded = engine(stores, &two_accounts()).await;
         let runners = Runners::new(options);
-        runners.ask("A", "laptop", 1, &["Developer"], 10).await;
         runners.ask("A", "desktop", 2, &["Designer"], 10).await;
         runners.ask("B", "laptop", 4, &["Owner"], 10).await;
+        let taken = runners.take("laptop", &["Developer"]).await;
+        let held = stored_assignments(tables).await;
 
         let ann = EngineAccount::new("A").unwrap();
         EraseAccount::new(seeded.engine()).close(&ann).await.unwrap();
         let left = stored_agents(tables).await;
+        let held_after = stored_assignments(tables).await;
         let asked_again = runners.ask("A", "laptop", 1, &["Developer"], 11).await;
 
+        assert_eq!(taken, "step-01");
+        assert_eq!(held, ["laptop step-01"]);
+        assert_eq!(held_after, [""; 0]);
         assert_eq!(left, ["B laptop f_0000000000000004 Owner 10..25"]);
         assert_eq!(asked_again, "the account is erased: no write of it opens");
         assert_eq!(stored_agents(tables).await, left);
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn ten_agents_that_ask_at_once_get_a_step_each_the_same_one_again_and_the_next_once_it_is_done()
+ {
+    with_postgres("take_node_ten", async |stores, tables, options| {
+        let seeded = engine(stores, &two_accounts()).await;
+        let runners = Runners::new(options);
+        let ids: Vec<String> = (0..10).map(|number| format!("a-{number}")).collect();
+        let ask_all = async || {
+            let requests = ids.iter().map(|id| runners.take(id, &["Developer"])).collect();
+            runners.at_once(tables, requests).await
+        };
+
+        let mut handed = Vec::new();
+        let mut handed_again = Vec::new();
+        for round in 1..=3 {
+            let steps = ask_all().await;
+            handed_again.push(ask_all().await == steps);
+
+            let stamp = format!("{}:0:r_aaaaaaaaaaaa", 2000 * round);
+            let mark = format!(
+                r#"{{"mark": [{{"status": "complete", "outOfOrder": false}}, "{stamp}"]}}"#
+            );
+            let done: Vec<String> = steps
+                .iter()
+                .filter(|step| *step != "none")
+                .map(|step| format!(r#"{{"t": "progress", "id": "{step}", "f": {mark}}}"#))
+                .collect();
+            let done = format!(
+                r#"{{"scope": "self/overlay/t_0000000000000001", "d": [{}]}}"#,
+                done.join(", ")
+            );
+            admit_as(&seeded, "A", &json(&done)).await;
+
+            let mut steps = steps;
+            steps.sort();
+            handed.push(steps.join(" "));
+        }
+
+        assert_eq!(
+            handed,
+            [
+                "step-01 step-02 step-03 step-04 step-05 step-06 step-07 step-08 step-09 step-10",
+                "step-11 step-12 step-13 step-14 step-15 step-16 step-17 step-18 step-19 step-20",
+                "none none none none none step-21 step-22 step-23 step-24 step-25",
+            ]
+        );
+        assert_eq!(handed_again, [true; 3]);
+    })
+    .await;
+}
+
+// Desktop served developers, then designers, so its step may go to laptop. It turns back just as laptop asks.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn an_agent_that_turns_back_to_its_step_as_another_takes_it_never_shares_it() {
+    with_postgres("take_node_turns_back", async |stores, tables, options| {
+        let _seeded = engine(stores, &two_accounts()).await;
+        let runners = Runners::new(options);
+        let took = runners.take("desktop", &["Developer"]).await;
+        let turned = runners.take("desktop", &["Designer"]).await;
+
+        let requests = ["desktop", "laptop"].map(|id| runners.take(id, &["Developer"]));
+        let mut steps = runners.at_once(tables, requests.into()).await;
+        steps.sort();
+
+        assert_eq!([took.as_str(), &turned], ["step-01", "none"]);
+        assert_eq!(steps, ["step-01", "step-02"]);
+        assert_eq!(stored_assignments(tables).await.len(), 2);
     })
     .await;
 }

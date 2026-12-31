@@ -14,6 +14,7 @@ use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use domain::addresses::AppOrigin;
 use domain::agents::agent::SentAgent;
+use domain::agents::assignments::AgentSteps;
 use domain::batch::{Batch, VersionedBatch};
 use domain::deeds::ActivityRow;
 use domain::errors::BatchError;
@@ -352,7 +353,12 @@ impl Entropy for CountedIds {
 struct UnreadTables;
 
 impl Takes for UnreadTables {
-    async fn take_node(&self, _caller: &Caller, _sent: &SentAgent) -> Result<(), TakeFailure> {
+    async fn take_node(
+        &self,
+        _caller: &Caller,
+        _sent: &SentAgent,
+        _ready: bool,
+    ) -> Result<AgentSteps, TakeFailure> {
         unreachable!("the transcript calls the listed tools alone")
     }
 }

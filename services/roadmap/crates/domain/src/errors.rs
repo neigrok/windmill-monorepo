@@ -345,11 +345,12 @@ impl fmt::Display for ActivityError {
 
 impl Error for ActivityError {}
 
-// A row saved or deleted at the version it was loaded at. An agent's is told without its id, which a person may have typed.
+// A row saved or deleted at the version it was loaded at. An agent's id and a step's are a person's words, so left out.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VersionedRow {
     Refresh(TreeId),
     Agent,
+    Assignment(TreeId),
 }
 
 impl fmt::Display for VersionedRow {
@@ -357,6 +358,9 @@ impl fmt::Display for VersionedRow {
         match self {
             VersionedRow::Refresh(tree) => write!(formatter, "the refresh of {}", tree.text()),
             VersionedRow::Agent => write!(formatter, "the agent"),
+            VersionedRow::Assignment(tree) => {
+                write!(formatter, "the hold of a step in {}", tree.text())
+            }
         }
     }
 }

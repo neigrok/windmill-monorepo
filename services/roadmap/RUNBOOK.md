@@ -224,8 +224,8 @@ curl -fsS -X POST -H "Authorization: Bearer $ROADMAP_INTERNAL_SECRET" -H 'Conten
   name whose `order` is below the kept one's is dropped, `204`, and leaves a `WARN` line naming both orders: the
   platform sent it before the name kept, or its sequence went back
   ([a step after a restore](../accounts/RUNBOOK.md#after-a-restore) sets it past the kept orders).
-- `DELETE` erases the account for good, the library's rows and roadmap's own (activity, agents, forks, listings,
-  refreshes) in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
+- `DELETE` erases the account for good, the library's rows and roadmap's own (activity, agents, assignments, forks,
+  listings, refreshes) in the same commits, closes its live sockets, and answers `204`, again for an account already erased. One erasure
   of an account runs at a time; another waits for it. A `503` or `500` may have come before anything was erased or
   partway through; either way the next call goes on from what is left, and calling it again by hand is safe.
 - `POST …/revoke` drops every cached resolution naming the credential and closes the live sockets of a session of
