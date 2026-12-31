@@ -93,7 +93,7 @@ class PicturesTest {
                 updating("update-needed-paused", Phone(412, 839, night = true), isPaused = true),
                 updating("update-needed-text-200", Phone(320, 640, language = "de", textScale = 2f)),
                 Picture("you", "update-needed-signed-out", Phone(412, 839)) {
-                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({})), onUpdate = {}) }
+                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(holdings(), SignInDoors({})), onUpdate = {}) }
                 },
                 update("day", Phone(412, 839), isSignedIn = true),
                 update("night", Phone(412, 839, night = true), isSignedIn = false),
@@ -208,10 +208,11 @@ class PicturesTest {
         repeat(page - 1) { press(hasText(next)) }
     }
 
-    // While this phone holds work of its own.
+    private fun holdings() =
+        PhoneHoldings(pages = 3u, GymHolding(GymHoldingKind.WORKOUTS, 35u), roadmaps = 1u, isWorkKept = false)
+
     private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
-        val holdings = PhoneHoldings(pages = 3u, GymHolding(GymHoldingKind.WORKOUTS, 35u), roadmaps = 1u, isWorkKept = false)
-        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone(holdings)) }
+        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone(holdings())) }
     }
 
     private fun signedIn(name: String, phone: Phone, isBackedUp: Boolean? = null, isPaused: Boolean = false) =
@@ -452,7 +453,7 @@ class PicturesTest {
         return everywhere + listOf(
             offer("finishing", doors(isFinishing = true)),
             offer("needs-account", doors(refusal = SignInRefusal.GoogleNeedsAccount)),
-            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = doors())) },
+            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(holdings(), doors())) },
             shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}, {}) },
         )
     }
