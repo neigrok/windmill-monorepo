@@ -34,7 +34,7 @@ impl LostDraft {
         lost.collect()
     }
 
-    // None where the step stands, or may.
+    // None where the step stands, or may. One that is still to be made waits for as long as its roadmap stands.
     pub fn new(
         account: &Account,
         listed: &BTreeSet<TreeId>,
@@ -45,6 +45,7 @@ impl LostDraft {
         let reason = match account.standing(tree) {
             Standing::Unknown if listed.contains(&tree) => return None,
             Standing::Unknown | Standing::Hidden => Reason::RoadmapDeleted,
+            Standing::Stands { .. } if draft.new_step().is_some() => return None,
             Standing::Stands { .. } => {
                 let stood = account.roadmap(tree)?.step(step);
                 if stood.is_some_and(Step::present) {

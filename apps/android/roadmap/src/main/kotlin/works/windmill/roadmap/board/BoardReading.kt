@@ -16,6 +16,7 @@ import works.windmill.roadmap.kept.Opening
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.Rows
 import works.windmill.roadmap.kept.StepRow
+import works.windmill.roadmap.landed.Landings
 
 // How many rows are asked for at once, and how many such windows are held. A list looks up to 130 rows ahead and 100 back
 // of what is seen, so with fewer than these it would ask for the same ones over and over.
@@ -56,6 +57,7 @@ class BoardReading {
 
     val map = GraphReading()
     internal val chat = ChatReading()
+    internal val landings = Landings()
 
     var tries by mutableIntStateOf(0)
         private set

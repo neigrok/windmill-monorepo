@@ -1,7 +1,8 @@
 use std::collections::BTreeSet;
+use std::slice;
 
 use device_kit::draft::{Draft, RecordWrite};
-use product_roadmap::errors::Capacity;
+use product_roadmap::errors::{Capacity, TextError};
 use product_roadmap::ids::{StepId, TreeId};
 use product_roadmap::reads::graph::FollowGraph;
 use product_roadmap::records::EdgeKey;
@@ -12,9 +13,11 @@ use sync_replica_sqlite::function::WritingDesk;
 use crate::acts::act::{Decision, IdMint, RoadmapAct};
 use crate::acts::point_step::PointStep;
 use crate::drawn::{DrawnRecord, RoadmapScope};
-use crate::errors::{ActError, Refusal};
+use crate::errors::{ActError, Refusal, WordsError};
 use crate::landing::LandingNote;
 use crate::reading::RoadmapReading;
+use crate::step::draft::StepDrafts;
+use crate::step::typed_step::TypedStep;
 use crate::words::StepWords;
 
 // A step made after others, last of the steps its first prerequisite leads to, or last of the first steps. It may be put before others too, and open a roadmap from the start.
@@ -30,6 +33,25 @@ pub struct CreateStep {
 }
 
 impl CreateStep {
+    // One that was typed in a form. What is written among its links and is none of them yet is no part of it.
+    pub fn typed(tree: TreeId, typed: &TypedStep) -> Result<CreateStep, Refusal> {
+        let refused = |error| Refusal::Step { place: 0, error };
+        let name = typed.name().trim();
+        if name.is_empty() {
+            return Err(refused(WordsError::Label(TextError::Blank)));
+        }
+
+        let step = typed.step();
+        let words =
+            StepWords::default().with_color(step.hue()).with_label(name).map_err(refused)?;
+        let words = words.with_description(typed.description()).map_err(refused)?;
+        let words = words.with_links(step.links().to_vec()).map_err(refused)?;
+        Ok(CreateStep::new(tree, words, step.requires().to_vec())
+            .with_followers(step.opens().to_vec())
+            .opening(step.roadmap())
+            .with_id(step.id().clone()))
+    }
+
     pub fn new(tree: TreeId, words: StepWords, prerequisites: Vec<StepId>) -> CreateStep {
         CreateStep {
             tree,
@@ -72,13 +94,14 @@ impl CreateStep {
         self.prerequisites.iter().chain(&self.followers).chain(&self.given).cloned().collect()
     }
 
-    // The step and its links are one write. A step deleted elsewhere is linked all the same.
+    // The step and its links are one write, and what was kept of its form goes with it. A step deleted elsewhere is linked all the same.
     pub fn decision(
         &self,
         id: StepId,
         roadmap: &Roadmap,
         spent: &BTreeSet<StepId>,
         note: LandingNote,
+        drafts: StepDrafts,
     ) -> Result<Decision<StepId>, ActError> {
         let is_known = |step: &StepId| roadmap.step(step).is_some() || spent.contains(step);
         if let Some(unknown) =
@@ -131,6 +154,12 @@ impl CreateStep {
         let note = note.with_made(vec![id.clone()], links, names);
         let draft = draft.with_device_row(&LandingNote::key(self.tree), Some(note.row()));
 
+        let left = drafts.clone().without_steps(slice::from_ref(&id));
+        let draft = match left == drafts {
+            true => draft,
+            false => draft.with_device_row(&StepDrafts::key(self.tree), left.row()),
+        };
+
         Ok(Decision::new(
             id,
             Some((RoadmapScope::Tree(self.tree), draft)),
@@ -154,8 +183,9 @@ impl RoadmapAct for CreateStep {
         let roadmap = reading.steps(self.tree)?;
         let spent = reading.spent(self.tree, &self.named())?;
         let note = reading.note(self.tree)?;
+        let drafts = reading.drafts(self.tree)?;
 
-        let decision = self.decision(id.clone(), &roadmap, &spent, note)?;
+        let decision = self.decision(id.clone(), &roadmap, &spent, note, drafts)?;
         let Some(opens) = self.opens else {
             return Ok(decision);
         };

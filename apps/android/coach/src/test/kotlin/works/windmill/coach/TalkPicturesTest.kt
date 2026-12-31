@@ -82,6 +82,7 @@ class TalkPicturesTest {
         TranscriptList(
             talk,
             remember { checkNotNull(Transcript().items(talk, talk.count, selecting = null, canSignIn = true)) },
+            beginsAt = null,
             selecting = null,
             NoTalks,
             rememberDates(NoTalks.today),

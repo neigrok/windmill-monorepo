@@ -72,6 +72,7 @@ import works.windmill.roadmap.board.openWords
 import works.windmill.roadmap.board.stepActs
 import works.windmill.roadmap.colour
 import works.windmill.roadmap.counted
+import works.windmill.roadmap.dates
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.LineTarget
 import works.windmill.roadmap.kept.OpenRoadmap
@@ -82,6 +83,8 @@ import works.windmill.roadmap.kept.StepEdit
 import works.windmill.roadmap.kept.StepPage
 import works.windmill.roadmap.kept.StepState
 import works.windmill.roadmap.kindName
+import works.windmill.roadmap.landed.Landings
+import works.windmill.roadmap.landed.explained
 import works.windmill.roadmap.stepTitle
 
 // How many of the steps that a locked one waits for stand under its line at once, and how much of a long description does.
@@ -137,6 +140,7 @@ private enum class Question { LetGo, LetGoAndLeave, DeleteNote, SaveWithoutNote 
 fun StepScreen(
     step: String,
     roadmap: OpenRoadmap,
+    landings: Landings,
     room: Roadmap,
     pages: RoadmapPages,
     onCopy: (String) -> Unit,
@@ -199,7 +203,14 @@ fun StepScreen(
         },
         snackbar = snackbar,
     ) { inside ->
-        if (page != null) StepContent(page, StepWriting(edit, focus, room.work.store.limits), acts, scroll, inside, onDeleteNote = { question = Question.DeleteNote })
+        if (page != null) {
+            val landed = landings.ofStep(step, roadmap.landed)
+            LaunchedEffect(landed) { landed.forEach { landings.tellOnPage(it, roadmap, room.work) } }
+
+            val explained = landed.map { explained(it, dates(room.clock)) }.joinToString(" ").ifEmpty { null }
+            val writing = StepWriting(edit, focus, room.work.store.limits)
+            StepContent(page, explained, writing, acts, scroll, inside, onDeleteNote = { question = Question.DeleteNote })
+        }
     }
 
     question?.let { asked ->
@@ -246,6 +257,8 @@ class StepWriting(val edit: StepEdit, val focus: StepFocus, val limits: Limits)
 @Composable
 private fun StepContent(
     page: StepPage,
+    // What became of it by a sync, where that is still told.
+    explained: String?,
     writing: StepWriting,
     acts: OwnStepActs,
     scroll: LazyListState,
@@ -267,6 +280,7 @@ private fun StepContent(
             item("gone") { QuietLine(stringResource(R.string.step_deleted_elsewhere)) }
         } else {
             standing(page, folds, acts)
+            explained?.let { item("landed") { QuietLine(it) } }
         }
 
         val hasDescription = edit.description.text.isNotBlank() || edit.description.typed != null

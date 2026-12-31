@@ -302,6 +302,15 @@
     </plurals>
     <string name="save_words">Simpan</string>
     <string name="step_deleted_elsewhere">Langkah ini dihapus di tempat lain.</string>
+    <string name="landed">%1$s tersinkron</string>
+    <string name="follows_now">Kini mengikuti %1$s</string>
+    <string name="landed_and_follows">%1$s tersinkron · kini mengikuti %2$s</string>
+    <string name="came_back">%1$s kembali</string>
+    <string name="edited_while_removed">Kamu mengeditnya saat langkah itu dihapus di tempat lain</string>
+    <string name="came_back_and_was_edited">%1$s kembali · kamu mengeditnya saat langkah itu dihapus di tempat lain</string>
+    <string name="deleted_before_landing">%1$s dihapus di perangkat lain sebelum tersinkron, jadi langkah ini kini mengikuti %2$s.</string>
+    <string name="several_deleted_before_landing">%1$s dihapus di perangkat lain sebelum tersinkron, jadi langkah ini kini mengikuti %2$s.</string>
+    <string name="made_here">Dibuat di ponsel ini pada %1$s. %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="other">Membuka %1$s langkah</item>
     </plurals>

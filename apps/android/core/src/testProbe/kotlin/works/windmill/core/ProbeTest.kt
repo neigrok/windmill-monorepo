@@ -22,6 +22,7 @@ class ProbeTest {
                 "roadmap/domain/folders.json" to 27u,
                 "roadmap/domain/graph.json" to 13u,
                 "roadmap/domain/guides.json" to 3u,
+                "roadmap/domain/landing.json" to 6u,
                 "roadmap/domain/legend.json" to 6u,
                 "roadmap/domain/pointers.json" to 5u,
                 "roadmap/domain/progress.json" to 5u,

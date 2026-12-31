@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 
 use crate::ids::StepId;
 use crate::reachability::{BitSet, Components, Reachability};
-use crate::records::{Edge, Life, Step};
+use crate::records::{Edge, EdgeKey, Life, Step};
 use crate::roadmap::Roadmap;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,6 +54,40 @@ impl<'a> Followed<'a> {
 
     pub fn through_absent(&self) -> bool {
         self.through_absent
+    }
+}
+
+// A step that some links lead to from steps that are not there, and what it follows by those links alone: what stood before the missing steps, or nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Bridged<'a> {
+    step: &'a Step,
+    linked_from: Vec<&'a StepId>,
+    followed: Vec<Followed<'a>>,
+}
+
+impl<'a> Bridged<'a> {
+    pub fn new(
+        step: &'a Step,
+        linked_from: Vec<&'a StepId>,
+        followed: Vec<Followed<'a>>,
+    ) -> Bridged<'a> {
+        Bridged {
+            step,
+            linked_from,
+            followed,
+        }
+    }
+
+    pub fn step(&self) -> &'a Step {
+        self.step
+    }
+
+    pub fn linked_from(&self) -> &[&'a StepId] {
+        &self.linked_from
+    }
+
+    pub fn followed(&self) -> &[Followed<'a>] {
+        &self.followed
     }
 }
 
@@ -124,12 +158,38 @@ impl<'a> FollowGraph<'a> {
     }
 
     pub fn followed(&self, step: &StepId) -> Vec<Followed<'a>> {
-        let Some(slot) = self.links.slot(step) else {
-            return Vec::new();
-        };
+        match self.links.slot(step) {
+            Some(slot) => self.followed_through(self.links.parents(slot)),
+            None => Vec::new(),
+        }
+    }
 
+    // The steps that these links lead to from one that is not there. A link from a step that is there is direct, and bridges nothing.
+    pub fn bridged(&self, links: &[EdgeKey]) -> Vec<Bridged<'a>> {
+        let mut bridged = Vec::new();
+        for (slot, step) in self.links.steps().iter().enumerate() {
+            let is_asked = |from: &StepId| {
+                links.iter().any(|link| link.from() == from && link.to() == step.id())
+            };
+            let mut absent = self.links.parents(slot).to_vec();
+            absent.retain(|&from| self.links.is_absent(from) && is_asked(self.links.vertex(from)));
+
+            if !absent.is_empty() {
+                let linked_from = absent.iter().map(|&from| self.links.vertex(from)).collect();
+                bridged.push(Bridged::new(
+                    step,
+                    linked_from,
+                    self.followed_through(&absent),
+                ));
+            }
+        }
+        bridged
+    }
+
+    // What a step follows by its links from these alone.
+    fn followed_through(&self, parents: &[usize]) -> Vec<Followed<'a>> {
         let mut parents_by_followed: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-        for &parent in self.links.parents(slot) {
+        for &parent in parents {
             for followed in self.links.reached_through(parent).ones() {
                 parents_by_followed.entry(followed).or_default().push(parent);
             }

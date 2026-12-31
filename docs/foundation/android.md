@@ -413,10 +413,10 @@ What Android does, and what the design makes of it:
   is being changed takes 11 KB, a usual new step 2 KB, one with 16,000 letters twice 32 KB, since its field keeps them
   too. Only what is full to its limits goes past: 32 links as long as links may be in a new step are 150 KB more, and
   fifty movements of twenty sets 200 KB. A plan of more than 20,000 letters stays with the room's work, and goes with
-  the process. What was typed of a step still to be made goes to *Set aside* once its roadmap is deleted elsewhere,
-  but not where Android had ended the app meanwhile: nobody can say any more whose it is. One line is not kept yet: a
-  link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is deleted
-  elsewhere. The iPhone keeps it.
+  the process. A step still to be made is kept in the device row too, with all that was chosen of it: the next *New
+  step* in its roadmap goes on with it, and it goes to *Set aside* once the roadmap is deleted elsewhere. One line is not
+  kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is
+  deleted elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
@@ -1294,30 +1294,39 @@ much:
 - a call that changes the account nothing beyond that. Until 2026-12-31 the whole change was written out for each of the
   twelve, since what is said to the desk was a type of its own. Now it goes on in a box (`Device::carry_change`), the
   questions of all the stores go one way as those of one store do, and the library holds 60 KB less;
+- a call that fails nothing beyond a jump. Until 2026-12-31 the way from a panic to what Kotlin is told was written out
+  for each of some two hundred calls, half of them parts of a picture (`FailureOut::or_read`). **A closure that stands in
+  a generic function is written out for each type the function is called with, though it uses none of them;** a plain
+  function in its place stands there once. Three such places became plain functions (`Watch::report` in `device_app`,
+  `FailureOut::from` in the binding), and the library holds 24 KB less. The other way was tried too, one plain function
+  that is handed each call's work as a `dyn FnMut`: it takes 4 KB more, since the work of each call becomes a function of
+  its own, with its line in the tables above;
 - a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
   since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
   asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in
   `replica_sqlite`), and the library holds 79 KB less;
+- an act 2.4 KB in Roadmap and 2.8 KB in the gym's Coach, most of it what the act decides. Until 2026-12-31 it was
+  3.0 and 3.4 KB, since the end of `Acting::run`, which turns what was decided into what the store writes, was written out
+  for each of the 72. All that differs there is what the act made. Parted from it, the end stands once in each product
+  (`Decision::drafted`), and the library holds 47 KB less. The same day the way around an act went the same path, and each
+  is 0.5 to 0.7 KB smaller again. The store and all below it know an act only as something that drafts (`Drafting`), and
+  what it answers stays with it (`Acting`): 21 KB less. What the door tells of an act was written out in each call's own
+  work, and is a function beside it now (`Door::told`): 23 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
   and in the gym a routine, a movement of a person's own and one they changed.
 
-Both are counted in the library's list of functions, before it is stripped (`llvm-nm -S --demangle`), each address once:
-for a type all sorts written out for it, and for a record all code whose name carries the record's type. So a function
-that handles two records counts for both.
+The last three are counted in the library's list of functions, before it is stripped (`llvm-nm -S --demangle`), each
+address once: for a type all sorts written out for it, and for an act or a record all code whose name carries its type.
+So a function that handles two records counts for both.
 
 Where the library passes its budget again, there is a reserve, at a price. On 2026-12-28 all of it at `z`, but for the
 two above and `device_roadmap`, and with SQLite and the Graph at `s`, took 0.58 MB less and 18 to 31 % more of the
 processor's cycles on the Board, the Graph, a page typed and a year of the gym; a push and a pull were not measured. The
 binding is a part of it that is spent.
 
-One way was looked into on 2026-12-30 and left for a quieter time: **the end of `Acting::run`** in Roadmap and in Gym's
-Coach, which turns what an act decided into what the store writes. It is written out for each act, 50 KB in 71 copies.
-All that differs there is what the act made and hands back; parted from it, the end could stand once in each product,
-and win perhaps 20 KB.
-
-Two more ways were looked into on 2026-12-29 and left:
+Two ways were looked into on 2026-12-29 and left:
 
 - **Pieces of code that stand in many functions, kept once.** The compiler can lift them out
   (`-enable-machine-outliner=always`), and each such piece costs a call. By how much a piece has to save before it is
@@ -1329,6 +1338,10 @@ Two more ways were looked into on 2026-12-29 and left:
   and a phone has to confirm it. The figures are from before the tables got smaller.
 - **One sort for all types,** over their places in place of the values, was written and took 0.18 MB less. The small sort
   of Rust's own library does nearly all of that by itself, so the products' rules keep the sort that comes with Rust.
+
+A third is left since 2026-12-31: **the ordered maps in which `product_roadmap` gathers what is written**
+(`RecordWrites`), eight of them, each written out for its own record and built fast. They hold about 47 KB, and the speed
+of the sync is worth more.
 
 Nor is there anything in Coach's own crates: `device_coach` and `device_ai` at `z` take 6,656 bytes less, with Gym's
 Coach in the library (2026-12-29).
@@ -1544,6 +1557,20 @@ in `CoachCalls`.
 `BroughtWords`. Into an empty field they go as a person would type them, and those that are asked are sent at once, only
 once however often Android begins the app anew. Where something waits in the field they stand above it, and nothing is sent.
 
+**The next question is typed while an answer comes.** *Return* begins a new line, in both rooms, and only the button sends.
+While an answer is written in the conversation in sight *Stop* stands in that button's place, and the field takes words and a
+photo as ever; they are sent once the answer has ended. The iPhone's Gym closes its field meanwhile.
+
+**A conversation opens for what its person came for** (`Purpose`). *New chat* and *Ask Coach* are for writing and bring the
+keyboard; History, *Answer ready* and *View chat* are for reading, and show the beginning of Coach's last answer, wherever
+one was the last time. Where the answer is still awaited or has no words the conversation opens at its end. A purpose is
+seen to once: what Android ends and begins anew stands as it was left. Whoever drags the conversation reads, and the
+keyboard goes.
+
+**Coach says who it is until something was asked.** That is read from History and kept nowhere: the greeting stands in a new
+chat while there is no conversation, for whoever is not signed in or has no routine. On a phone that is still being given a
+person's history nobody knows that yet, so nothing is said. Whoever deletes every conversation is greeted once more.
+
 **From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
 and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
 itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
@@ -1583,6 +1610,10 @@ says the whole answer, with how it ended, as it ends in sight.
 `drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
 under an answer, that answer reported, a change reviewed and applied, a reader who is not moved, what TalkBack is given,
 German and the largest text.
+
+**A photo is looked at closely** (`PhotoPage`), one that was sent and one that is still in the field: two fingers bring it up
+to four times nearer, one looks around in it, and a double tap brings what was tapped to twice its size, and back. *Back*
+closes it.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one

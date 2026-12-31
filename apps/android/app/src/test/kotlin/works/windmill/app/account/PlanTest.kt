@@ -213,6 +213,6 @@ class PlanTest {
         waitUntilSo { app.account.person?.isPaused == true }
         waitFor("Sign in again")
         assertEquals(listOf<Page>(Page.You), pages.all.toList())
-        assertEquals(0, count("Plan"))
+        assertEquals(0, count("Plan") + count("Windmill One is on"))
     }
 }

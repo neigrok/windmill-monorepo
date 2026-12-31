@@ -2,9 +2,9 @@ package works.windmill.roadmap.steps
 
 import kotlinx.serialization.Serializable
 import works.windmill.roadmap.StepList
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.Refusal
-import works.windmill.roadmap.kept.StepChange
 
 // A step that is being typed. Its places are folded under the line that says where it will stand, and one of their lists may
 // be open over the form.
@@ -17,10 +17,17 @@ data class StepDraft(
     // What is written in its list of links and not added yet.
     val line: String = "",
 ) {
+    // As it was left: what was written among its links is seen in their list alone.
+    constructor(left: HalfMadeStep) : this(
+        left.step,
+        isUnfolded = left.line.isNotEmpty(),
+        list = StepList.Links.takeIf { left.line.isNotEmpty() },
+        line = left.line,
+    )
+
     val canBeMade get() = step.title.isNotBlank()
 
-    // The step with that line among its links, for its words to be kept.
-    val withLine get() = if (line.isBlank()) step else step.with(StepChange.AddLink(line, title = ""))
+    val halfMade get() = HalfMadeStep(step, line)
 
     // What took more than a name and a few taps to give.
     val asksBeforeClosing get() = step.description.isNotBlank() || step.links.isNotEmpty()

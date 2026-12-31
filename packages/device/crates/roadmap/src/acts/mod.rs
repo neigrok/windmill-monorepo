@@ -1,5 +1,6 @@
 pub mod act;
 pub mod added_subtasks;
+pub mod begin_step;
 #[cfg(test)]
 mod cases;
 pub mod change_beside;
@@ -7,6 +8,7 @@ pub mod change_folder;
 pub mod change_kind;
 pub mod change_links;
 pub mod change_step;
+pub mod clear_landing;
 pub mod create_folder;
 pub mod create_kind;
 pub mod create_roadmap;
@@ -16,7 +18,7 @@ pub mod delete_kind;
 pub mod delete_roadmap;
 pub mod delete_steps;
 pub mod discard_set_aside;
-pub mod drop_left;
+pub mod drop_notes;
 pub mod file_roadmap;
 pub mod import_steps;
 pub mod keep_draft;

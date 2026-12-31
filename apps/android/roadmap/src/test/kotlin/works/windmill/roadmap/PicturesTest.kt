@@ -70,7 +70,9 @@ import works.windmill.roadmap.kept.ForkEnd
 import works.windmill.roadmap.kept.GuideAbove
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.Kind
+import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.LegendKind
+import works.windmill.roadmap.kept.Meeting
 import works.windmill.roadmap.kept.NameSide
 import works.windmill.roadmap.kept.NoteBlock
 import works.windmill.roadmap.kept.NoteRun
@@ -423,6 +425,14 @@ class PicturesTest {
             } +
             picture("find", "none-german", german) { find("bathroom") } +
 
+            picture("landed", "follows", day) { land(follows) } +
+            picture("landed", "came-back", night) { land(cameBack) } +
+            picture("landed", "follows-bengali", bengali) { land(follows) } +
+            picture("landed", "came-back-german-text-200", germanAndLarge) { land(cameBack) } +
+            picture("landed", "graph", day, onSail) { openGraph(); land(onMap) } +
+            picture("landed", "step", day) { tap("Take a carpentry course"); land(follows) } +
+            picture("landed", "step-german-text-200", germanAndLarge) { tap("Take a carpentry course"); land(follows) } +
+
             everywhere("list") { openList() } +
             picture("list", "many", day, many) { openList() } +
             picture("list", "none-found", day, many) { openList(); type("Sailing") } +
@@ -686,6 +696,22 @@ class PicturesTest {
 
     private fun step(id: String, title: String, hue: Hue, seat: Pair<Float, Float>, nameAt: NameSide, vararg after: String) =
         FakeStep(id, title, hue = hue, after = after.toSet(), seat = seat, nameAt = nameAt)
+
+    // A step that somebody made while another device deleted the one before it, one that they changed meanwhile, and one on a map.
+    private val follows = landed("course", "Take a carpentry course", "Find a shop", "Find a plot")
+    private val cameBack = LandedStep("garden", "Plan the garden", Meeting.CameBack)
+    private val onMap = landed("read", "Read the wind", "Name the sails", "Name the boat parts")
+
+    private fun landed(step: String, title: String, removed: String, followed: String) = LandedStep(
+        step,
+        title,
+        Meeting.Follows(listOf("gone"), listOf(removed), listOf(followed), madeAt = Instant.parse("2030-01-30T12:00:00Z")),
+    )
+
+    private fun ComposeUiTest.land(landed: LandedStep) {
+        store.land(store.moment.roadmaps.first().id, landed)
+        waitForIdle()
+    }
 
     // What the picture that is being taken shows.
     private lateinit var store: RoadmapFake
@@ -1107,6 +1133,9 @@ class PicturesTest {
     fun `a search`() = pictures.assertUnchanged("find")
 
     @Test
+    fun `a step that met what another device did`() = pictures.assertUnchanged("landed")
+
+    @Test
     fun `all roadmaps`() = pictures.assertUnchanged("list")
 
     @Test
@@ -1180,5 +1209,5 @@ class PicturesTest {
 
     @Test
     fun `every picture is taken and none is left over`() =
-        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 11_900_000)
+        Pictures(all + CoachPicturesTest().all).assertComplete(heaviest = 12_300_000)
 }

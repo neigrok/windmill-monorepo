@@ -156,7 +156,7 @@ class StepKeeperTest {
         val (start, big, small) = listOf("Original roadmap", "Big task", "Small task").map { keeper.idOf(id, it) }
         val open = keeper.open(id)
 
-        val step = NewStep(checkNotNull(keeper.newStepId(id)), id, "New task")
+        val step = NewStep(keeper.newStepId(id), id, "New task")
         assertEquals(listOf(Hue.Sky, StepState.UpNext), checkNotNull(open.page(step)).step.run { listOf(row.kind.hue, state) })
 
         val link = NewLink("https://example.com/map", "Map")
@@ -175,7 +175,7 @@ class StepKeeperTest {
             assertEquals(listOf("Map" to "example.com"), shown.links.map { it.name to it.host })
         }
 
-        val looping = NewStep(checkNotNull(keeper.newStepId(id)), id, "Looping task", requires = listOf(small), opens = listOf(start))
+        val looping = NewStep(keeper.newStepId(id), id, "Looping task", requires = listOf(small), opens = listOf(start))
         assertEquals(refused(Refusal.ChangedElsewhere), keeper.create(looping))
     }
 

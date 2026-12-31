@@ -3,8 +3,9 @@ use std::convert::Infallible;
 use device_coach::changes::Changes;
 use device_kit::acts::Undrafted;
 use device_kit::draft::Draft;
+use device_kit::store::Drafting;
 use sync_replica_sqlite::errors::TurnError;
-use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
+use sync_replica_sqlite::function::{Drafted, WritingDesk};
 
 use crate::errors::{ReadError, Unreadable};
 use crate::records::GymScope;
@@ -30,6 +31,19 @@ impl<M> Decision<M> {
     }
 }
 
+impl Decision<()> {
+    // What an act writes, whatever it made known. It stands here once for all acts, and in `Acting::draft` it would stand in the library once for each.
+    fn drafted(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        if self.draft.is_empty() {
+            return Ok(Drafted::new((), None));
+        }
+
+        let gym = GymScope::new()?;
+        let gesture = self.draft.gesture(desk.store().registry(), gym.scope())?;
+        Ok(Drafted::new((), Some(gesture)))
+    }
+}
+
 // Something done to Coach's own records: it reads what it needs of the store, and decides in the same turn. A rule that refuses it is a part of what it makes known.
 pub trait CoachAct: Clone {
     type Made;
@@ -39,32 +53,36 @@ pub trait CoachAct: Clone {
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<Self::Made>, ReadError>;
 }
 
-// An act as the store runs it.
-#[derive(Clone)]
-pub struct Acting<A>(A);
+// An act on its way to the store, and what it answered there.
+pub struct Acting<A: CoachAct> {
+    act: A,
+    answer: Option<Result<A::Made, Undrafted<Infallible, Unreadable>>>,
+}
 
-impl<A> Acting<A> {
+impl<A: CoachAct> Acting<A> {
     pub fn new(act: A) -> Acting<A> {
-        Acting(act)
+        Acting { act, answer: None }
+    }
+
+    pub fn into_answer(self) -> Result<A::Made, Undrafted<Infallible, Unreadable>> {
+        match self.answer {
+            Some(answer) => answer,
+            None => unreachable!("a store that has answered has asked the act"),
+        }
     }
 }
 
-impl<A: CoachAct> WritingFunction for Acting<A> {
-    type Answer = Result<A::Made, Undrafted<Infallible, Unreadable>>;
-
-    fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<Self::Answer>, TurnError> {
-        let (made, draft) = match ReadError::answered(self.0.decide(desk))? {
+impl<A: CoachAct> Drafting for Acting<A> {
+    fn draft(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let (made, draft) = match ReadError::answered(self.act.clone().decide(desk))? {
             Ok(decision) => decision.into_parts(),
             Err(unreadable) => {
-                return Ok(Drafted::new(Err(Undrafted::Unreadable(unreadable)), None));
+                self.answer = Some(Err(Undrafted::Unreadable(unreadable)));
+                return Ok(Drafted::new((), None));
             }
         };
-        if draft.is_empty() {
-            return Ok(Drafted::new(Ok(made), None));
-        }
 
-        let gym = GymScope::new()?;
-        let gesture = draft.gesture(desk.store().registry(), gym.scope())?;
-        Ok(Drafted::new(Ok(made), Some(gesture)))
+        self.answer = Some(Ok(made));
+        Decision::new((), draft).drafted(desk)
     }
 }

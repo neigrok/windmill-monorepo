@@ -350,6 +350,15 @@
     </plurals>
     <string name="save_words">Save</string>
     <string name="step_deleted_elsewhere">The step was deleted elsewhere.</string>
+    <string name="landed">%1$s synced</string>
+    <string name="follows_now">Now follows %1$s</string>
+    <string name="landed_and_follows">%1$s synced · it now follows %2$s</string>
+    <string name="came_back">%1$s is back</string>
+    <string name="edited_while_removed">You edited it while it was removed elsewhere</string>
+    <string name="came_back_and_was_edited">%1$s is back · you edited it while it was removed elsewhere</string>
+    <string name="deleted_before_landing">%1$s was deleted on another device before it synced, so this step now follows %2$s.</string>
+    <string name="several_deleted_before_landing">%1$s were deleted on another device before it synced, so this step now follows %2$s.</string>
+    <string name="made_here">Made on this phone on %1$s. %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">Unlocks %1$s step</item>
         <item quantity="other">Unlocks %1$s steps</item>

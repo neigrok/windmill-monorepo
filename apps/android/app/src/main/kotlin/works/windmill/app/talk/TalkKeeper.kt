@@ -13,6 +13,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import works.windmill.app.PhoneDevice
 import works.windmill.app.ai.Staying
 import works.windmill.core.LaneName
@@ -47,6 +49,8 @@ class TalkKeeper(
     // The requests and the door that are under way, by their numbers.
     private val carried = mutableMapOf<ULong, Job>()
     private val sayings = mutableMapOf<ULong, Channel<(LiveSocket) -> Unit>>()
+    // Held for as long as the microphone is open, so no two takes have it open at once, however they follow each other.
+    private val opening = Mutex()
     private var listening: Job? = null
     private var waking: Job? = null
 
@@ -108,7 +112,7 @@ class TalkKeeper(
     private fun carryOut(order: TalkOrder) {
         when (order) {
             TalkOrder.AskMicrophone -> asksMicrophone.value = true
-            TalkOrder.OpenMicrophone -> listenAfter(listening)
+            TalkOrder.OpenMicrophone -> listen()
             TalkOrder.CloseMicrophone -> listening?.cancel()
             is TalkOrder.ReadPlan -> carry(order.number) { line.readPlan(order.number, order.account) }
             is TalkOrder.Read -> carry(order.request.number) { line.read(order.request) }
@@ -144,12 +148,11 @@ class TalkKeeper(
         carry(request.number) { line.speak(request, said, ::hear) }
     }
 
-    // The microphone opens once the take before has closed it.
-    private fun listenAfter(before: Job?) {
+    private fun listen() {
         listening = scope.launch {
-            before?.join()
+            val end = opening.withLock { microphone.listen(sounds::send) }
 
-            val stop = when (microphone.listen(sounds::send)) {
+            val stop = when (end) {
                 MicrophoneEnd.Taken -> MicrophoneStop.TAKEN
                 MicrophoneEnd.Gone -> MicrophoneStop.GONE
                 MicrophoneEnd.Failed -> MicrophoneStop.FAILED

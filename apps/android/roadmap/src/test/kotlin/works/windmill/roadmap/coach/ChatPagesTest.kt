@@ -5,6 +5,7 @@ import org.junit.Assert.assertNull
 import org.junit.Test
 import works.windmill.coach.FieldKey
 import works.windmill.coach.OpenTalk
+import works.windmill.coach.Purpose
 import works.windmill.roadmap.OpenPages
 import works.windmill.roadmap.RoadmapPages
 
@@ -64,9 +65,11 @@ class ChatPagesTest {
         val everything = FieldKey()
         pages.knowAbout("other-talk", everything)
         assertEquals(everything to "other-talk", chat)
+        assertEquals(Purpose.Read, pages.open.coach?.talk?.purpose)
 
         pages.showChat(null)
         assertEquals(everything to null, chat)
+        assertEquals(Purpose.Write, pages.open.coach?.talk?.purpose)
         pages.openChat(about = null, "unknown-talk")
         pages.showChat(null)
         assertEquals(ofBig to null, chat)
@@ -108,7 +111,7 @@ class ChatPagesTest {
         pages.askCoach(ofBig)
         pages.turnChat { copy(isHistory = true) }
         pages.leaveChat()
-        assertEquals(OpenTalk(wantsKeyboard = true), pages.open.coach?.talk)
+        assertEquals(OpenTalk(purpose = Purpose.Write), pages.open.coach?.talk)
 
         pages.begun(ofBig, "big-talk")
         pages.goInto("small")

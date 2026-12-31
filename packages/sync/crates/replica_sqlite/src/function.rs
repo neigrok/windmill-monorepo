@@ -75,6 +75,15 @@ impl<A> Drafted<A> {
     pub fn into_parts(self) -> (A, Option<Box<Gesture<SaidChange>>>) {
         (self.answer, self.gesture)
     }
+
+    // The answer, and the gesture by itself, which is of one type whatever was answered.
+    pub fn parted(self) -> (A, Drafted<()>) {
+        let drafted = Drafted {
+            answer: (),
+            gesture: self.gesture,
+        };
+        (self.answer, drafted)
+    }
 }
 
 // What came of it: the function's answer, and the turn its gesture was committed in, none where it made none. A commit may refuse the gesture by a rule of the device, and the answer then tells of a write that is not there.
