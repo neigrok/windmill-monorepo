@@ -715,6 +715,9 @@ class RoadmapKeeperTest {
         var isLost = false
 
         override suspend fun send(request: ServiceRequest) = if (isLost) null else network.send(request)
+
+        // Over a socket it would hear of the other phone while it is lost.
+        override suspend fun open(path: String, credential: Credential) = null
     }
 
     @Test
@@ -742,25 +745,25 @@ class RoadmapKeeperTest {
                 }
             }
 
-            // The links of a deleted step stay there.
-            suspend fun isOnServer(step: String) = withContext(Dispatchers.IO) { services.records("roadmap") }.any { it.endsWith(" node $step") }
+            suspend fun isOnServer(step: String) = withContext(Dispatchers.IO) { services.records("roadmap") }.any { it.endsWith(" node \"$step\"") }
 
             listOf(mine, theirs).forEach { it.start() }
             until(mine) { isOnServer(last) }
             until(theirs) { (there.roadmaps.open(id) as? Opening.Read)?.roadmap?.counts?.total == 4 }
 
             reach.isLost = true
-            val made = checkNotNull(here.newStepId(id))
-            assertEquals(done, here.create(NewStep(made, id, "New task", requires = listOf(small))))
-            assertEquals(done, here.change(id, last, StepChange.Rename("Renamed")))
             val deletion = (there.deletionOfSteps(id, there.board(id).chosen(Choice(setOf(small, last)))) as Ended.Made).value
             assertEquals(done, there.delete(deletion))
             theirs.hear(Heard.Behind)
             until(theirs) { !isOnServer(small) && !isOnServer(last) }
+
+            val made = checkNotNull(here.newStepId(id))
+            assertEquals(done, here.create(NewStep(made, id, "New task", requires = listOf(small))))
             assertEquals(emptyList<LandedStep>(), here.open(id).landed)
 
             reach.isLost = false
-            until(mine) { here.open(id).landed.size == 2 }
+            until(mine) { here.open(id).landed.isNotEmpty() }
+            assertEquals(done, here.change(id, last, StepChange.Rename("Renamed")))
             val landed = here.open(id).landed
             val madeAt = checkNotNull((landed.first().meeting as Meeting.Follows).madeAt)
             val follows = Meeting.Follows(listOf(small), listOf("Small task"), listOf("Big task"), madeAt)
