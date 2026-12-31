@@ -20,8 +20,9 @@ import { adb, allHolds, APP, install, isEmulator, keyboardIsUp, meetPhone, OPTIO
 import { ECHOES_ASKED, openApp, Walk } from './walk.mjs';
 
 const BACK = 4;
-// The one port at which every build but the release looks for its services.
-const SERVICES_PORT = 8972;
+// Where every build but the release looks for its services and tells what fails, as src/cable says. The stack takes both at its
+// one origin, and a report of either app fails its run.
+const PORTS = [8972, 8971];
 
 const ROOMS = ['Gym', 'Journal', 'Roadmap'];
 // What is written in each room, as its product keeps it.
@@ -237,7 +238,7 @@ async function lookAround() {
 
 meetPhone(asked);
 if (!isEmulator()) throw new Error('this drive takes the app off the phone and reads its stores, so it goes on an emulator alone');
-adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${new URL(server).port}`);
+for (const port of PORTS) adb('reverse', `tcp:${port}`, `tcp:${new URL(server).port}`);
 
 try {
   await walk.run(async () => {
@@ -248,7 +249,7 @@ try {
   });
 } finally {
   phone('cmd connectivity airplane-mode disable');
-  adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
+  for (const port of PORTS) adb('reverse', '--remove', `tcp:${port}`);
 }
 
 process.exit(allHolds() ? 0 : 1);

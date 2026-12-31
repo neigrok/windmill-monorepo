@@ -26,7 +26,6 @@ permissions:
 
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
-  CARGO_PROFILE_DEV_STRIP: symbols
 
 jobs:
   services:
@@ -45,6 +44,7 @@ jobs:
       - name: Build them
         env:
           CARGO_INCREMENTAL: 0
+          CARGO_PROFILE_DEV_STRIP: symbols
           CARGO_TARGET_DIR: ${{ github.workspace }}/target
         run: |
           mkdir programs
@@ -71,7 +71,6 @@ jobs:
       BEFORE: ae87aa59008ce8b96f37fb4ca2a2d291c4710645
       # The key of both apps lies here, for Android puts no app over one with another key.
       ANDROID_USER_HOME: ${{ github.workspace }}/before/home
-      ASKED: -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://public@127.0.0.1:8972/1
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/android-tools
@@ -95,17 +94,15 @@ jobs:
         run: |
           mkdir -p "$ANDROID_USER_HOME"
           (cd older/packages/device && rustup toolchain install && rustup target add x86_64-linux-android)
-          # shellcheck disable=SC2086
-          (cd older/apps/android && ./gradlew :app:assembleProbe $ASKED)
+          (cd older/apps/android && ./gradlew :app:assembleProbe -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1)
           cp older/apps/android/app/build/outputs/apk/probe/app-probe.apk before/app.apk
           rm -rf older
           echo "took: the version before $SECONDS s"
 
-      - name: The new version, and the eye that looks at both
+      - name: The new version's twin, and the eye that looks at both
         working-directory: apps/android
         run: |
-          # shellcheck disable=SC2086
-          ./gradlew :app:assembleProbe :eye:assembleDebug $ASKED
+          ./gradlew :app:assembleTwin :eye:assembleDebug -Pwindmill.abis=x86_64
           echo "took: the new version $SECONDS s"
 
       - name: What reads the stores of a phone
@@ -116,7 +113,7 @@ jobs:
         run: |
           mkdir apps-built
           cp before/app.apk apps-built/older.apk
-          cp apps/android/app/build/outputs/apk/probe/app-probe.apk apps-built/newer.apk
+          cp apps/android/app/build/outputs/apk/twin/app-twin.apk apps-built/newer.apk
           cp apps/android/eye/build/outputs/apk/debug/eye-debug.apk packages/device/target/debug/examples/stored_records apps-built/
           for app in older newer; do
             "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "apps-built/$app.apk" | grep -m1 SHA-256 | tee "$app.key"
