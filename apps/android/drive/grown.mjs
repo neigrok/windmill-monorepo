@@ -14,6 +14,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
+import { tellMachine } from './cold-start.mjs';
 import { memoryAfterPasses, startsIn, tell, timesOfSignIn } from './grown-figures.mjs';
 import { code, compare, email, heldByServices, kinds, PRODUCTS, server, stack, storesOnPhone, WRITTEN } from './grown-records.mjs';
 import { adb, allHolds, APP, install, isEmulator, keyboardIsUp, meetPhone, OPTIONS, phone, say, screen, within } from './phone.mjs';
@@ -339,18 +340,30 @@ async function signInElsewhere() {
   await signIn('another phone');
 }
 
-async function tellFigures() {
-  console.log('\nWhat it costs');
-  const figures = async () => ({ starts: await startsIn(ROOMS, enter), memory: await memoryAfterPasses(ROOMS, enter) });
-  const year = await figures();
+const figures = async (until) => ({ starts: await startsIn(ROOMS, enter, until), memory: await memoryAfterPasses(ROOMS, enter) });
 
-  await installAnew(asked.newer);
+async function figuresOfEmpty(apk, until) {
+  await installAnew(apk);
   await walk.signIn(EMPTY, code);
   await walk.tap('Gym');
   await walk.isGone('Where to start?');
   await enter('Journal');
-  await walk.leaveEchoesOff();
-  tell(year, await figures());
+  // The account keeps the answer, so it is asked by the first version alone.
+  if (await within(5_000, () => walk.find(ECHOES_ASKED))) await walk.leaveEchoesOff();
+
+  return figures(until);
+}
+
+// The version before is measured on the same machine, right after the new one, and as far as its first picture: it does not tell
+// Android yet when a room has what is kept there.
+async function tellFigures() {
+  console.log('\nWhat it costs');
+  tellMachine();
+  const year = await figures();
+  const empty = await figuresOfEmpty(asked.newer);
+  const before = await figuresOfEmpty(asked.older, 'picture');
+
+  tell({ year, empty, before });
 }
 
 meetPhone(asked);

@@ -12,7 +12,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { Account, CODE, USER } from './account.mjs';
-import { coldStart } from './cold-start.mjs';
+import { coldStart, inOrder, middle, tellMachine } from './cold-start.mjs';
 import { adb, allHolds, APP, install, isEmulator, meetPhone, open, OPTIONS, phone, within } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
 import { ECHOES_ASKED, Walk } from './walk.mjs';
@@ -69,9 +69,6 @@ async function takeTurns() {
   }
 }
 
-const inOrder = (times) => times.toSorted((one, other) => one - other);
-const middle = (times) => inOrder(times)[Math.floor(times.length / 2)];
-
 function spread(times) {
   const ordered = inOrder(times);
   const quarter = Math.floor(ordered.length / 4);
@@ -107,6 +104,7 @@ adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 
 try {
   await walk.run(async () => {
+    tellMachine();
     for (const version of versions) await reachJournal(version);
     await takeTurns();
     tell();
