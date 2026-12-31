@@ -154,9 +154,6 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     // Something was written since, and could not be read.
     private var isBehind by mutableStateOf(false)
 
-    // Only the first of it stands, and the rest could not be read.
-    private var isRestUnread by mutableStateOf(false)
-
     // One write waits for the other, and stands on what that has left. A reading waits as well, for a write reads that itself.
     private val using = Mutex()
 
@@ -169,7 +166,7 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
             if (isBehind) return UnreadLog
 
             return when (now.program.logReach) {
-                LogReach.NotReadYet -> if (isRestUnread) UnreadLog else AwaitedLog
+                LogReach.NotReadYet -> AwaitedLog
                 LogReach.NotWhole, LogReach.Whole -> now.log
             }
         }
@@ -177,15 +174,17 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     // As it stands now. Until its log was read once it is what a person sees first, and `readRest` is to follow.
     suspend fun read(): Boolean = using.withLock { readNow() }
 
-    suspend fun readRest() = using.withLock {
-        when (moment?.program?.logReach) {
-            LogReach.NotReadYet -> isRestUnread = !show(store.read())
-            null, LogReach.NotWhole, LogReach.Whole -> Unit
+    suspend fun readRest(): Unit = using.withLock {
+        val first = moment ?: return
+
+        when (first.program.logReach) {
+            LogReach.NotReadYet -> if (!show(store.read())) moment = WithoutRest(first)
+            LogReach.NotWhole, LogReach.Whole -> Unit
         }
     }
 
     private suspend fun readNow(): Boolean = when (moment?.program?.logReach) {
-        null, LogReach.NotReadYet -> show(if (isRestUnread) store.read() else store.readFirst())
+        null, LogReach.NotReadYet -> show(store.readFirst())
         LogReach.NotWhole, LogReach.Whole -> show(store.read())
     }
 
@@ -225,12 +224,23 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     }
 }
 
+// The first of the gym, of which the rest could not be read. Its log is not awaited any more, so whatever waits for it goes on.
+private class WithoutRest(first: GymMoment) : GymMoment by first {
+    override val program = object : Program by first.program {
+        override val logReach = LogReach.NotWhole
+    }
+
+    override val log = object : LogMoment by first.log {
+        override suspend fun read(): History? = null
+    }
+}
+
 // It is read next, and takes the place of this one.
 private object AwaitedLog : Log {
     override suspend fun read(): History? = awaitCancellation()
 }
 
-// What was written last is not in the log that was read, or that could not be read at all, so there is none to show.
+// What was written last is not in the log that was read, so there is none to show.
 private object UnreadLog : Log {
     override suspend fun read(): History? = null
 }

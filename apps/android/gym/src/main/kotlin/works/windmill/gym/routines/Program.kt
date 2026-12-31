@@ -34,8 +34,8 @@ interface Program {
 
     fun movement(id: String): Movement?
 
-    // None where it was never lifted, and until the whole log is here. While that is not read yet, only a movement of the
-    // workout that is open has one.
+    // None where it was never lifted, and until the whole log is here. Where only the first of the gym was read, a movement
+    // of the workout that is open has one all the same.
     fun lastSet(movement: String): LastSet?
 
     // The movements that go by these words or went by them once.

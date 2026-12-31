@@ -566,6 +566,27 @@ class GymRoomTest {
     }
 
     @Test
+    fun `beside a log that is not whole every movement can be picked, without a last set, and a routine can be deleted`() {
+        store = ProgramFake(
+            listOf(arms),
+            lastSets = mapOf("back-squat" to LastSet(100.0, 5, LastTrained.DaysAgo(8))),
+            isWhole = false,
+        )
+        inRoom {
+            tap("Arms")
+            tapSymbol("Edit")
+            onNodeWithText("Delete routine").assertIsDisplayed()
+
+            tap("Add movement")
+            onNode(hasText("Back Squat")).assert(hasText("Barbell"))
+            tap("Back Squat")
+            tap("Add")
+            tap("Save")
+            assertEquals(arms.lines.map { it.movement } + "back-squat", store.saves.single().lines.map { it.movement })
+        }
+    }
+
+    @Test
     fun `a routine is deleted only after the question`() = inRoom {
         onNodeWithText("Legs").performTouchInput { longClick() }
         waitForIdle()

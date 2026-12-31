@@ -165,10 +165,10 @@ class FirstOfGymTest {
         app.until(LogReach.NotReadYet)
         app.store.opens = false
         rest.complete(Unit)
-        withTimeout(30_000) {
-            while (withTimeoutOrNull(50) { app.log.read() == null } != true) delay(10)
-        }
+        app.until(LogReach.NotWhole)
+        assertNull(app.log.read())
         assertEquals(1, app.workouts.open?.countOfSets)
+        assertEquals(102.5, app.gym.program.lastSet("back-squat")?.loadKg)
 
         app.store.opens = true
         checkNotNull(app.gym.logs).work.store.readAgain()
