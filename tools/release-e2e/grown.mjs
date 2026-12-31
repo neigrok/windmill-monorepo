@@ -167,5 +167,5 @@ await fillJournal(user.id, session);
 await fillGym(user.id, session);
 await fillRoadmaps(user.id, session);
 await ask('POST', '/v1/auth/logout', {}, session);
-console.log('the grown account is ready');
+console.log(`the grown account is ready; writing it took ${Math.round(process.resourceUsage().maxRSS / 1024)} MB at most`);
 process.exit(0);

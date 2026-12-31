@@ -102,10 +102,8 @@ class ReleaseStack(LocalStack):
 
     # The year of work, over as many workouts as `workouts` says or as grown.mjs makes by itself.
     def fill(self, workouts=None):
-        account = {"WM_GROWN_ORIGIN": self.origin, "WM_GROWN_EMAIL": GROWN, "WM_GROWN_CODE": SIGN_IN_CODE}
-        if workouts:
-            # The browser that writes them lives in this process, and hundreds of them take more memory than Node gives itself.
-            account |= {"WM_GROWN_WORKOUTS": str(workouts), "NODE_OPTIONS": "--max-old-space-size=8192"}
+        account = {"WM_GROWN_ORIGIN": self.origin, "WM_GROWN_EMAIL": GROWN, "WM_GROWN_CODE": SIGN_IN_CODE,
+                   **({"WM_GROWN_WORKOUTS": str(workouts)} if workouts else {})}
         fill = self.start_process(["node", "tools/release-e2e/grown.mjs"], {"PATH": os.environ["PATH"], "TZ": "UTC", **account}, "fill", ROOT)
         if fill.wait(timeout=FILL_SECONDS) != 0:
             raise SystemExit("the account could not be filled; see " + str(self.scratch / "fill.log"))
