@@ -1311,6 +1311,9 @@ mod tests {
                 Err(Unanswered::Refused(refusal)) => {
                     return Ok(Drafted::new(refusal.outcome().name().to_owned(), None));
                 }
+                Err(Unanswered::AsksService(link)) => {
+                    unreachable!("no call here asks for a link: {link:?}")
+                }
                 Err(Unanswered::Unreadable(unreadable)) => {
                     return Ok(Drafted::new(unreadable.to_string(), None));
                 }

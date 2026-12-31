@@ -293,6 +293,8 @@ private fun shownAbility(held: GymAbility): Ability = when (held) {
     GymAbility.PROPOSE_ROUTINE_CHANGE -> Ability.ProposeRoutineChange
     GymAbility.PROPOSE_ROUTINE_REMOVAL -> Ability.ProposeRoutineRemoval
     GymAbility.PROPOSE_WORKOUT_CHANGE -> Ability.ProposeWorkoutChange
+    GymAbility.SHARE_SESSION -> Ability.ShareWorkout
+    GymAbility.REVOKE_SHARE -> Ability.EndWorkoutLink
 }
 
 private fun shownLine(held: GymReadLine): ReadLine = when (held) {

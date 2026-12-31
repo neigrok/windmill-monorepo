@@ -19,6 +19,8 @@ use device_coach::product::{
 };
 use device_coach::profile::Profile;
 use device_coach::told::Told;
+use device_gym::coach::link_call::LinkCall;
+use device_kit::service_call::CallFault;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -209,6 +211,15 @@ impl CoachProduct for ChatFile {
     }
 
     fn sweep_pictures(&mut self) {}
+
+    // Its one ability asks no service.
+    fn link_call(&self) -> Option<&LinkCall> {
+        None
+    }
+
+    fn hear_link(&mut self, _: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        Err(ProductFailure::Fault)
+    }
 }
 
 impl TurnRecords for ChatFile {

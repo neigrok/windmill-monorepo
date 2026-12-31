@@ -5,6 +5,7 @@ mod cases;
 pub mod documents;
 pub mod gym_turn;
 pub mod input;
+pub mod link_call;
 pub mod profile;
 pub mod readings;
 pub mod reads;

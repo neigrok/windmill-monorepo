@@ -2,6 +2,7 @@ use device_coach::call::AbilityRefusal;
 use product_gym::coach::CallOutcome;
 use product_gym::errors::Refusal;
 
+use crate::coach::link_call::LinkCall;
 use crate::errors::Unreadable;
 
 // Why a call of Coach's is refused. The message keeps it by its outcome, and the model reads its name.
@@ -110,16 +111,23 @@ impl From<&Refusal> for CoachRefusal {
     }
 }
 
-// Why a call has no result: the model is told that it was refused, and a record nobody can read ends the turn.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// Why the phone has no result of a call: the model is told that it was refused, the service is asked in its place, and a record nobody can read ends the turn.
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Unanswered {
     Refused(CoachRefusal),
+    AsksService(LinkCall),
     Unreadable(Unreadable),
 }
 
 impl From<CoachRefusal> for Unanswered {
     fn from(refusal: CoachRefusal) -> Unanswered {
         Unanswered::Refused(refusal)
+    }
+}
+
+impl From<LinkCall> for Unanswered {
+    fn from(link: LinkCall) -> Unanswered {
+        Unanswered::AsksService(link)
     }
 }
 

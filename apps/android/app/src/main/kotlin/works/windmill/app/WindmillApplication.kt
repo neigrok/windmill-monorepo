@@ -105,12 +105,23 @@ open class WindmillApplication(
     val lookingBack = LookingBack(echoes, scope)
     private val aiPasses = AiPasses(phone, phoneFile, network, vault, events::tell, scope)
     val aiLine = AiLine(phone, phoneFile, streams, aiPasses, scope)
-    val coachTurns =
-        CoachTurns(phone, phoneFile, streams, aiPasses, ::coaches, StaysAtWork(BehindWork.Coach), { lane -> driver.showAgain(lane) }, ::turnIsOver, scope)
+    private val calls = ServiceCalls(network, events::tell)
+    val coachTurns = CoachTurns(
+        phone,
+        phoneFile,
+        streams,
+        aiPasses,
+        calls,
+        vault,
+        ::coaches,
+        StaysAtWork(BehindWork.Coach),
+        { lane -> driver.showAgain(lane) },
+        ::turnIsOver,
+        scope,
+    )
     private val storedGymCoach = StoredGymCoach(phone)
     private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
-    private val calls = ServiceCalls(network, events::tell)
     val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, doors, vault, scope)
     val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)

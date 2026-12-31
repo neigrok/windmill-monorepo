@@ -4,9 +4,11 @@ use std::path::PathBuf;
 use std::slice;
 
 use device_coach::told::SeatKind;
+use device_kit::service_call::{CallFault, ServiceAnswer};
 use product_gym::addresses::AppOrigin;
 use product_gym::ids::RoutineProposalId;
 use product_gym::movement::Seeds;
+use product_gym::share::{ShareToken, WorkoutShare};
 use product_gym::time::EpochMillis;
 use sync_core::declarations::registry::Registry;
 use sync_core::digest::RowHash;
@@ -20,6 +22,7 @@ use sync_replica::model::references::RecordName;
 use crate::cases::Case;
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
+use crate::coach::link_call::LinkCall;
 use crate::coach::profile::GymCoach;
 use crate::coach::refusal::Unanswered;
 use crate::coach::standing_gym::StandingGym;
@@ -75,6 +78,33 @@ impl<'c> AbilityCase<'c> {
     fn app(&self) -> AppOrigin {
         let given = self.case.get("given").and_then(|given| given.get("appBaseUrl")?.as_str());
         AppOrigin::new(given.unwrap_or("https://example.test"))
+    }
+
+    // What the service answers by the workouts of the case, where each link is made as the case is played.
+    fn served(&self, link: &LinkCall) -> Result<Json, CallFault> {
+        let (LinkCall::Make(workout) | LinkCall::End(workout)) = link;
+        let is_held = self.records().iter().any(|row| {
+            Self::text(row, "t") == GymScope::WORKOUT && Self::text(row, "id") == workout.as_str()
+        });
+        if !is_held {
+            return link.heard(ServiceAnswer::new(Some((
+                404,
+                br#"{"code":"unknown-record"}"#,
+            ))));
+        }
+
+        let now = self.case.get("now").and_then(|now| now.as_number()?.safe_count()).unwrap();
+        let token = ShareToken::new("s1");
+        let share = WorkoutShare::minted(workout.clone(), token, EpochMillis::new(now));
+        let made = ObjectBuilder::new()
+            .str("token", share.token().as_str())
+            .str("url", &self.app().share_url(share.token()))
+            .count("expiresAt", share.expires_at().millis());
+        let (status, body) = match link {
+            LinkCall::Make(_) => (200, Canonical::new(&made.object()).into_string()),
+            LinkCall::End(_) => (204, String::new()),
+        };
+        link.heard(ServiceAnswer::new(Some((status, body.as_bytes()))))
     }
 
     fn answer(&self, ability: GymAbility) -> Result<CoachAnswer, Unanswered> {
@@ -165,6 +195,15 @@ fn every_ability_answers_its_cases_to_the_byte_and_writes_what_they_write() {
                     assert_eq!(Some(refusal.outcome().name()), refused, "{name}");
                     continue;
                 }
+                Err(Unanswered::AsksService(link)) => match case.served(&link) {
+                    Ok(told) => CoachAnswer::new(told),
+                    Err(fault) => {
+                        let refused = expected.get("refused").and_then(Json::as_str);
+                        assert_eq!(fault, CallFault::Refused, "{name}");
+                        assert_eq!(refused, Some("refused"), "{name}");
+                        continue;
+                    }
+                },
                 Err(Unanswered::Unreadable(record)) => panic!("{name}: {record}"),
             };
 
@@ -204,14 +243,14 @@ fn every_ability_answers_its_cases_to_the_byte_and_writes_what_they_write() {
             ("propose_routine_change", 20),
             ("propose_routine_removal", 3),
             ("propose_workout_change", 21),
+            ("share_session", 3),
+            ("revoke_share", 2),
         ]
     );
 }
 
 #[test]
 fn every_other_file_of_the_cases_is_left_out_by_name_and_its_ability_is_refused() {
-    // The account makes and ends a link, so these two wait for Coach to reach it.
-    let of_the_account = ["revoke_share", "share_session"];
     // The catalog withholds these from Coach: a person logs, ends and renames by hand.
     let withheld = [
         "finish_session",
@@ -229,9 +268,7 @@ fn every_other_file_of_the_cases_is_left_out_by_name_and_its_ability_is_refused(
     let left_out: Vec<String> =
         files.collect::<BTreeSet<String>>().difference(&run).cloned().collect();
 
-    let mut named = [&of_the_account[..], &withheld[..]].concat();
-    named.sort_unstable();
-    assert_eq!(left_out, named);
+    assert_eq!(left_out, withheld);
 }
 
 #[test]
@@ -327,6 +364,9 @@ impl Told {
         match case.answer(ability) {
             Ok(answer) => answer.result().unwrap().as_str().to_owned(),
             Err(Unanswered::Refused(refusal)) => refusal.outcome().name().to_owned(),
+            Err(Unanswered::AsksService(link)) => {
+                unreachable!("no call here asks for a link: {link:?}")
+            }
             Err(Unanswered::Unreadable(unreadable)) => unreadable.to_string(),
         }
     }

@@ -423,12 +423,12 @@ fn an_ability_that_runs_elsewhere_is_waited_for_and_answered_once() {
     assert_eq!(scene.calls_abilities(&["first", "second"]), "elsewhere");
     assert_eq!(scene.wake(60_000), "elsewhere");
 
-    let result = Heard::Ability(AbilityResult::Done(words("made")));
+    let result = Heard::Ability(Ok(Ran::Answered(AbilityResult::Done(words("made")))));
     assert_eq!(scene.hear(result.clone()), "elsewhere");
     assert_eq!(
-        scene.hear(Heard::Ability(AbilityResult::Refused(AbilityRefusal::new(
-            "load-floor"
-        )))),
+        scene.hear(Heard::Ability(Ok(Ran::Answered(AbilityResult::Refused(
+            AbilityRefusal::new("load-floor")
+        ))))),
         "pass"
     );
     assert_eq!(scene.hear(result), "pass");
@@ -438,6 +438,20 @@ fn an_ability_that_runs_elsewhere_is_waited_for_and_answered_once() {
         runs.collect::<Vec<_>>(),
         ["run first of A", "run second of A"]
     );
+}
+
+#[test]
+fn a_turn_whose_record_is_gone_as_an_ability_comes_back_is_over() {
+    let mut scene = Scene::sent(Desk {
+        runs_elsewhere: true,
+        ..Desk::default()
+    });
+    assert_eq!(scene.calls_abilities(&["first"]), "elsewhere");
+
+    assert_eq!(scene.hear(Heard::Ability(Ok(Ran::Elsewhere))), "elsewhere");
+    let gone = Heard::Ability(Err(ProductFailure::Gone));
+    assert_eq!(scene.hear(gone.clone()), "gone");
+    assert_eq!(scene.hear(gone), "gone");
 }
 
 #[test]
@@ -466,7 +480,7 @@ fn stop_and_a_new_seat_are_heard_while_an_ability_runs_elsewhere() {
         assert_eq!(scene.calls_abilities(&["first", "second"]), "elsewhere");
         scene
     };
-    let result = Heard::Ability(AbilityResult::Done(words("made")));
+    let result = Heard::Ability(Ok(Ran::Answered(AbilityResult::Done(words("made")))));
 
     let mut stopped = elsewhere();
     assert_eq!(stopped.hear(Heard::Stop), "elsewhere");
