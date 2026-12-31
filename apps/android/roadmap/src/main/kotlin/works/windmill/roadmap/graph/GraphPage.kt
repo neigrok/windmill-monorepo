@@ -23,13 +23,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import kotlin.math.max
 import works.windmill.design.acts.Button
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
@@ -148,7 +147,7 @@ private fun MapPane(
         end = sides.calculateEndPadding(direction),
         bottom = inside.calculateBottomPadding(),
     )
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
     MapGround(
         graph,
@@ -157,7 +156,7 @@ private fun MapPane(
         openings = openings(graph),
         chosen = chosen,
         onTap = { step ->
-            if (step != null) haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            if (step != null) touch.step()
             pages.select(step?.let { graph.steps(listOf(it)).single().id })
         },
     ) { stage -> MapReader(graph, roadmap.counts, stage, view, chosen, acts, use) }

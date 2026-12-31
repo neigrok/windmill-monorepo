@@ -33,9 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -48,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.scaled
 import works.windmill.design.theme.widest
@@ -193,11 +192,11 @@ private fun LoadKeys(kg: Double?, onLoad: (Double) -> Unit, steps: List<LoadStep
 
 @Composable
 private fun LoadKey(words: String, says: String, style: TextStyle, modifier: Modifier, onTap: () -> Unit) {
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
     FilledTonalButton(
         onClick = {
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            touch.step()
             onTap()
         },
         modifier = modifier.heightIn(min = 48.dp).semantics { contentDescription = says },
@@ -216,10 +215,10 @@ internal fun RepsRow(
     touches: MutableInteractionSource,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val input = remember(most) { countInput(longest = most.toString().length) }
     val step = { next: Int ->
-        haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        touch.step()
         onReps(next)
     }
     val words = repsWords(reps ?: 0)

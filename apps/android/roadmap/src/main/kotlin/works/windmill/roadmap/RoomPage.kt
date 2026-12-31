@@ -10,9 +10,8 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import kotlinx.coroutines.launch
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.theme.ColumnWidth
 
 // A page of the room: a column no wider than words are read, whose foot rides on the keyboard while that is up.
@@ -36,10 +35,10 @@ internal fun RoomPage(
 @Composable
 internal fun rememberTelling(snacks: SnackbarHostState): (words: String) -> Unit {
     val scope = rememberCoroutineScope()
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
     return { words ->
-        haptics.performHapticFeedback(HapticFeedbackType.Reject)
+        touch.refused()
         snacks.currentSnackbarData?.dismiss()
         scope.launch { snacks.showSnackbar(words, duration = SnackbarDuration.Long) }
     }

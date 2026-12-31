@@ -22,8 +22,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -38,6 +36,7 @@ import java.time.Instant
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import works.windmill.design.R as Design
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.clock
@@ -139,7 +138,7 @@ private fun Clock(symbol: Int, says: String, ink: Color, reading: @Composable ()
 @Composable
 internal fun RestTouch(lastSetAt: Instant?, restSeconds: Int?, rules: WorkoutRules) {
     val lifecycle = LocalLifecycleOwner.current.lifecycle
-    val haptics by rememberUpdatedState(LocalHapticFeedback.current)
+    val touch by rememberUpdatedState(rememberTouch())
     var toldAfter by rememberSaveable { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(lastSetAt, restSeconds, rules, lifecycle) {
@@ -151,7 +150,7 @@ internal fun RestTouch(lastSetAt: Instant?, restSeconds: Int?, rules: WorkoutRul
             if (left <= 0 || toldAfter == lastSetAt.toEpochMilli()) return@repeatOnLifecycle
 
             delay(left.milliseconds)
-            haptics.performHapticFeedback(HapticFeedbackType.ContextClick)
+            touch.due()
             toldAfter = lastSetAt.toEpochMilli()
         }
     }
