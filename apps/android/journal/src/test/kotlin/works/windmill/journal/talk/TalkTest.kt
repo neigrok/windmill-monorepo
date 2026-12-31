@@ -5,11 +5,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -82,10 +84,15 @@ class TalkTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
     }
 
-    private fun onPage(steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = runAndroidComposeUiTest<ComponentActivity> {
+    private fun onPage(
+        writing: Writing = this.writing,
+        isWaiting: Boolean = false,
+        steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
+    ) = runAndroidComposeUiTest<ComponentActivity> {
         setContent {
             WindmillTheme(Palette.Journal) {
-                JournalPage(writing, deletion, NoPages, LookingBack(PlayedEchoes(), scope), activity!!.window, talk = talk) {}
+                val lookingBack = remember { LookingBack(PlayedEchoes(), scope) }
+                JournalPage(writing, deletion, NoPages, lookingBack, activity!!.window, isWaiting = isWaiting, talk = talk) {}
             }
         }
         waitForIdle()
@@ -147,11 +154,68 @@ class TalkTest {
     }
 
     @Test
+    fun `a finger rises only once it holds, and what is locked stays so until it lifts`() {
+        val finger = TalkFinger()
+        finger.touch()
+        val steps = listOf({ finger.rise(1f) }, finger::hold, { finger.rise(0.5f) }, { finger.rise(1f) }, { finger.rise(0.2f) })
+        val stood = steps.map { step ->
+            step()
+            finger.stand to finger.risen
+        }
+
+        val holds = TalkFinger.Stand.Holds
+        val locked = TalkFinger.Stand.Locked to 1f
+        assertEquals(listOf(TalkFinger.Stand.Taps to 0f, holds to 0f, holds to 0.5f, locked, locked), stood)
+        assertFalse(finger.lift())
+    }
+
+    @Test
     fun `whoever presses without a finger taps`() = onPage {
         key.performSemanticsAction(SemanticsActions.OnClick)
         mainClock.advanceTimeBy(600)
 
         assertEquals(listOf("press"), talk.acts)
+    }
+
+    @Test
+    fun `nobody presses while the page waits for an answer`() = onPage(isWaiting = true) {
+        key.assertIsNotEnabled()
+    }
+
+    @Test
+    fun `whoever writes has done with what Talk said`() = onPage {
+        talk.says(TalkSentence.MicrophoneOff)
+        waitForIdle()
+        onNodeWithContentDescription("Write").performClick()
+        waitForIdle()
+
+        assertEquals(listOf("dismiss"), talk.acts)
+        onNodeWithText("The microphone is off for Windmill.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a page that somebody has spoken to is not told how to begin`() {
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true, showsNote = true)
+        val unknown = first.copy(offersHint = false, isFirstOpen = false, showsNote = false)
+        val writing = Writing(unknown, KeptPages, scope)
+
+        onPage(writing) {
+            talk.listens("")
+            waitForIdle()
+            runOnUiThread { writing.invited(first) }
+            assertEquals(false to Writing.FirstOpen.Over, writing.offersHint to writing.firstOpen)
+        }
+    }
+
+    @Test
+    fun `a press that is looked into is said to connect`() = onPage {
+        talk.shown = PlayedTalk.shown().copy(isChecking = true)
+        waitForIdle()
+        onNodeWithContentDescription("Connecting…").assertExists()
+
+        talk.shown = PlayedTalk.shown()
+        waitForIdle()
+        onNodeWithContentDescription("Connecting…").assertDoesNotExist()
     }
 
     @Test
