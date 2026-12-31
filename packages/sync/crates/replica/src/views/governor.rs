@@ -9,7 +9,7 @@ use crate::model::references::RecordName;
 use crate::model::scope_records::KnownScope;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
-use crate::store::key::{Handle, KeyPart, Range, Table};
+use crate::store::key::Handle;
 use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
 use crate::views::view::{Records, ViewPart, ViewSource};
@@ -72,10 +72,8 @@ impl Governor {
             KnownScope::key(handle, &self.governed),
         ];
         let kept = kept.map(|key| reader.find(&key));
-        let scope = self.governed.to_string();
-        let spent = Range::new([handle.as_str(), &scope].map(KeyPart::text).to_vec());
         let written = [
-            KeySet::key_range(Table::SpentId, spent),
+            KeySet::scope_spent(handle, &self.governed),
             KeySet::touching_scope(handle, &self.governed),
         ];
         let written = written.map(|written| Selection::first(written, 1, Direction::Ascending));

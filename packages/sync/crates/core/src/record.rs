@@ -8,7 +8,7 @@ use crate::declarations::types::{TypeDecl, Visibility};
 use crate::errors::{RecordError, RecordFault};
 use crate::id::{FieldId, RecordId};
 use crate::jcs::{ArrayWriter, Canonical, ObjectWriter, OpenText};
-use crate::json::{Json, Object};
+use crate::json::{CanonicalWalk, Json, Object};
 use crate::order_key::OrderKey;
 use crate::seq::{Seq, Serial};
 use crate::stamp::{ServerStamp, Stamp};
@@ -194,6 +194,17 @@ impl Register {
         Ok(Self::new(value.clone(), stamp))
     }
 
+    // The register that `write` wrote.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        text.sign(b'[')?;
+        let value = text.value()?;
+        text.sign(b',')?;
+        let stamp = Stamp::read(text)?;
+        text.sign(b']')?;
+
+        Some(Self::new(value, stamp))
+    }
+
     pub fn value(&self) -> &Json {
         &self.value
     }
@@ -242,13 +253,15 @@ impl LifeState {
     }
 
     pub fn decode(state: &Json) -> Result<Self, RecordError> {
-        match state.as_str() {
-            Some("alive") => Ok(Self::Alive),
-            Some("dead") => Ok(Self::Dead),
-            Some(_) | None => {
-                let fault = RecordFault::NotALifeState(state.kind());
-                Err(RecordError::new("", fault))
-            }
+        let fault = || RecordError::new("", RecordFault::NotALifeState(state.kind()));
+        state.as_str().and_then(Self::named).ok_or_else(fault)
+    }
+
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "alive" => Some(Self::Alive),
+            "dead" => Some(Self::Dead),
+            _ => None,
         }
     }
 
@@ -282,6 +295,17 @@ impl Life {
             .map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
 
         Ok(Self::new(state, stamp))
+    }
+
+    // The life that `write` wrote.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        text.sign(b'[')?;
+        let state = LifeState::named(text.plain_text()?)?;
+        text.sign(b',')?;
+        let stamp = Stamp::read(text)?;
+        text.sign(b']')?;
+
+        Some(Self::new(state, stamp))
     }
 
     pub fn state(&self) -> LifeState {
@@ -322,6 +346,11 @@ impl Born {
             Stamp::decode(born).map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
 
         Ok(Self::new(stamp))
+    }
+
+    // A birth where a canonical text goes on with one.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        Stamp::read(text).map(Self::new)
     }
 
     pub fn stamp(self) -> Stamp {
@@ -377,6 +406,24 @@ impl Text {
         };
 
         Ok(Self::new(text, rev, merged))
+    }
+
+    // The text that `write` wrote.
+    fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        text.sign(b'{')?;
+        text.member("merged")?;
+        let merged = text.flag()?;
+        text.member("rev")?;
+        let rev = Seq::new(text.count()?)?;
+        text.member("text")?;
+        let whole = text.text()?;
+        text.sign(b'}')?;
+
+        Some(Self {
+            text: whole,
+            rev,
+            merged,
+        })
     }
 
     pub fn text(&self) -> &str {
@@ -950,6 +997,46 @@ impl Record {
             .extend(kept.iter().map(|(name, value)| PartMember::new(name, PartValue::Kept(value))));
         members.sort_by(|a, b| Object::compare_keys(a.name(), b.name()));
         members
+    }
+
+    // The life, the born or the part that stands next in a record's canonical text, or nothing where the text goes on with another member.
+    pub fn read_life(&mut self, record: &mut CanonicalWalk<'_>) -> Option<()> {
+        if record.member("life").is_none() {
+            return Some(());
+        }
+
+        self.lattices.put_life(Life::read(record)?).ok()
+    }
+
+    pub fn read_born(&mut self, record: &mut CanonicalWalk<'_>) -> Option<()> {
+        if record.member("born").is_none() {
+            return Some(());
+        }
+
+        self.lattices.put_born(Born::read(record)?).ok()
+    }
+
+    // A part of declared fields alone, one at least.
+    pub fn read_part(&mut self, part: Part, record: &mut CanonicalWalk<'_>) -> Option<()> {
+        if record.member(part.name()).is_none() {
+            return Some(());
+        }
+
+        let type_decl = Arc::clone(self.type_decl());
+        let mut read = None;
+        record.sign(b'{')?;
+        while let Some(name) = record.next_member(read)? {
+            let field = type_decl.field(name)?;
+            match part {
+                Part::Registers => self.lattices.put_register(field, Register::read(record)?),
+                Part::Texts => self.put_text(field, Text::read(record)?),
+                Part::Serials => self.put_serial(field, Serial::new(record.count()?)?),
+            }
+            .ok()?;
+            read = Some(name);
+        }
+
+        read.map(|_| ())
     }
 
     pub fn write_life(&self, object: &mut ObjectWriter<OpenText>) {

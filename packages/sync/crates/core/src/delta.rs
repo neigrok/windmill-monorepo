@@ -4,7 +4,7 @@ use std::sync::Arc;
 use crate::declarations::fields::FieldDecl;
 use crate::declarations::types::TypeDecl;
 use crate::errors::{RecordError, RecordFault};
-use crate::json::{Json, Object};
+use crate::json::{CanonicalWalk, Json, Object};
 use crate::number::Number;
 use crate::record::{Fields, Lattices, ObjectMembers, Part};
 use crate::seq::Seq;
@@ -43,6 +43,20 @@ impl TextBase {
                 RecordFault::MissingMember("rev or text"),
             )),
         }
+    }
+
+    // The base that `to_json` says, in a canonical text.
+    fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        text.sign(b'{')?;
+        let base = if text.member("rev").is_some() {
+            Self::Rev(Seq::new(text.count()?)?)
+        } else {
+            text.member("text")?;
+            Self::Text(text.text()?)
+        };
+        text.sign(b'}')?;
+
+        Some(base)
     }
 
     pub fn to_json(&self) -> Json {
@@ -86,6 +100,18 @@ impl TextWrite {
         let base = TextBase::decode(base).map_err(|error| error.within("base"))?;
 
         Ok(Self::new(text, base))
+    }
+
+    // The write that `to_json` says, in a canonical text.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        text.sign(b'{')?;
+        text.member("base")?;
+        let base = TextBase::read(text)?;
+        text.member("text")?;
+        let whole = text.text()?;
+        text.sign(b'}')?;
+
+        Some(Self { text: whole, base })
     }
 
     pub fn text(&self) -> &str {

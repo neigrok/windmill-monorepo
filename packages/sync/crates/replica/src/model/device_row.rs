@@ -51,7 +51,7 @@ impl DeviceRow {
     // The key a store holds a row under: its replica, its product and the key its product chose, by which a row is deleted without being read.
     pub fn key(handle: &Handle, product: &str, row_key: &str) -> Key {
         let parts = [handle.as_str(), product, row_key].map(KeyPart::text);
-        Key::new(Table::DeviceRow, parts.to_vec())
+        Key::new(Table::DeviceRow, &parts)
     }
 
     pub fn handle(&self) -> &Handle {
@@ -103,7 +103,13 @@ impl Entity for DeviceRow {
         let product = key.text(1, "a product")?;
         let row_key = key.text(2, "a row's key")?;
 
-        Ok(Self::new(handle, registry, product, row_key, body.json()?))
+        Ok(Self::new(
+            handle,
+            registry,
+            &product,
+            &row_key,
+            body.json()?,
+        ))
     }
 }
 

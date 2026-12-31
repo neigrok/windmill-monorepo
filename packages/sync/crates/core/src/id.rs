@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::errors::{AccountNameError, IdError};
 use crate::jcs::Canonical;
-use crate::json::Json;
+use crate::json::{CanonicalWalk, Json};
 use crate::limits::{ACCOUNT_ID_BYTES, REQUEST_ID_MAX_BYTES};
 use crate::number::{self, Number};
 
@@ -86,7 +86,15 @@ impl RecordId {
 
     // The id of a record whose type names its records by a string.
     pub fn named(text: &str) -> Self {
-        Self(Arc::new(Canonical::new(&Json::String(text.into()))))
+        Self(Arc::new(Canonical::string(text)))
+    }
+
+    // An id where a canonical text goes on with one.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        match text.plain_text() {
+            Some(named) => Some(Self::named(named)),
+            None => Self::new(&text.value()?).ok(),
+        }
     }
 
     pub fn canonical(&self) -> &Canonical {
