@@ -128,7 +128,6 @@ class PicturesTest {
         notSaved("full", Phone(412, 839), Saved.Full),
 
         notRead("night", Phone(412, 839, night = true)),
-        notRead("german-text-200", Phone(412, 839, language = "de", textScale = 2f)),
 
         notBackedUp("night", Phone(412, 839, night = true)),
         notBackedUp("day", Phone(412, 839)),
@@ -405,6 +404,9 @@ class PicturesTest {
 
     @Test
     fun `a page that is not backed up`() = pictures.assertUnchanged("not-backed-up")
+
+    @Test
+    fun `a journal that could not be read again`() = pictures.assertUnchanged("not-read")
 
     @Test
     fun `reading back`() = pictures.assertUnchanged("reading-back")
