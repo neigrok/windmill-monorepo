@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import works.windmill.gym.RefusedChange
@@ -13,6 +14,7 @@ import works.windmill.gym.nottaken.NotTakenAct
 import works.windmill.gym.nottaken.NotTakenWorkout
 import works.windmill.gym.nottaken.WhyNotTaken
 import works.windmill.gym.nottaken.WorkoutDraft
+import works.windmill.gym.routines.LogReach
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.PlanLine
@@ -32,6 +34,9 @@ import works.windmill.gym.workout.WorkoutRefusal
 interface GymStore {
     // None where it could not be read.
     suspend fun read(): GymMoment?
+
+    // What a person sees of it first, in a fraction of the time. Where its log is not read yet, the whole of it is read next.
+    suspend fun readFirst(): GymMoment?
 
     suspend fun receipt(workout: String): AskedReceipt
 }
@@ -149,24 +154,48 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     // Something was written since, and could not be read.
     private var isBehind by mutableStateOf(false)
 
-    // One write waits for the other, and stands on what that has left.
-    private val writing = Mutex()
+    // Only the first of it stands, and the rest could not be read.
+    private var isRestUnread by mutableStateOf(false)
+
+    // One write waits for the other, and stands on what that has left. A reading waits as well, for a write reads that itself.
+    private val using = Mutex()
 
     val isWorkoutRead get() = !isBehind && moment?.workout?.isRead == true
     val workout get() = if (isWorkoutRead) moment?.workout?.open else null
-    val log: Log get() = moment?.log?.takeIf { !isBehind } ?: UnreadLog
 
-    suspend fun read(): Boolean {
-        val read = store.read() ?: return false
-        moment = read
+    val log: Log
+        get() {
+            val now = moment ?: return UnreadLog
+            if (isBehind) return UnreadLog
+
+            return when (now.program.logReach) {
+                LogReach.NotReadYet -> if (isRestUnread) UnreadLog else AwaitedLog
+                LogReach.NotWhole, LogReach.Whole -> now.log
+            }
+        }
+
+    // As it stands now. Until its log was read once it is what a person sees first, and `readRest` is to follow.
+    suspend fun read(): Boolean = using.withLock { readNow() }
+
+    suspend fun readRest() = using.withLock {
+        when (moment?.program?.logReach) {
+            LogReach.NotReadYet -> isRestUnread = !show(store.read())
+            null, LogReach.NotWhole, LogReach.Whole -> Unit
+        }
+    }
+
+    private suspend fun readNow(): Boolean = when (moment?.program?.logReach) {
+        null, LogReach.NotReadYet -> show(if (isRestUnread) store.read() else store.readFirst())
+        LogReach.NotWhole, LogReach.Whole -> show(store.read())
+    }
+
+    private suspend fun show(read: GymMoment?): Boolean {
+        moment = read ?: return false
         isBehind = false
         outside.show(read)
 
         return true
     }
-
-    // Not beside a write, which reads what it has left itself.
-    suspend fun readAgain() = writing.withLock { read() }
 
     suspend fun receipt(workout: String) = store.receipt(workout)
 
@@ -174,29 +203,34 @@ class NewestGym(private val store: GymStore, private val outside: GymOutside) {
     suspend fun <Why> write(
         write: suspend (GymMoment) -> GymEnd<Why>,
         stands: suspend (before: GymMoment, now: GymMoment) -> Boolean,
-    ): GymEnd.Known<Why> = writing.withLock {
+    ): GymEnd.Known<Why> = using.withLock {
         val before = moment ?: return GymEnd.NotWritten
 
         when (val end = write(before)) {
             GymEnd.NotWritten -> GymEnd.NotWritten
             GymEnd.Done -> {
-                isBehind = !read()
+                isBehind = !readNow()
                 GymEnd.Done
             }
             // What refused it stands in the store, and maybe not in this moment.
             is GymEnd.Refused -> {
-                read()
+                readNow()
                 end
             }
             GymEnd.NotKnown -> {
-                isBehind = !read()
+                isBehind = !readNow()
                 if (!isBehind && stands(before, checkNotNull(moment))) GymEnd.Done else GymEnd.NotWritten
             }
         }
     }
 }
 
-// What was written last is not in the log that was read, so there is none to show.
+// It is read next, and takes the place of this one.
+private object AwaitedLog : Log {
+    override suspend fun read(): History? = awaitCancellation()
+}
+
+// What was written last is not in the log that was read, or that could not be read at all, so there is none to show.
 private object UnreadLog : Log {
     override suspend fun read(): History? = null
 }

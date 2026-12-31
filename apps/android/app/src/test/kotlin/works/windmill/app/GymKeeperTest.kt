@@ -195,6 +195,8 @@ class GymKeeperTest {
     private class RefusedGym(private val store: GymStore) : GymStore by store {
         val refusals = mutableListOf(RefusedChange("1", WhyRefused.Gone))
 
+        override suspend fun readFirst() = read()
+
         override suspend fun read() = store.read()?.let { Moment(it, refusals.lastOrNull()) }
 
         inner class Moment(moment: GymMoment, override val refused: RefusedChange?) : GymMoment by moment {

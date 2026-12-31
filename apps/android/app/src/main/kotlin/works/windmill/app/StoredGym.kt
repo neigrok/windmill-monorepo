@@ -6,6 +6,7 @@ import java.time.ZoneId
 import works.windmill.core.Device
 import works.windmill.core.GymAnswer
 import works.windmill.core.GymEnd as StoredEnd
+import works.windmill.core.GymRead
 import works.windmill.core.GymRecord
 import works.windmill.core.GymRefusal
 import works.windmill.core.HeldGym
@@ -13,6 +14,7 @@ import works.windmill.core.HeldMovement
 import works.windmill.core.HeldRoutine
 import works.windmill.core.LaneName
 import works.windmill.core.LastTrained as StoredTraining
+import works.windmill.core.LogReach as StoredReach
 import works.windmill.core.MadeMovement
 import works.windmill.core.MintedId
 import works.windmill.core.MovementLoading
@@ -33,6 +35,7 @@ import works.windmill.gym.routines.Equipment
 import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.Limits
+import works.windmill.gym.routines.LogReach
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
 import works.windmill.gym.routines.NameFault
@@ -51,10 +54,14 @@ class StoredGym(private val phone: PhoneDevice) : GymStore {
     private val lane = phone.lane(LaneName.GYM)
     private val writes = GymWrites(phone, lane)
 
-    override suspend fun read(): GymMoment? {
+    override suspend fun readFirst() = moment { it.firstGym() }
+
+    override suspend fun read() = moment { it.gym() }
+
+    private suspend fun moment(read: (Device) -> GymRead): GymMoment? {
         val (moment, turn) = lane.ask { device ->
-            val read = device.gym()
-            read.gym?.let(::Moment) to read.turn
+            val gym = read(device)
+            gym.gym?.let(::Moment) to gym.turn
         }
         phone.tell(turn)
 
@@ -185,6 +192,11 @@ private class StoredProgram(private val held: HeldGym, private val now: Instant)
     private val zone = ZoneId.systemDefault()
 
     override val isWhole = held.isWhole()
+    override val logReach = when (held.logReach()) {
+        StoredReach.NOT_READ_YET -> LogReach.NotReadYet
+        StoredReach.NOT_WHOLE -> LogReach.NotWhole
+        StoredReach.WHOLE -> LogReach.Whole
+    }
     override val today: LocalDate = now.atZone(zone).toLocalDate()
     private val listed = held.routines()
     private val trained = listed.associate { it.routine.id to it.lastTrained }

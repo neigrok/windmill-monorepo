@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import works.windmill.core.Device
 import works.windmill.core.DeviceStart
@@ -95,7 +96,16 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
         private set
     private var underWay = 0
 
-    override suspend fun read() = if (opens) store.read()?.let(::Moment) else null
+    // What a reading of the whole waits for, after which it tells the newest.
+    var held: CompletableDeferred<Unit>? = null
+
+    override suspend fun readFirst() = if (opens) store.readFirst()?.let(::Moment) else null
+
+    override suspend fun read(): GymMoment? {
+        held?.await()
+
+        return if (opens) store.read()?.let(::Moment) else null
+    }
 
     inner class Moment(private val moment: GymMoment) : GymMoment by moment {
         override val workout = InWorkout(moment.workout)

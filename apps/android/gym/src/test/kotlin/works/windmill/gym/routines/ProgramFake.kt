@@ -13,6 +13,7 @@ class ProgramFake(
     private val lastTrained: Map<String, LastTrained> = emptyMap(),
     private val trainings: Map<String, List<Training>> = emptyMap(),
     private val lastSets: Map<String, LastSet> = emptyMap(),
+    private var isLogRead: Boolean = true,
 ) : ProgramStore {
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
@@ -45,6 +46,12 @@ class ProgramFake(
         program = Shown(program.routines, program.movements)
     }
 
+    // What comes right after the first of it.
+    fun readLog() {
+        isLogRead = true
+        program = Shown(program.routines, program.movements)
+    }
+
     override suspend fun newRoutineId() = "routine ${++made}"
 
     override suspend fun newMovementId() = "movement ${++made}"
@@ -69,14 +76,19 @@ class ProgramFake(
 
     private inner class Shown(override val routines: List<Routine>, override val movements: List<Movement>) : Program {
         override val isWhole = this@ProgramFake.isWhole
+        override val logReach = when {
+            !isLogRead -> LogReach.NotReadYet
+            isWhole -> LogReach.Whole
+            else -> LogReach.NotWhole
+        }
         override val today: LocalDate = LocalDate.of(2026, 10, 23)
-        override val foremost = this@ProgramFake.foremost.mapNotNull(::movement)
+        override val foremost = if (isLogRead) this@ProgramFake.foremost.mapNotNull(::movement) else emptyList()
 
         override fun lastTrained(routine: String) = this@ProgramFake.lastTrained[routine] ?: LastTrained.NotKnown
 
-        override fun trainings(routine: String) = this@ProgramFake.trainings[routine].orEmpty()
+        override fun trainings(routine: String) = if (isLogRead) this@ProgramFake.trainings[routine].orEmpty() else emptyList()
 
-        override fun lastSet(movement: String) = lastSets[movement]
+        override fun lastSet(movement: String) = if (isLogRead) lastSets[movement] else null
 
         override fun movement(id: String) = movements.find { it.id == id }
 

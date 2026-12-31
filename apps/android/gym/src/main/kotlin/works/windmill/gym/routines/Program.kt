@@ -12,6 +12,9 @@ interface Program {
     // Whether all of it is here. Until then nobody can say that there is no routine, or no movement by some name.
     val isWhole: Boolean
 
+    // How much its log can tell: the trainings of a routine, the foremost movements and the last sets.
+    val logReach: LogReach
+
     // The day it was read on, where the phone is.
     val today: LocalDate
 
@@ -31,11 +34,22 @@ interface Program {
 
     fun movement(id: String): Movement?
 
-    // None where it was never lifted, and until the whole log is here.
+    // None where it was never lifted, and until the whole log is here. While that is not read yet, only a movement of the
+    // workout that is open has one.
     fun lastSet(movement: String): LastSet?
 
     // The movements that go by these words or went by them once.
     fun search(words: String): List<Movement>
+}
+
+// How much of the log a program was read with. Until that is all of it, nobody may say that there is none.
+enum class LogReach {
+    // It is read next, and what it tells keeps its place empty until then.
+    NotReadYet,
+
+    // More is still to come from the account, or a record of it cannot be read.
+    NotWhole,
+    Whole,
 }
 
 // What a program holds to be right. The rules are the library's, and no screen has one of its own.

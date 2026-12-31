@@ -67,7 +67,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
   woken after the longest wait between two tries, so no lane ever stops for good. An answer nobody can read is reported by
   nobody: a hotel's sign-in page is one.
 - **The journal's calls** (`journal.rs`): the room, a page saved, a page deleted.
-- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, a routine saved or deleted, a movement saved by itself, and the
+- **The gym's calls** (`gym.rs`): the picture of the gym at one moment, whole or the first of it, a routine saved or deleted, a movement saved by itself, and the
   ids an editor needs. A `TypedRoutine` says whether it is new, so an editor left open over a routine that is gone since
   does not make it again.
 - **The workout's calls** (`workout.rs`): a start, the acts on a workout, and the receipt of one that is over. Each act names
@@ -505,6 +505,11 @@ to it on the screen, so the app has no call for it.
   it saves.
 - **GymPicture** (`picture.rs`): the program and the open workout, read in one turn, so no screen shows two moments. Where a
   stored workout is not readable the program is there still, and the picture says that nobody knows of the workout.
+  `Reading::First` reads the part that a person sees as the app opens: the routines, the movements, every workout by itself,
+  the sets of the open one, and those of the newest workouts back to the last time of each movement in it. It is made by the
+  same rules over fewer records, and what it cannot tell is `LogReach::NotReadYet`, never an empty log. Nobody sees less than
+  the truth by it: where a movement was not met in the newest thirty, where a phone is signed out, holds a refusal or may
+  still undo something, or where a record is not readable, the whole is read at once.
 - **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
   `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
   (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
@@ -615,7 +620,7 @@ They answer `MovementProgress` and `ProgressRecords` of `training-reads.json`, a
 
 The last time and the record are among all that was ever lifted, so a workout is read from every workout and set there is.
 `HeldGym` (`records.rs`) takes what is drawn from the view the engine keeps between its turns, so a set costs what moved
-and not all that waits to be sent. The first reading after a start is whole, and so is the second view, of what stands
+and not all that waits to be sent. The first whole reading after a start goes through all of it, and so is the second view, of what stands
 without what may still be undone, while there is such a thing. `WorkoutLog`
 keeps each workout's sets beside it, so none is looked for among all. With 6,000 unsent sets of 300 workouts a set takes
 3 ms to write on an M-series Mac, in a release build, and 7 ms to be read again; through the binding, from the tap to the

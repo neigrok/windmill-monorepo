@@ -103,8 +103,14 @@ fun MovementPicker(
                     onPick(movement)
                 }
             }
-            movements(R.string.the_six, foremost, choice)
-            movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, choice)
+            when (program.logReach) {
+                // The foremost come above the others and each with its last set, so all of them come at once.
+                LogReach.NotReadYet -> Unit
+                LogReach.NotWhole, LogReach.Whole -> {
+                    movements(R.string.the_six, foremost, choice)
+                    movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, choice)
+                }
+            }
 
             if (found.isEmpty() && foremost.isEmpty() && program.isWhole) {
                 item("none") { QuietLine(stringResource(R.string.no_movement_by_that_name)) }
