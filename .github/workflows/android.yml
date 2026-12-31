@@ -286,7 +286,7 @@ jobs:
       # In one call, so that both hold the same library and it is built once. A release that reports nowhere never starts what
       # writes reports, so it is given an address that does not exist.
       - name: The release and its twin, for the emulator's processor
-        run: ./gradlew :app:assembleRelease :app:assembleTwin -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=https://nonproduction@example.invalid/1
+        run: ./gradlew :app:assembleRelease :app:assembleTwin :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=https://nonproduction@example.invalid/1
 
       - name: The twin against the release
         run: |

@@ -18,7 +18,8 @@ fun FollowArrival(signIn: SignInKeeper, pages: Pages, enter: (Room) -> Unit) {
     val account = signIn.account
 
     val isAtTheStart = pages.standAt(Page.WhereToStart)
-    LaunchedEffect(isAtTheStart, account.progress) {
+    // A sign-in that began and ended while no screen was drawn leaves the progress as it was, so who is signed in counts too.
+    LaunchedEffect(isAtTheStart, account.progress, account.account) {
         if (isAtTheStart && account.progress == AccountProgress.Rests) arrivals.begin()
     }
 
