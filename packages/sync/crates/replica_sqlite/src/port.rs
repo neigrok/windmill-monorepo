@@ -1,5 +1,4 @@
-use std::collections::btree_map::Entry;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use rusqlite::{OptionalExtension, Transaction, params};
 use sync_replica::store::batch::StoreWrite;
@@ -25,6 +24,42 @@ impl FileTurn {
     }
 }
 
+// What a selection meets in a file, in its walk's order: each body by its number there, and where the walk goes over search keys the one it is met at.
+enum Walk {
+    Keys(Vec<i64>),
+    SearchKeys(Vec<(SearchKey, i64)>),
+}
+
+impl Walk {
+    fn ids(&self) -> Vec<i64> {
+        match self {
+            Self::Keys(ids) => ids.clone(),
+            Self::SearchKeys(met) => met.iter().map(|(_, id)| *id).collect(),
+        }
+    }
+
+    // The selection's answer, from the bodies its walk met among those that were read, each under its number and in their order.
+    fn answer(self, selection: &Selection, bodies: &[(i64, Body)]) -> Result<Answered, FileFault> {
+        let body = |id: i64| {
+            let Ok(place) = bodies.binary_search_by_key(&id, |(id, _)| *id) else {
+                unreachable!("every body a walk met is read");
+            };
+            bodies[place].1.clone()
+        };
+
+        let answered = match self {
+            Self::Keys(ids) => {
+                Answered::new(selection.clone(), ids.into_iter().map(body).collect())
+            }
+            Self::SearchKeys(met) => {
+                let met = met.into_iter().map(|(search_key, id)| Met::new(search_key, body(id)));
+                Answered::met(selection.clone(), met.collect())
+            }
+        };
+        answered.map_err(FileFault::Answer)
+    }
+}
+
 // The store port over one transaction of a file: bodies by the bytes of their keys, each with its search keys beside it, and nothing of what a key means.
 pub struct StorePort<'t> {
     transaction: Transaction<'t>,
@@ -35,18 +70,19 @@ impl<'t> StorePort<'t> {
         Self { transaction }
     }
 
-    // Every selection one evaluation lacked, each with what it finds. A record that walks over search keys meet more than once is read once for all of them, and every meeting shares its body: a gesture that creates a thousand steps is met at each, by one range of their type or by a range for each name.
+    // Every selection one evaluation lacked, each with what it finds. Each body is read once for all the walks that meet it, and they share it: a gesture that creates a thousand steps is met at each, by one range of their type or by a range for each name.
     pub fn load_all(&self, selections: &[Selection]) -> Result<Vec<Answered>, FileFault> {
-        let mut met_bodies = BTreeMap::new();
-        selections.iter().map(|selection| self.load(selection, &mut met_bodies)).collect()
+        let walks = selections.iter().map(|selection| self.walk(selection));
+        let walks = walks.collect::<Result<Vec<Walk>, FileFault>>()?;
+
+        let bodies = self.bodies(&walks)?;
+
+        let answers = selections.iter().zip(walks);
+        answers.map(|(selection, walk)| walk.answer(selection, &bodies)).collect()
     }
 
-    // What a selection finds: a range in its walk's order and no further than its limit, and keys named whole. The bodies walks met before stand by their numbers in the file.
-    fn load(
-        &self,
-        selection: &Selection,
-        met_bodies: &mut BTreeMap<i64, Body>,
-    ) -> Result<Answered, FileFault> {
+    // The bodies a selection meets, by their numbers in the file: a range's in its walk's order and no further than its limit, and those of keys named whole. It reads no value: one past the limit may be of many pages.
+    fn walk(&self, selection: &Selection) -> Result<Walk, FileFault> {
         let way = match selection.direction() {
             Direction::Ascending => "ASC",
             Direction::Descending => "DESC",
@@ -56,73 +92,72 @@ impl<'t> StorePort<'t> {
 
         match selection.key_set() {
             KeySet::Keys(keys) => {
-                let found = "SELECT value FROM body WHERE place = ?1";
+                let found = "SELECT id FROM body WHERE place = ?1";
                 let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
 
-                let mut bodies = Vec::new();
-                for key in keys {
-                    let value = found.query_row([key.bytes()], |row| row.get(0)).optional();
-                    let value: Option<Vec<u8>> = value.map_err(FileFault::new)?;
-                    bodies.extend(value.map(|value| Body::stored(key.clone(), &value)));
-                }
-
-                Answered::new(selection.clone(), bodies).map_err(FileFault::Answer)
+                let ids = keys.iter().map(|key| found.query_row([key.bytes()], |row| row.get(0)));
+                let ids = ids.filter_map(|id| id.optional().transpose());
+                Ok(Walk::Keys(
+                    ids.collect::<rusqlite::Result<_>>().map_err(FileFault::new)?,
+                ))
             }
             KeySet::KeyRange { table, range } => {
                 let walk = format!(
-                    "SELECT place, value FROM body WHERE place >= ?1 AND place < ?2 \
+                    "SELECT id FROM body WHERE place >= ?1 AND place < ?2 \
                      ORDER BY place {way} LIMIT ?3"
                 );
                 let mut walk = self.transaction.prepare_cached(&walk).map_err(FileFault::new)?;
+
                 let bounds = params![range.lower(*table), range.upper(*table), limit];
-                let rows = walk.query_map(bounds, |row| Ok((row.get(0)?, row.get(1)?)));
-                let rows = rows.and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>);
-                let rows: Vec<(Vec<u8>, Vec<u8>)> = rows.map_err(FileFault::new)?;
-
-                let mut bodies = Vec::new();
-                for (place, value) in rows {
-                    let key = Key::read(&place).map_err(FileFault::Key)?;
-                    bodies.push(Body::stored(key, &value));
-                }
-
-                Answered::new(selection.clone(), bodies).map_err(FileFault::Answer)
+                let ids = walk.query_map(bounds, |row| row.get(0)).map_err(FileFault::new)?;
+                Ok(Walk::Keys(
+                    ids.collect::<rusqlite::Result<_>>().map_err(FileFault::new)?,
+                ))
             }
             KeySet::SearchRange { table, range } => {
-                // The walk sorts places and names no value: SQLite would carry each value through its sort, those past the limit too.
                 let walk = format!(
-                    "SELECT search.place, body.place, body.id \
+                    "SELECT search.place, body.id \
                      FROM search JOIN body ON body.id = search.body \
                      WHERE search.place >= ?1 AND search.place < ?2 \
                      ORDER BY search.place {way}, body.place {way} LIMIT ?3"
                 );
                 let mut walk = self.transaction.prepare_cached(&walk).map_err(FileFault::new)?;
+
                 let bounds = params![range.lower(*table), range.upper(*table), limit];
-                let entries =
-                    walk.query_map(bounds, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
-                let entries = entries.and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>);
-                let entries: Vec<(Vec<u8>, Vec<u8>, i64)> = entries.map_err(FileFault::new)?;
-
-                let found = "SELECT value FROM body WHERE id = ?1";
-                let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
+                let mut entries = walk.query(bounds).map_err(FileFault::new)?;
                 let mut met = Vec::new();
-                for (met_at, place, id) in entries {
-                    let body = match met_bodies.entry(id) {
-                        Entry::Occupied(read) => read.get().clone(),
-                        Entry::Vacant(unread) => {
-                            let value: Vec<u8> =
-                                found.query_row([id], |row| row.get(0)).map_err(FileFault::new)?;
-                            let key = Key::read(&place).map_err(FileFault::Key)?;
-                            unread.insert(Body::stored(key, &value)).clone()
-                        }
-                    };
-
-                    let search_key = SearchKey::read(*table, &met_at).map_err(FileFault::Key)?;
-                    met.push(Met::new(search_key, body));
+                while let Some(entry) = entries.next().map_err(FileFault::new)? {
+                    let met_at = entry.get_ref(0).and_then(|met_at| Ok(met_at.as_blob()?));
+                    let met_at = met_at.map_err(FileFault::new)?;
+                    let search_key = SearchKey::read(*table, met_at).map_err(FileFault::Key)?;
+                    met.push((search_key, entry.get(1).map_err(FileFault::new)?));
                 }
-
-                Answered::met(selection.clone(), met).map_err(FileFault::Answer)
+                Ok(Walk::SearchKeys(met))
             }
         }
+    }
+
+    // Every body some walks met, once, in the order of their numbers: so the file holds them, and each page is read once however the walks went.
+    fn bodies(&self, walks: &[Walk]) -> Result<Vec<(i64, Body)>, FileFault> {
+        let mut ids: Vec<i64> = walks.iter().flat_map(Walk::ids).collect();
+        ids.sort_unstable();
+        ids.dedup();
+
+        let found = "SELECT place, value FROM body WHERE id = ?1";
+        let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
+        let mut bodies = Vec::with_capacity(ids.len());
+        for id in ids {
+            let mut rows = found.query([id]).map_err(FileFault::new)?;
+            let row = rows.next().and_then(|row| row.ok_or(rusqlite::Error::QueryReturnedNoRows));
+            let row = row.map_err(FileFault::new)?;
+            let place = row.get_ref(0).and_then(|place| Ok(place.as_blob()?));
+            let value = row.get_ref(1).and_then(|value| Ok(value.as_blob()?));
+
+            let key = Key::read(place.map_err(FileFault::new)?).map_err(FileFault::Key)?;
+            bodies.push((id, Body::stored(key, value.map_err(FileFault::new)?)));
+        }
+
+        Ok(bodies)
     }
 
     // The last turn that wrote what this transaction sees; none did in a file that holds no count yet.
