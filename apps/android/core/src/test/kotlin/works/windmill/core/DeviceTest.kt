@@ -3,6 +3,7 @@ package works.windmill.core
 import java.io.File
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -312,6 +313,50 @@ class DeviceTest {
             assertEquals(OpenedRoadmapProposal.Gone, device.openRoadmapProposal(gone, "gone-proposal").opened)
             val rejected = device.rejectRoadmapProposal(gone, "gone-proposal")
             assertEquals(RoadmapProposalEnd.Refused(RoadmapProposalRefusal.GONE), rejected.end)
+        }
+    }
+
+    // The second device has the files that Android copies and nothing of what it leaves out, and the same key signs there.
+    @Test
+    fun `a key that the service keeps is made once and opens the account on a phone set up from this one`() {
+        val backedUp = phone.newFolder("backed_up")
+        val leftOut = phone.newFolder("left_out")
+        val nothing = Turn(changed = emptyList(), more = emptyList(), orders = emptyList(), reports = emptyList())
+        val john = listOf("John Doe")
+
+        device(backedUp, leftOut).use { device ->
+            val greets = device.beginSignIn("John Doe", "John", "john@example.com", john).progress as AccountProgress.Greets
+            val unheard = greets.hellos.map { hello -> HelloAnswer(hello.lane, null) }
+            assertEquals(AccountProgress.Rests, device.hearFirstHellos("John Doe", unheard, john).progress)
+
+            val making = (device.keyTask(john).task as KeyTask.Makes).making
+            assertNull(making.call("cleared"))
+            val call = checkNotNull(making.call("""{"id":"first-key","response":{}}"""))
+            assertEquals(listOf(CallMethod.PUT, "/v1/me/restore-key"), listOf(call.method(), call.path()))
+            assertEquals("""{"answer":{"id":"first-key","response":{}}}""", call.body())
+
+            assertEquals(KeyKeptTurn(nothing, ApiFailure.TRANSPORT), device.hearKeyKept(making, status = null))
+            assertEquals(KeyKeptTurn(nothing, failure = null), device.hearKeyKept(making, status = 204u))
+            assertEquals(KeyTaskTurn(task = null, nothing), device.keyTask(john))
+        }
+
+        device(backedUp, phone.newFolder("left_out_anew")).use { device ->
+            assertEquals(AccountProgress.Rests, device.resumeAccount(credentials = emptyList()).progress)
+            val door = (device.keyTask(credentials = emptyList()).task as KeyTask.Opens).door
+            val signed = """{"id":"first-key","response":{"userHandle":"Sm9obiBEb2U"}}"""
+            door.hearKey(signed)
+            assertEquals("/v1/auth/restore/challenge", (door.next() as RestoreNext.Calls).call.path())
+            assertNull(door.hearCall(201u, """{"challenge":"first-words"}""".encodeToByteArray()))
+            assertEquals(true, (door.next() as RestoreNext.Signs).request.contains("first-words"))
+
+            door.hearKey(signed)
+            assertEquals("""{"answer":$signed}""", (door.next() as RestoreNext.Calls).call.body())
+            val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""
+            assertNull(door.hearCall(200u, opened.encodeToByteArray()))
+            assertEquals(RestoreNext.Over, door.next())
+
+            val session = (device.endRestore(door, credentials = emptyList()).restored as Restored.SignsIn).session
+            assertEquals(listOf("John Doe", "first-token"), listOf(session.account(), session.credential()))
         }
     }
 

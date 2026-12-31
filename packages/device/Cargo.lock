@@ -241,6 +241,7 @@ dependencies = [
 name = "device_account"
 version = "0.0.0"
 dependencies = [
+ "base64",
  "device_kit",
  "sync_core",
  "sync_replica",
