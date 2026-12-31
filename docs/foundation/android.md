@@ -1143,7 +1143,7 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.75 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 8.08 MB until its tables were made smaller, 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 2 s signed out, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
@@ -1155,9 +1155,13 @@ Two open points, both *estimated* from an M-series Mac at eight times its time. 
 Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
 confirm them.
 
-- **The first reading of the gym as the app starts.** Beside 300 workouts of 20 sets a process reads the gym for the
-  first time in 0.3 to 0.5 s, and in 0.9 to 1.7 s for somebody signed out, of whose year nothing was ever sent. That is
-  a large part of the second above, and is to be looked at before the closed test opens (step 35).
+- **The first reading of the gym as the app starts.** Whoever is signed in sees the first of it, and its log is read right
+  after: a seventh to an eighth of the work. Beside three years of 300 workouts, each of 20 sets, that is some 0.08 s, and
+  0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
+  took 9, 19, 75 and 175 ms, and a phone is reckoned at eight times that, not measured.
+  Where the open workout has a movement that none of the newest thirty had, as one lifted for the first time, the whole is
+  read at once and takes a fifth longer than it did. Somebody signed out waits for the whole still: of their gym nothing
+  was ever sent, and what is queued is not found by its type alone.
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
   8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
