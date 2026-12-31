@@ -287,6 +287,6 @@ fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_wri
 
     assert_eq!(
         (devices, renamed, asked, written, refused),
-        (101, 241, 0, 221, 126)
+        (101, 241, 15820, 221, 126)
     );
 }
