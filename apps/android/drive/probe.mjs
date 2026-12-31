@@ -1,7 +1,7 @@
 // Waits for a phone on the cable, runs the probe on it and says what only a phone can show: that the products' shared
 // cases hold on its processor, how fast the app starts, what a call into the library costs, that the look's parts draw,
-// and that a crash in Kotlin, a panic in Rust and a crash of the library each reach us with names, and with nothing of
-// the person or the phone.
+// that a crash in Kotlin, a panic in Rust and a crash of the library each reach us with names, and with nothing of the
+// person or the phone, and that a report whose answer was lost comes again.
 //
 //   node drive/probe.mjs [--starts 20] [--abi arm64-v8a] [--built]
 //
@@ -17,7 +17,7 @@ import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
 import {
-  adb, allHolds, APP, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
+  adb, allHolds, APP, giveMoment, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
 } from './phone.mjs';
 
 const REPORT_PATH = '/report';
@@ -38,21 +38,26 @@ const { values: asked } = parseArgs({
 const clock = (at) => at.toISOString().slice(11, 23);
 const frames = (event) => event.exception.values.flatMap((exception) => exception.stacktrace?.frames ?? []);
 
-// What a phone tells: its failures, as Sentry's own door would take them, and the probe's report.
+// What a phone tells: its failures, as Sentry's own door would take them, and the probe's report. It remembers every
+// request and how it ended, also one that broke off or that nobody can read: those alone say why a report did not come.
 class Collector {
-  #came = [];
+  #asked = [];
+  #manner = 'answers';
   #report = null;
-  #server = createServer((request, response) => {
-    const chunks = [];
-    request.on('data', (chunk) => chunks.push(chunk));
-    request.on('end', () => {
-      const body = Buffer.concat(chunks);
-      const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
-      if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
-      else this.#came.push(...Collector.items(text).map((item) => ({ at: new Date(), ...item })));
-      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+  #server = createServer((request, response) => this.#hear(request, response));
+
+  constructor() {
+    this.#server.on('clientError', (error, socket) => {
+      this.#asked.push({ at: new Date(), end: `no request that can be read, ${error.code}`, items: [] });
+      socket.destroy();
     });
-  });
+    this.#server.on('connection', (socket) => {
+      const at = new Date();
+      socket.on('close', () => {
+        if (socket.bytesRead === 0) this.#asked.push({ at, end: 'a connection that closed without a word', items: [] });
+      });
+    });
+  }
 
   listen() {
     return new Promise((resolve, reject) => {
@@ -61,19 +66,30 @@ class Collector {
   }
 
   close() {
+    this.#server.closeAllConnections();
     this.#server.close();
+  }
+
+  // How reports are met from now on: it 'answers', 'breaks off' or 'stays silent'. The last two read to the end first.
+  meet(manner) {
+    this.#manner = manner;
   }
 
   // A report as it came: what stands around it, and the event in it.
   told(matches, waitMs) {
-    return within(waitMs, () => this.#came.find(({ event }) => event !== null && matches(event)));
+    return within(waitMs, () => this.#reports('answered').find(({ event }) => matches(event)));
   }
 
-  // Everything that came, each by when and what it is.
+  // The reports that were read since a moment and got no answer.
+  unanswered(since) {
+    return [...this.#reports('broken off by us'), ...this.#reports('left without an answer')].filter(({ at }) => at >= since);
+  }
+
+  // Every request, by when it came, what it held and how it ended.
   all() {
-    return this.#came.map(({ at, type, event }) => {
-      const names = event?.exception?.values.map((exception) => exception.type).join(', ');
-      return `${clock(at)} ${names ?? type}`;
+    return this.#asked.map(({ at, end, items }) => {
+      const held = items.map(({ type, event }) => event?.exception?.values.map((exception) => exception.type).join(', ') ?? type);
+      return `${clock(at)} ${held.join('; ') || 'nothing'}: ${end}`;
     });
   }
 
@@ -81,12 +97,52 @@ class Collector {
     return within(waitMs, () => this.#report);
   }
 
+  #reports(end) {
+    return this.#asked
+      .filter((request) => request.end === end)
+      .flatMap(({ at, items }) => items.map((item) => ({ at, ...item })))
+      .filter(({ event }) => event !== null);
+  }
+
+  #hear(request, response) {
+    const asked = { at: new Date(), end: 'cut off by the phone', items: [] };
+    this.#asked.push(asked);
+
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('error', () => {});
+    request.on('end', () => {
+      try {
+        const body = Buffer.concat(chunks);
+        const text = request.headers['content-encoding'] === 'gzip' ? gunzipSync(body) : body;
+        if (request.url === REPORT_PATH) this.#report = JSON.parse(text);
+        else asked.items = Collector.items(text);
+      } catch (error) {
+        // An answer would let the phone delete what nobody has read.
+        asked.end = `${Buffer.concat(chunks).length} bytes that nobody can read, ${error.message}`;
+        request.socket.destroy();
+        return;
+      }
+
+      const manner = request.url === REPORT_PATH ? 'answers' : this.#manner;
+      if (manner === 'stays silent') {
+        asked.end = 'left without an answer';
+        return;
+      }
+      if (manner === 'breaks off') {
+        asked.end = 'broken off by us';
+        request.socket.destroy();
+        return;
+      }
+      asked.end = 'answered';
+      response.writeHead(200, { 'content-type': 'application/json' }).end('{}');
+    });
+  }
+
   // An envelope is a line of its own, then a line for each item and the item's bytes, as many as the line says.
   static items(body) {
     const items = [];
     const headEnd = body.indexOf('\n');
-    if (headEnd < 0) return items;
-
     const envelope = JSON.parse(body.subarray(0, headEnd));
     let at = headEnd + 1;
     while (at < body.length) {
@@ -98,6 +154,7 @@ class Collector {
       items.push({ envelope, type: head.type, event });
       at = end + 1;
     }
+    if (items.length === 0) throw new Error('an envelope with nothing in it');
     return items;
   }
 }
@@ -159,9 +216,15 @@ function tellOf(process) {
   console.log(phone(process ? `logcat -d -t 80 --pid=${process}` : 'logcat -b crash -d -t 80'));
 }
 
+function tellWhatCame() {
+  for (const request of collector.all()) console.log(`         ${request}`);
+  if (collector.all().length === 0) console.log('         nothing');
+}
+
 // What came, what there is still to send, and whether Android lets Sentry try: it does once the net is called VALIDATED.
 function tellOfKeptReports(start) {
-  console.log(`         ${clock(new Date())}, after ${start}, the reports that came: ${collector.all().join('; ') || 'none'}`);
+  console.log(`         ${clock(new Date())}, after ${start}, what came:`);
+  tellWhatCame();
   if (!isEmulator()) return;
 
   const files = phone(`su 0 find ${KEPT_REPORTS} -type f -exec ls -ln {} + 2>&1 || true`);
@@ -331,14 +394,48 @@ say(new Set(fractions).size === fractions.length, `no two starts share a fractio
 say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not in the phone\'s log');
 
 names.forget();
+const slowest = starts.at(-1);
+
+// The report of a start that crashed goes out again with every start, once in each, until an answer comes.
+async function startUnanswered(manner) {
+  collector.meet(manner);
+  const since = new Date();
+  const took = await coldStart();
+  const sent = await within(10_000, () => collector.unanswered(since)[0]);
+  say(sent !== null, `the report goes out with a start, and the other end ${manner}`);
+
+  const answerable = new Date();
+  await giveMoment();
+  say(collector.unanswered(answerable).length === 0, 'it does not go out again in that start');
+  return { took, sent };
+}
+
+// After a crash at its start the app sends the report before it goes on, and Sentry gives that up to five seconds.
+console.log('\nA report whose answer is lost');
+collector.meet('stays silent');
+phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail kotlin`);
+await sleep(3_000);
+const first = await startUnanswered('stays silent');
+say(first.took < slowest + 6_000, `it holds up the start after the crash for five seconds at most: ${first.took} ms`);
+const second = await startUnanswered('stays silent');
+say(second.took < slowest + 1_000, `it does not hold up the start after that: ${second.took} ms, where the slowest before took ${slowest} ms`);
+const third = await startUnanswered('breaks off');
+say(third.took < slowest + 1_000, `it does not hold up a start by breaking off: ${third.took} ms`);
+
+collector.meet('answers');
+phone(`am start -S -W -n ${APP}/.MainActivity`);
+const arrived = await collector.told((event) => event.event_id === first.sent?.event.event_id, 10_000);
+say(arrived !== null, 'the same report comes again and is answered');
+if (arrived === null) tellOfKeptReports('the start that should have brought it');
+
+console.log('\nEvery request of these starts');
+tellWhatCame();
 adb('reverse', '--remove', `tcp:${COLLECTOR_PORT}`);
 collector.close();
 
-// After a crash at its start the app sends the report before it goes on, and Sentry gives that up to five seconds.
 console.log('\nA report that reaches nobody');
 phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail kotlin`);
 await sleep(3_000);
-const slowest = starts.at(-1);
 const alone = await coldStart();
 say(alone < slowest + 1_000, `it does not hold up the next start: ${alone} ms, where the slowest before took ${slowest} ms`);
 process.exit(allHolds() ? 0 : 1);
