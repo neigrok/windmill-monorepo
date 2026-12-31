@@ -23,7 +23,8 @@ pictures lie in `build/drive`, and at every FAIL one of that moment with the pho
 the services and failed ends with what the app told them of itself. What stands on the screen a drive asks the `eye`,
 which it puts on the phone at its first look and closes at its end; a phone that somebody carries keeps nothing of it.
 When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that begins with `took:` and says
-where its time went, and so do the build and the start of the emulator.
+where its time went, and so do the build and the start of the emulator. No test tells that a drive still looks for a page
+where a button led before: whoever changes where a button leads searches `drive/` for its name before the push.
 
 ## What a build needs
 
@@ -74,7 +75,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email, and
 `-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
-([android.md](../../docs/foundation/android.md), §7.1).
+([android.md](../../docs/foundation/android.md), §7.1). `-Pwindmill.restoreKey=true` builds an app that keeps the key for
+its person's next phone (§7.2), and holds Google's half for it too.
 
 ## The oldest Android
 

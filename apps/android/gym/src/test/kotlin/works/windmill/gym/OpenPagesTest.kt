@@ -39,15 +39,16 @@ class OpenPagesTest {
     }
 
     @Test
-    fun `the log closes likewise, and shows as much of itself as before`() {
-        val untouched = OpenLog(pages = 3, workout = "big", set = set, form = movement, weighIn = WeighInDraft("2026-10-23", 80.0, "80"))
+    fun `the log closes likewise, shows as much of itself as before, and says nothing again that was closed`() {
+        val log = OpenLog(pages = 3, isWaitKnown = true)
+        val untouched = log.copy(workout = "big", set = set, form = movement, weighIn = WeighInDraft("2026-10-23", 80.0, "80"))
         val noted = untouched.copy(set = set.copy(note = "Easy"))
         val renamed = untouched.copy(form = movement.copy(name = "Deep squat"))
         val weighed = untouched.copy(weighIn = untouched.weighIn?.copy(typed = "80.4"))
 
         val left = listOf(untouched, noted, renamed, weighed).map { LogPages(it).apply(LogPages::closePages).open }
 
-        assertEquals(listOf(OpenLog(pages = 3), noted, renamed, weighed), left)
+        assertEquals(listOf(log, noted, renamed, weighed), left)
     }
 
     @Test

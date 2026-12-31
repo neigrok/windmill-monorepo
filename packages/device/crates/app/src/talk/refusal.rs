@@ -1,6 +1,7 @@
 use device_ai::live::LiveCode;
 use device_ai::refusals::{CallRefusal, PassRefusal};
 use device_ai::wire::allowance::Allowance;
+use device_kit::syncing::awaits::Awaits;
 
 // Why Talk does not listen, one for each sentence that the room has for it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,6 +54,16 @@ impl TalkRefusal {
             | TalkRefusal::Busy
             | TalkRefusal::Off
             | TalkRefusal::Defect => false,
+        }
+    }
+
+    // Of a journal whose pages do not come: what keeps them, and never that the network is gone where the service answered.
+    pub fn at_journal(awaits: Awaits, is_connected: bool) -> TalkRefusal {
+        match awaits {
+            Awaits::SignIn => TalkRefusal::SignedOut,
+            Awaits::Update => TalkRefusal::UpdateRequired,
+            Awaits::Answers if is_connected => TalkRefusal::Busy,
+            Awaits::Answers | Awaits::Network => TalkRefusal::Offline,
         }
     }
 

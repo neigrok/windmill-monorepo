@@ -23,11 +23,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
+import works.windmill.design.acts.Touch
 import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
@@ -57,9 +60,16 @@ internal class WorkoutPlace(
     val programWork: ProgramWork,
     val notice: WorkoutNotice?,
     val snackbar: @Composable () -> Unit,
+    private val touch: Touch,
+
+    // Where a receipt leads that is done with. The workout has left its page by then.
+    val onReceipt: (workout: String, AfterReceipt) -> Unit,
 
     // None where the room has no Coach.
     val onCoach: (() -> Unit)? = null,
+
+    // Has Coach build a routine from a program on paper. None where nobody can be asked.
+    private val onWrittenProgram: (() -> Unit)? = null,
 ) {
     val work = workouts.work
     val open = pages.open
@@ -75,6 +85,13 @@ internal class WorkoutPlace(
 
     // The screen stays lit for as long as this holds, over the workout's other pages too.
     val isInFront = isShown && workout != null
+
+    // Whether Coach can be asked something now.
+    val asksCoach = onWrittenProgram != null
+
+    // Whoever has neither a routine nor a workout yet may have a program on paper. Nobody can say so before all is here.
+    val offersToBuild
+        get() = asksCoach && program.isWhole && program.routines.isEmpty() && program.movements.all { program.lastSet(it.id) == null }
 
     // Whether the bar over the tabs stands for one. It does too where none could be read, for there may be one.
     val isUnderWay = workouts.open != null || !workouts.isRead
@@ -103,6 +120,18 @@ internal class WorkoutPlace(
         work.tell(workout.id, Place(at, isHidden), dialled)
     }
 
+    // The workout steps aside for it.
+    fun buildRoutine() {
+        pages.closePicker()
+        hide()
+        onWrittenProgram?.invoke()
+    }
+
+    fun leaveReceipt(workout: String, way: AfterReceipt) {
+        pages.close()
+        onReceipt(workout, way)
+    }
+
     fun goBack() {
         when {
             finished != null -> pages.close()
@@ -114,6 +143,7 @@ internal class WorkoutPlace(
     }
 
     fun turnTo(movement: String) {
+        if (movement != open.movement) touch.step()
         pages.turnTo(movement)
         workout?.let { tellFrom(it, isHidden = false) }
     }
@@ -221,6 +251,7 @@ private fun SheetsOver(workout: Workout, place: WorkoutPlace) {
     WorkoutList(
         open.isListing,
         workout.movements,
+        open.movement,
         isBusy = work.underWay != null,
         ListActs(
             onOpen = { place.turnTo(it.id) },
@@ -279,6 +310,7 @@ internal fun PlanPage(place: WorkoutPlace) {
 
     EditSets(
         draft,
+        place.program.lastSet(draft.movement.id),
         place.programWork.store,
         isBusy = place.work.underWay is Act.Change,
         PlanActs(
@@ -315,6 +347,7 @@ internal fun NextMovementPage(place: WorkoutPlace) {
             Picking.Next -> stringResource(R.string.next_movement)
             Picking.Swap -> stringResource(R.string.swap_named, swapped?.name.orEmpty())
         },
+        onBuildRoutine = place::buildRoutine.takeIf { picking == Picking.Next && place.offersToBuild },
     )
 }
 
@@ -334,6 +367,7 @@ internal fun WorkoutFormPage(place: WorkoutPlace) {
         isPlanned = false,
         isSaving = place.work.underWay != null,
         place.snackbar,
+        stays = form.isAdding,
     )
 }
 
@@ -367,20 +401,23 @@ internal fun FinishedPage(place: WorkoutPlace) {
 
         is ReceiptRead.Told -> {
             val saving = if (place.open.hasRoutineChanged) Saving.RoutineChanged else now.receipt.saving
+            val savesFirst = place.open.savesPlan && saving == Saving.Offered
+            val leave = { way: AfterReceipt ->
+                if (savesFirst) work.perform(Act.SaveToRoutine(way), id) else place.leaveReceipt(id, way)
+            }
 
             ReceiptPage(
                 now.receipt,
                 saving,
                 place.open.savesPlan,
-                isSaving = work.underWay == Act.SaveToRoutine,
+                leaving = (work.underWay as? Act.SaveToRoutine)?.leadsTo,
                 today = work.store.now().atZone(ZoneId.systemDefault()).toLocalDate(),
                 place.programWork.store.limits,
                 ReceiptActs(
                     onSaves = pages::savePlan,
                     onKeep = place.workouts.onKeep,
-                    onDone = {
-                        if (place.open.savesPlan && saving == Saving.Offered) work.perform(Act.SaveToRoutine, id) else pages.close()
-                    },
+                    onCoach = { leave(AfterReceipt.Coach) }.takeIf { place.asksCoach },
+                    onDone = { leave(AfterReceipt.Log) },
                 ),
                 place.snackbar,
             )
@@ -396,6 +433,7 @@ internal fun UnderWayBar(workouts: Workouts, onOpen: () -> Unit, modifier: Modif
         open == null -> stringResource(R.string.workout)
         else -> open.routine ?: stringResource(R.string.free_workout)
     }
+    val says = if (open == null) name else stringResource(R.string.workout_in_progress, name)
 
     Surface(
         onOpen,
@@ -411,7 +449,7 @@ internal fun UnderWayBar(workouts: Workouts, onOpen: () -> Unit, modifier: Modif
             Icon(painterResource(Design.drawable.exercise), contentDescription = null, tint = MaterialTheme.colorScheme.primary)
             Text(
                 name,
-                Modifier.weight(1f).padding(horizontal = Space.line),
+                Modifier.weight(1f).padding(horizontal = Space.line).semantics { contentDescription = says },
                 overflow = TextOverflow.Ellipsis,
                 maxLines = 2,
                 style = MaterialTheme.typography.titleMedium,
@@ -439,6 +477,11 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
     val isTelling = place.work.isTelling
     LaunchedEffect(walkedTo, isTelling) { if (!isTelling) walkedTo?.let(pages::follow) }
 
+    // A set of the movement whose sets are being edited was logged outside the app. What was typed stays for its person.
+    val overtaken = place.open.plan?.movement?.takeIf { place.workout?.movement(it.id)?.mayChange == false }
+    val overtakenWords = overtaken?.let { stringResource(R.string.movement_logged_now, it.name) }
+    LaunchedEffect(overtaken?.id) { overtakenWords?.let { snacks.showSnackbar(it, duration = SnackbarDuration.Long) } }
+
     // Android may have ended the app between Finish and its answer. A workout that is open yet goes on.
     val finishing = pages.open.finished
     val goesOn = finishing != null && finishing == place.workouts.open?.id && place.work.underWay == null && answer == null
@@ -452,6 +495,7 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
                 if (answer.act.isFelt) touch.done()
                 pages.closeAfter(answer.act, outcome.workout, place.workouts.open)
                 if (answer.act is Act.Start) onStarted()
+                if (answer.act is Act.SaveToRoutine) place.onReceipt(outcome.workout, answer.act.leadsTo)
             }
             is Outcome.Refused -> {
                 pages.closeAfter(answer.act, outcome.why, place.workouts.open)
@@ -464,11 +508,12 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
     }
 }
 
-private val Act.isFelt get() = this is Act.Log
+// A workout that is finished is felt as its receipt arrives.
+private val Act.isFelt get() = this is Act.Log || this is Act.Fix || this is Act.SaveToRoutine
 
 @Composable
 private fun notWrittenWords(act: Act): String =
-    stringResource(if (act == Act.SaveToRoutine) R.string.routine_not_saved else R.string.gym_not_saved)
+    stringResource(if (act is Act.SaveToRoutine) R.string.routine_not_saved else R.string.gym_not_saved)
 
 @Composable
 private fun refusalWords(why: WorkoutRefusal, act: Act, place: WorkoutPlace): String? = when (why) {

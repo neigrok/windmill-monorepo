@@ -67,6 +67,8 @@ class LogPicturesTest {
         log("wide", wide, unsent("upper")),
         log("empty", day, LogFake(ProgramFake(emptyList()), isEmpty = true)),
         log("unread", night, before = LogFake::lose),
+        log("syncing-night", night, LogFake(ProgramFake(emptyList()), isWhole = false), layers = 1),
+        log("syncing-german-text-200", Phone(360, 800, language = "de", textScale = 2f), LogFake(ProgramFake(emptyList()), isWhole = false), layers = 1),
         log("workout-menu", night, layers = 1) { act(hasText("Lower B"), SemanticsActions.OnLongClick) },
         log("weigh-in-menu", day, layers = 1) { act(hasText("82.4\u00A0kg"), SemanticsActions.OnLongClick) },
         log("discard", night, layers = 1) {

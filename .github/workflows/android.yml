@@ -114,6 +114,9 @@ jobs:
   app:
     if: github.event_name != 'schedule'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
     # It takes 15 to 25 minutes, by the runner, and one may be slower still.
     timeout-minutes: 40
     defaults:
@@ -153,6 +156,17 @@ jobs:
 
       - name: The release
         run: ./gradlew :app:assembleRelease :eye:assembleDebug
+
+      # Told beside this library's size, so that what a request adds is seen in its own check. Where no last run can be read it is told as not known.
+      - name: What the library was on android-app
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run="$(gh run list --workflow android.yml --branch android-app --status success --limit 1 --json databaseId --jq '.[0].databaseId')"
+          job="$(gh run view "$run" --json jobs --jq '.jobs[] | select(.name == "app") | .databaseId')"
+          before="$(gh run view --job "$job" --log | sed -n 's/.*the library for arm64-v8a is \([0-9]*\) bytes.*/\1/p')"
+          echo "LIBRARY_BEFORE=$before" >>"$GITHUB_ENV"
 
       - name: What the release holds
         run: ./check-app.sh release

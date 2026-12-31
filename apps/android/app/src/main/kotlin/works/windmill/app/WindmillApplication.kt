@@ -15,6 +15,7 @@ import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.GoogleSignInKeeper
 import works.windmill.app.account.OfferTurn
 import works.windmill.app.account.PlanKeeper
+import works.windmill.app.account.RestoreKeyKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.account.Whose
@@ -55,13 +56,16 @@ import works.windmill.roadmap.SharingSeat
 import works.windmill.roadmap.SharingWish
 import works.windmill.shell.SignInOffer
 import works.windmill.system.BrowserTab
+import works.windmill.system.CredentialManagerKeys
 import works.windmill.system.CredentialManagerSheet
+import works.windmill.system.KeyFault
 import works.windmill.system.KeystoreSeal
 import works.windmill.system.LiveNetwork
 import works.windmill.system.Microphone
 import works.windmill.system.Network
 import works.windmill.system.NetworkWatch
 import works.windmill.system.OkHttpNetwork
+import works.windmill.system.PhoneKeys
 import works.windmill.system.PhoneMicrophone
 import works.windmill.system.Seal
 import works.windmill.system.SessionVault
@@ -174,6 +178,9 @@ open class WindmillApplication(
         apple,
         google?.let { GoogleSignInKeeper(doors, it, { session -> signIn.signInByGoogle(session) }, update::refuseSignIn, events::tell, scope) },
     )
+
+    // The key that opens the account on its person's next phone. None in a build that has none.
+    val restoreKey: RestoreKeyKeeper? = phoneKeys()?.let { RestoreKeyKeeper(phone, it, vault, calls, events::tell, signIn, scope) }
     val journalTalk = JournalTalk(talk, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope)
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
     val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
@@ -206,6 +213,7 @@ open class WindmillApplication(
             FrontWatch(
                 onFront = {
                     life.comeToFront()
+                    restoreKey?.askAgain()
                     watch.start()
                 },
                 onBehind = {
@@ -222,6 +230,9 @@ open class WindmillApplication(
 
     // Empty where nobody is offered to continue with Google.
     protected open fun googleClient(): String = BuildConfig.GOOGLE_CLIENT
+
+    protected open fun phoneKeys(): PhoneKeys? =
+        if (BuildConfig.RESTORE_KEY) CredentialManagerKeys(this, { fault -> failures.send(told(fault)) }) else null
 
     // A test plays one.
     protected open fun microphone(): Microphone = PhoneMicrophone(this)
@@ -269,7 +280,7 @@ open class WindmillApplication(
 
         return CoachSeat(
             person,
-            account.isJoining,
+            account.isJoining || person?.isPaused == true && restoreKey?.mayOpen == true,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
         )
@@ -310,6 +321,7 @@ open class WindmillApplication(
         life.networkIsBack()
         gymCoach.hearNetworkBack()
         roadmapCoach.hearNetworkBack()
+        restoreKey?.hearNetworkBack()
     }
 
     private fun accountRests() {
@@ -327,6 +339,7 @@ open class WindmillApplication(
         coachTurns.letGoOfOthers()
         scope.launch { coachTurns.finish() }
         talk.hear(TalkHeard.Woke)
+        restoreKey?.look()
     }
 
     private suspend fun readAgain(lane: LaneName) {
@@ -360,6 +373,8 @@ open class WindmillApplication(
     private fun told(fault: TabFault) = Report(call = "auth.apple", cause = Cause.Failure(fault.word, code = null))
 
     private fun told(fault: SheetFault) = Report(call = "auth.google", cause = Cause.Failure(fault.word, code = null))
+
+    private fun told(fault: KeyFault) = Report(call = "auth.restore_key", cause = Cause.Failure(fault.word, code = null))
 
     // Whatever waits for a service keeps the process at work, and needs to know of the network, whether or not the app is in front. Both are asked on the main thread alone.
     private inner class StaysAtWork(private val work: BehindWork) : Staying {

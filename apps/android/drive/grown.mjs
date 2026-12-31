@@ -96,7 +96,11 @@ async function putKeyboardAway() {
 async function writeInEachRoom(words) {
   await enter('Gym');
   await walk.tap('Routines');
-  await walk.addRoutine(words);
+  await walk.saveRoutine(words);
+  // The version before stays on the list, and the new one opens the routine.
+  const opened = await within(40_000, () => walk.find('Start') ?? walk.find('New routine'));
+  if (opened?.said === 'Start') await walk.tap('Back');
+  say((await walk.shows('New routine')) && (await walk.shows(words)), 'and stands in the list');
   await walk.keepPicture('routine');
 
   await enter('Journal');

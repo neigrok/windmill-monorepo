@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.app.BrokenStores
@@ -40,7 +41,9 @@ import works.windmill.core.HelloAnswer
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.RestoreDoor
 import works.windmill.core.RestoreOutcome
+import works.windmill.core.Restored
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
 import works.windmill.core.SignedIn
@@ -99,6 +102,9 @@ class AccountKeeper(
     private val doors = AccountDoors(network, tell)
     private val calls = ServiceCalls(network, tell)
     private val ending = Mutex()
+
+    // One sign-in is saved and begun before the next is looked at.
+    private val entering = Mutex()
     private var carrying: Job? = null
     private var leaving: Leaving? = null
     private var isSigningIn = false
@@ -167,21 +173,50 @@ class AccountKeeper(
         isSettled.first { it }
     }
 
-    // It returns where the sign-in came to rest. The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
+    // It returns where the sign-in came to rest, and whether there was one.
     suspend fun signIn(session: OpenedSession, door: SignInDoor = SignInDoor.EMAIL): Boolean {
+        val begun = entering.withLock { enter(session, door) }
+        begun?.join()
+
+        return begun != null
+    }
+
+    // By the key that came along from the last phone, once its door is over. Whoever was quicker by hand stays, and the session that the key opened is ended.
+    suspend fun signIn(door: RestoreDoor): Boolean {
+        val begun = entering.withLock {
+            val kept = vault.sessions().orEmpty().map(Session::account)
+            val ended = lane.ask { it.endRestore(door, kept) }
+            phone.tell(ended.turn)
+
+            when (val restored = ended.restored) {
+                is Restored.SignsIn -> restored.session.use { enter(OpenedSession(it), SignInDoor.RESTORE_KEY) }
+                is Restored.EndsSession -> {
+                    val unwanted = restored.session.use { Credential(it.credential()) }
+                    scope.launch { doors.end(unwanted) }
+                    null
+                }
+                Restored.Nothing -> null
+            }
+        }
+        begun?.join()
+
+        return begun != null
+    }
+
+    // The credential is on the disk before any store hears of the account. Where it cannot be written nobody signs in, and the session is ended again.
+    private suspend fun enter(session: OpenedSession, door: SignInDoor): Job? {
         signInDoor = door
         if (!vault.keep(Session(session.account, session.credential))) {
             tell(AppEvent.ClientError(ClientOperation.KEEP_SESSION))
             tell(AppEvent.AuthSignedIn(signInDoor, SignInOutcome.FAILED))
             scope.launch { doors.end(session.credential) }
-            return false
+            return null
         }
 
         isSigningIn = true
         isJoining = true
         opened = session
-        begin(session).join()
-        return true
+        return begin(session)
     }
 
     private fun begin(session: OpenedSession) = carry { device, kept -> device.beginSignIn(session.account, session.name, session.email, kept) }

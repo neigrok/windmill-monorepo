@@ -268,12 +268,14 @@ class GymKeeperTest {
         val undated = WhyNotTaken.Undated(listOf("big set"))
         val tooMany = WhyNotTaken.TooManySets(5u)
         val stored = WhyNotTaken::class.java.declaredClasses.filter { WhyNotTaken::class.java.isAssignableFrom(it) }
-        val plain = stored.filter { it != undated.javaClass && it != tooMany.javaClass }
+        val other = WhyNotTaken.Other("big-code")
+        val plain = stored.filter { it !in listOf(undated.javaClass, tooMany.javaClass, other.javaClass) }
 
-        assertEquals(9, plain.size)
+        assertEquals(8, plain.size)
         assertEquals(plain.map { it.simpleName }, plain.map { shownWhy(it.getField("INSTANCE").get(null) as WhyNotTaken).javaClass.simpleName })
         assertEquals(ShownWhy.Undated(setOf("big set")), shownWhy(undated))
         assertEquals(ShownWhy.TooManySets(5), shownWhy(tooMany))
+        assertEquals(ShownWhy.Other("big-code"), shownWhy(other))
         assertEquals(Remedy.entries.map { it.name.replace("_", "") }, Remedy.entries.map { shownRemedy(it).name.uppercase() })
     }
 }

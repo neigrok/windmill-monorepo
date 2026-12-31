@@ -120,6 +120,12 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         }
     }
 
+    // Over what is there already, with the cursor after all of it.
+    fun putAbove(brought: String) {
+        val typed = words.text.toString()
+        words.setTextAndPlaceCursorAtEnd(if (typed.isBlank()) brought else "$brought\n$typed")
+    }
+
     // The photo before it stays where the new one is none.
     fun choose(prepared: suspend () -> AskedPicture.Chosen?) {
         scope.launch {

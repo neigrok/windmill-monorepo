@@ -150,6 +150,62 @@ mod tests {
     }
 
     #[test]
+    fn a_call_that_panics_as_it_drops_what_it_held_answers_its_place() {
+        struct FailsAsItGoes;
+
+        impl Drop for FailsAsItGoes {
+            fn drop(&mut self) {
+                panic!("Bench press at John Doe's");
+            }
+        }
+
+        let entry = Entry::new();
+        let line = line!() - 5;
+        let failed: Result<(), Report> = entry.run(CallName::new("gym.finish"), || {
+            let _held = FailsAsItGoes;
+        });
+
+        let report = failed.unwrap_err();
+        assert_eq!(report.call().as_str(), "gym.finish");
+        assert_eq!(panicked_at(&report), Some((file!(), line)));
+    }
+
+    #[test]
+    fn a_call_made_as_another_one_unwinds_fails_by_itself_and_both_answer_their_places() {
+        struct CallsAsItGoes<'c> {
+            entry: &'c Entry,
+            told: &'c RefCell<Option<Report>>,
+        }
+
+        impl Drop for CallsAsItGoes<'_> {
+            fn drop(&mut self) {
+                let failed: Result<(), Report> =
+                    self.entry.run(CallName::new("gym.log_set"), || panic!("Squat"));
+                *self.told.borrow_mut() = failed.err();
+            }
+        }
+
+        let entry = Entry::new();
+        let told = RefCell::new(None);
+        let line = line!() + 6;
+        let failed: Result<(), Report> = entry.run(CallName::new("gym.finish"), || {
+            let _held = CallsAsItGoes {
+                entry: &entry,
+                told: &told,
+            };
+            panic!("Bench press at John Doe's");
+        });
+
+        let inner = told.into_inner().unwrap();
+        assert_eq!(inner.call().as_str(), "gym.log_set");
+        assert_eq!(panicked_at(&inner), Some((file!(), line - 13)));
+
+        let outer = failed.unwrap_err();
+        assert_eq!(outer.call().as_str(), "gym.finish");
+        assert_eq!(panicked_at(&outer), Some((file!(), line)));
+    }
+
+    #[test]
     fn the_call_after_a_failed_one_answers_as_if_nothing_had_happened() {
         let entry = Entry::new();
         let failed: Result<u32, Report> = entry.run(CallName::new("journal.save"), || {
