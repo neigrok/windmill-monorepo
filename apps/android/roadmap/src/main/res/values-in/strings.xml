@@ -105,6 +105,7 @@
     <string name="discard_step_question">Buang langkah?</string>
     <string name="steps_done">Selesai</string>
     <string name="done_of_total">%1$s dari %2$s selesai</string>
+    <string name="done_and_reset">Selesai. Gunakan tindakan Atur ulang untuk membatalkannya.</string>
     <string name="edit_step">Edit</string>
     <string name="file_not_opened">File tidak bisa dibuka.</string>
     <string name="file_not_read">“%1$s” tidak bisa dibaca.</string>
@@ -187,7 +188,9 @@
     <string name="next_steps">Berikutnya</string>
     <string name="no_roadmaps_match">Tidak ada roadmap yang cocok dengan “%1$s”</string>
     <string name="no_roadmaps_yet">Belum ada roadmap</string>
+    <string name="no_steps">Tanpa langkah</string>
     <string name="no_steps_match">Tidak ada yang cocok dengan “%1$s”</string>
+    <string name="no_steps_of_kind">Tidak ada yang cocok</string>
     <string name="no_steps_yet">Belum ada langkah</string>
     <string name="no_text_to_paste">Papan klip kosong</string>
     <string name="not_found">Tidak ditemukan</string>
@@ -201,6 +204,7 @@
     <string name="paste_steps">Tempel langkah</string>
     <string name="pasted_plan">Rencana yang ditempel</string>
     <string name="plum">Plum</string>
+    <string name="progress_and_offline">%1$s · Offline</string>
     <string name="recolor">Ganti warna</string>
     <string name="reset">Atur ulang</string>
     <string name="roadmap_at_its_limit">Roadmap ini sudah mencapai batasnya.</string>
@@ -224,6 +228,7 @@
     </plurals>
     <string name="show_all">Tampilkan semua</string>
     <string name="show_board">Tampilkan papan</string>
+    <string name="show_graph">Tampilkan grafik</string>
     <string name="sky">Langit</string>
     <string name="start_from">Mulai dari</string>
     <string name="steps">Langkah</string>
@@ -404,6 +409,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">Roadmap ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.</string>
     <string name="folder_gone_copy_words">Folder ini dihapus di tempat lain. Salin tulisanmu kalau mau menyimpannya.</string>
+    <string name="roadmap_guide_readers">Agenmu dan orang yang menerima roadmap ini darimu bisa membaca panduannya.</string>
     <string name="folder_guide_readers">Dibaca lebih dulu di setiap roadmap di sini. Hanya kamu dan agenmu yang bisa membacanya.</string>
     <string name="its_guide_goes">Panduannya ikut terhapus.</string>
     <plurals name="keep_roadmaps_or_not">
@@ -454,6 +460,7 @@
     <string name="reading_roadmaps">Membaca semua roadmap kamu…</string>
     <string name="reading_some_steps">Membaca beberapa langkah…</string>
     <string name="review_links">Tinjau tautan</string>
+    <string name="asking_needs_connection">Bertanya memerlukan koneksi.</string>
     <string name="roadmap_coach_needs_sign_in">Ponsel ini terhubung ke sebuah akun. Masuk untuk bertanya ke Coach.</string>
     <string name="roadmap_still_readable">Kamu tetap bisa membaca roadmap kamu.</string>
     <string name="search_of_roadmap">Pencarian di roadmap kamu</string>

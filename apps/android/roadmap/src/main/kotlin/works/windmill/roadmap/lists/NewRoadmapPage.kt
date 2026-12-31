@@ -114,7 +114,7 @@ fun NewRoadmapPage(
                     size = ButtonSize.Small,
                     state = when {
                         work.isBusy -> ButtonState.Working
-                        draft.canBeMade && (draft.planText == null || plan != null) -> ButtonState.Enabled
+                        draft.canBeMade(plan) -> ButtonState.Enabled
                         else -> ButtonState.Disabled
                     },
                 )

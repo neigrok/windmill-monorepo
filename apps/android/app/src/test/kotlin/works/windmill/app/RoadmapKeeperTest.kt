@@ -109,9 +109,14 @@ class RoadmapKeeperTest {
         assertFalse(opened.upNext.window(0, 1).single().canBeDeleted)
         assertEquals(Ended.Made(setOf(step)), keeper.mark(first, start, isDone = true))
         keeper.remember(second)
+        keeper.views.leave(first, isGraph = true)
+        keeper.views.leave(second, isGraph = true)
+        keeper.views.leave(second, isGraph = false)
+        untilAtRest()
 
         val again = keeper(shelf(backedUp, leftOut))
         assertEquals(second, again.roadmaps.first)
+        assertEquals(listOf(true, false), listOf(first, second).map(again.views::isGraph))
         val listed = setOf(Listing(first, "Original roadmap", Counts(1, 2)), Listing(second, "Second roadmap", Counts(0, 1)))
         assertEquals(listed, again.roadmaps.listed.toSet())
         assertEquals(listOf(second), again.roadmaps.find("SECOND").map { it.id })
@@ -466,6 +471,10 @@ class RoadmapKeeperTest {
         val id = checkNotNull(keeper.newRoadmapId())
         assertEquals(done, keeper.create(NewRoadmap(id, "Renamed", plan)))
         assertEquals(listOf("Renamed"), keeper.board(id).upNext.titles)
+
+        val unnamed = checkNotNull(keeper.newRoadmapId())
+        assertEquals(done, keeper.create(NewRoadmap(unnamed, " ", plan)))
+        assertEquals("Original roadmap", keeper.open(unnamed).title)
 
         assertNull(keeper.readPlan(" \n", into = id))
         val copied = checkNotNull(keeper.readPlan("- New task\n- Last task\n", into = id))

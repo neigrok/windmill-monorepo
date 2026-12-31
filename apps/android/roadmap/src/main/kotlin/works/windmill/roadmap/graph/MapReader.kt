@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.scrollBy
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.traversalIndex
 import androidx.compose.ui.semantics.verticalScrollAxisRange
 import androidx.compose.ui.unit.IntOffset
@@ -100,6 +101,7 @@ private fun ReadStep(
     val state = graph.state(step)
     val said = saidOf(row, state)
     val menu = acts.menu(row, state)
+    val takesBack = stringResource(R.string.done_and_reset)
 
     Box(
         Modifier
@@ -121,6 +123,7 @@ private fun ReadStep(
                 contentDescription = said
                 role = Role.Button
                 selected = isChosen
+                if (acts.mark(row.id) == true) stateDescription = takesBack
                 traversalIndex = at.toFloat()
                 customActions = menu.all.map { CustomAccessibilityAction(it.words) { it.act(); true } }
                 onClick {

@@ -51,6 +51,7 @@ class NotTakenPicturesTest {
     private val missed = fake.setsOfLegs("missed", WhyNotTaken.SetsMissed, Remedy.Retry)
     private val discarded = fake.setsOfLegs("discarded", WhyNotTaken.WorkoutDiscarded, Remedy.Retry)
     private val missing = fake.legs("missing", WhyNotTaken.MovementGone, Remedy.Fix, listOf(fake.squats(12, 5), fake.missing(12, 30)))
+    private val unnamed = fake.legs("unnamed", WhyNotTaken.Other("invalid"), Remedy.Fix)
     private val late = listOf(fake.squats(14, 5), fake.curls(14, 43))
     private val outside = fake
         .legs("outside", WhyNotTaken.Undated(setOf("leg-curl 2 at 14")), Remedy.Fix, late, finishedAt = fake.at(14, 45))
@@ -68,6 +69,7 @@ class NotTakenPicturesTest {
         inspect("night", night, open),
         inspect("day", day, overlap),
         inspect("sets-night", night, missed),
+        inspect("code-day", day, unnamed),
         inspect("german-text-200", german, open),
         inspect("discard-sets", day, missed, layers = 1) {
             act(says("More"))

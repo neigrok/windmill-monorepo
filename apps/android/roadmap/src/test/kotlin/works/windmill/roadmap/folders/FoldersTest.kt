@@ -13,7 +13,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
-import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performSemanticsAction
@@ -210,7 +210,7 @@ class FoldersTest {
         tap("Create")
 
         // Its only step has the name too, and stands under the bar.
-        onAllNodes(hasText("Learn to sail") and hasClickAction()).onLast().performSemanticsAction(SemanticsActions.OnClick)
+        onAllNodes(hasText("Learn to sail") and hasClickAction()).onFirst().performSemanticsAction(SemanticsActions.OnClick)
         waitForIdle()
         tap("All roadmaps…")
         openFolder("Work, 2 roadmaps")

@@ -188,6 +188,16 @@ class StoredRoadmap(private val phone: PhoneDevice) : RoadmapShelf {
 
     override suspend fun keepLast(roadmap: String) = phone.tell(lane.ask { it.keepLastRoadmap(roadmap) })
 
+    override suspend fun onGraph(): Set<String> {
+        val read = lane.ask(Device::roadmapsOnGraph)
+        phone.tell(read.turn)
+
+        return read.ids.toSet()
+    }
+
+    override suspend fun leave(roadmap: String, isGraph: Boolean) =
+        phone.tell(lane.ask { it.keepRoadmapOnGraph(roadmap, isGraph) })
+
     override suspend fun readPlan(text: String): Plan? {
         if (text.isBlank()) return null
 

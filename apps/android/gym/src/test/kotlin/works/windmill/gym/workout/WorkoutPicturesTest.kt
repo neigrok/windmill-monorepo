@@ -22,12 +22,19 @@ import java.time.LocalDate
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import works.windmill.coach.CoachCalls
+import works.windmill.coach.TalkWork
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.coach.Coach
+import works.windmill.gym.coach.CoachWork
+import works.windmill.gym.coach.TalksFake
+import works.windmill.gym.routines.LastSet
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -109,6 +116,9 @@ class WorkoutPicturesTest {
         rack("nothing-chosen", day, before = { it.open = Workout("workout 1", null, it.time, null, it.closesAt(it.time), emptyList(), front(null)) }),
         rack("no-longer-open", day, during = { it.open = null }),
         rack("unread", night, before = { it.open = null; it.isRead = false }) { act(hasText("Workout")) },
+        rack("noted-night", night, during = ::noted),
+        rack("noted-day", day, during = ::noted),
+        rack("noted-german-text-200", Phone(360, 800, language = "de", textScale = 2f), during = ::noted),
         rack("many-sets", small, before = { it.logged("back-squat", 9, "Single-Arm Half-Kneeling Landmine Press") }),
 
         sets("night", night),
@@ -117,10 +127,12 @@ class WorkoutPicturesTest {
         sets("text-200", largeText),
         sets("one-open", night) { act(startsWith("Set 1")) },
         sets("rest", day, layers = 1) { act(hasText("Rest")) },
+        sets("last-lift", day, layers = 1, last = LastSet(-7.5, 8, LastTrained.DaysAgo(8))) { act(startsWith("Set 3")) },
 
         rack("fix-set-night", night, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-day", day, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-german", german, folder = "sheet") { act(startsWith("Satz 1, eingetragen")) },
+        rack("fix-set-noted", night, folder = "sheet", during = ::noted) { act(startsWith("Set 1, logged")) },
         rack("fix-set-text-200", largeText, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-on-its-side", onItsSide, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("list-night", night, folder = "sheet") { act(startsWith("This workout")) },
@@ -151,6 +163,8 @@ class WorkoutPicturesTest {
             act(hasText("Chin-up"))
             act(hasText("Swap movement"))
         },
+        first("written-program", day),
+        first("written-program-german", german),
         rack("form", day, folder = "next", before = ::twoLeft) {
             act(hasText("Back Squat"))
             act(hasText("Edit movement"))
@@ -204,6 +218,12 @@ class WorkoutPicturesTest {
         store.open = store.open!!.copy(movements = store.open!!.movements.take(2))
     }
 
+    private fun noted(store: WorkoutFake) {
+        val notes = listOf("Belt on, felt light", "Left knee came in on the last two reps, so stay at this load for one more week")
+        val sets = loggedSquats.mapIndexed { at, set -> set.copy(note = notes[at]) }
+        store.replace(store.walked(squats, sets, store.open!!.movements.first().movement))
+    }
+
     private fun WorkoutFake.planned(movement: String, set: SetTarget) = replace(walked(PlanLine(movement, List(3) { set })))
 
     private fun WorkoutFake.logged(movement: String, count: Int, name: String) {
@@ -222,9 +242,10 @@ class WorkoutPicturesTest {
         notice: WorkoutNotice? = null,
         before: (WorkoutFake) -> Unit = {},
         during: (WorkoutFake) -> Unit = {},
+        last: Map<String, LastSet> = emptyMap(),
         lead: ComposeUiTest.() -> Unit = {},
     ): Picture {
-        val program = ProgramFake(routines, foremost = listOf("back-squat", "chin-up"))
+        val program = ProgramFake(routines, foremost = listOf("back-squat", "chin-up"), lastSets = last)
         val store = WorkoutFake(program)
 
         // What lies over a page has a shade that another processor may round otherwise.
@@ -247,14 +268,30 @@ class WorkoutPicturesTest {
         }
     }
 
-    private fun sets(name: String, phone: Phone, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}) =
-        rack(name, phone, folder = "sets", at = "chin-up", layers = layers) {
+    private fun sets(name: String, phone: Phone, layers: Int = 0, last: LastSet? = null, lead: ComposeUiTest.() -> Unit = {}) =
+        rack(name, phone, folder = "sets", at = "chin-up", layers = layers, last = last?.let { mapOf("chin-up" to it) }.orEmpty()) {
             act(hasText("Chin-up"))
             act(hasText("Edit sets") or hasText("Sätze bearbeiten"))
             lead()
         }
 
-    private fun receipt(name: String, phone: Phone, given: Receipt? = receipt, lead: ComposeUiTest.() -> Unit = {}): Picture {
+    // Somebody's first workout, in a gym where Coach can be asked.
+    private fun first(name: String, phone: Phone): Picture {
+        val program = ProgramFake(emptyList())
+        val store = WorkoutFake(program)
+
+        return Picture("next", name, phone, lead = { act(hasText("Add movement") or hasText("Übung hinzufügen")) }) {
+            remember { store.open = Workout("workout 1", null, store.time, null, store.closesAt(store.time), emptyList(), front(null)) }
+            Room(program, store, hasCoach = true)
+        }
+    }
+
+    private fun receipt(
+        name: String,
+        phone: Phone,
+        given: Receipt? = receipt,
+        lead: ComposeUiTest.() -> Unit = {},
+    ): Picture {
         val program = ProgramFake(routines)
         val store = WorkoutFake(program)
 
@@ -268,7 +305,7 @@ class WorkoutPicturesTest {
             },
         ) {
             remember { store.begin() }
-            Room(program, FinishedAs(given, store))
+            Room(program, FinishedAs(given, store), hasCoach = true)
         }
     }
 
@@ -324,16 +361,17 @@ class WorkoutPicturesTest {
     }
 
     @Composable
-    private fun Room(program: ProgramFake, store: WorkoutStore, notice: WorkoutNotice? = null) {
+    private fun Room(program: ProgramFake, store: WorkoutStore, notice: WorkoutNotice? = null, hasCoach: Boolean = false) {
         val fake = if (store is FinishedAs) store.store else store as WorkoutFake
         val scope = rememberCoroutineScope()
         val programWork = remember { ProgramWork(program, scope) }
         val work = remember { WorkoutWork(store, scope) }
+        val coach = remember { TalksFake().let { Coach(it.talks, TalkWork(it, scope), CoachWork(it, scope), CoachCalls()) } }
 
         WindmillTheme(Palette.Gym) {
             GymRoom(
                 menu = { IconButton(Design.drawable.exercise, "Gym", {}) },
-                Gym(program.program, programWork, Workouts(fake.open, work, fake.isRead, onKeep = {})),
+                Gym(program.program, programWork, Workouts(fake.open, work, fake.isRead, onKeep = {}), coach = coach.takeIf { hasCoach }),
                 notice,
             )
         }

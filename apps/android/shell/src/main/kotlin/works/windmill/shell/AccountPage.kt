@@ -76,8 +76,7 @@ class SignInWays(
     val onAddApple: (() -> Unit)? = null,
 )
 
-// How the account signs in, and the ways out of it. While it is paused nobody can say how it signs in, so `ways` is none,
-// and only whoever is signed in may delete it, so `onDelete` is none too.
+// How the account signs in, and the ways out of it. While it is paused nobody can say how it signs in, so `ways` is none.
 @Composable
 fun AccountPage(ways: SignInWays?, leaving: Leaving, onSignOut: () -> Unit, onDelete: (() -> Unit)?, onBack: () -> Unit) {
     Scaffold(topBar = { TopBar(stringResource(R.string.account), lead = { BackButton(onBack) }) }) { bars ->

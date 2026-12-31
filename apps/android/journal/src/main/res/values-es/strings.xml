@@ -11,6 +11,7 @@
     <string name="echoes_open">Abierto</string>
     <string name="from_your_journal">De tu diario</string>
     <string name="from_your_voice_note">de tu nota de voz</string>
+    <string name="journal_not_read">No se pudo leer el diario. Lo que estás escribiendo se conserva aquí; vuelve a intentarlo.</string>
     <string name="just_start_typing">Empieza a escribir</string>
     <string name="just_start_typing_on_two_lines">Empieza a\nescribir</string>
     <string name="microphone_gone">El micrófono se desconectó, así que Talk se detuvo.</string>
@@ -66,6 +67,7 @@
     <string name="talk_ten_minutes">Talk se detiene a los diez minutos. Toca Talk para seguir.</string>
     <string name="talk_writes">Escribe lo que dices en la página de hoy.</string>
     <string name="time_left">Quedan %1$s</string>
+    <string name="todays_page">La página de hoy</string>
     <string name="tonight">Esta noche</string>
     <string name="too_long_for_a_page">Es demasiado largo para una página, así que no se ha añadido nada.</string>
     <string name="update">Actualizar</string>

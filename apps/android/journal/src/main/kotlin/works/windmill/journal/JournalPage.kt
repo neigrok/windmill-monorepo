@@ -10,8 +10,11 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -65,6 +68,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -91,6 +96,7 @@ import works.windmill.core.TalkShown
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.acts.KeepLine
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.TopBar
 import works.windmill.design.bars.fade
@@ -120,8 +126,9 @@ private val UnderTheFirstPage = 136.dp
 // The echoes of a page are read under it, on a sheet that leaves the pages in use. A person who follows one stands on the
 // page it came from, with a bar in the sheet's place that leads back to tonight.
 // Where a person `asksToWrite` as they come, tonight is written on at once. `onKeep` is there for as long as an account is
-// offered that would keep the pages. While the page `isWaiting` for an answer that is asked for over it, nobody writes. Where
-// there is a `talk`, tonight is also spoken, and while a take runs nobody types and the page stands alone with it.
+// offered that would keep the pages, and `onReadAgain` for as long as they could not be read once more. While the page
+// `isWaiting` for an answer that is asked for over it, nobody writes. Where there is a `talk`, tonight is also spoken, and
+// while a take runs nobody types and the page stands alone with it.
 @Composable
 fun JournalPage(
     writing: Writing,
@@ -135,6 +142,8 @@ fun JournalPage(
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     talk: Talk? = null,
+    onNoteShown: () -> Unit = {},
+    onReadAgain: (() -> Unit)? = null,
     menu: @Composable () -> Unit,
 ) = Box {
     val field = rememberSaveable(saver = PageField.Saver) { PageField() }
@@ -259,6 +268,7 @@ fun JournalPage(
     LaunchedEffect(earlier) { walk.keepTo { earlier.indexOf(it) != null } }
     BackHandler(enabled = walk.isOn, onBack = goBackToTonight)
     WhileInFront(lookingBack::watch)
+    FirstPageIsFelt(writing)
     WritingEnds(writing, field, endWriting)
     DeletionQuestion(deletion, tonight = writing.given.day)
 
@@ -351,6 +361,7 @@ fun JournalPage(
                 onWrite = { if (!isWaiting && !isSpoken) field.write(window) },
                 onCopy = rememberCopy(said),
                 onDelete = deletion::ask,
+                onPulledDown = endWriting,
                 walk,
                 room = PaddingValues(top = bar + Space.side, bottom = underTonight),
                 modifier = Modifier
@@ -377,10 +388,17 @@ fun JournalPage(
                         modifier = Modifier.fillMaxWidth().litBehind(lit, field),
                         spoken = spoken,
                     )
-                    if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
+                    if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar, onNoteShown)
                 }
-                val trouble = writing.trouble ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
-                trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, onTryAgain = writing::save) }
+                val trouble = writing.trouble
+                    ?: Writing.Trouble.NotRead.takeIf { onReadAgain != null }
+                    ?: Writing.Trouble.NotBackedUp.takeIf { writing.given.day in refusedDays }
+                val tryAgain = when (trouble) {
+                    Writing.Trouble.NotWritten -> writing::save
+                    Writing.Trouble.NotRead -> onReadAgain
+                    Writing.Trouble.PageFull, Writing.Trouble.NotBackedUp, null -> null
+                }
+                trouble?.let { NotKept(it, comesIntoSight = !field.isWritten, tryAgain) }
                 // Its words, and not the ground they are pressed on, stand in line with the page's.
                 if (onKeep != null && !field.isWritten && !isSpoken) KeepLine(onKeep, Modifier.offset(x = -Space.line))
             }
@@ -476,7 +494,20 @@ internal fun WhileInFront(act: suspend () -> Unit) {
     }
 }
 
-// Only Back and the keyboard's own arrow end it: whoever went elsewhere comes back to the line they were on.
+// What a hand feels as the first page of a journal is kept. Whoever comes back to one that was kept meanwhile feels nothing.
+@Composable
+private fun FirstPageIsFelt(writing: Writing) {
+    val touch = rememberTouch()
+
+    LaunchedEffect(writing, touch) {
+        val hadKept = writing.hasKeptFirst
+        snapshotFlow { writing.hasKeptFirst }.first { it }
+        if (!hadKept) touch.done()
+    }
+}
+
+// Back, the keyboard's own arrow and a page that is pulled down onto the keyboard end it: whoever went elsewhere comes back
+// to the line they were on.
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WritingEnds(writing: Writing, field: PageField, onEnd: () -> Unit) {
@@ -510,6 +541,7 @@ private fun Pages(
     onWrite: () -> Unit,
     onCopy: (words: String) -> Unit,
     onDelete: (LocalDate) -> Unit,
+    onPulledDown: () -> Unit,
     walk: Walk,
     room: PaddingValues,
     modifier: Modifier,
@@ -520,7 +552,10 @@ private fun Pages(
     val write by rememberUpdatedState(onWrite)
     val pages by rememberUpdatedState(earlier)
     val placed = rememberCaretInSight(field, list)
-    val closesUp = earlier.count > 0 && isKeyboardAway() && !field.isWritten
+    val isAway = isKeyboardAway()
+    val closesUp = earlier.count > 0 && isAway && !field.isWritten
+    val isPulled by list.interactionSource.collectIsDraggedAsState()
+    val pullDown by rememberUpdatedState(onPulledDown.takeIf { isPulled && !isAway && field.isWritten })
 
     SelectionContainer(
         selected,
@@ -539,7 +574,8 @@ private fun Pages(
                     detectTapGestures(onPress = { letsGo = selected.selectedTexts.isNotEmpty() }) { tap ->
                         if (!letsGo && list.writesAt(tap.y, tonight = pages.count)) write()
                     }
-                },
+                }
+                .pointerInput(list) { watchUnderTheFoot { pullDown?.invoke() } },
             contentPadding = room,
             verticalArrangement = Arrangement.spacedBy(BetweenDays, Alignment.Bottom),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -592,6 +628,15 @@ private fun isKeyboardAway(): Boolean {
     val density = LocalDensity.current
 
     return remember(ime, density) { derivedStateOf { ime.getBottom(density) == 0 } }.value
+}
+
+// The keyboard stands under the page's foot, and a finger that began on the page may be drawn down onto it.
+private suspend fun PointerInputScope.watchUnderTheFoot(onThere: () -> Unit) = awaitEachGesture {
+    awaitFirstDown(requireUnconsumed = false)
+    do {
+        val fingers = awaitPointerEvent(PointerEventPass.Final).changes
+        if (fingers.any { it.position.y > size.height }) onThere()
+    } while (fingers.any { it.pressed })
 }
 
 // A list lets go of what is scrolled out of sight, and the field would take the keyboard with it.

@@ -149,6 +149,7 @@
     <string name="discard_step_question">Descartar etapa?</string>
     <string name="steps_done">Concluídas</string>
     <string name="done_of_total">Concluídas: %1$s de %2$s</string>
+    <string name="done_and_reset">Concluída. Use a ação Redefinir para desfazer.</string>
     <string name="edit_step">Editar</string>
     <string name="file_not_opened">Não foi possível abrir o arquivo.</string>
     <string name="file_not_read">Não foi possível ler “%1$s”.</string>
@@ -261,7 +262,9 @@
     <string name="next_steps">Próxima</string>
     <string name="no_roadmaps_match">Nenhum roteiro corresponde a “%1$s”</string>
     <string name="no_roadmaps_yet">Nenhum roteiro ainda</string>
+    <string name="no_steps">Sem etapas</string>
     <string name="no_steps_match">Nenhuma etapa corresponde a “%1$s”</string>
+    <string name="no_steps_of_kind">Nenhuma etapa corresponde</string>
     <string name="no_steps_yet">Nenhuma etapa ainda</string>
     <string name="no_text_to_paste">Nenhum texto para colar</string>
     <string name="not_found">Não encontrado</string>
@@ -275,6 +278,7 @@
     <string name="paste_steps">Colar etapas</string>
     <string name="pasted_plan">Plano colado</string>
     <string name="plum">Ameixa</string>
+    <string name="progress_and_offline">%1$s · Offline</string>
     <string name="recolor">Mudar cor</string>
     <string name="reset">Redefinir</string>
     <string name="roadmap_at_its_limit">Este roteiro chegou ao limite.</string>
@@ -304,6 +308,7 @@
     </plurals>
     <string name="show_all">Mostrar todas</string>
     <string name="show_board">Mostrar quadro</string>
+    <string name="show_graph">Mostrar mapa</string>
     <string name="sky">Céu</string>
     <string name="start_from">Começar a partir de</string>
     <string name="steps">Etapas</string>
@@ -518,6 +523,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">O roteiro foi excluído em outro lugar. Copie seu texto para não perder.</string>
     <string name="folder_gone_copy_words">A pasta foi excluída em outro lugar. Copie seu texto para não perder.</string>
+    <string name="roadmap_guide_readers">Seus agentes e as pessoas com quem você compartilha este roteiro podem ler o guia.</string>
     <string name="folder_guide_readers">É lido primeiro em cada roteiro daqui. Só você e seus agentes podem ler.</string>
     <string name="its_guide_goes">O guia dela também é excluído.</string>
     <plurals name="keep_roadmaps_or_not">
@@ -578,6 +584,7 @@
     <string name="reading_roadmaps">Lendo seus roteiros…</string>
     <string name="reading_some_steps">Lendo algumas etapas…</string>
     <string name="review_links">Revisar links</string>
+    <string name="asking_needs_connection">Para perguntar, é preciso conexão.</string>
     <string name="roadmap_coach_needs_sign_in">Este celular está vinculado a uma conta. Entre para perguntar ao Coach.</string>
     <string name="roadmap_still_readable">Você ainda pode ver seu roteiro.</string>
     <string name="search_of_roadmap">Uma busca no seu roteiro</string>

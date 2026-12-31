@@ -69,6 +69,16 @@
     <string name="continue_with_apple_again">Continuer de nouveau avec Apple</string>
     <string name="continue_with_email">Continuer avec l’e-mail</string>
     <string name="continue_with_google">Continuer avec Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s exercice personnalisé</item>
+        <item quantity="many">%1$s d’exercices personnalisés</item>
+        <item quantity="other">%1$s exercices personnalisés</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s page</item>
+        <item quantity="many">%1$s de pages</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
     <string name="could_not_charge">%1$s n’a pas pu débiter ton mode de paiement.</string>
     <string name="could_not_charge_yet">%1$s n’a pas pu débiter ton mode de paiement. Windmill One revient dès qu’un prélèvement aboutit.</string>
     <string name="could_not_load">Chargement impossible</string>
@@ -179,6 +189,8 @@
     <string name="keep_your_log_words">Il n’existe que sur ce téléphone. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.</string>
     <string name="keep_your_pages">Garde tes pages</string>
     <string name="keep_your_pages_words">Elles n’existent que sur ce téléphone. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
+    <string name="keep_your_routines">Garde tes routines</string>
+    <string name="keep_your_routines_words">Tes routines n’existent que sur ce téléphone. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
     <string name="kept_changes">Les modifications que tu as gardées reviendront quand tu te connecteras au même compte.</string>
     <string name="known_pages">des pages de journal</string>
     <string name="known_roadmaps">des parcours</string>
@@ -261,7 +273,9 @@
     <string name="sign_out">Se déconnecter</string>
     <string name="sign_out_question">Se déconnecter ?</string>
     <string name="signed_in_as">Compte : %1$s</string>
+    <string name="signed_in_with_apple">CONNEXION AVEC APPLE</string>
     <string name="signed_in_with_email">CONNEXION PAR E-MAIL</string>
+    <string name="signed_in_with_google">CONNEXION AVEC GOOGLE</string>
     <string name="signing_in">Connexion…</string>
     <string name="six_digit_code">Code à 6 chiffres</string>
     <string name="skip">Passer</string>

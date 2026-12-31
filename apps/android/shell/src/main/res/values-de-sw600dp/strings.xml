@@ -14,6 +14,7 @@
     <string name="keep_working_here">Auf diesem Gerät weiterarbeiten</string>
     <string name="keep_your_log_words">Es liegt nur auf diesem Gerät. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
     <string name="keep_your_pages_words">Sie liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
+    <string name="keep_your_routines_words">Deine Routinen liegen nur auf diesem Gerät. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
     <string name="only_on_this_phone">Nur auf diesem Gerät</string>
     <string name="pick_up_words">Deine Seiten und dein Protokoll kommen zurück auf dieses Gerät.</string>
     <string name="set_aside_at_deletion">Auf diesem Gerät liegt auch noch eine beschädigte Datei, die beiseitegelegt wurde. Sie wird ebenfalls gelöscht, und darin kann Arbeit stecken, die jemand anderes hier noch nicht gesendet hat.</string>

@@ -10,6 +10,7 @@ pub mod due;
 pub mod freshness;
 pub mod head;
 pub mod kept_view;
+pub mod kept_work;
 pub mod last_place;
 pub mod notices;
 pub mod pending_records;

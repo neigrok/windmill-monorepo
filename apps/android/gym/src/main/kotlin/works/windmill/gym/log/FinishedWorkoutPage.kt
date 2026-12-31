@@ -212,7 +212,7 @@ private class SetRowActs(val onFix: () -> Unit, val onDelete: () -> Unit)
 private fun SetRow(finished: FinishedSet, at: Int, count: Int, numbers: Numbers, acts: SetRowActs) {
     val set = finished.set
     val offPlan = finished.offPlan?.words(numbers)
-    val spoken = listOfNotNull(set.spoken(numbers), offPlan, set.note.ifEmpty { null }).joinToString(", ")
+    val spoken = set.spoken(numbers, offPlan)
     var isHeld by rememberSaveable { mutableStateOf(false) }
 
     SwipedRow(RowPlace.at(at, count), onAway = acts.onDelete, comesBack = true) {

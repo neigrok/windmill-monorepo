@@ -16,6 +16,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
@@ -101,7 +102,7 @@ class RoadmapsInsideTest {
 
             does("Open roadmap", "Deep tasks")
             onNodeWithText("Deepest task").assertIsDisplayed()
-            tapSymbol("Graph")
+            tapSymbol("Show Graph")
             onNodeWithText("0 of 1 done").assertIsDisplayed()
 
             runOnUiThread { work = newWork() }
@@ -111,6 +112,9 @@ class RoadmapsInsideTest {
 
             goBack()
             onNodeWithText("Only task").assertIsDisplayed()
+            does("Open roadmap", "Deep tasks")
+            onNodeWithContentDescription("Show Board").assertIsDisplayed()
+            goBack()
             goBack()
             onNodeWithText("Open roadmap").assertIsDisplayed()
             goBack()

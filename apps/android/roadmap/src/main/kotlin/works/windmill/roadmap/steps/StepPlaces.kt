@@ -8,8 +8,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.semantics
 import works.windmill.design.R as Design
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
@@ -20,6 +24,7 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 import works.windmill.design.words.number
 import works.windmill.roadmap.R
@@ -48,10 +53,8 @@ internal fun StepPlaces(
     onChange: (StepChange) -> Unit,
 ) {
     KindRow(page, roadmap, onKinds, onChange)
-    if (hasOthers) {
-        PlaceRow(R.string.requires, names(page.requires)) { onList(StepList.Requires) }
-        PlaceRow(R.string.opens, names(page.opens)) { onList(StepList.Opens) }
-    }
+    PlaceRow(R.string.requires, names(page.requires), rests = !hasOthers) { onList(StepList.Requires) }
+    PlaceRow(R.string.opens, names(page.opens), rests = !hasOthers) { onList(StepList.Opens) }
     RoadmapRow(page) { onList(StepList.Roadmap) }
 
     val links = page.links.size + page.beside.links.size
@@ -136,14 +139,22 @@ private fun RoadmapRow(page: StepPage, onTap: () -> Unit) {
     PlaceRow(R.string.opened_roadmap, name, onTap = onTap.takeUnless { opened?.isOwned == true })
 }
 
-// What is chosen stands under its name in one line, since the list behind the row says all of it.
+// What is chosen stands under its name in one line, since the list behind the row says all of it. A row rests where there is
+// nothing to choose from.
 @Composable
-private fun PlaceRow(title: Int, chosen: String, trail: (@Composable () -> Unit)? = null, onTap: (() -> Unit)?) {
+private fun PlaceRow(
+    title: Int,
+    chosen: String,
+    trail: (@Composable () -> Unit)? = null,
+    rests: Boolean = false,
+    onTap: (() -> Unit)?,
+) {
     ListRow(
         RowWords(stringResource(title), second = chosen, shortened = true),
+        if (rests) Modifier.alpha(RESTING).semantics { disabled() } else Modifier,
         voice = RowVoice.Body,
         place = RowPlace.Bare,
-        acts = onTap?.let { RowActs(it) },
+        acts = onTap?.takeUnless { rests }?.let { RowActs(it) },
         padding = PaddingValues(horizontal = Space.group, vertical = Space.line),
         trail = trail,
     )

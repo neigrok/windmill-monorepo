@@ -204,7 +204,8 @@ private fun SetCard(
     }
 }
 
-// One set, which opens under itself. `isNext` marks the one that a workout logs now, and `onHold` opens its menu.
+// One set, which opens under itself. `isNext` marks the one that a workout logs now, and `onHold` opens its menu. What it
+// leaves open begins at the `last` set of its movement, where that is known.
 @Composable
 internal fun SetRow(
     at: Int,
@@ -216,6 +217,7 @@ internal fun SetRow(
     modifier: Modifier = Modifier,
     isNext: Boolean = false,
     onHold: (() -> Unit)? = null,
+    last: LastSet? = null,
     onTarget: (SetTarget) -> Unit,
 ) {
     val fault = target.fault(limits, loading.isAssistable)
@@ -268,6 +270,7 @@ internal fun SetRow(
                         fault.takeIf { it != TargetFault.Reps }?.words(limits),
                         Modifier.weight(1f),
                         label = "${stringResource(R.string.load)} · ${stringResource(loadUnit(loading.equipment, loading.isPair))}",
+                        lastKg = last?.loadKg,
                     )
                 }
 
@@ -283,7 +286,12 @@ internal fun SetRow(
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.titleLarge,
                     )
-                    StepButton(Design.drawable.add, stringResource(R.string.more_reps), reps < limits.reps, { onReps(reps + 1) })
+                    StepButton(
+                        Design.drawable.add,
+                        stringResource(R.string.more_reps),
+                        isPossible = reps < limits.reps,
+                        onStep = { onReps(if (target.reps == null && last != null) last.reps else reps + 1) },
+                    )
                 }
             }
         }
@@ -299,7 +307,7 @@ internal fun SetRow(
     }
 }
 
-// The load with the key that turns its sign, where its equipment has one.
+// The load with the key that turns its sign, where its equipment has one. While there is none it shows the one of last time.
 @Composable
 internal fun LoadField(
     kg: Double?,
@@ -309,19 +317,21 @@ internal fun LoadField(
     fault: String?,
     modifier: Modifier = Modifier,
     label: String? = null,
+    lastKg: Double? = null,
 ) {
     val numbers = numbers(limits)
+    val begins = kg ?: lastKg
     val input = remember(numbers, loading.isAssistable) {
         numbers.loadInput(longest = limits.loadKg.toString().length, isSigned = loading.isAssistable)
     }
 
     if (loading.hasSignKey) {
-        SignKey(isPossible = kg != null && kg != 0.0) { onLoad(kg?.let { -it }) }
+        SignKey(isPossible = begins != null && begins != 0.0) { onLoad(begins?.let { -it }) }
     }
     NumberField(
         Typed(kg, read = numbers::typedLoad, write = { it?.let(numbers::load).orEmpty() }, onValue = onLoad),
         says = "${stringResource(R.string.load)}, ${stringResource(loadUnit(loading.equipment, loading.isPair))}",
-        whenEmpty = stringResource(R.string.last_time),
+        whenEmpty = lastKg?.let(numbers::load) ?: stringResource(R.string.last_time),
         input = input,
         keyboard = KeyboardType.Decimal,
         modifier = modifier,

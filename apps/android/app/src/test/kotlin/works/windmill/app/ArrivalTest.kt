@@ -195,8 +195,8 @@ class ArrivalTest {
         signIn(pages)
         waitUntilSo { stands("1 of 1 page") }
         assertEquals(listOf<Page>(Page.BringingBack), pages.all.toList())
-        val shown = listOf("Bringing it back", "Opening Gym as soon as it’s ready.", "0 of 1 workout").map { stands(it) }
-        assertEquals(listOf(true, true, true), shown)
+        val shown = listOf("SIGNED IN WITH EMAIL", "Bringing it back", "Opening Gym as soon as it’s ready.", "0 of 1 workout").map { stands(it) }
+        assertEquals(List(4) { true }, shown)
         assertEquals(listOf(RestoreStage.STARTED), app.restored)
 
         app.server.isThere.complete(Unit)

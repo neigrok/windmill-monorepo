@@ -108,6 +108,22 @@ impl Device {
         TurnOut::from(&turn.unwrap_or_default())
     }
 
+    // Those that were left on their Graph, where each opens again.
+    pub fn roadmaps_on_graph(&self) -> RoadmapsOnGraphOut {
+        let (trees, turn) = self.0.roadmaps_on_graph();
+
+        RoadmapsOnGraphOut {
+            ids: trees.into_iter().map(TreeId::text).collect(),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
+    pub fn keep_roadmap_on_graph(&self, id: String, is_on_graph: bool) -> TurnOut {
+        let turn = TreeId::new(&id).map(|tree| self.0.keep_roadmap_on_graph(tree, is_on_graph));
+
+        TurnOut::from(&turn.unwrap_or_default())
+    }
+
     pub fn open_roadmap(&self, id: String) -> RoadmapReadOut {
         match TreeId::new(&id) {
             Ok(tree) => RoadmapReadOut::from(self.0.open_roadmap(tree)),
@@ -280,6 +296,13 @@ pub struct RoadmapsReadOut {
 pub struct FirstRoadmapOut {
     // None where there is no roadmap.
     pub id: Option<String>,
+    pub turn: TurnOut,
+}
+
+#[derive(uniffi::Record)]
+#[uniffi(name = "RoadmapsOnGraph")]
+pub struct RoadmapsOnGraphOut {
+    pub ids: Vec<String>,
     pub turn: TurnOut,
 }
 

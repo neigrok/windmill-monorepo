@@ -65,7 +65,7 @@ class PicturesTest {
         "graph",
         name,
         phone,
-        lead = { press(hasContentDescription("Graph")) },
+        lead = { press(hasContentDescription("Show Graph")) },
     ) {
         val sail = remember {
             plantedRoadmap(

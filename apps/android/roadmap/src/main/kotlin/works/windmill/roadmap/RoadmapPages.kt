@@ -21,6 +21,7 @@ import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.HELD_BY_WORK
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.KindKey
+import works.windmill.roadmap.kept.LeftViews
 import works.windmill.roadmap.kept.Roadmaps
 import works.windmill.roadmap.kept.Typed
 import works.windmill.roadmap.kept.listing
@@ -145,8 +146,8 @@ data class OpenPages(
             revealed = revealed,
         )
 
-    // Another roadmap, looked at in the same way. That lasts as long as the visit.
-    fun visiting(roadmap: String?, beneath: OpenPages?) =
+    // Another roadmap, with its steps in the same order. That lasts as long as the visit.
+    fun visiting(roadmap: String?, beneath: OpenPages?, isGraph: Boolean = false) =
         OpenPages(roadmap, beneath, order = order, isGraph = isGraph, cameras = cameras, chats = chats)
 
     // The one beneath as it was left, but for what all of them share.
@@ -170,8 +171,9 @@ data class OpenPages(
     )
 }
 
+// `views` answers with the person's own, and with none for somebody else's roadmap or while there is no roadmap at all.
 @Stable
-class RoadmapPages(kept: OpenPages = OpenPages()) {
+class RoadmapPages(kept: OpenPages = OpenPages(), private val views: () -> LeftViews? = { null }) {
     var open by mutableStateOf(kept)
         private set
 
@@ -180,16 +182,24 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // Another roadmap in the place of what was open.
     fun show(roadmap: String) {
-        open = open.visiting(roadmap, beneath = null)
+        open = open.visiting(roadmap, beneath = null, isGraph = isLeftOnGraph(roadmap))
     }
 
     // Holds on to the roadmap that is shown without having been chosen, so that no other takes its place meanwhile.
     fun stay(roadmap: String) {
-        if (open.shown == null) open = open.copy(shown = roadmap)
+        if (open.shown == null) open = open.copy(shown = roadmap, isGraph = isLeftOnGraph(roadmap))
     }
 
     fun goInto(roadmap: String) {
-        open = open.visiting(roadmap, beneath = open)
+        open = open.visiting(roadmap, beneath = open, isGraph = isLeftOnGraph(roadmap))
+    }
+
+    private fun isLeftOnGraph(roadmap: String) = views()?.isGraph(roadmap) == true
+
+    // To the Graph of the roadmap that is seen, or to its Board.
+    private fun turn(turned: OpenPages) {
+        open = turned
+        turned.shown?.let { views()?.leave(it, turned.isGraph) }
     }
 
     fun goOut() {
@@ -210,7 +220,7 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     // With a step it opens on that one, over whose page it may have been asked for.
     fun showGraph(step: String? = null) {
-        open = open.copy(
+        val graph = open.copy(
             isGraph = true,
             group = null,
             finding = null,
@@ -220,11 +230,10 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
             selected = step ?: open.selected,
             sought = step,
         )
+        turn(graph)
     }
 
-    fun showBoard() {
-        open = open.copy(isGraph = false, sought = null)
-    }
+    fun showBoard() = turn(open.copy(isGraph = false, sought = null))
 
     fun select(step: String?) {
         open = open.copy(selected = step)
@@ -249,18 +258,14 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
     }
 
     // The Board is where steps are looked for and chosen.
-    fun find(finding: Finding) {
-        open = open.copy(finding = finding, group = null, choice = null, isGraph = false)
-    }
+    fun find(finding: Finding) = turn(open.copy(finding = finding, group = null, choice = null, isGraph = false))
 
     fun closeFinding() {
         open = open.copy(finding = null)
     }
 
     // Beginning with a step that a finger was held on, or with none.
-    fun choose(step: String? = null) {
-        open = open.copy(choice = Choice(setOfNotNull(step)), group = null, isGraph = false)
-    }
+    fun choose(step: String? = null) = turn(open.copy(choice = Choice(setOfNotNull(step)), group = null, isGraph = false))
 
     fun choose(choice: Choice) {
         if (open.choice != null) open = open.copy(choice = choice)
@@ -554,11 +559,11 @@ class RoadmapPages(kept: OpenPages = OpenPages()) {
 
     companion object {
         // What an older version of the app has kept may have another shape. Then nothing is kept.
-        val Saver = Saver<RoadmapPages, SavedState>(
+        fun saver(views: () -> LeftViews? = { null }) = Saver<RoadmapPages, SavedState>(
             save = { pages -> encodeToSavedState(OpenPages.serializer(), pages.open.withoutLongTexts()) },
             restore = { kept ->
                 try {
-                    RoadmapPages(decodeFromSavedState(OpenPages.serializer(), kept))
+                    RoadmapPages(decodeFromSavedState(OpenPages.serializer(), kept), views)
                 } catch (_: IllegalArgumentException) {
                     null
                 }

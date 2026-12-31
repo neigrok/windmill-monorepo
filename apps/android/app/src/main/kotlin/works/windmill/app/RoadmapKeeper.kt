@@ -20,6 +20,7 @@ import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.Hue
+import works.windmill.roadmap.kept.LeftViews
 import works.windmill.roadmap.kept.Limits
 import works.windmill.roadmap.kept.ListedFolder
 import works.windmill.roadmap.kept.Listing
@@ -55,6 +56,11 @@ interface RoadmapShelf {
     suspend fun keep(roadmap: OpenRoadmap, step: NewStep): RoadmapEnd<Unit>
 
     suspend fun keepLast(roadmap: String)
+
+    // The roadmaps that were left on their Graph.
+    suspend fun onGraph(): Set<String>
+
+    suspend fun leave(roadmap: String, isGraph: Boolean)
 
     suspend fun address(typed: String): TypedAddress?
 
@@ -192,6 +198,9 @@ class RoadmapKeeper(
     private val moving = Mutex()
     private val listing = Mutex()
     private var maySettle = true
+
+    // The roadmaps that were left on their Graph, read before the first one is shown.
+    private val onGraph = mutableSetOf<String>()
     private val work = RoadmapWork(this, scope)
 
     // None until the roadmaps are read for the first time.
@@ -212,6 +221,16 @@ class RoadmapKeeper(
     suspend fun readAgain() = moveOn()
 
     override val limits get() = shelf.limits
+
+    // The shelf is told whenever a person turns to the other view.
+    override val views = object : LeftViews {
+        override fun isGraph(roadmap: String) = roadmap in onGraph
+
+        override fun leave(roadmap: String, isGraph: Boolean) {
+            val isTurned = if (isGraph) onGraph.add(roadmap) else onGraph.remove(roadmap)
+            if (isTurned) scope.launch { shelf.leave(roadmap, isGraph) }
+        }
+    }
 
     override suspend fun newRoadmapId() = moment?.list?.newRoadmapId()
 
@@ -406,6 +425,8 @@ class RoadmapKeeper(
     private suspend fun moveOn() = moving.withLock { moment = moment?.moved() }
 
     private suspend fun readList(): Boolean {
+        if (moment == null) onGraph += shelf.onGraph()
+
         val list = shelf.list()
         moving.withLock {
             if (list == null) moment?.lacks = true else moment = Moment(list, moment?.standing().orEmpty())

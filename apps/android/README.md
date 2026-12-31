@@ -23,7 +23,8 @@ pictures lie in `build/drive`, and at every FAIL one of that moment with the pho
 the services and failed ends with what the app told them of itself. What stands on the screen a drive asks the `eye`,
 which it puts on the phone at its first look and closes at its end; a phone that somebody carries keeps nothing of it.
 When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that begins with `took:` and says
-where its time went, and so do the build and the start of the emulator.
+where its time went, and so do the build and the start of the emulator. No test tells that a drive still looks for a page
+where a button led before: whoever changes where a button leads searches `drive/` for its name before the push.
 
 ## What a build needs
 
@@ -61,8 +62,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/roadmap-coach.mjs` | Roadmap's Coach on a phone on the cable: a question asked from the foot of the Board, which tells of its answer, and a change to the roadmap that is reviewed on the Graph and in words, applied, there after the end of the app and found by the Board's search. This machine plays the services. It clears what the app has kept |
 | `node drive/new-phone.mjs --abi x86_64` | a new phone set up from an old one through Android's own copy, on an emulator: a workout under way goes straight from phone to phone and through an encrypted cloud copy, the stores whole and nothing beside them, and stays behind where the copy is not encrypted. Every file the app keeps has to be on its list. With `--release` it looks at the files of the release alone, cut off from every network. It takes the app off the emulator |
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
-| `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
-| `node drive/grown.mjs --older <apk> --newer <apk> --reader <stored_records> --abi x86_64` | the release drive on an emulator, over our own services and an account with a year of work: the version before, signed in and written on, also with no network, and the new version over it, whose stores are compared with the services record by record. `tools/release-e2e/release_stack.py` starts the services and runs it, and `.github/workflows/android-grown.yml` all of it. It takes the app off the emulator |
+| `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, an answered call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
+| `node drive/grown.mjs --older <apk> --newer <apk> --reader <stored_records> --abi x86_64` | the release drive on an emulator, over our own services and an account with a year of work: the version before, signed in and written on, also with no network, and the new version over it, whose stores are compared with the services record by record; then killed in the middle, without a network, signed out and in, and on another phone. It ends with what a year costs beside an empty account. `tools/release-e2e/release_stack.py` starts the services and runs it, and `.github/workflows/android-grown.yml` all of it. It takes the app off the emulator |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe, nor the gallery, nor the drives' eye is in it, and that a new phone gets the stores and nothing else |
 | `./check-address.sh release twin debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone, which it also tells what fails. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
@@ -123,7 +124,7 @@ also as they start to, and the sheet beside a page also on a phone on its side a
 night, at the largest text, in German and in Bengali on a phone 360 dp wide, and in a wide window; and the roadmap's Graph, drawn from the library's own seats and names, which
 in `roadmap/pictures` a test makes up. `shell/pictures`
 holds the way in likewise, with French in the place of German, since its name for the gym is the longest; the same pages
-as About Windmill shows them; You with work of its own, which no room keeps so far; and the page on which an account is
+as About Windmill shows them; You with what the phone holds; and the page on which an account is
 deleted, with whatever may stand in its way, and the one that says until when it comes back. The stained glass is heavy, so
 three pictures have it, and stripes stand for it in the others.
 
@@ -179,6 +180,9 @@ A sentence that counts stands in `<plurals>` with the two forms of English, and 
 It stops at whatever would leave a language empty, wrong or naming an iPhone that nobody means, a sentence or an entry
 that the catalog no longer has among them. A change of the iPhone's words does not run Android's checks: the next change
 here says that they have moved on, and `node words.mjs` takes them over.
+
+The app keeps one sentence for each name, whether a module or a library brought it, so a name of ours may be nobody else's.
+`words.mjs` does not see the libraries: `OwnWordsTest` in `app` looks at the words as they are in the app.
 
 ## The probe
 

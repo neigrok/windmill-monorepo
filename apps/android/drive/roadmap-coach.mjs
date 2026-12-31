@@ -135,7 +135,7 @@ async function findStep() {
   phone(`input tap ${title.x} ${title.y}`);
   await walk.tap('Find a step');
   await write('last');
-  await walk.makesRoomForKeyboard(['Graph', 'last', 'Close']);
+  await walk.makesRoomForKeyboard(['Show Graph', 'last', 'Close']);
   say(await walk.shows('Last task'), 'the search finds the new step');
   await walk.keepPicture('find');
 

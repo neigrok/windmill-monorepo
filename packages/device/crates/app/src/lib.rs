@@ -13,6 +13,7 @@ pub mod gym;
 pub mod gym_coach;
 pub mod gym_turn;
 pub mod history;
+pub mod holdings;
 pub mod journal;
 pub mod not_taken;
 pub mod notes;

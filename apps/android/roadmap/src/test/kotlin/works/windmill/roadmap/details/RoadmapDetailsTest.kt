@@ -57,8 +57,11 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.pictures.waitFor
+import works.windmill.pictures.waitUntilSo
 import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapRoom
+import works.windmill.roadmap.SharingSeat
 import works.windmill.roadmap.does
 import works.windmill.roadmap.goBack
 import works.windmill.roadmap.kept.FakeFolder
@@ -100,6 +103,7 @@ class RoadmapDetailsTest {
     private val about get() = store.moment.roadmaps.single().about
     private val title get() = store.moment.roadmaps.single().title
     private var work by mutableStateOf(newWork())
+    private var seat by mutableStateOf(SharingSeat())
 
     private fun newWork() = RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob()))
 
@@ -114,7 +118,7 @@ class RoadmapDetailsTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val clock = Clock.fixed(Instant.parse("2030-01-31T12:00:00Z"), ZoneOffset.UTC)
             val restoration = StateRestorationTester(this)
-            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work, clock = clock)) } }
+            restoration.setContent { WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work, clock = clock, sharing = seat)) } }
             waitForIdle()
             tap("Big roadmap")
             tap("Roadmap details")
@@ -126,12 +130,6 @@ class RoadmapDetailsTest {
         onAllNodes(hasAnyAncestor(isPopup()) and hasClickAction()).fetchSemanticsNodes()
             .sortedBy { it.boundsInRoot.top }
             .mapNotNull { row -> row.config.getOrNull(SemanticsProperties.Text)?.joinToString { it.text } }
-
-    // The file is written off the main thread.
-    private fun AndroidComposeUiTest<ComponentActivity>.untilWritten() {
-        Thread.sleep(300)
-        wait(seconds = 1)
-    }
 
     private fun say(change: (RoadmapAbout) -> RoadmapAbout) =
         store.change { roadmaps -> roadmaps.map { it.copy(about = change(it.about)) } }
@@ -314,8 +312,12 @@ class RoadmapDetailsTest {
 
     @Test
     fun `a guide is written with a tick, over nothing that is too long, and asks before it goes`() = inDetails {
+        val readers = "Your agents and people you share this roadmap with can read the guide."
         tap("Guide")
-        onNodeWithText("Only you and your agents can read it.", substring = true).assertDoesNotExist()
+        onNodeWithText(readers).assertDoesNotExist()
+        seat = SharingSeat(isSignedIn = true)
+        waitForIdle()
+        onNodeWithText(readers).assertIsDisplayed()
         tapSymbol("Edit")
         onNodeWithContentDescription("Save").assertIsNotEnabled()
         type("a".repeat(600), "What are you working toward?")
@@ -510,22 +512,19 @@ class RoadmapDetailsTest {
             tap("Export")
             val asked = shadowOf(activity).nextStartedActivityForResult
             runOnUiThread { shadowOf(activity).receiveResult(asked.intent, Activity.RESULT_OK, Intent().setData(place)) }
-            untilWritten()
             asked.intent
         }
 
         resolver.registerOutputStream(place, written)
         val intent = pick()
+        waitUntilSo { written.size() > 0 }
         assertEquals(listOf(Intent.ACTION_CREATE_DOCUMENT, "text/markdown", "Big roadmap.md"), intent.run { listOf(action, type, getStringExtra(Intent.EXTRA_TITLE)) })
         assertEquals("# Big roadmap", written.toString())
-        onNodeWithText("Export").assertDoesNotExist()
 
         resolver.registerOutputStream(place, object : OutputStream() {
             override fun write(byte: Int) = throw IOException("full")
         })
-        tap("Big roadmap")
-        tap("Roadmap details")
         pick()
-        onNodeWithText("The file couldn’t be saved.").assertIsDisplayed()
+        waitFor(hasText("The file couldn’t be saved."))
     }
 }

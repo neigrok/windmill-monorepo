@@ -38,7 +38,7 @@ class WritingTest {
     }
 
     private fun TestScope.writing(words: String = "", isFirstOpen: Boolean = false) =
-        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen), pages, backgroundScope)
+        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen, showsNote = isFirstOpen), pages, backgroundScope)
 
     private fun TestScope.answer(saved: Saved) {
         pages.asked.last().answer.complete(saved)
@@ -339,8 +339,8 @@ class WritingTest {
 
     @Test
     fun `a page opened before the account was here is invited later, unless somebody has come to it by then`() = runTest {
-        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true)
-        val unknown = first.copy(offersHint = false, isFirstOpen = false)
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true, showsNote = true)
+        val unknown = first.copy(offersHint = false, isFirstOpen = false, showsNote = false)
         val invitation = { writing: Writing -> Pair(writing.offersHint, writing.firstOpen) }
 
         val untouched = Writing(unknown, pages, backgroundScope)

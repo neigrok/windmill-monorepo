@@ -11,24 +11,32 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.content.IntentCompat
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +58,8 @@ import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.answer
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
+import works.windmill.pictures.Phone
+import works.windmill.pictures.assertFieldInSightOverKeyboard
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -296,6 +306,30 @@ class CoachFieldTest {
     }
 
     @Test
+    fun `a phone without a network says so before anything is asked, and an answer that broke off that it is fetched again`() {
+        val rig = CoachRig(emptyList())
+        inCoach(rig) {
+            openTalk()
+            type("Big goal")
+            rig.calls = CoachCalls(isOffline = true, onSend = { _, _ -> null })
+            waitForIdle()
+            assertShows("Coach needs a connection.")
+            assertEquals("Big goal", typed())
+
+            rig.calls = CoachCalls(isOffline = true, refusal = CoachRefusal(CoachRefusal.Why.Offline), onSend = { _, _ -> null })
+            waitForIdle()
+            assertShows("No connection. Your question is kept here.")
+            assertGone("Coach needs a connection.")
+
+            val broken = AwaitedAnswer("big", isStopping = false, isReconnecting = true)
+            rig.calls = CoachCalls(awaited = broken, isOffline = true, onSend = { _, _ -> null }, onStop = {})
+            waitForIdle()
+            assertShows("Reconnecting…")
+            assertGone("Coach needs a connection.")
+        }
+    }
+
+    @Test
     fun `whatever keeps a question back says so, and offers what helps`() {
         val rig = CoachRig(emptyList())
         val back = LocalDate.parse("2030-11-01")
@@ -307,10 +341,21 @@ class CoachFieldTest {
                 spoken().dropWhile { it != "Build my own" }.drop(1).takeWhile { it != "Ask about your training" }.filter { it != "Add photo" }
             }
 
+            val shared = "Coach’s shared free AI capacity is"
+            val noDoor = "Signing in does not bypass this limit."
             val expected = mapOf(
                 CoachRefusal.Why.AllowanceUsed to listOf("You have used all of your AI allowance. Sign in to continue.", "Sign in"),
+                CoachRefusal.Why.AllowanceHeld to listOf(
+                    "Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began.",
+                    "Sign in",
+                ),
+                CoachRefusal.Why.AllowanceTooSmall to listOf("This request needs more AI capacity than your remaining allowance.", "Sign in"),
                 CoachRefusal.Why.AllowanceLacksRoom to listOf("Your AI allowance has no room for this request.", "Sign in"),
-                CoachRefusal.Why.CapacityUsed to listOf("Coach’s AI allowance is unavailable right now. It comes back on November 1."),
+                CoachRefusal.Why.DayUsed to listOf("$shared unavailable for today. $noDoor It comes back on November 1."),
+                CoachRefusal.Why.MonthUsed to listOf("$shared unavailable for this month. $noDoor It comes back on November 1."),
+                CoachRefusal.Why.PlacesTaken to listOf(
+                    "Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.",
+                ),
                 CoachRefusal.Why.Busy to listOf("You can ask again later."),
                 CoachRefusal.Why.SignIn to listOf("Coach needs your workout log. Please sign in.", "Sign in"),
                 CoachRefusal.Why.Update to listOf("This version can’t ask Coach any more. Update Windmill to continue.", "Get the update"),
@@ -387,6 +432,44 @@ class CoachFieldTest {
             waitForIdle()
             assertGone("Get Windmill One", "Sign in", "Add screenshot")
         }
+    }
+
+    // In German at the largest text, on a phone of 800 dp, with a keyboard of 300.
+    @Test
+    fun `over the keyboard the field and its arrow stay whole, what holds a question up scrolls over them, and what was offered gives way`() {
+        val monthUsed = CoachRefusal(CoachRefusal.Why.MonthUsed, LocalDate.parse("2030-07-01"))
+        val rig = CoachRig(emptyList(), hasRoutines = false)
+        rig.calls = CoachCalls(onSend = { _, _ -> null }, refusal = monthUsed)
+
+        Phone(360, 800, language = "de", textScale = 2f).hold()
+        inCoach(rig) {
+            val title = onNode(isHeading() and hasText("Coach")).fetchSemanticsNode().boundsInRoot
+            val offered = onNodeWithText("Screenshot hinzufügen").assertIsDisplayed()
+            assertTrue(offered.fetchSemanticsNode().boundsInRoot.top >= title.bottom)
+            val arrow = { onNodeWithContentDescription("Coach fragen").fetchSemanticsNode().boundsInRoot }
+            val whole = arrow().size
+
+            assertFieldInSightOverKeyboard(height = 300)
+            offered.assertIsNotDisplayed()
+            val field = onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+            assertEquals(whole, arrow().size)
+            assertTrue(arrow().bottom <= 500)
+
+            val told = onNodeWithText("Die gemeinsame kostenlose KI-Kapazität", substring = true)
+            val shown = told.fetchSemanticsNode().boundsInRoot
+            assertTrue(shown.top >= title.bottom)
+            assertTrue(told.end() > field.top)
+
+            told.performTouchInput { swipeUp() }
+            waitForIdle()
+            assertTrue(told.end() <= field.top)
+        }
+    }
+
+    // Where the words end, seen or not.
+    private fun SemanticsNodeInteraction.end(): Float {
+        val node = fetchSemanticsNode()
+        return node.positionInRoot.y + node.size.height
     }
 
     @Test

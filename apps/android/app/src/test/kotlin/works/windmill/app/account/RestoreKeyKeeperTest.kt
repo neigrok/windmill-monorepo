@@ -414,7 +414,7 @@ class RestoreKeyKeeperTest {
 
         carried.ends?.complete(Unit)
         until { server.ended == listOf("a second session") }
-        until { server.opens == listOf("key 1") }
+        new.keepsKey()
         assertEquals(listOf("sign", "sign", "make"), carried.asked)
         assertTrue(new.isSignedIn())
         assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET, SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())

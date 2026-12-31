@@ -64,5 +64,5 @@ jobs:
       - run: python3 -m unittest test_drive_stack
         working-directory: tools/gym-e2e
 
-      - run: python3 -m unittest test_drive_stack
+      - run: python3 -m unittest test_drive_stack test_release_stack
         working-directory: tools/release-e2e

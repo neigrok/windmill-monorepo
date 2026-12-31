@@ -1,5 +1,6 @@
 package works.windmill.app
 
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.runtime.Composable
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -19,6 +20,7 @@ fun KeptRoadmap(
     content: @Composable (Roadmap?) -> Unit = { RoadmapRoom(menu, it) },
 ) {
     LifecycleEventEffect(Lifecycle.Event.ON_START) { keeper.look() }
+    ReportDrawnWhen { keeper.roadmap != null }
 
     // Whoever shares a roadmap is shown whether they have to sign in, and a service may say so while they look.
     val room = keeper.roadmap

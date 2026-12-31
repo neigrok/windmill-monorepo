@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -22,6 +23,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import works.windmill.design.R as Design
+import works.windmill.design.acts.Button
+import works.windmill.design.acts.ButtonSize
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
 import works.windmill.design.over.BottomSheet
@@ -134,12 +138,17 @@ private fun NoteField(note: String, onNote: (String) -> Unit, most: Int) {
 
     LaunchedEffect(words) { snapshotFlow { words.text.toString() }.collect { typed(it) } }
 
-    Field(
-        words,
-        stringResource(R.string.note),
-        support = if (length * 5 >= most * 4) "$length/$most" else null,
-        error = if (length > most) stringResource(R.string.note_too_long) else null,
-        severalLines = true,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
-    )
+    Column {
+        Field(
+            words,
+            stringResource(R.string.note),
+            support = if (length * 5 >= most * 4) "$length/$most" else null,
+            error = if (length > most) stringResource(R.string.note_too_long) else null,
+            severalLines = true,
+            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+        )
+        if (note.isNotEmpty()) {
+            Button(stringResource(R.string.clear_note), { words.clearText() }, style = ButtonStyle.Text, size = ButtonSize.Small)
+        }
+    }
 }

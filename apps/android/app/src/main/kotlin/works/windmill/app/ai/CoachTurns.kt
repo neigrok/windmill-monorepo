@@ -54,6 +54,10 @@ class RunningTurn(val lane: LaneName, val field: FieldKey? = null) {
     var textWrites by mutableIntStateOf(0)
         internal set
 
+    // Whether its answer broke off on the way and is asked for again.
+    var isReconnecting by mutableStateOf(false)
+        internal set
+
     // Whether it stands there now, or never will.
     internal val placed = CompletableDeferred<Unit>()
 
@@ -207,7 +211,7 @@ class CoachTurns(
         }
     }
 
-    private class Done(val turn: Turn, val textWrites: Int, val showsInMillis: ULong?)
+    private class Done(val turn: Turn, val textWrites: Int, val isReconnecting: Boolean, val showsInMillis: ULong?)
 
     // Whatever a call has written is shown again: of an answer that grows its words, and else the whole product.
     private fun tell(lane: LaneName, turn: Turn) {
@@ -221,9 +225,10 @@ class CoachTurns(
         // Waits for the moment to show the words that came last, for it may be long before the service says anything more.
         var showing: Job? = null
         suspend fun act(call: () -> Turn) {
-            val done = lane.ask { Done(call(), turn.textWrites().toInt(), turn.showsInMillis()) }
+            val done = lane.ask { Done(call(), turn.textWrites().toInt(), turn.isReconnecting(), turn.showsInMillis()) }
             tell(shown.lane, done.turn)
             shown.textWrites = done.textWrites
+            shown.isReconnecting = done.isReconnecting
 
             val left = done.showsInMillis ?: return
             if (showing != null) return

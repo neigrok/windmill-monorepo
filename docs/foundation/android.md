@@ -262,10 +262,10 @@ readers, and says what changed.
 
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
-  introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
-  AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
-  over, and the name and the address of whoever is signed in. It is a plain keyed table that `sync_replica_sqlite` opens
-  and `account` owns.
+  introduction was seen, whether the first echoes were shown, the appearance, the last room, the roadmap that was open
+  last and those that were left on their Graph, the signed-out answers about AI, a sign-out that was answered and has not
+  ended, a deletion likewise, events not yet sent, a purchase not yet handed over, and the name and the address of whoever
+  is signed in. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -458,8 +458,9 @@ What Android does, and what the design makes of it:
   Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
-  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
-  stands until that is read, so the first page is the right one and as light as it should be.
+  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance, the last room, the roadmap
+  that was open there, and whether each was left on its Graph or on its Board. The splash stands until the first three are
+  read, so the first page is the right one and as light as it should be.
 - **A room stands as it was left.** Whoever goes from Gym or Roadmap to another room, or is led there from outside, is
   asked nothing, for nothing is lost: they find the page, the place in it and the half-typed word again, at the first
   look. `RoomsAsLeft` in `app` holds of these two rooms what Android holds for an app it has ended, and beside it what
@@ -839,6 +840,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
     its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
+  - **A workout that is hidden in the app keeps its notification and its tile.** *Hide workout* clears the app's own
+    page, and a set is still logged from outside.
 - **D-19 Links.** The app opens a shared roadmap's page, `/t/t_…`, and the way back from Apple, `/signin/apple`. A
   person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
@@ -1082,9 +1085,17 @@ it, whose row says so.
   step of §12.
 - **On an emulator first,** until a phone is on the cable and something was uploaded: `drive/grown.mjs`, which
   `.github/workflows/android-grown.yml` runs by hand, and for a request that changes the drive itself. It meets the
-  services of `main` on throwaway databases. **Built:** 1 to 3. The version before is the first commit whose sessions this
+  services of `main` on throwaway databases. It does all six. The version before is the first commit whose sessions this
   version can open (#1259): one before it leaves everybody signed out. What was written on it with no network goes with it
-  into the new version, which sends it.
+  into the new version, which sends it. Coach's answer is held in its middle by the stack until the app is dead. After the
+  six the same account is opened on another phone, one that never had the app.
+- **What it costs** that drive tells at its end, and judges by nothing: from the icon to each room with what is kept
+  there, and the memory after two and after ten passes through the rooms, each beside the same of an empty account. An
+  emulator says how two figures stand to each other and never how fast a phone is, so the gym's first reading alone waits
+  for a phone. After each sign-in it says how long it took to the first room, and to all of them, by the app's own events:
+  on the phone of a person with years behind them that is the first thing they wait for. The app itself tells Android when
+  a room has its content and not its bar alone (`reportFullyDrawn`), and Android measures the start to there, for a drive
+  as for Play's own figures.
 - **Everything stands** means that the phone holds each record as its service does, to the byte, and has nothing unsent
   and nothing refused. `stored_records`, an example of `packages/device/crates/testing`, reads a copy of the stores for
   that, and stops where it cannot read one. A product of which no record was compared fails the drive.
@@ -1525,14 +1536,25 @@ theirs, for the gym's file takes nothing more under the phone's name. Whoever si
 (`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands
 in `CoachCalls`.
 
+**A page can bring the words.** The receipt's *Coach* and the picker's *Build my routine* open a new chat with
+`BroughtWords`. Into an empty field they go as a person would type them, and those that are asked are sent at once, only
+once however often Android begins the app anew. Where something waits in the field they stand above it, and nothing is sent.
+
 **From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
 and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
 itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
 question stands once the turn waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties
 its field once the question stands in a conversation, so one that could not go was never away, and reads its field again
-where the library has put a question back. How an answer ended is said in the conversation, and over the field stands
+where the library may have put something there: a question that came back, or what was typed about a step that is deleted,
+which goes on in the chat about its roadmap. What is read never goes over letters that are not kept yet: it goes on after
+them. How an answer ended is said in the conversation, and over the field stands
 only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
 signed in again, so it is shown as interrupted.
+
+**What holds the next question up is said before it is typed.** Whoever comes to a conversation has the AI service asked for
+what is left, once Coach is turned on and while no answer is under way. `Access::ahead` names what the next question would
+be refused with, by the rule that names a refusal that came. What an allowance says nothing of stays as it was said, such as
+an update that is needed. A phone without a network asks for nothing and says that.
 
 **An answer grows once a second, and its last words come too.** While Coach prepares a change it says nothing for long, and
 what it said just before is all a person has to look at. So words that come within a second of the last ones that were
@@ -1698,9 +1720,10 @@ tap for everybody.
 **The microphone hears a person and nobody else.** `PhoneMicrophone` records as for speech recognition, without what the system
 adds for calls and videos, 24,000 samples a second. While it is open other apps are silent (`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`)
 and none of them hears along (`setPrivacySensitive`). A call or an alarm that takes the sound ends the take, and so does an app
-that takes the microphone. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not heard by another
-microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their person heard by
-the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
+that takes the microphone. A call that rings without a sound, as on a phone set to silent, breaks nothing, since nobody has
+spoken to anybody else yet; its answer does. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not
+heard by another microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their
+person heard by the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
 
 **Off is told from taken at the first sound.** Android opens a microphone that is off for every app, or that a call holds, and gives
 silence. It says of each recording whether it is silenced, before a tenth of a second is over: so that is a microphone that did

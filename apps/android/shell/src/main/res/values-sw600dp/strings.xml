@@ -14,6 +14,7 @@
     <string name="keep_working_here">Keep working on this device</string>
     <string name="keep_your_log_words">It lives only on this device. Sign in to back it up and open it on the web.</string>
     <string name="keep_your_pages_words">They live only on this device. Sign in to back them up and open them on the web.</string>
+    <string name="keep_your_routines_words">Your routines live only on this device. Sign in to back them up and open them on the web.</string>
     <string name="only_on_this_phone">Only on this device</string>
     <string name="pick_up_words">Your pages and log come back to this device.</string>
     <string name="set_aside_at_deletion">This device also keeps a damaged file that was set aside. It’s deleted too, and it may hold work someone else here hasn’t sent.</string>

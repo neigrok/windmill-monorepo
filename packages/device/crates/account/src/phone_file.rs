@@ -49,6 +49,7 @@ impl PhoneFile {
     const LAST_ROOM: &'static [u8] = b"shell/last_room";
 
     const LAST_ROADMAP: &'static [u8] = b"roadmap/last_open";
+    const ROADMAPS_ON_GRAPH: &'static [u8] = b"roadmap/on_graph";
 
     const NOTICE_ASKED_IN: &'static [u8] = b"workout/notice_asked_in";
     const NOTICE_ANSWERED: &'static [u8] = b"workout/notice_answered";
@@ -59,6 +60,7 @@ impl PhoneFile {
     const SHUT_DOOR: &'static [u8] = b"ai/shut_door";
 
     const FIRST_ECHOES: &'static [u8] = b"journal/first_echoes";
+    const INK_SHOWN: &'static [u8] = b"journal/ink_shown";
     const TALK_LET_IN: &'static [u8] = b"journal/talk_let_in";
 
     // One row for each seat: the handle of its replica follows.
@@ -167,6 +169,29 @@ impl PhoneFile {
         let opened = Entry::new(PhoneFile::LAST_ROADMAP, id.as_bytes());
 
         Ok(self.table.write(&[EntryWrite::Put(opened)])?)
+    }
+
+    // The roadmaps that were left on their Graph, by their ids. Where that cannot be read there are none, so each opens on its Board.
+    pub fn roadmaps_on_graph(&self) -> Result<Vec<String>, StoreError> {
+        let kept = self.table.value(PhoneFile::ROADMAPS_ON_GRAPH)?;
+        let kept = kept.and_then(|text| Json::parse(&text).ok());
+        let ids = kept.as_ref().and_then(Json::as_array).unwrap_or_default();
+
+        Ok(ids.iter().filter_map(Json::as_str).map(str::to_owned).collect())
+    }
+
+    pub fn keep_roadmap_on_graph(&self, id: &str, is_on_graph: bool) -> Result<(), StoreError> {
+        let mut ids = self.roadmaps_on_graph()?;
+        ids.retain(|kept| kept != id);
+        if is_on_graph {
+            ids.push(id.to_owned());
+        }
+
+        let listed = Json::Array(ids.into_iter().map(|id| Json::String(id.into())).collect());
+        let text = Canonical::new(&listed).into_string();
+        let left = Entry::new(PhoneFile::ROADMAPS_ON_GRAPH, text.as_bytes());
+
+        Ok(self.table.write(&[EntryWrite::Put(left)])?)
     }
 
     pub fn workout_notice(&self) -> Result<WorkoutNotice, StoreError> {
@@ -282,6 +307,17 @@ impl PhoneFile {
         let introduced = Entry::new(PhoneFile::FIRST_ECHOES, PhoneFile::SEEN);
         self.table.write(&[EntryWrite::Put(introduced)])?;
         Ok(true)
+    }
+
+    // Whether the phone has shown how to begin a journal, whoever was signed in.
+    pub fn is_ink_shown(&self) -> Result<bool, StoreError> {
+        Ok(self.table.value(PhoneFile::INK_SHOWN)?.is_some())
+    }
+
+    pub fn keep_ink_shown(&self) -> Result<(), StoreError> {
+        let shown = Entry::new(PhoneFile::INK_SHOWN, PhoneFile::SEEN);
+
+        Ok(self.table.write(&[EntryWrite::Put(shown)])?)
     }
 
     // Whether Talk's last check on this phone was this person's and let them in.
@@ -464,6 +500,7 @@ impl PhoneFile {
             PhoneFile::PERSON,
             PhoneFile::LAST_ROOM,
             PhoneFile::LAST_ROADMAP,
+            PhoneFile::ROADMAPS_ON_GRAPH,
             PhoneFile::NOTICE_ASKED_IN,
             PhoneFile::NOTICE_OFF_IN,
             PhoneFile::AI_ACCOUNT,
@@ -647,6 +684,36 @@ mod tests {
     }
 
     #[test]
+    fn each_roadmap_left_on_its_graph_stays_there_until_it_is_turned_or_its_person_leaves() {
+        let folder = Folder::new("on_graph");
+        let on_graph = || folder.opened().roadmaps_on_graph().unwrap();
+        let keep = |id: &str, is_on_graph: bool| {
+            folder.opened().keep_roadmap_on_graph(id, is_on_graph).unwrap();
+        };
+        assert_eq!(on_graph(), [""; 0]);
+
+        for id in ["Original roadmap", "Second roadmap", "Original roadmap"] {
+            keep(id, true);
+        }
+        assert_eq!(on_graph(), ["Second roadmap", "Original roadmap"]);
+
+        keep("Original roadmap", false);
+        keep("Third roadmap", false);
+        assert_eq!(on_graph(), ["Second roadmap"]);
+
+        folder.opened().forget_person().unwrap();
+        assert_eq!(on_graph(), [""; 0]);
+
+        for unread in ["", "Second roadmap", r#"{"Second roadmap":true}"#] {
+            let written = Entry::new(b"roadmap/on_graph", unread.as_bytes());
+            folder.table().write(&[EntryWrite::Put(written)]).unwrap();
+            assert_eq!(on_graph(), [""; 0], "{unread}");
+        }
+        keep("Second roadmap", true);
+        assert_eq!(on_graph(), ["Second roadmap"]);
+    }
+
+    #[test]
     fn what_a_person_said_of_the_notification_of_a_workout_is_there_when_the_file_is_opened_anew() {
         let folder = Folder::new("notice");
         let kept = || folder.opened().workout_notice().unwrap();
@@ -703,6 +770,10 @@ mod tests {
             ("shell/appearance", "dark"),
             ("shell/last_room", "journal"),
             ("roadmap/last_open", "t_000000000000000a"),
+            (
+                "roadmap/on_graph",
+                r#"["t_000000000000000a","t_000000000000000b"]"#,
+            ),
             ("workout/notice_answered", "seen"),
             ("workout/notice_off_in", "first-workout"),
             (
@@ -711,6 +782,7 @@ mod tests {
             ),
             ("ai/account", "John Doe"),
             ("journal/first_echoes", "seen"),
+            ("journal/ink_shown", "seen"),
             ("journal/talk_let_in", "John Doe"),
             ("journal/keep_declined/first-seat", "seen"),
             ("gym/coach_setup/first-seat", "seen"),
@@ -756,6 +828,8 @@ mod tests {
             phone.last_roadmap(),
             Ok(Some("t_000000000000000a".to_owned()))
         );
+        let on_graph = ["t_000000000000000a", "t_000000000000000b"].map(str::to_owned);
+        assert_eq!(phone.roadmaps_on_graph(), Ok(on_graph.to_vec()));
         let notice = WorkoutNotice::default().answered().switched_off_in("first-workout");
         assert_eq!(phone.workout_notice(), Ok(notice));
 
@@ -773,6 +847,7 @@ mod tests {
         assert_eq!(phone.ai_account(), Ok(Some(john.clone())));
 
         assert_eq!(phone.introduce_echoes(), Ok(false));
+        assert_eq!(phone.is_ink_shown(), Ok(true));
         assert_eq!(phone.is_let_in_to_talk(&john), Ok(true));
         assert_eq!(phone.is_keep_declined("first-seat"), Ok(true));
         assert_eq!(phone.is_coach_setup_answered("first-seat"), Ok(true));
@@ -826,6 +901,19 @@ mod tests {
 
         folder.opened().forget_person().unwrap();
         assert_eq!(introduced(), Ok(false));
+    }
+
+    #[test]
+    fn how_to_begin_a_journal_is_shown_once_on_a_phone_and_on_none_that_was_set_up_from_it() {
+        let folder = Folder::new("ink");
+        assert_eq!(folder.opened().is_ink_shown(), Ok(false));
+
+        folder.opened().keep_ink_shown().unwrap();
+        folder.opened().forget_person().unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
+
+        fs::remove_file(folder.0.join("phone.guard")).unwrap();
+        assert_eq!(folder.opened().is_ink_shown(), Ok(true));
     }
 
     #[test]

@@ -149,6 +149,7 @@
     <string name="discard_step_question">Abandonner l’étape ?</string>
     <string name="steps_done">Terminé</string>
     <string name="done_of_total">terminées : %1$s sur %2$s</string>
+    <string name="done_and_reset">Terminé. L’action Réinitialiser permet de revenir en arrière.</string>
     <string name="edit_step">Modifier</string>
     <string name="file_not_opened">Impossible d’ouvrir le fichier.</string>
     <string name="file_not_read">Impossible de lire « %1$s ».</string>
@@ -261,7 +262,9 @@
     <string name="next_steps">Ensuite</string>
     <string name="no_roadmaps_match">Aucun parcours ne correspond à « %1$s »</string>
     <string name="no_roadmaps_yet">Aucun parcours pour l’instant</string>
+    <string name="no_steps">Aucune étape</string>
     <string name="no_steps_match">Aucune étape ne correspond à « %1$s »</string>
+    <string name="no_steps_of_kind">Aucune étape ne correspond</string>
     <string name="no_steps_yet">Aucune étape pour l’instant</string>
     <string name="no_text_to_paste">Aucun texte à coller</string>
     <string name="not_found">Introuvable</string>
@@ -275,6 +278,7 @@
     <string name="paste_steps">Coller des étapes</string>
     <string name="pasted_plan">Plan collé</string>
     <string name="plum">Prune</string>
+    <string name="progress_and_offline">%1$s · Hors ligne</string>
     <string name="recolor">Recolorer</string>
     <string name="reset">Réinitialiser</string>
     <string name="roadmap_at_its_limit">Ce parcours a atteint sa limite.</string>
@@ -304,6 +308,7 @@
     </plurals>
     <string name="show_all">Tout afficher</string>
     <string name="show_board">Afficher le tableau</string>
+    <string name="show_graph">Afficher le graphe</string>
     <string name="sky">Ciel</string>
     <string name="start_from">Partir de</string>
     <string name="steps">Étapes</string>
@@ -518,6 +523,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">Le parcours a été supprimé ailleurs. Copie ton texte pour le garder.</string>
     <string name="folder_gone_copy_words">Le dossier a été supprimé ailleurs. Copie ton texte pour le garder.</string>
+    <string name="roadmap_guide_readers">Tes agents et les personnes avec qui tu partages ce parcours peuvent lire le guide.</string>
     <string name="folder_guide_readers">Il est lu en premier dans chaque parcours d’ici. Il n’y a que toi et tes agents qui pouvez le lire.</string>
     <string name="its_guide_goes">Son guide est supprimé avec lui.</string>
     <plurals name="keep_roadmaps_or_not">
@@ -578,6 +584,7 @@
     <string name="reading_roadmaps">Lecture de tes parcours…</string>
     <string name="reading_some_steps">Lecture de quelques étapes…</string>
     <string name="review_links">Vérifier les liens</string>
+    <string name="asking_needs_connection">Poser une question nécessite une connexion.</string>
     <string name="roadmap_coach_needs_sign_in">Ce téléphone est lié à un compte. Connecte-toi pour interroger Coach.</string>
     <string name="roadmap_still_readable">Tu peux toujours lire ton parcours.</string>
     <string name="search_of_roadmap">Une recherche dans ton parcours</string>
