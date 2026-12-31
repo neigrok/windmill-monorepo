@@ -3,29 +3,13 @@
 
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { APP, phone, within } from './phone.mjs';
-import { openApp } from './walk.mjs';
+import { coldStart } from './cold-start.mjs';
+import { APP, phone } from './phone.mjs';
+import { ICON } from './walk.mjs';
 
 const STARTS = 5;
 // The passes through the rooms after which the memory is told.
 const PASSES = [2, 10];
-
-// Android writes it down when the app says that its room has what is kept there, and not its bar alone.
-function drawn() {
-  const told = phone('logcat -d -v raw -s ActivityTaskManager:I');
-  const times = told.matchAll(/Fully drawn works\.windmill\.app\/\.MainActivity: \+(?:(\d+)s)?(\d+)ms/g);
-  return [...times].map(([, seconds = 0, milliseconds]) => Number(seconds) * 1_000 + Number(milliseconds));
-}
-
-async function coldStart() {
-  phone(`am force-stop ${APP}`);
-  const before = drawn().length;
-  await openApp();
-
-  const told = await within(60_000, () => drawn().slice(before)[0]);
-  if (told === null) throw new Error('Android was not told that the room has what is kept there');
-  return told;
-}
 
 // From the icon to each room with what is kept there, for the app opens in the one that was open last.
 export async function startsIn(rooms, enter) {
@@ -35,7 +19,7 @@ export async function startsIn(rooms, enter) {
     await sleep(2_000);
 
     const starts = [];
-    for (let start = 0; start < STARTS; start += 1) starts.push(await coldStart());
+    for (let start = 0; start < STARTS; start += 1) starts.push((await coldStart(ICON)).room);
     figures[room] = starts.sort((one, other) => one - other);
   }
   return figures;

@@ -1,0 +1,119 @@
+name: Android's starts
+
+# Whether one version of the app opens slower than another (docs/foundation/android.md §11.5): each commit is built as the
+# release's twin, all of them go onto one emulator, and they are started from the icon taking turns. It is started by hand with
+# the commits to compare:
+#
+#   gh workflow run android-starts.yml --ref android-app -f commits='<the older> <the newer>'
+#
+# A request that changes the measure itself compares its head with what it goes onto, which tells how far apart two builds lie
+# that ought to be alike. No other request waits for it, and it never takes a second machine.
+
+on:
+  workflow_dispatch:
+    inputs:
+      commits:
+        description: The commits, the oldest first, with spaces between
+        required: true
+  pull_request:
+    paths:
+      - '.github/workflows/android-starts.yml'
+      - 'apps/android/drive/cold-start.mjs'
+      - 'apps/android/drive/starts.mjs'
+
+concurrency:
+  group: android-starts
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  apps:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      COMMITS: ${{ inputs.commits || format('{0} {1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha) }}
+    steps:
+      # Every commit without its files, which are fetched for those that are built.
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+
+      - name: The eye that looks at them
+        working-directory: apps/android
+        run: ./gradlew :eye:assembleDebug
+
+      # Android keeps two of them side by side where each has an application id of its own. A part of one begins with a letter,
+      # and tells here which of them came first too.
+      - name: The versions
+        run: |
+          mkdir apps-built
+          cp apps/android/eye/build/outputs/apk/debug/eye-debug.apk apps-built/
+          git worktree add --detach version HEAD
+
+          letters=({a..z})
+          for commit in $COMMITS; do
+            name=${letters[0]}_$(git rev-parse --short=10 --verify "$commit^{commit}")
+            letters=("${letters[@]:1}")
+            git -C version checkout --force --detach "$commit"
+
+            sed -i "s/applicationId = \"works.windmill.app\"/applicationId = \"works.windmill.app.$name\"/" version/apps/android/app/build.gradle.kts
+            grep -q "works.windmill.app.$name" version/apps/android/app/build.gradle.kts
+
+            (cd version/packages/device && rustup toolchain install && rustup target add x86_64-linux-android)
+            (cd version/apps/android && ./gradlew :app:assembleTwin -Pwindmill.abis=x86_64)
+            cp version/apps/android/app/build/outputs/apk/twin/app-twin.apk "apps-built/$name.apk"
+            echo "took: $name, and all before it, $SECONDS s"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: versions
+          path: apps-built
+          retention-days: 3
+          if-no-files-found: error
+
+  # On a machine that builds nothing meanwhile.
+  starts:
+    needs: apps
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: versions
+          path: apps-built
+
+      - name: Put the eye where it is looked for
+        run: |
+          mkdir -p eye/build/outputs/apk/debug
+          mv ../../apps-built/eye-debug.apk eye/build/outputs/apk/debug/
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '20'
+          package-manager-cache: false
+
+      - name: Start the emulator
+        timeout-minutes: 10
+        run: ./drive/start-emulator.sh 'system-images;android-37.2;google_apis_ps16k;x86_64' 180
+
+      - name: Start them in turn
+        run: node drive/starts.mjs --abi x86_64 ../../apps-built/*.apk
+
+      - name: Keep what it saw
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-starts-showed
+          path: apps/android/build/drive
+          if-no-files-found: ignore
