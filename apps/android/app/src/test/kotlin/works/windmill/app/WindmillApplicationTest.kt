@@ -19,10 +19,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelChildren
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Test
@@ -37,7 +41,9 @@ import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowContextImpl
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowNetwork
+import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.AppleStand
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Person
 import works.windmill.app.account.Whose
 import works.windmill.app.ai.ProductCoach
@@ -54,6 +60,7 @@ import works.windmill.coach.Message
 import works.windmill.coach.field.TypedQuestion
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
+import works.windmill.core.KeyTask
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.PassUse
 import works.windmill.core.ProbeCoach
@@ -78,6 +85,7 @@ import works.windmill.system.ServiceAnswer
 import works.windmill.system.ServiceRequest
 import works.windmill.system.ServiceSocket
 import works.windmill.system.ServiceStream
+import works.windmill.system.SessionVault
 import works.windmill.system.StreamedRequest
 import works.windmill.system.StreamingNetwork
 
@@ -143,6 +151,22 @@ class WindmillApplicationTest {
         val listeners = shadowOf(app.getSystemService(ConnectivityManager::class.java)).networkCallbacks.toList()
         listeners.forEach { it.onAvailable(ShadowNetwork.newInstance(1)) }
         waitUntilSo { timesTaken() == 2 }
+        phone.close()
+    }
+
+    @Test
+    @Config(application = CopiedApplication::class)
+    fun `a phone set up from another one asks for its key again each time the app comes back`() = runEmptyComposeUiTest {
+        fun timesAsked() = checkNotNull(app as? CopiedApplication).timesAsked.get()
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitUntilSo { timesAsked() == 1 && app.restoreKey?.mayOpen == false }
+
+        phone.pause().stop()
+        waitForIdle()
+        assertEquals(1, timesAsked())
+
+        phone.restart().resume()
+        waitUntilSo { timesAsked() == 2 }
         phone.close()
     }
 
@@ -650,6 +674,7 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) :
                 }
                 "/v1/auth/magic-link" -> ServiceAnswer(200, ByteArray(0))
                 "/v1/me/restore-key" -> null
+                "/v1/auth/restore/challenge" -> ServiceAnswer(201, """{"challenge":"first-words"}""".toByteArray())
                 else -> stores?.takeIf { "/v1/sync/" in request.path }?.send(request) ?: ServiceAnswer(ofStores, """{"error":"upgrade-required"}""".toByteArray())
             }
         }
@@ -673,7 +698,7 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) :
         override suspend fun next(): ByteArray? = awaitCancellation()
     }
 
-    private object NoSeal : Seal {
+    object NoSeal : Seal {
         override fun close(bytes: ByteArray) = bytes
 
         override fun open(closed: ByteArray) = closed
@@ -692,12 +717,35 @@ class BrokenGymApplication : PlayedApplication() {
 }
 
 // Google's services make a key there, which reaches no service of ours.
-class KeyedApplication : PlayedApplication() {
+open class KeyedApplication : PlayedApplication() {
+    val timesAsked = AtomicInteger()
+
     override fun phoneKeys(): PhoneKeys = object : PhoneKeys {
         override suspend fun make(request: String) = MadeKey("""{"id":"key 1","response":{}}""", isInCloud = true)
 
-        override suspend fun sign(request: String): KeySigning = KeySigning.Nothing
+        override suspend fun sign(request: String): KeySigning {
+            timesAsked.incrementAndGet()
+            return KeySigning.NotYet
+        }
 
         override suspend fun forget() = true
+    }
+}
+
+// What Android copied from a phone that kept John Doe's key stands there from the start.
+class CopiedApplication : KeyedApplication() {
+    override fun onCreate() {
+        val old = File(cacheDir, "old phone").apply { mkdirs() }
+        runBlocking {
+            val phone = phoneDevice(old)
+            val vault = SessionVault({ File(old, "sessions") }, NoSeal) { }
+            val account = AccountKeeper(phone, services, vault, { }, { }, BrokenStores(phone, { }, this), { }, { }, this)
+            check(account.signIn(OpenedSession("John Doe", Credential("session of John Doe"), "John", "john@example.com")))
+            phone.Lane().ask { it.hearKeyKept((it.keyTask(listOf("John Doe")).task as KeyTask.Makes).making, status = 204u) }
+            coroutineContext.job.cancelChildren()
+        }
+
+        File(old, "backed_up").copyRecursively(filesDir)
+        super.onCreate()
     }
 }

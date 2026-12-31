@@ -720,7 +720,9 @@ is the server's to say.
 - **`windmill.restoreKey`, a property of the build, says whether the app keeps a key at all.** It is off until the accounts
   service has the three doors, and has them for the certificate that signs the app. The doors open first: while they answer
   `404` a phone would make a new key in each start and be turned away each time. Off, the app holds nothing of Google's for
-  it.
+  it. On, its manifest gains a service and four activities of the libraries `androidx.credentials` and Google's own, none
+  of which another app can open, and no permission, no provider and no query. What it adds to the first start has yet to be
+  measured, and stands here before the property is turned on.
 - **Left out: a phone to which the key came and the stores did not.** That is rare, and to look for a key before the
   introduction would hold up everybody who starts anew. Its person signs in by hand.
 - The privacy policy MUST say that a person's own Google backup can hold a copy, before the first version is public.
