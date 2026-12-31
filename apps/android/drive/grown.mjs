@@ -161,7 +161,8 @@ async function tellSignIn(which) {
   }
 
   if (times === null) throw new Error('the app has not told how its sign-in went');
-  console.log(`         by the app itself: a room open ${times[0]} s after the sign-in, and all there after ${times[1]} s`);
+  const [open, whole] = times;
+  console.log(`         by the app itself: a room open ${open} s after the sign-in, and all there after ${whole} s, looked for every 5 s once a room is open`);
 }
 
 let signIns = 0;
