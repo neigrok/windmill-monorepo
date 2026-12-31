@@ -1,5 +1,6 @@
 package works.windmill.roadmap
 
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.retain.retain
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -29,6 +31,7 @@ import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.over.rememberCopy
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
+import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.roadmap.activity.RoadmapActivity
 import works.windmill.roadmap.activity.StepHistory
@@ -132,8 +135,8 @@ private sealed interface RoomPlace {
     data object NewRoadmap : RoomPlace
 }
 
-// The Board of the roadmap that is open, and all that is done from it. Until there are roadmaps to show, the room's bar on its
-// ground.
+// The Board of the roadmap that is open, and all that is done from it. Until there are roadmaps to show, the room's bar over
+// a page that loads.
 @Composable
 fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: OpenPages = OpenPages()) {
     // Held above every page, since a page that is replaced takes along what it holds.
@@ -141,7 +144,7 @@ fun RoadmapRoom(menu: @Composable () -> Unit, roadmap: Roadmap? = null, start: O
     val pages = rememberSaveable(saver = RoadmapPages.saver { views }) { RoadmapPages(start) { views } }
 
     if (roadmap == null) {
-        Scaffold(topBar = { TopBar(lead = menu) }) { }
+        Scaffold(topBar = { TopBar(lead = menu) }) { inside -> LoadingPage(Modifier.padding(inside)) }
         return
     }
 

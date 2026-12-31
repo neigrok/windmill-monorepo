@@ -181,14 +181,8 @@ impl GymPicture {
         }))
     }
 
-    // What was refused is told beside the whole log, and so is what may still be undone. Whoever is signed out has all of it in the queue, which is gone through once for each type, so for them the whole is the shorter way.
+    // What was refused is told beside the whole log, and so is what may still be undone.
     fn is_told_by_part(store: &mut LentStore<'_, '_>) -> Result<bool, ReadError> {
-        let binding = store.read(&BindingQuery)?;
-        let is_signed_in = binding.is_some_and(|binding| binding.account().is_some());
-        if !is_signed_in {
-            return Ok(false);
-        }
-
         let undoable = store.read(&UndoOffersQuery::new(GymScope::new()?.scope().clone()))?;
         let refusals = Refusals::read(store, GymScope::PRODUCT)?;
         Ok(undoable.offers().is_empty() && refusals.all().is_empty())

@@ -15,6 +15,7 @@ mod damaged_records;
 mod devices;
 mod door;
 mod downgrades;
+mod earlier_keys;
 mod engine_start;
 mod forgotten_scopes;
 mod holds;

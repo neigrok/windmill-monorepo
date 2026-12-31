@@ -9,7 +9,7 @@ use sync_core::stamp::Stamp;
 use crate::model::intent::RecordDelta;
 use crate::model::outbox_entry::{EntryPart, OutboxEntry};
 use crate::model::references::{RecordName, Reference};
-use crate::store::key::{Handle, SearchKey, Table};
+use crate::store::key::Handle;
 use crate::store::selection::KeySet;
 
 // What becomes of the entries a silent fold starts from. Taken back, as an undo and a retire take them, each later entry loses its dependent part. Replaced, as a supersede replaces them, it loses with that part its guards on the records they and their dependents created: the replacement is numbered after that entry, so no stamp of such a record can stand when the entry arrives.
@@ -19,13 +19,13 @@ pub enum Fold {
     Replaced,
 }
 
-// What later entries of a replica's queue are held to once entries of it go, as the law's dependents have it: each record those created, each scope such a record governs, and each life they wrote. Each stands as the search key an entry that touches it is found by, so what is asked of the queue and what an entry is judged by are one value.
+// What later entries of a replica's queue are held to once entries of it go, as the law's dependents have it: each record those created, in the scope it lives in, each scope such a record governs, and each life they wrote. What is asked of the queue is made from the same names an entry is judged by.
 #[derive(Clone, Debug)]
 pub struct Dependents {
     handle: Handle,
-    created: BTreeSet<SearchKey>,
-    governed: BTreeSet<SearchKey>,
-    lives: BTreeSet<(SearchKey, bool, Stamp)>,
+    created: BTreeSet<(ScopeRef, RecordName)>,
+    governed: BTreeSet<ScopeRef>,
+    lives: BTreeSet<(ScopeRef, RecordName, bool, Stamp)>,
 }
 
 impl Dependents {
@@ -50,24 +50,22 @@ impl Dependents {
             return;
         };
         let name = delta.name();
-        let touched = SearchKey::touched(&self.handle, name.type_name(), name.id(), scope);
         if life.stamp() >= stamp {
-            self.lives.insert((touched.clone(), life.is_alive(), life.stamp()));
+            let written = (scope.clone(), name.clone(), life.is_alive(), life.stamp());
+            self.lives.insert(written);
         }
 
         let born_now = delta.born().map(Born::stamp) == Some(life.stamp());
         if !life.is_alive() || !born_now {
             return;
         }
-        self.created.insert(touched);
+        self.created.insert((scope.clone(), name.clone()));
 
         let governs =
             registry.type_decl(name.type_name()).is_some_and(|declared| declared.governs());
         let tree = name.id().text().and_then(|id| TreeId::new(&id).ok());
         if let (true, Some(tree)) = (governs, tree) {
-            let governed = [ScopeRef::Tree(tree.clone()), ScopeRef::Overlay(tree)];
-            let written = governed.iter().map(|scope| SearchKey::written(&self.handle, scope));
-            self.governed.extend(written);
+            self.governed.extend([ScopeRef::Tree(tree.clone()), ScopeRef::Overlay(tree)]);
         }
     }
 
@@ -95,22 +93,24 @@ impl Dependents {
 
     // The part of an entry these reach as they stand. A delta is reached where its scope is governed by a record that goes, where it writes or refers to such a record, or where it carries a life one wrote. A command is reached where its scope is governed, where it refers to such a record, or where what it predicted is reached. A guard is reached only where what goes is replaced, and there where it guards a record that goes.
     pub fn reached(&self, entry: &OutboxEntry, fold: Fold) -> EntryPart {
-        let found_by = |scope: &ScopeRef, name: &RecordName| {
-            SearchKey::touched(&self.handle, name.type_name(), name.id(), scope)
+        let created = |scope: &ScopeRef, name: &RecordName| {
+            self.created.contains(&(scope.clone(), name.clone()))
         };
-        let governed =
-            |scope: &ScopeRef| self.governed.contains(&SearchKey::written(&self.handle, scope));
+        let governed = |scope: &ScopeRef| self.governed.contains(scope);
         let names = |references: &[Reference]| {
             references.iter().any(|reference| match reference.role() {
-                Role::Identity | Role::Ordinary => {
-                    self.created.contains(&found_by(reference.scope(), reference.name()))
-                }
+                Role::Identity | Role::Ordinary => created(reference.scope(), reference.name()),
                 Role::Creation => false,
             })
         };
         let carries = |scope: &ScopeRef, delta: &RecordDelta| {
             delta.life().is_some_and(|life| {
-                let written = (found_by(scope, delta.name()), life.is_alive(), life.stamp());
+                let written = (
+                    scope.clone(),
+                    delta.name().clone(),
+                    life.is_alive(),
+                    life.stamp(),
+                );
                 self.lives.contains(&written)
             })
         };
@@ -137,7 +137,7 @@ impl Dependents {
         let guarded = entry.intent().guards().iter().enumerate();
         let guards = guarded.filter(|(_, guard)| match fold {
             Fold::TakenBack => false,
-            Fold::Replaced => self.created.contains(&found_by(scope, guard.name())),
+            Fold::Replaced => created(scope, guard.name()),
         });
         let guards: BTreeSet<usize> = guards.map(|(place, _)| place).collect();
 
@@ -164,10 +164,17 @@ impl Dependents {
         }
     }
 
-    // Where a queue holds what may depend on what goes: the entries that touch a record created or a record whose life was written, and those that write a scope governed.
+    // Where a queue holds what may depend on what goes: the entries that touch a record created, those that draw a record whose life was written, and those that write a scope governed.
     pub fn ranges(&self) -> BTreeSet<KeySet> {
-        let lives = self.lives.iter().map(|(touched, _, _)| touched);
-        let found_by = self.created.iter().chain(&self.governed).chain(lives);
-        found_by.map(|key| KeySet::search_range(Table::OutboxEntry, key.clone())).collect()
+        let created = self.created.iter().flat_map(|(scope, name)| {
+            KeySet::touching_in(&self.handle, name.type_name(), name.id(), scope)
+        });
+        let governed =
+            self.governed.iter().map(|scope| KeySet::touching_scope(&self.handle, scope));
+        let lives = self.lives.iter().map(|(scope, name, _, _)| {
+            KeySet::drawing_in(&self.handle, name.type_name(), name.id(), scope)
+        });
+
+        created.chain(governed).chain(lives).collect()
     }
 }

@@ -70,6 +70,7 @@ impl Draws {
 struct Handset {
     gym: Gym,
     phone: Phone,
+    account: Option<&'static str>,
     started: BTreeSet<WorkoutId>,
     is_reached: bool,
     // Whether it holds a finish that no service has heard.
@@ -78,17 +79,24 @@ struct Handset {
 }
 
 impl Handset {
-    fn new(name: &str, service: &Rc<dyn Service>, now: u64) -> Handset {
+    fn new(
+        name: &str,
+        account: Option<&'static str>,
+        service: &Rc<dyn Service>,
+        now: u64,
+    ) -> Handset {
         let folder = Folder::new(&format!("first_picture_{name}"));
         let place = DataPlace::new(folder.path(), folder.path());
         let gym = Gym::new(&place, Presence::new(true)).unwrap();
-        let sign_in = || AskedRequest::SignIn {
-            account: AccountId::new("John Doe").unwrap(),
-            holds_records: Default::default(),
-            answers: Default::default(),
-            asks: false,
-        };
-        gym.store().change_account(sign_in).unwrap();
+        if let Some(account) = account {
+            let sign_in = || AskedRequest::SignIn {
+                account: AccountId::new(account).unwrap(),
+                holds_records: Default::default(),
+                answers: Default::default(),
+                asks: false,
+            };
+            gym.store().change_account(sign_in).unwrap();
+        }
 
         let registry = include_str!("../../../../../api-contract/gym/sync/gym.registry.json");
         let rows = Arc::new(GymRows);
@@ -99,6 +107,7 @@ impl Handset {
         Handset {
             gym,
             phone,
+            account,
             started: BTreeSet::new(),
             is_reached: true,
             has_unsent_finish: false,
@@ -308,6 +317,7 @@ impl Handset {
         let mut names = movements.iter().filter_map(WorkoutMovement::movement);
         let kinds = [
             ("the part alone", true),
+            ("nobody signed in", self.account.is_none()),
             ("still coming", !whole.is_whole()),
             (
                 "a last time",
@@ -340,17 +350,25 @@ fn the_first_picture_says_nothing_that_the_whole_denies() {
     for seed in 0..12 {
         let mut draws = Draws(seed);
         let service: Rc<dyn Service> = Rc::from(service::gym());
-        let mut handsets = ["one", "other"].map(|name| Handset::new(name, &service, 0));
+        // Two phones of an account, and one that nobody has signed in on, whose whole gym waits in its queue.
+        let accounts = [
+            ("one", Some("John Doe")),
+            ("other", Some("John Doe")),
+            ("nobodys", None),
+        ];
+        let mut handsets = accounts.map(|(name, account)| Handset::new(name, account, &service, 0));
 
-        for step in 0..40 {
-            let place = draws.below(2);
+        for step in 0..60 {
+            let place = draws.below(3);
+            let account = handsets[place].account;
             match draws.below(12) {
                 0 => handsets[place].is_reached(false),
                 1 | 2 => handsets.iter_mut().for_each(|handset| handset.is_reached(true)),
                 // Another phone takes its place, and reads all of it from the account.
-                3 if step % 10 == 9 => {
+                3 if step % 10 == 9 && account.is_some() => {
                     let now = handsets[place].phone.moment().mono();
-                    handsets[place] = Handset::new(&format!("new_{step}"), &service, now);
+                    let name = format!("new_{step}");
+                    handsets[place] = Handset::new(&name, account, &service, now);
                     handsets[place].phone.hear(Heard::InFront);
                 }
                 _ => handsets[place].takes_a_step(&mut draws),
@@ -372,14 +390,14 @@ fn the_first_picture_says_nothing_that_the_whole_denies() {
         }
     }
 
-    assert_eq!(met.len(), 9);
+    assert_eq!(met.len(), 10);
     assert!(met.values().all(|count| *count > 0), "{met:?}");
 }
 
 #[test]
 fn a_movement_that_was_last_lifted_long_ago_is_told_by_the_whole() {
     let service: Rc<dyn Service> = Rc::from(service::gym());
-    let mut handset = Handset::new("long_ago", &service, 0);
+    let mut handset = Handset::new("long_ago", Some("John Doe"), &service, 0);
     handset.phone.hear(Heard::InFront);
     handset.phone.run(3_000);
 

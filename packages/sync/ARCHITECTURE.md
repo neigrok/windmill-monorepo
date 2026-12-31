@@ -861,7 +861,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     three levels: the replicas' metas, which name the active replica; the scope's cursor and the queue's writings
     for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
     range of keys, `KeySet::typed_rows`, which ends with the type's name whole, and in a product's scope the
-    writings are those that touch the type; one tree of many is asked for its own. A store of no active replica
+    writings are those that draw a record of the type; one tree of many is asked for its own. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
     the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
     and a host in Rust reads by its type: the two views of the names asked, folded from one source, beside its
@@ -871,16 +871,19 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     view keeps a row's place, and `Records`, which a gesture is diffed against, keeps none. The `canonical` of
     `NamedRecords` is the door's form and the proof's.
     `candidates` holds `Candidates`, the records of one type a reader folds without the type's other rows: the
-    confirmed rows a key of the reader's met (`ConfirmedBy`: none, a parent's children, the last places of a
-    list), with the records of the type the queue touches in the scope. A view holds a record otherwise than its
-    row confirmed it only where an entry draws it, and the queue's index touches every record an entry draws,
-    so these are all the reader's answer can hold. The queue is
-    asked by one range of its index, `KeySet::touching_type`, and the records are read off the search keys the
-    walk met (`OutboxEntry::met_touching`), each with the scope it lives in: their rows are asked in the same
+    confirmed rows a key of the reader's met (`ConfirmedBy`: none, or the last places of a list), with the
+    records of the type the queue draws in the scope. A view holds a record otherwise than its row confirmed it
+    only where an entry draws it, and the queue's index names every record an entry draws, so these are all the
+    reader's answer can hold. The queue is
+    asked by one range of its index, `KeySet::drawing_type`, and the records are read off the search keys the
+    walk met (`OutboxEntry::met_drawing`), each with the scope it lives in: their rows are asked in the same
     round as each entry's other half, so a reader over candidates keeps a view's three rounds.
+    A parent's children are read another way (`Candidates::read_children`), since a queue that was never sent may
+    draw years of their type: the confirmed rows that name the parent and the entries that touch it name the
+    children, and the entries that draw each of those are asked by its name, one round more.
     `StoredCount::new` is the count a cap is held against as a value of what was read, which `room` and a commit
     both read over candidates. A commit asks `StoredCount::read`, for a `CappedType`: the search keys of the same
-    range name every record of the type an entry touches, and where even all of them leave the gesture room under
+    range name every record of the type an entry draws, and where even all of them leave the gesture room under
     the cap no entry is read. Only near its cap is a type counted right.
     `subscription_set` holds `SubscriptionSet`, the scopes a replica is subscribed to (engine.md §7.9), each once,
     in the order the reference builds them. `SubscriptionSet::new` is the law's set and reads no store: the
@@ -902,7 +905,7 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
   - `queue`: a replica's queue as a value. `value` holds `Queue`, the entries one decision or one reading loaded,
     in commit order: a view folds from it and not from the slice. `dependents` holds `Dependents`, what later
     entries are held to once entries go (engine.md §7.3): each record those created, each scope such a record
-    governs and each life they wrote, as the search keys an entry that touches one is found by. Its `Fold` says
+    governs and each life they wrote, as the search keys the entries that touch, write or draw it are found by. Its `Fold` says
     how: as what was taken back, or as what is replaced, where a later entry also loses its guards on records
     that went. `ending` holds `Ending`, what a decision ends of the queue, planned before anything is written and
     handed to every reading of the queue, `Queue::read` among them, which takes the ending of nothing where a
@@ -953,7 +956,11 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     frame is and nothing a frame holds.
   - `store`: the port's own words. `key` holds `Handle`, the store's name for a replica, `Table`, named as the law
     names its records, `Key` and its `KeyPart`s, `RowSet`, one generation of a scope's confirmed rows, `SearchKey`,
-    every way a body is looked for besides its key, and `Range`. A key is its bytes (sync-client.md §6.1): `Key::bytes`
+    every way a body is looked for besides its key, and `Range`. An entry of the queue is looked for by each record it
+    touches, by one of two: `SearchKey::drawn` where a delta of its own names the record, and `SearchKey::referred`
+    where it only guards it, refers to it or binds it. A view asks the first alone; whoever must hold an entry to a
+    record asks both (`KeySet::touching`). The word of a drawn record is `touched`, which once found both: an entry
+    from then is met among those that draw a record it only refers to, and is passed over there. A key is its bytes (sync-client.md §6.1): `Key::bytes`
     and `Key::read`, `SearchKey::bytes`, which begins with its record's table, `SearchKey::read`, which takes back
     what a table's index hands over with a record it met and refuses another table's, and a range's `lower` and
     `upper`, between which its keys' bytes lie; the order of the bytes is the order of the parts. `Table::key_parts` says

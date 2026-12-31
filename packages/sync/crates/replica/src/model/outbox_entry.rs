@@ -393,9 +393,9 @@ impl OutboxEntry {
         }
     }
 
-    // The record an entry touches, with the scope that record lives in, by the search key a walk of the queue's index met the entry at. No body is read for it, so the records the queue touches are named before any entry is whole.
-    pub fn met_touching(met_at: &SearchKey) -> Result<(RecordName, ScopeRef), BodyError> {
-        let names = "a record's type, its id and the scope it lives in, which the search key of a record an entry touches ends with";
+    // The record an entry draws, with the scope that record lives in, by the search key a walk of the queue's index met the entry at. No body is read for it, so the records the queue draws are named before any entry is whole.
+    pub fn met_drawing(met_at: &SearchKey) -> Result<(RecordName, ScopeRef), BodyError> {
+        let names = "a record's type, its id and the scope it lives in, which the search key of a record an entry draws ends with";
         let [
             _,
             _,
@@ -1606,23 +1606,18 @@ impl Stored for OutboxEntry {
         let mut writing_keys = vec![SearchKey::gesture(self.intent.gesture())];
         writing_keys.extend(scopes.map(|scope| SearchKey::written(handle, scope)));
 
-        // By each record it touches, in the scope that record lives in.
-        for reference in self.touched() {
-            writing_keys.push(SearchKey::touched(
-                handle,
-                reference.name().type_name(),
-                reference.name().id(),
-                reference.scope(),
-            ));
-        }
-
-        // And by each place it writes in a list, whether its intent writes it or a prediction does.
+        // By each record it draws, and by each place it writes in a list, whether its intent writes it or a prediction does.
         let written = self.intent.written().iter().map(|delta| (scope, delta));
         let predicted = self.predict.iter().flatten().map(|delta| (scope, delta));
         let scoped = predictions.flat_map(|prediction| {
             prediction.deltas().iter().map(move |delta| (prediction.scope(), delta))
         });
+        let mut drawn = BTreeSet::new();
         for (scope, delta) in written.chain(predicted).chain(scoped) {
+            let name = delta.name();
+            writing_keys.push(SearchKey::drawn(handle, name.type_name(), name.id(), scope));
+            drawn.insert((scope, name));
+
             for (field, place) in delta.places() {
                 writing_keys.push(SearchKey::queued_place(
                     handle,
@@ -1630,6 +1625,20 @@ impl Stored for OutboxEntry {
                     delta.name().type_name(),
                     field,
                     place,
+                ));
+            }
+        }
+
+        // By each record it touches beside those, in the scope that record lives in. One it draws as well stands under that key alone, so an entry has no more keys than records it touches.
+        for reference in self.touched() {
+            let scope = reference.scope();
+            let name = reference.name();
+            if !drawn.contains(&(scope, name)) {
+                writing_keys.push(SearchKey::referred(
+                    handle,
+                    name.type_name(),
+                    name.id(),
+                    scope,
                 ));
             }
         }

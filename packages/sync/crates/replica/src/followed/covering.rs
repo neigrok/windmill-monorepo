@@ -273,8 +273,8 @@ impl<'a, 'r> Covering<'a, 'r> {
         let scope = cursor.scope();
         let mut born = self.followed.find_birth(reader, cursor, name)?;
 
-        let touching = KeySet::touching_in(&self.handle, name.type_name(), name.id(), scope);
-        let queue = Queue::read(reader, self.registry, &[touching], &Ending::none())?;
+        let drawing = KeySet::drawing_in(&self.handle, name.type_name(), name.id(), scope);
+        let queue = Queue::read(reader, self.registry, &[drawing], &Ending::none())?;
         self.outbox.join(&queue.ok_or(Stopped::Lacking)?);
         let predicted = command.predicted().into_iter();
         let mut predicted =

@@ -163,11 +163,11 @@ mod tests {
                 unreachable!("the queue is asked by search keys and by keys")
             }
         };
-        let touching = |card: &str| {
+        let drawing = |card: &str| {
             let id = RecordId::new(&Json::String(card.into())).unwrap();
-            KeySet::touching_in(&handle, "card", &id, &scope)
+            KeySet::drawing_in(&handle, "card", &id, &scope)
         };
-        let named = [touching("cardAAAA0001"), touching("cardAAAA0002")];
+        let named = [drawing("cardAAAA0001"), drawing("cardAAAA0002")];
 
         let nothing_loaded = Slice::default();
         let mut reader = SliceReader::new(&nothing_loaded);
