@@ -91,7 +91,7 @@ class PlanKeeperTest {
             is KnownPlan.Read -> listOfNotNull(
                 plan.seen.standing::class.simpleName,
                 "runs free".takeIf { plan.seen.runsFree },
-                plan.left?.let { "${it.remaining.amount} left" },
+                plan.left?.let { "${it.remaining.amount.toDouble()} left" },
             ).joinToString()
         }
     }
@@ -136,18 +136,18 @@ class PlanKeeperTest {
 
         left.complete(left("one", remaining = "5"))
         reading.join()
-        assertEquals("Renews, 5 left", app.known(john))
-        assertEquals(listOf("installation", "pass for session of John Doe"), app.server.doors.asked)
+        assertEquals("Renews, 5.0 left", app.known(john))
+        assertEquals(listOf("pass for session of John Doe"), app.server.doors.asked)
 
         val anew = CompletableDeferred<ServiceAnswer>()
         app.server.plan = { anew.await() }
         val readingAnew = launch { app.plans.read(john) }
         waitUntil { app.server.plansAsked == 2 }
-        assertEquals("Renews, 5 left", app.known(john))
+        assertEquals("Renews, 5.0 left", app.known(john))
 
         anew.complete(held("paused"))
         readingAnew.join()
-        assertEquals("Paused, 5 left", app.known(john))
+        assertEquals("Paused, 5.0 left", app.known(john))
         assertEquals(emptyList<AppEvent>(), app.told)
     }
 
@@ -177,7 +177,7 @@ class PlanKeeperTest {
         app.server.plan = { held("active") }
         app.server.left = { left("one", remaining = "5") }
         app.plans.readWithAllowance(john)
-        assertEquals("Renews, 5 left", app.known(john))
+        assertEquals("Renews, 5.0 left", app.known(john))
 
         app.plans.forget()
         assertEquals("loading", app.known(john))
@@ -190,7 +190,7 @@ class PlanKeeperTest {
         app.server.plan = { held("grace") }
         app.server.left = { left("free", remaining = "1") }
         app.plans.readWithAllowance(john)
-        assertEquals("PaymentFails, runs free, 1 left", app.known(john))
+        assertEquals("PaymentFails, runs free, 1.0 left", app.known(john))
         assertEquals(emptyList<AppEvent>(), app.told)
 
         app.server.left = { ServiceAnswer(500, ByteArray(0)) }
