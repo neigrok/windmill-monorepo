@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -64,6 +65,8 @@ class PlanPageTest {
         assertEquals("Plan | Couldn’t load your plan | Try again", said(KnownPlan.Unread))
         assertEquals("Plan | Update Windmill to see your plan.", said(KnownPlan.NewerAppAlone))
         assertEquals("Plan | Update Windmill to see your plan.", said(read(PlanStanding.NewerAppAlone, left = null)))
+        val billedToo = listOf(PlanStanding.Paused(Shop.WEB))
+        assertEquals("Plan | Update Windmill to see your plan.", said(read(PlanStanding.NewerAppAlone, billedToo)))
         assertEquals("Plan | Free | AI left | \$5.00 of \$7.00", said(read(PlanStanding.Free, isOn = false)))
         assertEquals(
             "Windmill One | Active | This account has Windmill One without a subscription. Nothing is charged. | AI left | \$5.00 of \$7.00",
@@ -94,6 +97,7 @@ class PlanPageTest {
                 " | Billed by | Google Play",
             said(read(PlanStanding.OnHold(Shop.GOOGLE_PLAY), isOn = false)),
         )
+        assertEquals("Windmill One | On hold | Billed by | Google Play", said(read(PlanStanding.OnHold(Shop.GOOGLE_PLAY))))
         assertEquals("Windmill One | Paused | Billed by | Google Play", said(read(PlanStanding.Paused(Shop.GOOGLE_PLAY), isOn = false)))
         assertEquals(
             "Plan | Refunded Jan 2 | Windmill One and the AI that was left ended then.",
@@ -110,6 +114,24 @@ class PlanPageTest {
             ),
             ends.map { said(read(PlanStanding.Ended(ms("2026-12-31"), it, Shop.GOOGLE_PLAY), isOn = false)) },
         )
+    }
+
+    @Test
+    fun `how the plan stands is said by itself to whoever cannot see it, as the answer comes`() = runComposeUiTest {
+        var plan by mutableStateOf<KnownPlan>(KnownPlan.Loading)
+        setContent { WindmillTheme(Palette.Shell) { PlanPage(plan, onTryAgain = {}, onBack = {}) } }
+
+        fun saidByThemselves(): List<String> {
+            waitForIdle()
+            val live = onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite))
+            return live.fetchSemanticsNodes().map { it.config[SemanticsProperties.Text].joinToString() }
+        }
+
+        assertEquals(emptyList<String>(), saidByThemselves())
+        plan = read(PlanStanding.Paused(Shop.GOOGLE_PLAY), isOn = false)
+        assertEquals(listOf("Paused"), saidByThemselves())
+        plan = KnownPlan.Unread
+        assertEquals(listOf("Couldn’t load your plan"), saidByThemselves())
     }
 
     @Test
