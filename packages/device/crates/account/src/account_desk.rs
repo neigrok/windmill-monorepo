@@ -348,7 +348,7 @@ pub struct AccountDesk {
 }
 
 impl AccountDesk {
-    // What stands still for nothing after so many steps goes round. An honest change takes a third of them at most. Each writes to the disk, and the next start goes round again, so they are not many.
+    // What stands still for nothing after so many steps goes round. An honest change takes a third of them at most, and one that took more would not be locked in: every step is on the disk, so the next try goes on from there. They are few, for each start pays for them again.
     pub const MOST_STEPS: usize = 100;
 
     pub fn new() -> AccountDesk {
