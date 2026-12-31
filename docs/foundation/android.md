@@ -1046,10 +1046,10 @@ it, whose row says so.
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
 - **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
-  has an x86_64 one, and on arm64 only gdb has read the library's smaller tables (§11.5). So `node drive/probe.mjs --abi
-  arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on purpose in a call from
-  Kotlin, and wants the whole way there by name, from Kotlin's bridge to the line. If a name is missing, the three flags
-  are taken back.
+  has an x86_64 one, for which the tables are not made smaller, and on arm64 only gdb has read them (§11.5). So `node
+  drive/probe.mjs --abi arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on
+  purpose in a call from Kotlin, and wants the whole way there by name, from Kotlin's bridge to the line. If a name is
+  missing, the three flags are taken back.
 - **A new phone** is played by the emulator's drive (`drive/new-phone.mjs`) through the transport that Android has for
   trials: straight from phone to phone, through an encrypted cloud copy and through one that is not. That of Android 11
   can only play the last, where nothing goes, so its list is proven for the other two by reading it alone. That nothing
@@ -1197,11 +1197,19 @@ not know one of them stops the build.
 | `-Cllvm-args=-outliner-benefit-threshold=32` | LLVM lifts a piece of code that stands in several functions out into one of its own, where a crate is built at `z`. It did so for a gain of four bytes, and never counted that each piece takes 28 in the tables. Now a piece has to save 32. 1,503 of 5,467 are left, so there are fewer jumps too | 78,592 |
 | `-fno-asynchronous-unwind-tables -funwind-tables` | The first, for SQLite, which is C. Each of its 1,606 functions keeps its line, so a panic could pass through it too. None does today: SQLite calls nothing of ours back but in tests | 31,616 |
 
-- **What it costs** is in a crash of native code, and never in a panic, which passes through calls alone. In the few
-  steps in which a function takes its frame or lets go of it, a crash there is read without the caller of that function,
-  and the callers above it stand. In the arm64 library less than 4 % of the instructions are such steps, and none of
-  them is where a call comes back: the 15,408 functions of 17,871 that both builds lay out alike were compared,
-  instruction by instruction. A stack that runs over crashes in such a step.
+- **What it costs** is in a crash of native code, and never in a panic, which passes through calls alone. A crash in the
+  few steps in which a function takes its frame can show the function's caller twice. Once it has loaded back what its
+  caller held, the caller is missing. The line itself and all above it stand in both. In the arm64 library less than 4 %
+  of the instructions are such steps, and none of them is where a call comes back: the 15,408 functions of 17,871 that
+  both builds lay out alike were compared, instruction by instruction.
+- **They do something on arm64 alone.** For x86_64 LLVM writes the same with them and without, so the library in the
+  emulator that CI runs is as large to the byte, and says nothing about them.
+- **They were tried on arm64 on 2026-12-31,** in a Linux container on a Mac: the code that is built for a phone, linked
+  with Android's own C library and unwinder into one program. 400 tests of `packages/device` pass there, those of a
+  panic among them; two that load a library into the running program cannot run so. gdb stopped the program at 536
+  places in the products' rules, without the flags and with them: at 535 the whole way there was the same, function by
+  function, and at one the caller was missing. Of five crashes four read the same, and one, where the stack ran over as
+  a function took its frame, showed the caller twice.
 - **To do without it,** take the flag out of `smallTables` or `smallTablesOfSqlite` and raise the budget by what the
   table says.
 
