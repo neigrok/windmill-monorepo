@@ -48,7 +48,7 @@ import works.windmill.roadmap.landed.LandedFoot
 import works.windmill.roadmap.landed.Telling
 
 // What is done from the map itself.
-internal class MapUse(val onStep: (StepRow) -> Unit, val onBoard: () -> Unit)
+internal class MapUse(val onStep: (StepRow) -> Unit, val onSelect: (String?) -> Unit, val onBoard: () -> Unit)
 
 // A roadmap as a map, under the same bar as its Board. It lies under the whole window, and what is shown whole stands
 // between the bar and the foot.
@@ -62,6 +62,7 @@ internal fun GraphPage(
     plus: @Composable () -> Unit,
     snackbar: @Composable () -> Unit,
     telling: Telling? = null,
+    onSelect: (String?) -> Unit = pages::select,
 ) {
     val graph = drawn?.graph
     if (graph == null) {
@@ -77,12 +78,12 @@ internal fun GraphPage(
     val chosen = remember(graph, open.selected) { open.selected?.let(graph::place) }
     val row = remember(graph, chosen) { chosen?.let { graph.steps(listOf(it)).single() } }
     val pick = { step: StepRow ->
-        pages.select(step.id)
+        onSelect(step.id)
         graph.place(step.id)?.let { view.show(graph.seats.across[it], graph.seats.down[it]) }
         Unit
     }
 
-    BackHandler(enabled = chosen != null && open == pages.open) { pages.select(null) }
+    BackHandler(enabled = chosen != null && open == pages.open) { onSelect(null) }
     LaunchedEffect(view) { view.watch { pages.leaveAt(id, it) } }
     Seek(graph, view, open.sought, acts)
 
@@ -108,7 +109,7 @@ internal fun GraphPage(
             }
         },
         snackbarHost = snackbar,
-    ) { inside -> MapPane(graph, drawn.roadmap, view, chosen, acts, pages, inside, MapUse(pick, acts::showBoard)) }
+    ) { inside -> MapPane(graph, drawn.roadmap, view, chosen, acts, inside, MapUse(pick, onSelect, acts::showBoard)) }
 }
 
 // A bar as wide as the Board has it.
@@ -138,7 +139,6 @@ private fun MapPane(
     view: MapView,
     chosen: Int?,
     acts: StepActs,
-    pages: RoadmapPages,
     inside: PaddingValues,
     use: MapUse,
 ) = Box(Modifier.fillMaxSize()) {
@@ -160,7 +160,7 @@ private fun MapPane(
         chosen = chosen,
         onTap = { step ->
             if (step != null) touch.step()
-            pages.select(step?.let { graph.steps(listOf(it)).single().id })
+            use.onSelect(step?.let { graph.steps(listOf(it)).single().id })
         },
     ) { stage -> MapReader(graph, roadmap.counts, stage, view, chosen, acts, use) }
 

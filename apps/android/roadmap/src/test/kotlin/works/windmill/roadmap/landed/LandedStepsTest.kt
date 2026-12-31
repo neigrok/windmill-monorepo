@@ -92,6 +92,12 @@ class LandedStepsTest {
         waitForIdle()
     }
 
+    // On the Graph.
+    private fun AndroidComposeUiTest<ComponentActivity>.select(step: String) {
+        onNode(hasContentDescription("$step, ", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        waitForIdle()
+    }
+
     // What the foot tells aloud, and the plus where it rests.
     private fun AndroidComposeUiTest<ComponentActivity>.foot(): List<String> {
         val isSaid = SemanticsMatcher("is said by itself") { it.config.getOrNull(SemanticsProperties.LiveRegion) == LiveRegionMode.Polite }
@@ -125,7 +131,7 @@ class LandedStepsTest {
     @Test
     fun `the Graph tells it over the step that is selected, and a tap opens the page that says why`() = inRoom {
         tapSymbol("Show Graph")
-        onNode(hasContentDescription("First task, ", substring = true) and hasClickAction()).performSemanticsAction(SemanticsActions.OnClick)
+        select("First task")
         land(follows)
         assertEquals(listOf(followsNow), foot())
 
@@ -136,6 +142,38 @@ class LandedStepsTest {
         goBack()
         assertEquals(emptyList<String>(), foot())
         assertEquals(2, onAllNodes(hasContentDescription("First task", substring = true)).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun `a step that is selected while the foot tells has the foot, and what waits is told once it is let go or the Board shows`() = inRoom {
+        val alsoBack = LandedStep("one", "First task", Meeting.CameBack)
+        tapSymbol("Show Graph")
+        land(follows, cameBack, alsoBack)
+        assertEquals(listOf(followsNow), foot())
+
+        select("First task")
+        passes(seconds = 1)
+        assertEquals(2, onAllNodes(hasContentDescription("First task", substring = true)).fetchSemanticsNodes().size)
+        assertEquals(listOf(emptyList<String>(), listOf(follows)), listOf(foot(), store.cleared))
+
+        goBack()
+        assertEquals(listOf(listOf(isBack), listOf(follows, cameBack)), listOf(foot(), store.cleared))
+
+        select("First task")
+        passes(seconds = 1)
+        assertEquals(emptyList<String>(), foot())
+        tapSymbol("Show Board")
+        assertEquals(listOf("First task is back · you edited it while it was removed elsewhere"), foot())
+    }
+
+    @Test
+    fun `the page of the step that the foot tells of ends its telling, opened from its row too`() = inRoom {
+        land(follows)
+        tap("New task")
+        onNodeWithText("Made on this phone on Jan 20, 2030. $whyItFollows").assertIsDisplayed()
+
+        goBack()
+        assertEquals(listOf("New step"), foot())
     }
 
     @Test

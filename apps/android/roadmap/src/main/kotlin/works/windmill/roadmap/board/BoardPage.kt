@@ -129,11 +129,15 @@ fun BoardPage(id: String, depth: Int, reading: BoardReading, room: Roadmap, page
 
     val landings = reading.landings
     val acts = stepActs(opened, pages, room, told = landings.inFoot?.step)
-    val telling = landings.telling(acts)
+    val telling = landings.telling(acts, selected = open.selected.takeIf { open.isGraph })
     val plus = @Composable { Plus(onNew = { acts.begin() }, onPaste = { frame.onPaste(id) }) }
     if (open.isGraph && opened.counts.total > 0) {
         val bar = @Composable { BoardBar(opened, open.isGraph, room, pages, frame, acts, lead) }
-        GraphPage(reading.map.drawn, open, acts, pages, bar, plus, frame.snackbar, telling)
+        val select = { step: String? ->
+            landings.makeWay(step)
+            pages.select(step)
+        }
+        GraphPage(reading.map.drawn, open, acts, pages, bar, plus, frame.snackbar, telling, select)
         return
     }
 

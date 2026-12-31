@@ -205,7 +205,7 @@ fun StepScreen(
     ) { inside ->
         if (page != null) {
             val landed = landings.ofStep(step, roadmap.landed)
-            LaunchedEffect(landed) { landed.forEach { landings.tell(it, roadmap, room.work) } }
+            LaunchedEffect(landed) { landed.forEach { landings.tellOnPage(it, roadmap, room.work) } }
 
             val explained = landed.map { explained(it, dates(room.clock)) }.joinToString(" ").ifEmpty { null }
             val writing = StepWriting(edit, focus, room.work.store.limits)

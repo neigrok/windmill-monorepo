@@ -39,19 +39,16 @@ internal class Telling(
 
 // Nothing new is told while something lies over the page.
 @Composable
-internal fun Landings.telling(acts: OwnStepActs): Telling? {
+internal fun Landings.telling(acts: OwnStepActs, selected: String?): Telling? {
     val roadmap = acts.roadmap
     val isUncovered = LocalWindowInfo.current.isWindowFocused
-    val landed = inFoot ?: next(roadmap.landed).takeIf { isUncovered } ?: return null
+    val landed = inFoot ?: next(roadmap.landed, selected).takeIf { isUncovered } ?: return null
 
     return Telling(
         landed,
         onSeen = { tellInFoot(landed, roadmap, acts.work) },
         onPassed = ::leaveFoot,
-        onOpen = {
-            leaveFoot()
-            acts.open(landed.step)
-        },
+        onOpen = { acts.open(landed.step) },
     )
 }
 
