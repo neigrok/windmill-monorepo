@@ -13,7 +13,7 @@ use crate::errors::ReadError;
 use crate::history::unsent::UnsentSets;
 use crate::records::GymView;
 use crate::rest::RestPreference;
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::rack_set::RackSet;
 use crate::workout::walk::Walk;
 
@@ -211,17 +211,17 @@ impl OpenWorkout {
     pub fn read(
         store: &mut LentStore<'_, '_>,
         view: &GymView,
-        log: &HeldLog,
+        open: Option<&HeldWorkout>,
         catalogue: &Catalogue,
     ) -> Result<Option<OpenWorkout>, ReadError> {
-        let Some(open) = log.open() else {
+        let Some(open) = open else {
             return Ok(None);
         };
 
-        let walk = Walk::read(store, open.workout().id())?;
+        let walk = Walk::read(store, open.id())?;
         let preferred_rest = RestPreference::shown(view)?.rest();
         Ok(Some(OpenWorkout::new(
-            &log.drawn().noted(open.workout()),
+            &open.noted(),
             walk,
             catalogue,
             preferred_rest,
@@ -428,9 +428,9 @@ mod tests {
                     assert_eq!(sets, expected, "{name}");
                 }
                 "TrainingLog" => {
-                    let log = case.held_log();
                     let expected = case.result().unwrap();
-                    let open = log.open().map(|open| open.workout().id().as_str());
+                    let open = case.open_workout();
+                    let open = open.as_ref().map(|open| open.id().as_str());
                     assert_eq!(open, Case::text(expected, "open"), "{name}");
                 }
                 // Answered by the receipt.

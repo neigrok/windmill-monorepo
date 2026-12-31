@@ -1,14 +1,14 @@
 use std::collections::BTreeMap;
 
-use product_gym::errors::RecordRef;
 use product_gym::ids::{SetId, WorkoutId};
 use product_gym::plan::Plan;
 use product_gym::time::EpochMillis;
 use product_gym::values::Revision;
-use product_gym::workout::{LoggedSet, LoggedWorkout, NotedSet, NotedWorkout, Workout};
+use product_gym::workout::{LoggedWorkout, NotedSet, NotedWorkout, Workout};
 
-use crate::errors::{Refused, Unreadable};
+use crate::errors::Unreadable;
 use crate::records::{GymScope, GymView, HeldGym, StoredRecord};
+use crate::workout::held_workout::HeldWorkout;
 
 // A workout as its record holds it. A plan that nobody can read keeps no one from logging into it, ending it or deleting it.
 #[derive(Clone, Debug, PartialEq)]
@@ -79,12 +79,6 @@ impl WorkoutLog {
         Ok(WorkoutLog::new(workouts, sets))
     }
 
-    fn with_workout(mut self, noted: &NotedWorkout) -> WorkoutLog {
-        self.workouts.push(StoredWorkout::new(noted.workout().clone(), None));
-        self.sets.insert(noted.id().clone(), noted.sets().to_vec());
-        self
-    }
-
     pub fn find(&self, id: &WorkoutId) -> Option<&StoredWorkout> {
         self.workouts.iter().find(|stored| stored.workout.id() == id)
     }
@@ -109,7 +103,7 @@ impl WorkoutLog {
     }
 }
 
-// The log as the phone holds it at one moment: as it is drawn, and as it stands without what may still be undone.
+// The whole log as the phone holds it at one moment: as it is drawn, and as it stands without what may still be undone.
 #[derive(Clone, Debug)]
 pub struct HeldLog {
     drawn: WorkoutLog,
@@ -130,17 +124,6 @@ impl HeldLog {
         Ok(HeldLog { drawn, stored, now })
     }
 
-    // As if a workout that is held elsewhere stood in it.
-    pub fn with_workout(self, noted: &NotedWorkout) -> HeldLog {
-        let stored = self.stored().clone().with_workout(noted);
-
-        HeldLog {
-            drawn: self.drawn.with_workout(noted),
-            stored: Some(stored),
-            now: self.now,
-        }
-    }
-
     pub fn now(&self) -> EpochMillis {
         self.now
     }
@@ -153,12 +136,23 @@ impl HeldLog {
         self.stored.as_ref().unwrap_or(&self.drawn)
     }
 
-    // The workout a person is in. A set they just deleted keeps it open until the deletion lands, as it does for the account.
-    pub fn open(&self) -> Option<&StoredWorkout> {
-        let open = self.drawn.workouts.iter();
-        let open = open.filter(|held| !self.stored().logged(&held.workout).is_closed(self.now));
+    // One of it, as an act on it is held to it. None where it is not drawn: it is gone, whatever may still be undone.
+    pub fn workout(&self, id: &WorkoutId) -> Option<HeldWorkout> {
+        let drawn = self.drawn.find(id)?.clone();
+        let held = HeldWorkout::new(drawn, self.drawn.sets(id).to_vec(), self.now);
 
-        open.max_by(|left, right| left.workout.compare_start(&right.workout))
+        Some(match &self.stored {
+            Some(stored) => held.with_stored(stored.find(id).cloned(), stored.sets(id).to_vec()),
+            None => held,
+        })
+    }
+
+    // The workout a person is in.
+    pub fn open(&self) -> Option<HeldWorkout> {
+        let unfinished = self.drawn.workouts.iter().filter(|held| held.workout.is_open());
+        let unfinished = unfinished.filter_map(|held| self.workout(held.workout.id()));
+
+        HeldWorkout::open_among(unfinished.collect())
     }
 
     // Every workout that is drawn, one that nobody finished in time with the finish the product gives it.
@@ -168,27 +162,27 @@ impl HeldLog {
         drawn.map(|held| self.drawn.noted(&self.closed(&held.workout))).collect()
     }
 
+    // The same out of a log that nothing more is asked of, so its sets are not copied.
+    pub fn into_workouts(mut self) -> Vec<NotedWorkout> {
+        let drawn = self.drawn.workouts.iter();
+        let closed: Vec<Workout> = drawn.map(|held| self.closed(&held.workout)).collect();
+
+        let noted = closed.into_iter().map(|workout| {
+            let sets = self.drawn.sets.remove(workout.id()).unwrap_or_default();
+            NotedWorkout::new(workout, sets)
+        });
+        noted.collect()
+    }
+
     pub fn closed(&self, workout: &Workout) -> Workout {
+        // One that somebody finished keeps its finish, whatever its sets say.
+        if !workout.is_open() {
+            return workout.clone();
+        }
+
         match self.stored().logged(workout).stale_finish(self.now) {
             Some(finish) => workout.clone().with_finish(finish),
             None => workout.clone(),
         }
-    }
-
-    // What an act on a workout is held to. One that is not drawn is gone, whatever may still be undone.
-    pub fn standing(&self, id: &WorkoutId) -> Result<&StoredWorkout, Refused> {
-        let Some(drawn) = self.drawn.find(id) else {
-            return Err(Refused::Gone(RecordRef::Workout(id.clone())));
-        };
-
-        Ok(self.stored().find(id).unwrap_or(drawn))
-    }
-
-    // The sets either view shows of a workout: one that was just deleted counts until its deletion lands.
-    pub fn sets(&self, id: &WorkoutId) -> impl Iterator<Item = &LoggedSet> {
-        let drawn = self.drawn.sets(id);
-        let stored = self.stored.iter().flat_map(|stored| stored.sets(id));
-
-        drawn.iter().chain(stored).map(NotedSet::set)
     }
 }

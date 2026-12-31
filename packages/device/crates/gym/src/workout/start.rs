@@ -10,7 +10,7 @@ use sync_core::json::{Json, ObjectBuilder};
 use crate::errors::Refused;
 use crate::not_taken::copy::WorkoutCall;
 use crate::records::{GymScope, Instant, PlanLines};
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 
 // A workout a person begins, after a routine or with nothing planned.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,9 +30,13 @@ impl WorkoutStart {
     }
 
     // One workout is open at a time. The routine is frozen as it is drawn, and one the phone does not hold leaves no plan, for the account to find.
-    pub fn draft(&self, log: &HeldLog, routine: Option<&Routine>) -> Result<Draft, Refused> {
-        if let Some(open) = log.open() {
-            return Err(Refused::WorkoutOpen(open.workout().id().clone()));
+    pub fn draft(
+        &self,
+        open: Option<&HeldWorkout>,
+        routine: Option<&Routine>,
+    ) -> Result<Draft, Refused> {
+        if let Some(open) = open {
+            return Err(Refused::WorkoutOpen(open.id().clone()));
         }
         if EpochMillis::entered(self.started_at.millis() as i64).is_err() {
             return Err(Refused::WorkoutUndated);

@@ -2,56 +2,52 @@ use std::collections::BTreeSet;
 
 use device_kit::draft::{Draft, RecordWrite};
 use product_gym::errors::RecordRef;
-use product_gym::ids::{MovementId, WorkoutId};
+use product_gym::ids::MovementId;
 use product_gym::plan::Plan;
 use product_gym::plan_edit::{PlanEdit, PlanRevision};
-use product_gym::workout::LoggedWorkout;
 use sync_core::id::RecordId;
 
 use crate::catalogue::Catalogue;
 use crate::errors::{DraftError, ReadError, Refused};
 use crate::records::{GymScope, PlanLines};
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 
 // What a person changes in the plan of a workout, over the plan they saw.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlanChange {
-    workout: WorkoutId,
     seen: Option<Plan>,
     edits: Vec<PlanEdit>,
 }
 
 impl PlanChange {
-    pub fn new(workout: WorkoutId, seen: Option<Plan>, edits: Vec<PlanEdit>) -> PlanChange {
-        PlanChange {
-            workout,
-            seen,
-            edits,
-        }
+    pub fn new(seen: Option<Plan>, edits: Vec<PlanEdit>) -> PlanChange {
+        PlanChange { seen, edits }
     }
 
     // The whole plan under a guard, or none where the edits leave it as it stands.
-    pub fn draft(&self, log: &HeldLog, catalogue: &Catalogue) -> Result<Option<Draft>, DraftError> {
-        let standing = log.standing(&self.workout)?;
-        let logged = log.stored().logged(standing.workout());
-        PlanChange::refuse_closed(&logged, log)?;
+    pub fn draft(
+        &self,
+        workout: &HeldWorkout,
+        catalogue: &Catalogue,
+    ) -> Result<Option<Draft>, DraftError> {
+        PlanChange::refuse_closed(workout)?;
 
-        let Some(plan) = standing.plan().map_err(ReadError::from)? else {
+        let Some(plan) = workout.standing().plan().map_err(ReadError::from)? else {
             return Err(Refused::PlanAbsent.into());
         };
         if self.seen.as_ref() != Some(plan) {
-            return Err(Refused::Stale(RecordRef::Workout(self.workout.clone())).into());
+            return Err(Refused::Stale(RecordRef::Workout(workout.id().clone())).into());
         }
 
         let lifted: BTreeSet<MovementId> =
-            log.sets(&self.workout).map(|set| set.movement().clone()).collect();
+            workout.sets().map(|set| set.movement().clone()).collect();
         let revision = PlanRevision::new(plan, &lifted, catalogue.movements());
         let revised = revision.run(&self.edits).map_err(Refused::PlanEdit)?;
         if revised == *plan {
             return Ok(None);
         }
 
-        let id = RecordId::named(self.workout.as_str());
+        let id = RecordId::named(workout.id().as_str());
         let update = RecordWrite::update(GymScope::WORKOUT, id.clone())
             .with_value("plan", PlanLines::written_plan(&revised));
         Ok(Some(
@@ -59,9 +55,9 @@ impl PlanChange {
         ))
     }
 
-    pub fn refuse_closed(logged: &LoggedWorkout, log: &HeldLog) -> Result<(), Refused> {
-        match logged.is_closed(log.now()) {
-            true => Err(Refused::WorkoutFinished(logged.id().clone())),
+    pub fn refuse_closed(workout: &HeldWorkout) -> Result<(), Refused> {
+        match workout.logged().is_closed(workout.now()) {
+            true => Err(Refused::WorkoutFinished(workout.id().clone())),
             false => Ok(()),
         }
     }
@@ -69,6 +65,7 @@ impl PlanChange {
 
 #[cfg(test)]
 mod tests {
+    use product_gym::ids::WorkoutId;
     use product_gym::proposal::Diff;
     use product_gym::reads::plan_changes::{PlanChanges, PlanOffer};
     use product_gym::values::RestSeconds;
@@ -133,7 +130,6 @@ mod tests {
         for case in file.cases() {
             let name = case.name();
             let asked = case.asked();
-            let log = case.held_log();
             let catalogue = case.catalogue("drawn").unwrap();
 
             match case.verb() {
@@ -152,8 +148,12 @@ mod tests {
                     };
 
                     let seen = asked.get("base").and_then(PlanLines::plan);
-                    let change = PlanChange::new(id.clone(), seen, edits);
-                    let decided = change.draft(&log, &catalogue).map_err(|error| match error {
+                    let change = PlanChange::new(seen, edits);
+                    let decided = match case.held_workout(&id) {
+                        Some(held) => change.draft(&held, &catalogue),
+                        None => Err(Refused::Gone(RecordRef::Workout(id.clone())).into()),
+                    };
+                    let decided = decided.map_err(|error| match error {
                         DraftError::Refused(refused) => {
                             Case::workout_refusal("session", id.as_str(), &refused)
                         }
@@ -164,7 +164,8 @@ mod tests {
                 "PlanChanges" => {
                     compared += 1;
                     let id = WorkoutId::new(Case::text(asked, "sessionId").unwrap()).unwrap();
-                    let held = log.drawn().find(&id).unwrap();
+                    let log = case.log("drawn");
+                    let held = log.find(&id).unwrap();
                     let routines = case.routines("drawn");
                     let routine = held.workout().routine().and_then(|id| routines.find(id));
                     let started_from = StoredWorkout::started_from(held);

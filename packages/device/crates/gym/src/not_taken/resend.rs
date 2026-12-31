@@ -12,6 +12,7 @@ use crate::errors::Refused;
 use crate::not_taken::copy::{RefusedPart, WorkoutCall};
 use crate::not_taken::workouts::{NotTakenWorkout, Place};
 use crate::records::{GymScope, Instant, Kilograms};
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::log::HeldLog;
 use crate::workout::sets::SetBook;
 use crate::workout::start::WorkoutStart;
@@ -33,7 +34,7 @@ impl<'n> WorkoutResend<'n> {
 
         match self.not_taken.place() {
             Place::Own(_) if held.workout().is_open() && !ends => match self.log.open() {
-                Some(open) => Err(Refused::WorkoutOpen(open.workout().id().clone())),
+                Some(open) => Err(Refused::WorkoutOpen(open.id().clone())),
                 None => Ok(Some(self.begun_beside(Draft::new()))),
             },
             Place::Own(_) => Ok(Some(self.import(held.workout(), held.sets(), self.reads()))),
@@ -178,7 +179,8 @@ impl<'n> WorkoutResend<'n> {
         let Some(finish) = workout.finish() else {
             unreachable!("a workout that is open takes every set as it is logged");
         };
-        let there: Vec<&LoggedSet> = self.log.sets(workout.id()).collect();
+        let held = self.log.workout(workout.id());
+        let there: Vec<&LoggedSet> = held.iter().flat_map(HeldWorkout::sets).collect();
         let mut numbers = SetNumbers::new(&there);
         let mut sent = Vec::new();
         for noted in sets {

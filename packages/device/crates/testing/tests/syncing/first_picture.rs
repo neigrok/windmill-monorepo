@@ -9,9 +9,12 @@ use device_gym::movement_edit::MovementEdit;
 use device_gym::not_taken::acts::NotTakenAct;
 use device_gym::own_rows::GymRows;
 use device_gym::picture::{GymPicture, Reading};
+use device_gym::records::{GymScope, HeldGym, StoredRecord};
 use device_gym::routine_save::RoutineSave;
 use device_gym::workout::acts::WorkoutAct;
 use device_gym::workout::edit::WorkoutEdit;
+use device_gym::workout::held_workout::HeldWorkout;
+use device_gym::workout::log::HeldLog;
 use device_gym::workout::open::{OpenWorkout, WorkoutMovement};
 use device_gym::workout::rack_set::RackSet;
 use device_gym::workout::sets::{NewSet, SetFix, SetValues};
@@ -30,7 +33,8 @@ use product_gym::workout::NotedWorkout;
 use sync_core::id::AccountId;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::asked::AskedRequest;
-use sync_replica_sqlite::function::WritePlan;
+use sync_replica_sqlite::errors::TurnError;
+use sync_replica_sqlite::function::{LentStore, ReadingFunction, WritePlan};
 
 use crate::pages::Folder;
 
@@ -63,6 +67,41 @@ impl Draws {
             "deadlift",
         ];
         MovementId::new(movements[self.below(movements.len())]).unwrap()
+    }
+}
+
+// An act reads its own workout alone, or the open one. Each is held here to what the whole log says of it, for every workout there is, for one that is gone and for one that nobody has.
+#[derive(Clone)]
+struct CompareWorkouts {
+    now: EpochMillis,
+}
+
+impl ReadingFunction for CompareWorkouts {
+    // How many were compared.
+    type Answer = usize;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<usize, TurnError> {
+        let gym = HeldGym::read(store).unwrap();
+        let log = HeldLog::shown(&gym, self.now).unwrap();
+        assert_eq!(HeldWorkout::open(&gym, self.now).unwrap(), log.open());
+
+        let names = gym.drawn().names(GymScope::WORKOUT);
+        let ids = names.iter().map(|name| name.id().text().unwrap());
+        for id in ids.chain(["w_nobodys".into()]) {
+            let id = WorkoutId::new(&id).unwrap();
+            let held = HeldWorkout::shown(&gym, &id, self.now).unwrap();
+            assert_eq!(held, log.workout(&id));
+        }
+
+        let workouts = log.workouts();
+
+        let sets = workouts.iter().flat_map(NotedWorkout::sets);
+        for noted in sets {
+            let id = noted.set().id();
+            let named = gym.drawn().named(GymScope::SET, id.as_str(), StoredRecord::noted_set);
+            assert_eq!(named.unwrap().alive(), log.drawn().find_set(id));
+        }
+        Ok(workouts.len())
     }
 }
 
@@ -277,6 +316,10 @@ impl Handset {
     fn compare_readings(&self, met: &mut BTreeMap<&'static str, usize>) {
         let first = self.reads(Reading::First);
         let whole = self.reads(Reading::Whole);
+        let now = EpochMillis::new(self.phone.moment().wall());
+        let compared = self.gym.store().read(CompareWorkouts { now }).unwrap().into_parts().0;
+        assert_eq!(compared, whole.logbook().unwrap().workouts().len());
+
         assert_eq!(first.program(), whole.program());
         assert_eq!(first.workout(), whole.workout());
         assert_eq!(first.refused(), whole.refused());

@@ -2,6 +2,7 @@ pub mod acts;
 pub mod discards;
 pub mod edit;
 pub mod ending;
+pub mod held_workout;
 pub mod log;
 pub mod open;
 pub mod plan;
