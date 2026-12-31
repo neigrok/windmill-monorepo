@@ -27,9 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -50,6 +48,7 @@ import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.acts.KeepLine
 import works.windmill.design.acts.OnOff
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.fade
 import works.windmill.design.pages.PageColumn
@@ -152,7 +151,7 @@ private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate) {
     val past = record.past(numbers, today)
     val spoken = "${stringResource(R.string.personal_record)}, ${words.spoken}, $past"
 
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val motion = MaterialTheme.motionScheme
     val pulse = remember { Animatable(0f) }
     var hasArrived by rememberSaveable { mutableStateOf(false) }
@@ -160,7 +159,7 @@ private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate) {
         if (hasArrived) return@LaunchedEffect
         hasArrived = true
 
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        touch.done()
         pulse.animateTo(1f, motion.fastSpatialSpec())
         pulse.animateTo(0f, motion.slowSpatialSpec())
     }

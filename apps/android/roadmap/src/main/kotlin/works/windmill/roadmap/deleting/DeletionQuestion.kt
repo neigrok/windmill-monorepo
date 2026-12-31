@@ -2,11 +2,10 @@ package works.windmill.roadmap.deleting
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import works.windmill.design.R as Design
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.words.number
@@ -24,9 +23,9 @@ import works.windmill.roadmap.stepTitle
 @Composable
 internal fun DeletionQuestion(work: RoadmapWork) {
     val deletion = work.asked ?: return
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
-    LaunchedEffect(deletion) { haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
+    LaunchedEffect(deletion) { touch.rises() }
 
     val title = when (deletion) {
         is Deletion.OfStep -> stringResource(R.string.delete_question, stepTitle(deletion.title))
@@ -45,7 +44,7 @@ internal fun DeletionQuestion(work: RoadmapWork) {
         }
     }
     val confirm = { chosen: Deletion ->
-        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+        touch.done()
         work.confirm(chosen)
     }
 
