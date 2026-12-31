@@ -462,6 +462,31 @@ mod tests {
             }
         );
         assert_eq!(
+            stands(held(
+                "play_store",
+                "active",
+                true,
+                &[("nextChargeAt", "3000")]
+            )),
+            Standing::Renews {
+                at: EpochMillis::new(3000),
+                price: None,
+                shop: Shop::GooglePlay
+            }
+        );
+        assert_eq!(
+            stands(held(
+                "play_store",
+                "active",
+                false,
+                &[("accessUntil", "3000")]
+            )),
+            Standing::Ends {
+                at: EpochMillis::new(3000),
+                shop: Shop::GooglePlay
+            }
+        );
+        assert_eq!(
             stands(held("play_store", "paused", true, &[])),
             Standing::Paused {
                 shop: Shop::GooglePlay
@@ -543,6 +568,17 @@ mod tests {
         assert!(waits("production", &fails, 1000));
         assert!(!waits("sandbox", &renews, 2000));
         assert!(!waits("sandbox", &fails, 2000));
+    }
+
+    #[test]
+    fn a_plan_is_a_test_for_as_long_as_its_purchase_goes_on_and_takes_no_money() {
+        let is_test = |environment: &str, state: &str| {
+            plan(true, environment, &held("app_store", state, true, &[]), &[]).is_test()
+        };
+
+        assert!(is_test("sandbox", "active"));
+        assert!(!is_test("sandbox", "expired"));
+        assert!(!is_test("production", "active"));
     }
 
     #[test]
@@ -653,12 +689,13 @@ mod tests {
                 true,
                 &[("nextChargeAt", r#""soon""#)],
             )),
+            whole(&held("app_store", "active", true, &[])).replace(r#""accessUntil":null,"#, ""),
             price(r#"{"amount":"12,00","currency":"EUR"}"#),
             price(r#"{"amount":"12.","currency":"EUR"}"#),
             price(r#"{"amount":"12.00","currency":"euro"}"#),
         ];
         let read = wrong.map(|body| heard(200, &body));
-        assert_eq!(read, [const { Err(CallFault::Unreadable) }; 8]);
+        assert_eq!(read, [const { Err(CallFault::Unreadable) }; 9]);
 
         assert_eq!(heard(401, "{}"), Err(CallFault::Refused));
         let none = Plan::heard(ServiceAnswer::new(None));
