@@ -110,6 +110,18 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    // Until the accounts service has the doors for it (android.md §7.2).
+    @Test
+    fun `a build that keeps no key has nobody who asks Google's services or ours for one`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        waitUntilSo { app.remembered.firstPage != null }
+        signIn()
+
+        assertEquals(null, app.restoreKey)
+        assertEquals(emptyList<String>(), app.services.asked.filter { "restore" in it })
+        phone.close()
+    }
+
     private fun link(address: String) =
         Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
 
@@ -584,12 +596,14 @@ open class PlayedApplication(val services: NewerServices = NewerServices()) :
         @Volatile var ofStores = 426
         @Volatile var stores: Network? = null
         val reports = CopyOnWriteArrayList<String>()
+        val asked = CopyOnWriteArrayList<String>()
 
         @Volatile var applesAsked = 0
             private set
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             val opened = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"session of John Doe"}"""
+            asked += request.path
 
             if (request.path.startsWith("/gym/v1/sessions/")) {
                 return ServiceAnswer(200, """{"token":"link","url":"https://windmill.works/#/gym/shared/link","expiresAt":3000}""".toByteArray())

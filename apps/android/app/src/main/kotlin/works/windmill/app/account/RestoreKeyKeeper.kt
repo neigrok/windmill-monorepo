@@ -1,7 +1,13 @@
 package works.windmill.app.account
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import works.windmill.app.PhoneDevice
 import works.windmill.app.ServiceCalls
@@ -28,6 +34,7 @@ class RestoreKeyKeeper(
     // A door is over, which may have opened the account.
     private val comeIn: suspend (RestoreDoor) -> Unit,
     scope: CoroutineScope,
+    longestHope: Duration = 4.seconds,
 ) {
     private val lane = phone.Lane()
 
@@ -35,8 +42,21 @@ class RestoreKeyKeeper(
     private val looks = Channel<Unit>(Channel.CONFLATED)
     private var isUnreached = false
 
+    // As the app starts, the key from the last phone may let its person in at any moment. So nothing says by itself that they are to sign in again, until the key has answered or has had its time. They can all the while.
+    var mayOpen by mutableStateOf(true)
+        private set
+
     init {
-        scope.launch { for (look in looks) goOn() }
+        scope.launch {
+            for (look in looks) {
+                goOn()
+                mayOpen = false
+            }
+        }
+        scope.launch {
+            delay(longestHope)
+            mayOpen = false
+        }
     }
 
     // The account came to rest. What comes to nothing now is tried the next time that it does.

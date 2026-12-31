@@ -1,43 +1,59 @@
 package works.windmill.app.account
 
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.runEmptyComposeUiTest
 import java.io.File
-import java.util.Base64
-import java.util.concurrent.TimeUnit
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
-import org.junit.rules.Timeout
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import works.windmill.app.ArrivalKeeper
 import works.windmill.app.BrokenStores
 import works.windmill.app.NoTraining
 import works.windmill.app.Page
+import works.windmill.app.Pages
 import works.windmill.app.ServiceCalls
 import works.windmill.app.StoredArrival
 import works.windmill.app.UpdateKeeper
+import works.windmill.app.Windmill
+import works.windmill.app.person
 import works.windmill.app.phoneDevice
+import works.windmill.app.remembersNothing
+import works.windmill.app.shows
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
+import works.windmill.app.tap
 import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
+import works.windmill.pictures.waitUntilSo
+import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.system.Credential
 import works.windmill.system.MadeKey
@@ -57,9 +73,6 @@ import works.windmill.system.SessionVault
 class RestoreKeyKeeperTest {
     @get:Rule
     val folder = TemporaryFolder()
-
-    @get:Rule
-    val limit: Timeout = Timeout.builder().withTimeout(2, TimeUnit.MINUTES).withLookingForStuckThread(true).build()
 
     private class Key(val id: String, val handle: String)
 
@@ -153,7 +166,7 @@ class RestoreKeyKeeperTest {
     }
 
     // The app of one process, as far as an account and its key go.
-    private inner class App(server: Server, scope: CoroutineScope, google: PlayedGoogle, root: File = folder.root) {
+    private inner class App(server: Server, scope: CoroutineScope, google: PlayedGoogle, root: File = folder.root, longestHope: Duration = 1.minutes) {
         val told = mutableListOf<AppEvent>()
         private val phone = phoneDevice(root)
         private val vault = SessionVault({ File(root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
@@ -166,9 +179,9 @@ class RestoreKeyKeeperTest {
             { },
             scope,
         )
-        val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn::signInByKey, scope)
+        val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn::signInByKey, scope, longestHope)
 
-        val isSignedIn: Boolean get() = (account.whose as? Whose.Persons)?.person?.isPaused == false
+        val isSignedIn: Boolean get() = account.person?.isPaused == false
 
         suspend fun starts() = account.resume()
 
@@ -191,8 +204,10 @@ class RestoreKeyKeeperTest {
     }
 
     private fun played(test: suspend CoroutineScope.(Server) -> Unit) = runBlocking {
-        ServicesOnLoopback(emptyList()).use { services -> test(Server(services.origin)) }
-        coroutineContext.job.cancelChildren()
+        withTimeout(2.minutes) {
+            ServicesOnLoopback(emptyList()).use { services -> test(Server(services.origin)) }
+            coroutineContext.job.cancelChildren()
+        }
     }
 
     // The app is over on the phone, and what Android copies of it stands on another one.
@@ -216,9 +231,9 @@ class RestoreKeyKeeperTest {
         val carried = PlayedGoogle(google.key, isInCloud = false)
         val new = App(server, this, carried, newPhone())
         new.starts()
-        assertFalse(new.isSignedIn)
+        assertEquals(false to true, new.isSignedIn to new.key.mayOpen)
         until { new.told.lastOrNull() == AppEvent.RestoreKeyKept(isInCloud = false) }
-        assertTrue(new.isSignedIn)
+        assertEquals(true to false, new.isSignedIn to new.key.mayOpen)
         assertEquals(listOf("John Doe"), new.sessions())
         assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.OK), new.signIns())
 
@@ -271,6 +286,42 @@ class RestoreKeyKeeperTest {
         assertEquals(listOf("sign", "sign", "make"), carried.asked)
         assertTrue(new.isSignedIn)
         assertEquals(listOf(SignInDoor.EMAIL to SignInOutcome.OK), new.signIns())
+    }
+
+    // The page stands at once with what the copy brought.
+    @Test
+    @OptIn(ExperimentalTestApi::class)
+    fun `nobody is told to sign in again while the key from the last phone may let them in, and the key has its time and no more`() {
+        ServicesOnLoopback(emptyList()).use { services ->
+            val server = Server(services.origin)
+            val google = PlayedGoogle()
+            val copied = runBlocking {
+                val old = App(server, this, google)
+                old.starts()
+                old.signsIn()
+                until { server.opens.isNotEmpty() }
+                newPhone()
+            }
+
+            runEmptyComposeUiTest {
+                val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+                val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
+                val app = App(server, scope, carried, copied, longestHope = 10.seconds)
+                scope.launch { app.starts() }
+                val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
+                activity.get().setContent {
+                    Windmill(Pages(Page.InRoom(Room.Journal)), remembersNothing(), { menu -> menu() }, { }, { }, signIn = app.signIn, restoreKey = app.key)
+                }
+                waitUntilSo { app.account.person?.isPaused == true && carried.asked == listOf("sign") }
+                tap("Journal")
+                assertEquals(listOf(true, false), listOf(shows("You"), shows("Syncing paused")))
+
+                waitUntilSo { shows("Syncing paused") }
+                assertEquals(listOf("sign"), carried.asked)
+                scope.cancel()
+                activity.close()
+            }
+        }
     }
 
     @Test
