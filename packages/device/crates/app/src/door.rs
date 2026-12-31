@@ -301,38 +301,30 @@ impl<P: Product> Door<P> {
     where
         P: Performs<A>,
     {
-        let answered = self.call(call, |product| match asked() {
-            Ok(act) => product.perform(plan, act).map(Ok),
-            Err(refused) => Ok(Err(refused)),
+        let answered = self.call(call, |product| {
+            let performed = asked().map(|act| product.perform(plan, act));
+
+            Door::<P>::told(call, performed)
         });
 
-        self.ended(call, answered)
+        self.ended(answered)
     }
 
-    // What an act came to, whichever it is. It stands beside the call's own work, which the library holds once for each act.
+    // What came of an act, or why it was not begun. What each call holds of its own is the act alone, so this stands in the library once for all that answer alike.
     #[expect(
         clippy::type_complexity,
         reason = "an alias would hide what an act ends with"
     )]
-    fn ended<R: Clone, M: Clone>(
-        &self,
-        call: CallName,
-        answered: Result<Result<Acted<R, P::Unreadable, M>, R>, Unanswered>,
-    ) -> Answer<R, M> {
-        let answer = match answered {
-            Ok(Ok(acted)) => Door::<P>::told(call, &acted),
-            Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
-            Err(unanswered) => unanswered.ended(P::LANE),
-        };
-
-        answer.followed_by(self.asks_anew())
-    }
-
     fn told<R: Clone, M: Clone>(
         call: CallName,
-        acted: &Acted<R, P::Unreadable, M>,
-    ) -> Answer<R, M> {
-        match acted.outcome() {
+        performed: Result<Result<Acted<R, P::Unreadable, M>, StoreError>, R>,
+    ) -> Result<Answer<R, M>, StoreError> {
+        let acted = match performed {
+            Ok(acted) => acted?,
+            Err(refused) => return Ok(Answer::new(End::Refused(refused), Turn::default())),
+        };
+
+        Ok(match acted.outcome() {
             Outcome::Done(made) if acted.has_written() => {
                 Answer::new(End::Done(made), Turn::written(P::LANE))
             }
@@ -346,7 +338,13 @@ impl<P: Product> Door<P> {
                 let report = Door::<P>::unreadable(call);
                 Answer::new(End::NotWritten, Turn::default().with_report(report))
             }
-        }
+        })
+    }
+
+    fn ended<R, M>(&self, answered: Result<Answer<R, M>, Unanswered>) -> Answer<R, M> {
+        let answer = answered.unwrap_or_else(|unanswered| unanswered.ended(P::LANE));
+
+        answer.followed_by(self.asks_anew())
     }
 
     // Writes what acts left to write. Nobody asked for it, so only what went wrong is told.
@@ -458,11 +456,13 @@ mod tests {
     use device_journal::acts::PageAct;
     use device_journal::edit::PageEdit;
     use device_journal::journal::Journal;
+    use device_kit::store::Drafting;
     use product_journal::day::Day;
     use product_journal::errors::Violation;
     use product_journal::page::Page;
     use sync_replica::outcome::Telemetry;
-    use sync_replica_sqlite::errors::{CallError, FileFault};
+    use sync_replica_sqlite::errors::{CallError, FileFault, TurnError};
+    use sync_replica_sqlite::function::{Drafted, WritingDesk, WritingFunction};
 
     use super::*;
 
@@ -553,6 +553,40 @@ mod tests {
         }
     }
 
+    // A page saved, whose answer panics as it is told.
+    struct TornAct(PageAct);
+
+    struct TornAnswer;
+
+    impl Clone for TornAnswer {
+        fn clone(&self) -> TornAnswer {
+            panic!("Big task")
+        }
+    }
+
+    impl Drafting for TornAct {
+        fn draft(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+            let (_, drafted) = self.0.clone().run(desk)?.parted();
+
+            Ok(drafted)
+        }
+    }
+
+    impl Performs<TornAct> for Journal {
+        type Made = TornAnswer;
+        type Refused = Violation;
+
+        fn perform(
+            &self,
+            plan: WritePlan,
+            mut act: TornAct,
+        ) -> Result<Acted<Violation, Violation, TornAnswer>, StoreError> {
+            let written = self.store().write_through(&plan, &mut act)?;
+
+            Ok(Acted::new(written.with_answer(Ok(TornAnswer))))
+        }
+    }
+
     fn told(call: CallName, word: &'static str, code: Option<i32>) -> Turn {
         Turn::default().with_report(Report::new(call, Cause::Failure { word, code }))
     }
@@ -625,6 +659,48 @@ mod tests {
         assert_eq!(save(), Answer::new(End::Done(()), written));
         assert_eq!(save(), Answer::new(End::Done(()), Turn::default()));
         assert_eq!(shown().document().body(), "Big task");
+        fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn an_act_whose_answer_panics_as_it_is_told_stands_and_the_next_one_is_made() {
+        let root = env::temp_dir().join(format!("app_torn_answer_{}", process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let door = Door::<Journal>::new(&DataPlace::new(&root, &root), Presence::new(true));
+        let call = CallName::new("journal.save_page");
+        let day = Day::new("2026-10-04").unwrap();
+        let room = || {
+            let (room, turn) = door.ask(call, |journal| journal.room());
+            assert_eq!(turn, Turn::default());
+            room.unwrap().into_parts().0.unwrap()
+        };
+        let plan = || {
+            let moment = ClockReading::new(5000, 1000, "first boot");
+            WritePlan::new(room().binding().cloned(), moment)
+        };
+        let save = |body: &str| {
+            let base = room().shown().page(day);
+            PageAct::Save(PageEdit::new(
+                base.with_body(body.to_owned()).unwrap(),
+                base,
+            ))
+        };
+
+        let torn = door.act(call, plan(), || Ok(TornAct(save("Big task"))));
+        assert!(matches!(torn.end(), End::NotWritten));
+        let [report] = torn.turn().reports() else {
+            panic!("it is reported once");
+        };
+        assert!(matches!(report.cause(), Cause::Panic(Some(_))));
+        assert!(!format!("{report:?}").contains("Big task"));
+        assert_eq!(room().shown().page(day).document().body(), "Big task");
+
+        let next = door.act(call, plan(), || Ok(save("Small task")));
+        assert_eq!(
+            next,
+            Answer::new(End::Done(()), Turn::written(Lane::Journal))
+        );
+        assert_eq!(room().shown().page(day).document().body(), "Small task");
         fs::remove_dir_all(&root).unwrap();
     }
 

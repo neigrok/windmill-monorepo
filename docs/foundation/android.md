@@ -1306,8 +1306,8 @@ much:
   for each of the 72. All that differs there is what the act made. Parted from it, the end stands once in each product
   (`Decision::drafted`), and the library holds 47 KB less. The same day the way around an act went the same path, and each
   is 0.5 to 0.7 KB smaller again. The store and all below it know an act only as something that drafts (`Drafting`), and
-  what it answers stays with it (`Acting`): 21 KB less. What the door tells of an act stood in each call's own work, and
-  stands beside it now (`Door::ended`): 24 KB less;
+  what it answers stays with it (`Acting`): 21 KB less. What the door tells of an act was written out in each call's own
+  work, and is a function beside it now (`Door::told`): 23 KB less;
 - a type that is sorted, or collected into an ordered map or set, 0.6 KB on average. Before Rust's own library was built
   with ours it was 5.3 KB;
 - a record of a product 1 to 13 KB, where it was 6 to 29 KB. Seven were counted: a step, a kind, a roadmap and a link,
