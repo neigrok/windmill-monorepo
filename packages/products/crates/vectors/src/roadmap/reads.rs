@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use product_roadmap::ids::{KindId, StepId};
 use product_roadmap::reads::diagnostics::{Diagnostics, PointerDiagnostics};
 use product_roadmap::reads::graph::FollowGraph;
@@ -180,7 +178,7 @@ impl ReadCall {
             }
             ReadCall::Landing { tree, edges } => {
                 let roadmap = tree.roadmap(&tree.names()?)?;
-                let links: Result<BTreeSet<EdgeKey>, CaseError> = edges
+                let links: Result<Vec<EdgeKey>, CaseError> = edges
                     .iter()
                     .map(|[from, to]| Ok(EdgeKey::new(StepId::new(from)?, StepId::new(to)?)))
                     .collect();

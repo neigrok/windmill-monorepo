@@ -1,5 +1,3 @@
-use std::collections::BTreeSet;
-
 use product_roadmap::ids::StepId;
 use product_roadmap::reads::graph::{Bridged, FollowGraph};
 use product_roadmap::records::{EdgeKey, Life, Step};
@@ -33,21 +31,21 @@ pub struct Landed {
 
 impl Landed {
     // What a note says of the roadmap as it stands, by those of its links that met a delete. What has no words for it stays untold: a step that follows nothing now, one it was linked from whose name nobody kept, and one that came back and whose name has yet to come.
-    pub fn all(note: &LandingNote, roadmap: &Roadmap, met: &BTreeSet<EdgeKey>) -> Vec<Landed> {
-        let graph = FollowGraph::new(roadmap, &[]);
-        let bridged = graph.bridged(met);
-        let follows =
-            bridged.iter().filter_map(|bridged| Landed::following(note, roadmap, bridged));
+    pub fn all(note: &LandingNote, roadmap: &Roadmap, met: &[EdgeKey]) -> Vec<Landed> {
+        let mut landed = Vec::new();
+        for bridged in FollowGraph::new(roadmap, &[]).bridged(met) {
+            landed.extend(Landed::following(note, roadmap, &bridged));
+        }
 
         let revived = note.revived().iter().filter_map(|step| roadmap.step(step));
-        let came_back = revived.filter(|step| step.present() && !step.label().is_empty());
-        let came_back = came_back.map(|step| Landed {
-            step: step.id().clone(),
-            name: step.label().to_owned(),
-            meeting: Meeting::CameBack,
-        });
-
-        follows.chain(came_back).collect()
+        for step in revived.filter(|step| step.present() && !step.label().is_empty()) {
+            landed.push(Landed {
+                step: step.id().clone(),
+                name: step.label().to_owned(),
+                meeting: Meeting::CameBack,
+            });
+        }
+        landed
     }
 
     fn following(note: &LandingNote, roadmap: &Roadmap, bridged: &Bridged<'_>) -> Option<Landed> {

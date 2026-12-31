@@ -182,14 +182,19 @@ impl StepDraft {
     // What was typed that stands nowhere else, in the order the page has it.
     pub fn words(&self) -> Vec<&str> {
         let fields = [&self.name, &self.description, &self.note].into_iter().flatten();
-        let links = self.new_step.iter().flat_map(NewStep::links);
-        let links = links.flat_map(|link| [link.label(), link.url()]);
         let lines = self.line.iter().chain(&self.waiting).map(DraftLine::words);
+        let is_typed = |typed: &&Typed| typed.text != typed.over;
 
-        let typed = |typed: &&Typed| typed.text != typed.over;
-        let fields = fields.filter(typed).map(Typed::text);
-        let words = fields.chain(links).chain(lines.filter(typed).map(Typed::text));
-        words.map(str::trim).filter(|text| !text.is_empty()).collect()
+        let mut words: Vec<&str> = fields.filter(is_typed).map(Typed::text).collect();
+        for link in self.new_step.iter().flat_map(NewStep::links) {
+            words.push(link.label());
+            words.push(link.url());
+        }
+        words.extend(lines.filter(is_typed).map(Typed::text));
+
+        words.iter_mut().for_each(|text| *text = text.trim());
+        words.retain(|text| !text.is_empty());
+        words
     }
 
     // How many texts are unsaved on the page, those that wait among them.

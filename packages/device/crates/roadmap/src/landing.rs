@@ -5,47 +5,67 @@ use product_roadmap::records::{Edge, EdgeKey, Life};
 use product_roadmap::roadmap::Roadmap;
 use sync_core::json::{Json, ObjectBuilder};
 
+// How a link of this phone's came to the server.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LinkLanding {
+    Waits,
+    Stands,
+    // The step it comes from had been deleted by then.
+    MetDelete,
+}
+
+impl LinkLanding {
+    // By the places of the link and of that delete among all that was taken. A delete whose place nobody kept came before nothing.
+    pub fn new(is_waiting: bool, linked: Option<u64>, deleted: Option<u64>) -> LinkLanding {
+        if is_waiting {
+            return LinkLanding::Waits;
+        }
+
+        match deleted.zip(linked) {
+            Some((deleted, linked)) if deleted < linked => LinkLanding::MetDelete,
+            Some(_) | None => LinkLanding::Stands,
+        }
+    }
+}
+
 // What a server has taken of a phone's own writes in one roadmap, and in which order with the deletes of others.
 #[derive(Debug, Default)]
 pub struct LandingOrder {
     waiting_steps: BTreeSet<StepId>,
-    waiting_links: BTreeSet<EdgeKey>,
-    linked: BTreeMap<EdgeKey, u64>,
-    deleted: BTreeMap<StepId, u64>,
+    // By the links' own order, to be found by it.
+    links: Vec<(EdgeKey, LinkLanding)>,
 }
 
 impl LandingOrder {
-    // The steps and the links that a write still waits for, and the places of the links and of the deletes that were taken. A delete whose place nobody kept came before nothing.
+    // The steps that a write still waits for, and how each link came.
     pub fn new(
         waiting_steps: BTreeSet<StepId>,
-        waiting_links: BTreeSet<EdgeKey>,
-        linked: BTreeMap<EdgeKey, u64>,
-        deleted: BTreeMap<StepId, u64>,
+        mut links: Vec<(EdgeKey, LinkLanding)>,
     ) -> LandingOrder {
+        links.sort_by(|(one, _), (other, _)| one.cmp(other));
+
         LandingOrder {
             waiting_steps,
-            waiting_links,
-            linked,
-            deleted,
+            links,
         }
     }
 
-    pub fn has_taken_step(&self, step: &StepId) -> bool {
-        !self.waiting_steps.contains(step)
+    pub fn awaits(&self, step: &StepId) -> bool {
+        self.waiting_steps.contains(step)
     }
 
-    pub fn has_taken_link(&self, link: &EdgeKey) -> bool {
-        !self.waiting_links.contains(link)
+    // One that nobody asked for stands.
+    pub fn link(&self, link: &EdgeKey) -> LinkLanding {
+        let found = self.links.binary_search_by(|(held, _)| held.cmp(link));
+        let found = found.ok().and_then(|place| self.links.get(place));
+
+        found.map_or(LinkLanding::Stands, |(_, landing)| *landing)
     }
 
     // Those of the links that came to a step already deleted. What was deleted after a link had come met nothing of this phone's.
-    pub fn met(&self, links: Vec<EdgeKey>) -> BTreeSet<EdgeKey> {
-        let has_met = |link: &EdgeKey| {
-            let order = self.deleted.get(link.from()).zip(self.linked.get(link));
-            self.has_taken_link(link) && order.is_some_and(|(deleted, linked)| deleted < linked)
-        };
-
-        links.into_iter().filter(has_met).collect()
+    pub fn met(&self, mut links: Vec<EdgeKey>) -> Vec<EdgeKey> {
+        links.retain(|link| self.link(link) == LinkLanding::MetDelete);
+        links
     }
 }
 
@@ -149,34 +169,30 @@ impl LandingNote {
         came.revived.into_iter().fold(made, LandingNote::with_revived)
     }
 
-    // What the server has taken and that says nothing of the roadmap as it stands. By the time it has taken a write the phone holds every delete that came before, so none of this could ever say more.
-    pub fn silent(&self, roadmap: &Roadmap, order: &LandingOrder) -> LandingNote {
-        let met = order.met(self.crossing(roadmap));
-        let met_steps: BTreeSet<&StepId> = met.iter().map(EdgeKey::to).collect();
+    // What of it is left to be told, once a person was told of a part. What the server has taken says something now or never: by then the phone holds every delete that came before. Without an order nothing is known to be taken. A name is kept for the links that come from its step, and goes with the last of them.
+    pub fn left(
+        mut self,
+        told: &LandingNote,
+        roadmap: &Roadmap,
+        order: Option<&LandingOrder>,
+    ) -> LandingNote {
+        let met = order.map(|order| order.met(self.crossing(roadmap))).unwrap_or_default();
+        let has_met = |step: &StepId| met.iter().any(|link| link.to() == step);
         let stands = |step: &StepId| roadmap.step(step).is_some_and(Life::present);
+        let is_awaited = |step: &StepId| order.is_none_or(|order| order.awaits(step));
+        let is_link_awaited =
+            |link: &EdgeKey| order.is_none_or(|order| order.link(link) == LinkLanding::Waits);
 
-        let steps = self.steps.iter().filter(|step| order.has_taken_step(step));
-        let links = self.links.iter().filter(|link| order.has_taken_link(link));
-        let revived = self.revived.iter().filter(|step| order.has_taken_step(step));
-        LandingNote {
-            steps: steps.filter(|step| !met_steps.contains(step)).cloned().collect(),
-            links: links.filter(|link| !met.contains(link)).cloned().collect(),
-            revived: revived.filter(|step| !stands(step)).cloned().collect(),
-            names: Vec::new(),
-        }
-    }
+        let is_left = |step: &StepId| is_awaited(step) || has_met(step);
+        self.steps.retain(|step| is_left(step) && !told.steps.contains(step));
+        let is_left = |link: &EdgeKey| is_link_awaited(link) || met.contains(link);
+        self.links.retain(|link| is_left(link) && !told.links.contains(link));
+        let is_left = |step: &StepId| is_awaited(step) || stands(step);
+        self.revived.retain(|step| is_left(step) && !told.revived.contains(step));
 
-    // Without what another note tells. A name is kept for the links that come from its step, and goes with the last of them.
-    pub fn without(mut self, told: &LandingNote) -> LandingNote {
-        let steps: BTreeSet<&StepId> = told.steps.iter().collect();
-        let links: BTreeSet<&EdgeKey> = told.links.iter().collect();
-        let revived: BTreeSet<&StepId> = told.revived.iter().collect();
-        self.steps.retain(|step| !steps.contains(step));
-        self.links.retain(|link| !links.contains(link));
-        self.revived.retain(|step| !revived.contains(step));
-
-        let linked_from: BTreeSet<&StepId> = self.links.iter().map(EdgeKey::from).collect();
-        self.names.retain(|(step, _)| linked_from.contains(step));
+        let mut linked_from: Vec<&StepId> = self.links.iter().map(EdgeKey::from).collect();
+        linked_from.sort();
+        self.names.retain(|(step, _)| linked_from.binary_search(&step).is_ok());
         self
     }
 
@@ -206,19 +222,20 @@ impl LandingNote {
         self.names.iter().find(|(id, _)| id == step).map(|(_, name)| name.as_str())
     }
 
-    // Its links, and those into its steps, that come from a step that is not there.
+    // Its links, and those into its steps, that come from a step that is not there, in the links' own order.
     pub fn crossing(&self, roadmap: &Roadmap) -> Vec<EdgeKey> {
-        let steps: BTreeSet<&StepId> = self.steps.iter().collect();
-        let links: BTreeSet<&EdgeKey> = self.links.iter().collect();
-        if steps.is_empty() && links.is_empty() {
+        if self.steps.is_empty() && self.links.is_empty() {
             return Vec::new();
         }
 
         let is_there = |step: &StepId| roadmap.step(step).is_some_and(Life::present);
         let crossing = roadmap.edges().iter().filter(|edge| edge.present());
         let crossing = crossing.filter(|edge| !is_there(edge.from()) && is_there(edge.to()));
+
         let crossing = crossing.map(Edge::key);
-        crossing.filter(|link| steps.contains(link.to()) || links.contains(link)).collect()
+        crossing
+            .filter(|link| self.steps.contains(link.to()) || self.links.contains(link))
+            .collect()
     }
 
     pub fn row(&self) -> Json {

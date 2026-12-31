@@ -19,6 +19,7 @@ use sync_core::order_key::OrderKey;
 use sync_replica::model::device_row::DeviceRow;
 use sync_replica::model::references::RecordName;
 use sync_replica::model::replica_meta::Binding;
+use sync_replica::model::scope_records::SpentId;
 use sync_replica::queries::arguments::{ScopeNames, ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
 use sync_replica::queries::device_rows::{DeviceRowsPart, DeviceRowsQuery};
@@ -37,7 +38,7 @@ use crate::held::{Arrival, HeldRecords, Outstanding, RoadmapDates};
 use crate::held_kind::HeldKind;
 use crate::held_step::HeldStep;
 use crate::landed::Landed;
-use crate::landing::{LandingNote, LandingOrder};
+use crate::landing::{LandingNote, LandingOrder, LinkLanding};
 use crate::list::RoadmapList;
 use crate::losses::{Openers, OwnedRoadmap, RoadmapLosses, StepLosses};
 use crate::made_note::MadeNote;
@@ -728,38 +729,35 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
             return Ok(None);
         }
 
-        let step_name = |step| RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
-        let mut names: BTreeMap<EdgeKey, RecordName> = BTreeMap::new();
+        let step_name =
+            |step: &StepId| RecordName::new(DrawnRecord::STEP, DrawnRecord::step_id(step));
+        let mut names = Vec::with_capacity(links.len());
         for link in links {
-            let name = RecordName::new(DrawnRecord::EDGE, DrawnRecord::edge_id(link)?);
-            names.insert(link.clone(), name);
+            names.push(RecordName::new(
+                DrawnRecord::EDGE,
+                DrawnRecord::edge_id(link)?,
+            ));
         }
-        let asked = steps.iter().map(step_name).chain(names.values().cloned()).collect();
+        let asked = steps.iter().map(step_name).chain(names.iter().cloned()).collect();
         let asked = ScopePart::Named(ScopeNames::new(scope.reference()?, asked));
         let received = self.store.read(&ReceivedQuery::new(asked))?;
 
-        let waiting_steps = steps.iter().filter(|step| received.is_pending(&step_name(step)));
-        let waiting_links = names.iter().filter(|(_, name)| received.is_pending(name));
-        let linked = names.iter().filter_map(|(link, name)| {
-            let row = received.row(name)?;
-            Some((link.clone(), row.seq().get()))
-        });
+        let linked_from: Vec<StepId> = links.iter().map(|link| link.from().clone()).collect();
+        let linked_from = RoadmapReading::step_names(tree, &linked_from)?;
+        let spent = self.store.read(&SpentQuery::new(linked_from))?;
 
-        let linked_from: Vec<StepId> = names.keys().map(|link| link.from().clone()).collect();
-        let spent = self.store.read(&SpentQuery::new(RoadmapReading::step_names(
-            tree,
-            &linked_from,
-        )?))?;
-        let deleted = linked_from.into_iter().filter_map(|step| {
-            let id = DrawnRecord::step_id(&step);
-            let spent = spent.iter().find(|spent| *spent.id() == id)?;
-            Some((step, spent.seq()?))
+        let waiting = steps.iter().filter(|step| received.is_pending(&step_name(step)));
+        let links = links.iter().zip(&names).map(|(link, name)| {
+            let linked = received.row(name).map(|row| row.seq().get());
+            let from = DrawnRecord::step_id(link.from());
+            let deleted = spent.iter().find(|spent| *spent.id() == from).and_then(SpentId::seq);
+
+            let landing = LinkLanding::new(received.is_pending(name), linked, deleted);
+            (link.clone(), landing)
         });
         Ok(Some(LandingOrder::new(
-            waiting_steps.cloned().collect(),
-            waiting_links.map(|(link, _)| link.clone()).collect(),
-            linked.collect(),
-            deleted.collect(),
+            waiting.cloned().collect(),
+            links.collect(),
         )))
     }
 
@@ -784,14 +782,14 @@ impl<'s, 'l, 't> RoadmapReading<'s, 'l, 't> {
     fn gone(&mut self) -> Result<Vec<TreeId>, ReadingError> {
         let landing = self.rows(DeviceRowsPart::Kind(LandingNote::KIND.into()))?;
         let landing = landing.iter().filter_map(|row| LandingNote::noted_tree(row.row_key()));
-        let noted: BTreeSet<TreeId> = landing.collect();
+        let mut noted: Vec<TreeId> = landing.collect();
         if noted.is_empty() || !self.is_whole(RoadmapScope::Account)? {
             return Ok(Vec::new());
         }
 
-        let listed = self.trees(&Records::Of(noted.clone()))?;
-        let listed = listed.iter().filter(|tree| tree.present()).map(Tree::id).collect();
-        Ok(noted.difference(&listed).copied().collect())
+        let listed = self.trees(&Records::Of(noted.iter().copied().collect()))?;
+        noted.retain(|noted| !listed.iter().any(|tree| tree.present() && tree.id() == *noted));
+        Ok(noted)
     }
 
     // Those of the phone's own rows named that there are.

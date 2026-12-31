@@ -23,7 +23,10 @@ impl DropNotes {
     }
 
     pub fn rows(&self) -> BTreeSet<Box<str>> {
-        BTreeSet::from([LandingNote::key(self.tree), MadeNote::key(self.tree)].map(Into::into))
+        let mut rows = BTreeSet::new();
+        rows.insert(LandingNote::key(self.tree).into());
+        rows.insert(MadeNote::key(self.tree).into());
+        rows
     }
 
     pub fn decision(&self, held: &BTreeSet<Box<str>>) -> Decision<()> {

@@ -28,8 +28,7 @@ impl ClearLanding {
         note: LandingNote,
         order: Option<&LandingOrder>,
     ) -> Decision<()> {
-        let silent = order.map(|order| note.silent(roadmap, order)).unwrap_or_default();
-        let left = note.clone().without(&silent).without(&self.told);
+        let left = note.clone().left(&self.told, roadmap, order);
         if left == note {
             return Decision::new((), None);
         }

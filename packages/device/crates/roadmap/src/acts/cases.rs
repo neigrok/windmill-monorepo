@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use product_roadmap::branches::Branches;
 use product_roadmap::coach::{CoachMessage, CoachThread};
@@ -52,7 +52,7 @@ use crate::held::{Arrival, HeldRecords};
 use crate::held_kind::{HeldKind, KindWords};
 use crate::held_step::HeldStep;
 use crate::landed::{Landed, Meeting};
-use crate::landing::{LandingNote, LandingOrder};
+use crate::landing::{LandingNote, LandingOrder, LinkLanding};
 use crate::made_note::MadeNote;
 use crate::removal::RoadmapRemoval;
 use crate::step::draft::{StepDrafts, Typed};
@@ -902,15 +902,18 @@ fn landing_order(steps: &Value) -> LandingOrder {
     let waiting_steps = of_type(waiting.clone(), DrawnRecord::STEP);
     let waiting_links = of_type(waiting, DrawnRecord::EDGE);
 
-    let linked = of_type(drawn, DrawnRecord::EDGE);
-    let linked = linked.iter().filter_map(|row| Some((link(row), row["seq"].as_u64()?)));
     let deleted = of_type(rows("spent"), DrawnRecord::STEP);
-    let deleted = deleted.iter().filter_map(|row| Some((id(&row["id"]), row["seq"].as_u64()?)));
+    let links = of_type(drawn, DrawnRecord::EDGE).into_iter().map(|row| {
+        let deleted = deleted.iter().find(|deleted| deleted["id"] == row["id"][0]);
+        let deleted = deleted.and_then(|deleted| deleted["seq"].as_u64());
+
+        let is_waiting = waiting_links.contains(&row);
+        let landing = LinkLanding::new(is_waiting, row["seq"].as_u64(), deleted);
+        (link(&row), landing)
+    });
     LandingOrder::new(
         waiting_steps.iter().map(|row| id(&row["id"])).collect(),
-        waiting_links.iter().map(link).collect(),
-        linked.collect::<BTreeMap<_, _>>(),
-        deleted.collect(),
+        links.collect(),
     )
 }
 
