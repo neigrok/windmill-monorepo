@@ -296,8 +296,12 @@ class RoadmapFake(
         return OpenedRoadmap(roadmap, listing.title, listing.counts)
     }
 
+    // An address is read once this is over.
+    var readsAddress: CompletableDeferred<Unit>? = null
+
     // Only what begins as an address does is one.
     override suspend fun address(typed: String): TypedAddress? {
+        readsAddress?.await()
         val word = typed.trim()
         return if (word.startsWith("https://") && ' ' !in word) TypedAddress(word, isWhole = true) else null
     }

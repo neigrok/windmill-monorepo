@@ -371,6 +371,17 @@ class WorkoutTest {
     }
 
     @Test
+    fun `whoever starts a second workout twice in a row is led to the open one each time`() = inWorkout {
+        repeat(2) {
+            goBack()
+            onNodeWithText("Arms").performTouchInput { longClick() }
+            waitForIdle()
+            tap("Start workout")
+            onNode(startsWith("Set 1, current, 100 kilograms")).assertIsDisplayed()
+        }
+    }
+
+    @Test
     fun `a workout is discarded only after the question`() = inWorkout {
         tapSymbol("Log set")
         tap("Legs")
@@ -504,6 +515,22 @@ class WorkoutTest {
         onNodeWithContentDescription("Back Squat, 0 of 3 sets").performTouchInput { up() }
         waitForIdle()
         assertEquals(listOf("leg-curl", "back-squat", "chin-up"), store.open!!.movements.map { it.id })
+    }
+
+    @Test
+    fun `a movement whose new place was not written goes back to its old one, and its person is told`() = inWorkout {
+        val names = listOf("Back Squat", "Leg Curl", "Chin-up")
+        store.writes = false
+        tapSymbol("This workout")
+        onNodeWithContentDescription("Back Squat, 0 of 3 sets").performTouchInput {
+            down(Offset(right - 20f, centerY))
+            repeat(16) { moveBy(Offset(0f, 5f)) }
+            up()
+        }
+        waitForIdle()
+
+        onNodeWithText("Gym could not save this change. Try again.").assertIsDisplayed()
+        assertEquals(names, names.sortedBy { onNode(startsWith("$it, 0")).fetchSemanticsNode().boundsInRoot.top })
     }
 
     @Test

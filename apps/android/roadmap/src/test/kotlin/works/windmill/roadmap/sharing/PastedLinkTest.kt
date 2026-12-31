@@ -23,6 +23,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -142,7 +143,7 @@ class PastedLinkTest {
         onNodeWithText("Forking…").assertIsNotEnabled()
         store.shared.held?.complete(Unit)
         wait(seconds = 1)
-        assertEquals(listOf(Fork("roadmap 1", ForkEnd.Made("roadmap 1"))), store.shared.asked)
+        assertEquals(listOf("roadmap 1" to ForkEnd.Made("roadmap 1")), store.shared.asked.map { it.copyId to it.end })
         stands("Forking…")
         isGone("Pasted link")
 
@@ -247,6 +248,18 @@ class PastedLinkTest {
         assertEquals(listOf(SharingWish.Fork, SharingWish.Fork), signIns)
         stands("Fork roadmap")
         isGone("Couldn’t fork this roadmap. Try again.")
+    }
+
+    @Test
+    fun `a copy that failed as the last one did is told in a line of its own, which TalkBack says too`() = inList {
+        val failed = { onNodeWithText("Couldn’t fork this roadmap. Try again.").fetchSemanticsNode().id }
+        paste("https://windmill.works/t/original")
+        store.shared.end = ForkEnd.Unknown
+        tap("Fork roadmap")
+        val first = failed()
+
+        tap("Fork roadmap")
+        assertNotEquals(first, failed())
     }
 
     @Test

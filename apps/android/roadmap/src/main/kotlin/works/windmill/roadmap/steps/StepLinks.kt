@@ -51,7 +51,6 @@ import works.windmill.roadmap.kept.Refusal
 import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.StepChange
 import works.windmill.roadmap.kept.StepPage
-import works.windmill.roadmap.kept.TypedAddress
 
 // The links of a step: those it carries for all who see it, and under them the person's own. A new one is typed in its place
 // in the list, as an address alone, and one that stands is renamed there.
@@ -67,12 +66,12 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
     // The address of the link whose name is being changed.
     var renamed by rememberSaveable { mutableStateOf<String?>(null) }
     var isSaving by remember { mutableStateOf(false) }
-    // What a new link's line comes to, or none while that is no address.
-    var address by remember { mutableStateOf<TypedAddress?>(null) }
+    // Whether a new link's line was an address as it was read last.
+    var isAddress by remember { mutableStateOf(false) }
 
     LaunchedEffect(roadmap, step) { step.page(roadmap)?.let { page = it } ?: onBack() }
     LaunchedEffect(isAdding) {
-        if (isAdding) snapshotFlow { words.text.toString() }.collectLatest { address = work.store.address(it) }
+        if (isAdding) snapshotFlow { words.text.toString() }.collectLatest { isAddress = work.store.address(it) != null }
     }
 
     val standing = page?.links?.find { it.url == renamed }
@@ -80,19 +79,22 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
     val end = {
         isAdding = false
         renamed = null
-        address = null
+        isAddress = false
         words.clearText()
     }
-    val change = when {
-        standing != null -> StepChange.RetitleLink(standing, words.text.toString())
-        else -> address?.let { StepChange.AddLink(it.address, title = "") }
-    }
     val save = {
-        if (change != null && !isSaving) {
+        if (!isSaving) {
             isSaving = true
+            val typed = words.text.toString()
             scope.launch {
-                val refusal = step.changed(change)
-                if (refusal == null) end() else work.refuse(refusal)
+                val change = when {
+                    standing != null -> StepChange.RetitleLink(standing, typed)
+                    else -> work.store.address(typed)?.let { StepChange.AddLink(it.address, title = "") }
+                }
+                if (change != null) {
+                    val refusal = step.changed(change)
+                    if (refusal == null) end() else work.refuse(refusal)
+                }
                 isSaving = false
             }
         }
@@ -104,7 +106,7 @@ fun StepLinks(step: ListedStep, roadmap: OpenRoadmap, work: RoadmapWork, onBack:
 
     RoomPage(
         bar = { TopBar(stringResource(R.string.links), lead = { BackButton(if (isWriting) end else onBack) }) },
-        foot = { if (isWriting) Foot { EndOfWriting(end, save, isReady = change != null && !isSaving) } },
+        foot = { if (isWriting) Foot { EndOfWriting(end, save, isReady = (standing != null || isAddress) && !isSaving) } },
         snackbar = snackbar,
     ) { inside ->
         val shown = page ?: return@RoomPage

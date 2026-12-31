@@ -468,7 +468,7 @@ private fun FollowSpoken(list: LazyListState, words: String?) {
 }
 
 @Composable
-private fun WhileInFront(act: suspend () -> Unit) {
+internal fun WhileInFront(act: suspend () -> Unit) {
     val owner = LocalLifecycleOwner.current
 
     LaunchedEffect(owner) {

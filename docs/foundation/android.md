@@ -441,6 +441,9 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
+  What happens is no value: an answer, a refusal or an end is an object of its own, never compared by what it says, for one
+  that comes back the same would look as if nothing had happened. A time that is meant for a person runs only while the
+  page stands in front of them.
 - **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, or the way in
   before one is chosen, and one part of `design` draws every stack: the system's Back takes the last page away, and its
   gesture shows the page beneath while the finger is still down. In the gym the log and Coach stand on the routines, so
