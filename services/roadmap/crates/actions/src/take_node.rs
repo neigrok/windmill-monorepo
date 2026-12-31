@@ -91,8 +91,7 @@ where
 
             let standings = StepStandings::new(stored.account());
             let account_assignments = AccountAssignments::new(account_agents, assignments);
-            let answered =
-                account_assignments.answer(&standings, stored.dates(), &asked, ready, now);
+            let answered = account_assignments.answer(&standings, stored.dates(), &asked, ready);
 
             let write = self.store.write(&owner, &epoch).await?;
             match commit_batch(&self.writer, write, answered.batch()).await {

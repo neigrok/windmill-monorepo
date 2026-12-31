@@ -477,10 +477,10 @@ async fn a_dead_agent_s_step_goes_to_one_of_nine_as_its_lease_ends_and_it_starts
     .await;
 }
 
-// The first to ask again has finished its step meanwhile, so it looks for another while every lease has ended.
+// The first has finished its step. It asks from minute 66 and looks for another at 70, as the others first ask again.
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn ten_agents_that_were_silent_together_for_an_hour_each_keep_their_step() {
+async fn of_ten_agents_that_were_silent_together_for_an_hour_none_is_handed_another_s_step() {
     with_postgres("take_node_slept", async |stores, _, options| {
         let seeded = engine(stores, &two_accounts()).await;
         let runners = Runners::new(options);
@@ -502,7 +502,10 @@ async fn ten_agents_that_were_silent_together_for_an_hour_each_keep_their_step()
         let done = r#"{"scope": "self/overlay/t_0000000000000001", "d": [{"t": "progress", "id": "step-01",
             "f": {"mark": [{"status": "complete", "outOfOrder": false}, "2000:0:r_aaaaaaaaaaaa"]}}]}"#;
         admit_as(&seeded, "A", &json(done)).await;
-        runners.clock.set(EpochMs::new(66 * 60_000).unwrap());
+        for minute in 66..=69 {
+            assert_eq!(runners.ask("A", "a-0", 1, &["Developer"], minute).await, "ok");
+        }
+        runners.clock.set(EpochMs::new(70 * 60_000).unwrap());
         let awake = take_all().await;
 
         let mut kept = taken.clone();

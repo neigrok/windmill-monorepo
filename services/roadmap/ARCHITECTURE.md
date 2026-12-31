@@ -415,7 +415,7 @@ An agent's request, behind the `Takes` port: `TakeNode` (`take_node.rs`) reads t
 assignments in one snapshot, has the domain decide, and saves under `Store::write(owner)`, whole again for as long as a
 save meets another's. `tests/postgres/take_node.rs` pins ten agents that ask at once handed a step each and the same one
 again, an agent that turns back to its step as another takes it, a dead agent's step handed to one of nine as its lease
-ends, ten agents that were silent together for an hour each still on their step, an agent made, changed and renewed
+ends, none of ten agents that were silent together for an hour handed another's step, an agent made, changed and renewed
 beside another account's, a folder deleted or another's refused, the 51st refused until the longest silent has been so
 for a day, two first requests at once under one id and for the last place, and an erased account's agents gone with all
 they took.

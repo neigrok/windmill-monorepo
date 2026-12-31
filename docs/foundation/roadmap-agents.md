@@ -369,8 +369,11 @@ The service cannot stop an agent. What happens depends on why the runner stopped
   agents go on. The first runner to ask would find the others' steps free and take them from agents that are at work. So
   an agent takes over nothing until it has asked for 5 minutes, and any silence of 2 minutes starts that count again
   (§4, §5). The count goes by the silence and not by the lease, since leases end some seconds apart and the last of them
-  may still run. The silence is the shorter of the two, so that a second, short sleep does not count as time spent
-  asking. In 5 minutes awake each runner asks at least four times, even where each request waits out its 30 seconds.
+  may still run. In 5 minutes awake each runner asks at least four times, even where each request waits out its 30
+  seconds. The silence is the shorter of the two, so that a second, short sleep starts the count again. A sleep that
+  leaves less than 2 minutes between two requests does not. So several of those right after a long one can use up the 5
+  minutes, and a ready agent may then take the step of another whose requests all failed meanwhile. That is rare, and a
+  longer count would make every takeover after a wake wait for it.
 - **One machine of several was cut off** for longer than the lease, or its runners' sign-in ended. An agent elsewhere
   may then take a step from it, rightly.
 - **The agent did not start on its step,** so its runner fell silent (§9). The step's text is typed in all the same, and
@@ -437,7 +440,7 @@ one the owner made.
 - **INV-2** While a step an agent holds is `Workable`, it is handed no other.
 - **INV-3** An agent that is not ready is handed nothing new.
 - **INV-4** An agent takes no step that another still holds while the other's lease runs, nor before it has asked for 5
-  minutes itself, unless the other has been silent for a day. A hold that is over (§3) is none.
+  minutes itself, unless it takes the other's place among the 50 (§5). A hold that is over (§3) is none.
 
 They are about who is handed what. **Until §8 is built, no invariant limits what an agent may edit.** It has whatever the
 owner's connection opens, and only its rules hold it back. It can:

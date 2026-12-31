@@ -161,7 +161,6 @@ impl AccountAssignments {
         standings: &StepStandings<'_>,
         asked: &AskedAgent,
         place: &Parent,
-        now: EpochMillis,
     ) -> bool {
         let Some(assignment) = self.assignments.get(place) else {
             return false;
@@ -171,7 +170,7 @@ impl AccountAssignments {
         };
 
         let standing = standings.standing(holder.served(), place);
-        standing.held().is_some() && !asked.may_take_over(holder, now)
+        standing.held().is_some() && !asked.may_take_over(holder)
     }
 
     // An agent keeps what it holds. Only one that is ready, and holds nothing it could work, takes the first free step.
@@ -181,7 +180,6 @@ impl AccountAssignments {
         dates: &BTreeMap<TreeId, TreeDates>,
         asked: &AskedAgent,
         ready: bool,
-        now: EpochMillis,
     ) -> AnsweredAgent {
         let agent = asked.agent();
         let mut batch = VersionedBatch::new(Batch::new());
@@ -206,7 +204,7 @@ impl AccountAssignments {
         }
 
         let workable = standings.workable(agent.served(), dates);
-        let free = workable.into_iter().find(|place| !self.is_held(standings, asked, place, now));
+        let free = workable.into_iter().find(|place| !self.is_held(standings, asked, place));
         let Some(place) = free else {
             return AnsweredAgent::new(AgentSteps::new(holds), batch);
         };
@@ -227,7 +225,7 @@ impl AccountAssignments {
             agent.owner().clone(),
             agent.id().clone(),
             place.clone(),
-            now,
+            asked.asked_at(),
         ));
         holds.push(HeldStep::new(place, HeldStanding::Workable));
 
@@ -350,7 +348,7 @@ mod tests {
         let agents = AccountAgents::new(john(), agents);
         let asked = agents.ask(account.folders(), sent(id, "Developer"), now).unwrap();
         let account_assignments = AccountAssignments::new(agents, assignments);
-        let answered = account_assignments.answer(&standings, &dates, &asked, ready, now);
+        let answered = account_assignments.answer(&standings, &dates, &asked, ready);
 
         let batch = answered.batch();
         let agent_version = |agent: &Agent| match agent.version() {
@@ -535,7 +533,7 @@ mod tests {
     }
 
     #[test]
-    fn a_step_that_waited_days_is_still_its_agent_s_and_after_a_silence_too_where_nobody_took_it() {
+    fn a_step_taken_days_ago_is_still_its_agent_s_and_after_a_silence_too_where_nobody_took_it() {
         let day = 24 * 60 * 60_000;
         let ask = |id: &str, desktop_asked_at: u64| {
             let agents = vec![
