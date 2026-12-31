@@ -62,16 +62,17 @@ function ask(what) {
 export const announced = () => ask('announced');
 
 // The first part is the window. What was moved out of it, or has no area, is told like the rest, but nobody sees it and no tap
-// reaches it. A space that no line may end at is read like any other.
+// reaches it. A space that no line may end at is read like any other. An empty field may give TalkBack its name as its text,
+// so whether it is empty is what Android says of it.
 function seen(told) {
   const [windowLeft, windowTop, windowRight, windowBottom] = told[0].place;
   const words = (text) => text.replaceAll('\u00A0', ' ');
 
-  return told.flatMap(({ text, says, isField, isFocused, place: [left, top, right, bottom] }) => {
+  return told.flatMap(({ text, says, isField, isEmpty, isFocused, place: [left, top, right, bottom] }) => {
     const isOutside = right <= windowLeft || left >= windowRight || bottom <= windowTop || top >= windowBottom;
     if (left >= right || top >= bottom || isOutside) return [];
 
-    return { text: words(text), says: words(says), isField, isFocused, x: (left + right) / 2, y: (top + bottom) / 2 };
+    return { text: words(text), says: words(says), isField, isEmpty, isFocused, x: (left + right) / 2, y: (top + bottom) / 2 };
   });
 }
 

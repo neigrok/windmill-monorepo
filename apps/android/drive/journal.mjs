@@ -19,7 +19,7 @@ const HOME = 3;
 const PASTE = 279;
 const SENTENCES_STAY = 'accessibility_non_interactive_ui_timeout_ms';
 const PAGE = `${APP}/.probe.JournalActivity`;
-const HINT = 'Start anywhere.';
+const NAME = 'Today’s page';
 const KEPT = 'Couldn’t delete the page. Try again.';
 const REFUSED = 'That’s too long for one page, so nothing was added.';
 
@@ -77,7 +77,9 @@ async function paste(letters) {
 async function openFirst() {
   console.log('\nA first open');
   await openPage('--ez first true');
-  say(await becomes(() => parts().some((part) => part.text === HINT)), 'an empty journal says where to start');
+  // A person sees *Start anywhere.* there, which no eye is told: JournalPageTest and the pictures hold it.
+  say(await becomes(() => field()?.isEmpty), 'an empty journal opens on an empty page');
+  say(field()?.text === NAME, 'which TalkBack is told by its name');
   await keepPicture('first-open');
 
   await write();
@@ -223,8 +225,7 @@ async function pasteLongTexts() {
   say(await becomes(() => parts().some((part) => part.text === REFUSED)), '200,000 are refused, and the page says so');
   say(keyboardIsUp(), 'above the keyboard');
   await keepPicture('too-long');
-  // A journal with pages in it has no hint left to be read out.
-  say(field()?.text === '', 'whole');
+  say(field()?.isEmpty, 'whole');
 }
 
 mkdirSync(pictures, { recursive: true });
