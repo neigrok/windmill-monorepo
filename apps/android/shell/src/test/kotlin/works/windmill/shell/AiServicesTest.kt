@@ -29,11 +29,13 @@ import works.windmill.design.theme.WindmillTheme
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
 class AiServicesTest {
+    private val none = AiAnswers("John Doe", isCoachOn = false, isTalkOn = false, isEchoesOn = false, journalAsk = null)
+
     private fun ComposeUiTest.switchOf(name: String) = onNode(isToggleable() and hasText(name))
 
     @Test
     fun `each switch turns its own service, and stands where the answers say and not where it was tapped`() = runComposeUiTest {
-        var answers by mutableStateOf(AiAnswers(isCoachOn = false, isTalkOn = true, isEchoesOn = false))
+        var answers by mutableStateOf(none.copy(isTalkOn = true))
         var refused by mutableStateOf(emptyList<AiFeature>())
         var isUnkept by mutableStateOf(false)
         val turned = mutableListOf<Pair<AiFeature, Boolean>>()
@@ -47,7 +49,7 @@ class AiServicesTest {
         assertEquals(listOf(AiFeature.COACH to true, AiFeature.TALK to false, AiFeature.ECHOES to true), turned)
         switchOf("Coach").assertIsOff()
 
-        answers = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = false)
+        answers = none.copy(isCoachOn = true, isTalkOn = true)
         waitForIdle()
         switchOf("Coach").assertIsOn()
         onNodeWithText(UNKEPT).assertDoesNotExist()
@@ -63,21 +65,21 @@ class AiServicesTest {
         onNodeWithText("Your account couldn’t save your choice for Coach. It counts only on this phone.").assertIsDisplayed()
         onNodeWithText("Your account couldn’t save your choice for echoes. They may still be on there. Try again later.").assertIsDisplayed()
 
-        answers = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = true)
+        answers = none.copy(isCoachOn = true, isTalkOn = true, isEchoesOn = true)
         waitForIdle()
         onNodeWithText("Your account couldn’t save your choice for echoes. They may still be off there. Try again later.").assertIsDisplayed()
     }
 
     @Test
     fun `You names the services that are on, and says Off where none is`() = runComposeUiTest {
-        var answers by mutableStateOf(AiAnswers(isCoachOn = true, isTalkOn = false, isEchoesOn = true))
+        var answers by mutableStateOf(none.copy(isCoachOn = true, isEchoesOn = true))
         var opened = 0
         setContent {
             WindmillTheme(Palette.Shell) { YouPage(Appearance.System, {}, {}, {}, aiServices = AiServicesDoor(answers) { opened += 1 }) }
         }
 
         onNodeWithText("Coach, Echoes").assertIsDisplayed()
-        answers = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
+        answers = none
         waitForIdle()
         onNode(hasText("AI services") and hasText("Off")).assertIsDisplayed().performClick()
         assertEquals(1, opened)

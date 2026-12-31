@@ -23,7 +23,6 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import works.windmill.app.ai.AiAnswersKeeper
-import works.windmill.core.AiUse
 import works.windmill.core.AppEvent
 import works.windmill.core.EchoCall
 import works.windmill.core.EchoStep as CountedStep
@@ -60,7 +59,8 @@ class EchoKeeper(
         }
     }
 
-    // What it hangs on whether the service is asked. As one of these changes, everything is read anew.
+    // All that decides whether the service is asked. As one of these changes, everything is read anew.
+    // `isEchoesOn` is what this account has said, and none until it has.
     private data class Grounds(val account: String?, val isOnline: Boolean, val isEchoesOn: Boolean?)
 
     private val calls = ServiceCalls(network, tell, LONGEST_WAIT, LONGEST_ANSWER)
@@ -89,15 +89,21 @@ class EchoKeeper(
     // Nothing is asked for while the person has not said whether an AI service may look for echoes. Where they said no,
     // those found before are still theirs, and no new ones come.
     override suspend fun watch() {
-        val grounds = snapshotFlow { Grounds(journal.noEchoes()?.account(), isOnline, aiAnswers.answers?.isEchoesOn) }
+        val grounds = snapshotFlow {
+            val account = journal.noEchoes()?.account()
+            val said = aiAnswers.answers?.takeIf { it.account == account && it.journalAsk == null }
+
+            Grounds(account, isOnline, said?.isEchoesOn)
+        }
 
         grounds.collectLatest { now ->
             val account = now.account ?: return@collectLatest
-            if (!now.isOnline || aiAnswers.ask(AiUse.OPEN_JOURNAL) != null) return@collectLatest
+            val isEchoesOn = now.isEchoesOn ?: return@collectLatest
+            if (!now.isOnline) return@collectLatest
 
             val today = journal.today()
             read(EchoCall.ReadAll(through = today.toString()), account, today)
-            if (now.isEchoesOn == true) awaited.collectLatest { words -> words?.leftTo(account)?.let { lookFor(it, account) } }
+            if (isEchoesOn) awaited.collectLatest { words -> words?.leftTo(account)?.let { lookFor(it, account) } }
         }
     }
 

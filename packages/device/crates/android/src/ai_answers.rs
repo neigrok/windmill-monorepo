@@ -5,6 +5,7 @@ use device_account::ai_exchange::AiRequest;
 use device_app::ai_answers::AiStanding;
 use device_app::turn::Turn;
 use device_kit::service_call::CallFault;
+use sync_core::id::AccountId;
 
 use crate::device::Device;
 use crate::events::ApiFailure;
@@ -17,10 +18,7 @@ impl Device {
         let (ask, turn) = self.0.ai_ask(usage.into());
 
         AiAskTurnOut {
-            ask: ask.map(|ask| AiAskOut {
-                feature: ask.feature().into(),
-                is_blocking: ask.is_blocking(),
-            }),
+            ask: ask.map(AiAskOut::from),
             turn: TurnOut::from(&turn),
         }
     }
@@ -164,6 +162,15 @@ pub struct AiAskOut {
     pub is_blocking: bool,
 }
 
+impl From<AiAsk> for AiAskOut {
+    fn from(ask: AiAsk) -> Self {
+        AiAskOut {
+            feature: ask.feature().into(),
+            is_blocking: ask.is_blocking(),
+        }
+    }
+}
+
 #[derive(uniffi::Record)]
 #[uniffi(name = "AiAskTurn")]
 pub struct AiAskTurnOut {
@@ -171,21 +178,27 @@ pub struct AiAskTurnOut {
     pub turn: TurnOut,
 }
 
-// Which features are on. One that nobody was asked about is off.
+// Which features are on, and for whom. One that nobody was asked about is off.
 #[derive(uniffi::Record)]
 #[uniffi(name = "AiAnswers")]
 pub struct AiAnswersOut {
+    // None while nobody is signed in.
+    pub account: Option<String>,
     pub is_coach_on: bool,
     pub is_talk_on: bool,
     pub is_echoes_on: bool,
+    // The question that the journal opens with, until it is answered.
+    pub journal_ask: Option<AiAskOut>,
 }
 
-impl From<AiAnswers> for AiAnswersOut {
-    fn from(answers: AiAnswers) -> Self {
+impl AiAnswersOut {
+    fn new(account: Option<&AccountId>, answers: &AiAnswers) -> AiAnswersOut {
         AiAnswersOut {
+            account: account.map(|account| account.as_str().to_owned()),
             is_coach_on: answers.is_on(AiFeature::Coach),
             is_talk_on: answers.is_on(AiFeature::Talk),
             is_echoes_on: answers.is_on(AiFeature::Echoes),
+            journal_ask: answers.ask(AiUse::OpenJournal).map(AiAskOut::from),
         }
     }
 }
@@ -224,9 +237,10 @@ impl AiTurnOut {
             };
         };
 
+        let answers = AiAnswersOut::new(standing.account.as_ref(), &standing.answers);
         let (is_changed, failure) = said(standing.came);
         AiTurnOut {
-            answers: Some(AiAnswersOut::from(standing.answers)),
+            answers: Some(answers),
             is_changed,
             dropped: standing.dropped.into_iter().map(AiFeatureIo::from).collect(),
             refused: standing.refused.into_iter().map(AiFeatureIo::from).collect(),
