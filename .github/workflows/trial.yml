@@ -1,0 +1,75 @@
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: [anew, wrong, calls]
+    env:
+      # Nothing that an earlier run fetched: every file comes from its source.
+      GRADLE_USER_HOME: ${{ github.workspace }}/../fresh-gradle
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - working-directory: packages/device
+        run: |
+          rustup toolchain install
+          rustup target add aarch64-linux-android
+
+      - name: The list, written by this machine
+        if: matrix.part == 'anew'
+        run: |
+          cp gradle/verification-metadata.xml ../ours.xml
+          rm gradle/verification-metadata.xml
+          for client in "" any; do
+            timeout 1200 ./gradlew -q --write-verification-metadata sha256 --refresh-dependencies -Pwindmill.googleClient=$client help > /dev/null
+          done
+          grep -c '<artifact ' ../ours.xml gradle/verification-metadata.xml
+          diff ../ours.xml gradle/verification-metadata.xml && echo 'SAME to the letter'
+
+      - name: Files that are not the ones we looked at
+        if: matrix.part == 'wrong'
+        run: python3 ../../.github/wrong-sums.py
+
+      # Each is a call that Java's list got with Android 15, and Kotlin has a function of the same name. The first is the line that ended the app on Android 11.
+      - name: Calls that Android 11 lacks, one in each of five modules, stop the release
+        if: matrix.part == 'calls'
+        run: |
+          set +e
+          perl -pi -e 's/cells\.removeAt\(cells\.lastIndex\)/cells.removeLast()/' coach/src/main/kotlin/works/windmill/coach/answer/AnswerBlocks.kt
+          git diff --stat --exit-code -- coach && { echo "the old line is not planted"; exit 1; }
+          plant() { printf 'package %s\n\ninternal fun planted(words: MutableList<String>) = %s\n' "$2" "$3" > "$1/src/main/kotlin/Planted.kt"; }
+          plant gym works.windmill.gym 'words.removeFirst()'
+          plant journal works.windmill.journal '(words as java.util.List<String>).getLast()'
+          plant roadmap works.windmill.roadmap '(words as java.util.List<String>).reversed()'
+          plant app works.windmill.app 'words.removeLast()'
+          (ulimit -v 60000000; timeout 2400 ./gradlew :app:lintVitalRelease --continue > lint.log 2>&1) && { echo "the release was let through"; exit 1; }
+          grep -E '(Planted|AnswerBlocks).kt:[0-9]+: Error' lint.log | sed 's#.*/apps/android/##' | cut -c1-200 | sort -u
+          grep -E '^e: |What went wrong' -A3 lint.log | head -20
+          for file in coach/src/main/kotlin/works/windmill/coach/answer/AnswerBlocks.kt {gym,journal,roadmap,app}/src/main/kotlin/Planted.kt; do
+            grep -q "apps/android/$file:.*Error" lint.log || { echo "$file went through"; missed=1; }
+          done
+          exit "${missed:-0}"
