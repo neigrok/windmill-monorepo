@@ -109,7 +109,7 @@ jobs:
           cargo clippy --all-targets --all-features --locked -- -D warnings
 
       - name: Tests
-        run: cargo test --all-features --locked
+        run: cargo test --all-features --locked --no-fail-fast
 
   app:
     if: github.event_name != 'schedule'
