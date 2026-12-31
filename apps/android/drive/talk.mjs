@@ -15,7 +15,7 @@ import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
 
 import { CODE, USER } from './account.mjs';
-import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
+import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, windowInFront, within } from './phone.mjs';
 import { SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -120,7 +120,7 @@ async function cutShort(what, cut, words, back) {
   bid(line, 'write', words);
   await walk.holds(words);
 
-  await cut();
+  await cut(line);
   await isOver(line, what);
   bid(line, 'end', words);
 
@@ -143,23 +143,48 @@ async function reachesItsAccountAlone() {
 }
 
 const call = (does) => adb('emu', 'gsm', does, CALLER);
-// By Android's own numbers: 0 where the phone is at rest, 1 while it rings, 2 from the answer on.
-const callIsAt = (state) => phone('dumpsys telephony.registry').includes(`mCallState=${state}`);
+// What Telecom says of the one call there is. The modem rings before it does: until then a call is NEW, for Android still asks
+// whether to let it through, and the key that answers opens the phone's own app instead.
+const callIs = () => /\[Call id=\S+ (?:tId=\S+ )?state=(\w+)/.exec(phone('dumpsys telecom'))?.[1] ?? 'none';
 
-// A ring that makes no sound breaks no take: nobody has spoken to anybody else yet, and the app is not told of it. An emulator
-// may have no ringtone, and rings that way then.
-async function answerCall() {
+async function callComesTo(state) {
+  const hasCome = await within(20_000, () => callIs() === state);
+  if (!hasCome) throw new Error(`Android calls the call ${callIs()}, and not ${state}, with ${windowInFront()}`);
+}
+
+// A ring that is heard takes the sound from the app and ends the take. One that makes no sound breaks nothing: nobody has spoken
+// to anybody else yet, and the app is not told of it. An emulator rings either way.
+async function answerCall(line) {
   call('call');
-  await within(20_000, () => callIsAt(1));
+  await callComesTo('RINGING');
+  const { sounds } = heard.lines[line];
+  const isBroken = (await within(3_000, () => heard.lines[line].isEnded || heard.lines[line].isClosed)) !== null;
+  if (isBroken) {
+    console.log(`         the ring ends the take, with ${windowInFront()}`);
+  } else {
+    const goesOn = heard.lines[line].sounds > sounds && windowInFront().includes(APP);
+    say(goesOn, 'the phone rings without a sound, and the take goes on');
+  }
+
   phone('input keyevent KEYCODE_CALL');
-  say((await within(10_000, () => callIsAt(2))) !== null, 'the phone rings, and the call is answered');
+  await callComesTo('ACTIVE');
+  say(true, 'the call is answered');
 }
 
 // The page of the call may stand over ours until then.
 async function hangUp() {
   call('cancel');
-  await within(10_000, () => !callIsAt(2));
+  await callComesTo('none');
   await openApp();
+}
+
+// By the lost sound, or by the page of the call that came over ours. The app says which, every half a minute.
+async function saysThatCallEndedIt() {
+  const ends = () => heard.told.map((each) => JSON.parse(each)).filter(({ name }) => name === 'journal_talk_ended');
+  const end = await within(60_000, () => ends()[heard.lines.length - 1]);
+  const { cause, microphone } = end?.props ?? {};
+  const why = microphone ? `${cause}, ${microphone}` : cause;
+  say(['microphone', 'background'].includes(cause), `the app says what ended the take: ${why}`);
 }
 
 async function unlock() {
@@ -201,10 +226,12 @@ try {
     say(await walk.shows(LEFT), 'and the foot says why it ended');
     await cutShort('the lock', () => phone('input keyevent KEYCODE_SLEEP'), 'Third task', unlock);
     await cutShort('an answered call', answerCall, 'Fourth task', hangUp);
+    await saysThatCallEndedIt();
     await cutShort('the end of the app', kill, 'Fifth task', openAgain);
     await reachesItsAccountAlone();
   }, () => heard.told);
 } finally {
+  if (callIs() !== 'none') call('cancel');
   phone(`am force-stop ${APP}`);
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
   await services.terminate();
