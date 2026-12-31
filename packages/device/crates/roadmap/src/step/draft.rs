@@ -4,6 +4,7 @@ use product_roadmap::ids::{StepId, TreeId};
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::text::diff3::Diff3;
 
+use crate::step::new_step::NewStep;
 use crate::step::workspace::ItemId;
 
 // Words a person typed and has not saved, with those they were typed over. So a save can tell what was written elsewhere since.
@@ -112,8 +113,8 @@ impl DraftLine {
 // The parts of a step's page a person has typed in and not saved. One they left alone is none, and shows what stands.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StepDraft {
-    // Of a step that was still to be made.
-    is_new: bool,
+    // What was chosen of a step that is still to be made.
+    new_step: Option<NewStep>,
     name: Option<Typed>,
     description: Option<Typed>,
     note: Option<Typed>,
@@ -123,8 +124,8 @@ pub struct StepDraft {
 }
 
 impl StepDraft {
-    pub fn with_new(self, is_new: bool) -> StepDraft {
-        StepDraft { is_new, ..self }
+    pub fn with_new_step(self, new_step: Option<NewStep>) -> StepDraft {
+        StepDraft { new_step, ..self }
     }
 
     pub fn with_name(self, name: Option<Typed>) -> StepDraft {
@@ -150,8 +151,8 @@ impl StepDraft {
         StepDraft { waiting, ..self }
     }
 
-    pub fn is_new(&self) -> bool {
-        self.is_new
+    pub fn new_step(&self) -> Option<&NewStep> {
+        self.new_step.as_ref()
     }
 
     pub fn name(&self) -> Option<&Typed> {
@@ -175,16 +176,20 @@ impl StepDraft {
     }
 
     pub fn is_empty(&self) -> bool {
-        self.texts() == 0
+        self.texts() == 0 && self.new_step.as_ref().is_none_or(NewStep::is_blank)
     }
 
     // What was typed that stands nowhere else, in the order the page has it.
     pub fn words(&self) -> Vec<&str> {
         let fields = [&self.name, &self.description, &self.note].into_iter().flatten();
+        let links = self.new_step.iter().flat_map(NewStep::links);
+        let links = links.flat_map(|link| [link.label(), link.url()]);
         let lines = self.line.iter().chain(&self.waiting).map(DraftLine::words);
 
-        let typed = fields.chain(lines).filter(|typed| typed.text != typed.over);
-        typed.map(|typed| typed.text.trim()).filter(|text| !text.is_empty()).collect()
+        let typed = |typed: &&Typed| typed.text != typed.over;
+        let fields = fields.filter(typed).map(Typed::text);
+        let words = fields.chain(links).chain(lines.filter(typed).map(Typed::text));
+        words.map(str::trim).filter(|text| !text.is_empty()).collect()
     }
 
     // How many texts are unsaved on the page, those that wait among them.
@@ -192,7 +197,9 @@ impl StepDraft {
         let fields = [&self.name, &self.description, &self.note];
         let fields = fields.into_iter().flatten().count();
 
-        fields + self.line.iter().count() + self.waiting.len()
+        let links = self.new_step.iter().flat_map(NewStep::links).count();
+
+        fields + links + self.line.iter().count() + self.waiting.len()
     }
 
     // With what was typed on the same page on the phone's other seat. Where words stand here already the others wait as lines of their own, for the page to bring back one by one.
@@ -230,7 +237,7 @@ impl StepDraft {
         }
 
         StepDraft {
-            is_new: self.is_new,
+            new_step: self.new_step.or(came.new_step),
             name,
             description,
             note,
@@ -239,12 +246,12 @@ impl StepDraft {
         }
     }
 
-    fn from_row(row: &Json) -> StepDraft {
+    fn from_row(step: &StepId, row: &Json) -> StepDraft {
         let typed = |member: &str| row.get(member).and_then(Typed::from_row);
         let waiting = row.get("waiting").and_then(Json::as_array).unwrap_or_default();
 
         StepDraft {
-            is_new: row.get("isNew").and_then(Json::as_bool).unwrap_or_default(),
+            new_step: row.get("new").map(|new| NewStep::from_row(step.clone(), new)),
             name: typed("name"),
             description: typed("description"),
             note: typed("note"),
@@ -264,10 +271,9 @@ impl StepDraft {
             row.json(member, typed.row().object())
         });
 
-        let row = if self.is_new {
-            row.bool("isNew", true)
-        } else {
-            row
+        let row = match &self.new_step {
+            Some(new_step) => row.json("new", new_step.row()),
+            None => row,
         };
         let row = match &self.line {
             Some(line) => row.json("line", line.row()),
@@ -337,8 +343,9 @@ impl StepDrafts {
     pub fn new(row: &Json) -> StepDrafts {
         let members = row.as_object().into_iter().flat_map(|row| row.members());
         let drafts = members.filter_map(|(step, draft)| {
-            let draft = StepDraft::from_row(draft);
-            Some((StepId::new(step).ok()?, draft)).filter(|(_, draft)| !draft.is_empty())
+            let step = StepId::new(step).ok()?;
+            let draft = StepDraft::from_row(&step, draft);
+            Some((step, draft)).filter(|(_, draft)| !draft.is_empty())
         });
 
         StepDrafts(drafts.collect())
@@ -346,6 +353,11 @@ impl StepDrafts {
 
     pub fn draft(&self, step: &StepId) -> Option<&StepDraft> {
         self.0.get(step)
+    }
+
+    // The step that was left half made. Of two, the phone's other seat having brought one, the second waits for the first.
+    pub fn half_made(&self) -> Option<&StepDraft> {
+        self.0.values().find(|draft| draft.new_step.is_some())
     }
 
     pub fn all(&self) -> &BTreeMap<StepId, StepDraft> {
@@ -398,6 +410,7 @@ impl StepDrafts {
 
 #[cfg(test)]
 mod tests {
+    use product_roadmap::records::{Hue, Link};
     use sync_core::jcs::Canonical;
 
     use super::*;
@@ -414,8 +427,18 @@ mod tests {
 
         let mut drafts = StepDrafts::default();
         for (place, target) in targets.into_iter().enumerate() {
+            let step = StepId::new(&format!("step-{place}")).unwrap();
+            let begun = NewStep::new(step.clone())
+                .with_hue(Hue::Plum)
+                .with_requires(vec![StepId::new("step-3").unwrap()])
+                .with_opens(vec![StepId::new("step-2").unwrap()])
+                .with_roadmap(TreeId::new("t_00000000000000ff").ok())
+                .with_links(vec![Link::new(
+                    "https://example.com".to_owned(),
+                    "First".to_owned(),
+                )]);
             let draft = StepDraft::default()
-                .with_new(place == 0)
+                .with_new_step((place == 0).then_some(begun))
                 .with_name(Some(typed("Big task")))
                 .with_description(Some(typed("New \"words\"\n")))
                 .with_note(Some(typed("")))
@@ -424,7 +447,7 @@ mod tests {
                     DraftLine::new(target, typed("First task")),
                     DraftLine::new(LineTarget::NewSubtask, typed("Second task")),
                 ]);
-            drafts = drafts.with_draft(StepId::new(&format!("step-{place}")).unwrap(), draft);
+            drafts = drafts.with_draft(step, draft);
         }
 
         let row = drafts.row().unwrap();

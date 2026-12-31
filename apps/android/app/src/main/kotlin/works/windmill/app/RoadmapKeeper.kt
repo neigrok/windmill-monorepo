@@ -19,6 +19,7 @@ import works.windmill.roadmap.kept.Chosen
 import works.windmill.roadmap.kept.Deletion
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Folder
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.LeftViews
@@ -54,7 +55,7 @@ interface RoadmapShelf {
     // Of one that was opened here, for whoever it was opened by.
     suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): RoadmapEnd<Unit>
 
-    suspend fun keep(roadmap: OpenRoadmap, step: NewStep): RoadmapEnd<Unit>
+    suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep): RoadmapEnd<Unit>
 
     suspend fun keepLast(roadmap: String)
 
@@ -132,7 +133,7 @@ interface RoadmapMoment {
 
     suspend fun isOutdated(): Boolean
 
-    suspend fun newStepId(): String?
+    suspend fun beginStep(named: String, after: String?): HalfMadeStep?
 
     suspend fun holds(step: String): Boolean
 
@@ -237,7 +238,7 @@ class RoadmapKeeper(
 
     override suspend fun newRoadmapId() = moment?.list?.newRoadmapId()
 
-    override suspend fun newStepId(roadmap: String) = opened(roadmap)?.newStepId()
+    override suspend fun beginStep(roadmap: String, named: String, after: String?) = opened(roadmap)?.beginStep(named, after)
 
     // The Board of the one that is opened comes first, and the list after it.
     override suspend fun remember(roadmap: String) {
@@ -277,7 +278,7 @@ class RoadmapKeeper(
     override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) =
         kept(roadmap) { shelf.keep(roadmap, step, words) }
 
-    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) = kept(roadmap) { shelf.keep(roadmap, step) }
+    override suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep) = kept(roadmap) { shelf.keep(roadmap, step) }
 
     // Nothing that is shown changes with it, unless the roadmap is gone: then the words are among those that were set aside.
     private suspend fun kept(roadmap: OpenRoadmap, keep: suspend () -> RoadmapEnd<Unit>): Ended<Unit> = writing.withLock {

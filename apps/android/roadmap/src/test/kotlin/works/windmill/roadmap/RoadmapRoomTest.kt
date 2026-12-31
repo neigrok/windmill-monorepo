@@ -36,6 +36,8 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -192,6 +194,43 @@ class RoadmapRoomTest {
         val made = store.steps("big").last()
         assertEquals(listOf("step 1", "New task", "With a description"), listOf(made.id, made.title, made.description))
         assertEquals(5, store.steps("big").size)
+    }
+
+    // Each time the app is closed with the form open, and nothing is left of it but what the phone keeps.
+    @Test
+    fun `a step that was left half made comes back as it was left with the next New step, until its form is closed`() {
+        inRoom {
+            tapSymbol("New step")
+            type("New task", "Name this step")
+            tap("Lands in Up next")
+            tap("Requires")
+            tap("First task")
+            mainClock.advanceTimeBy(1_000)
+        }
+
+        inRoom {
+            tapSymbol("New step")
+            onNodeWithText("New task").assertIsDisplayed()
+            tap("Lands in Locked · Needs First task")
+            tap("Links")
+            tap("New link")
+            type("https://exam", "New link")
+            runOnUiThread { (activity!!.lifecycle as LifecycleRegistry).currentState = Lifecycle.State.CREATED }
+            waitForIdle()
+        }
+
+        inRoom {
+            tapSymbol("New step")
+            onNodeWithText("https://exam").assertIsDisplayed()
+            goBack()
+            goBack()
+            closeSheet()
+
+            tapSymbol("New step")
+            onNodeWithText("Name this step").assertIsDisplayed()
+            onNodeWithText("Lands in Up next").assertIsDisplayed()
+        }
+        assertEquals(4, store.steps("big").size)
     }
 
     @Test

@@ -42,3 +42,6 @@ data class NewStep(
 
 @Serializable
 data class NewLink(val url: String, val title: String)
+
+// A step as its form was left, with what is written in its list of links and not added yet.
+data class HalfMadeStep(val step: NewStep, val line: String = "")

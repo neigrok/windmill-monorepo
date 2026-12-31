@@ -16,6 +16,7 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -62,6 +63,7 @@ import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.Excerpt
 import works.windmill.roadmap.kept.Folder
 import works.windmill.roadmap.kept.GuideAbove
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.LandedStep
 import works.windmill.roadmap.kept.Landing
@@ -105,7 +107,7 @@ class RoadmapKeeperTest {
         assertEquals(second, keeper.roadmaps.first)
 
         val start = keeper.idOf(first, "Original roadmap")
-        val step = checkNotNull(keeper.newStepId(first))
+        val step = keeper.newStepId(first)
         val landing = Landing(StepState.Locked, waitsFor = 1, needs = "Original roadmap")
         assertEquals(landing, keeper.open(first).landing(listOf(start)))
         assertEquals(done, keeper.create(NewStep(step, first, "Big task", "Read the BIG book", requires = listOf(start))))
@@ -151,7 +153,7 @@ class RoadmapKeeperTest {
         assertEquals(listOf("Original roadmap"), keeper.board(first).upNext.titles)
 
         val elsewhere = keeper(shelf)
-        val step = checkNotNull(elsewhere.newStepId(first))
+        val step = elsewhere.newStepId(first)
         assertEquals(done, elsewhere.create(NewStep(step, first, "Big task")))
         elsewhere.plant("Second roadmap", "")
         keeper.readAgain()
@@ -168,9 +170,7 @@ class RoadmapKeeperTest {
         val earlier = keeper(shelf)
         val roadmap = earlier.plant("Original roadmap", "")
         val opened = earlier.open(roadmap)
-        val link = NewLink("https://example.com/one", "First page")
-        val form = NewStep(checkNotNull(earlier.newStepId(roadmap)), roadmap, "New task", "All about it.", links = listOf(link))
-        val step = checkNotNull(earlier.newStepId(roadmap))
+        val (step, other) = List(2) { earlier.newStepId(roadmap) }
         val lists = shelf.lists
         assertEquals(done, earlier.keep(opened, step, StepWords(note = Typed("Two", ""))))
         assertEquals(lists, shelf.lists)
@@ -178,16 +178,17 @@ class RoadmapKeeperTest {
         // The roadmap that they were typed in is none that this one has read, as one that is gone.
         val keeper = keeper(shelf)
         assertEquals(done, keeper.keep(opened, step, StepWords(note = Typed("Two at a time.", ""))))
+        val typed = StepWords(name = Typed("New task", ""), description = Typed("All about it.", ""))
         shelf.writes = false
-        assertEquals(Ended.NotWritten, keeper.keep(opened, form))
+        assertEquals(Ended.NotWritten, keeper.keep(opened, other, typed))
         shelf.writes = true
-        assertEquals(done, keeper.keep(opened, form))
+        assertEquals(done, keeper.keep(opened, other, typed))
 
         val shown = keeper.roadmaps
         val changes = shown.setAside.single().changes.sortedBy { it.title }
         val (first, second) = changes.map { it.id }
         val expected = listOf(
-            AsideChange(first, "New task", AsideDeed.NewStep, "New task\n\nAll about it.\n\nFirst page\n\nhttps://example.com/one"),
+            AsideChange(first, "New task", AsideDeed.StepEdited, "New task\n\nAll about it."),
             AsideChange(second, "Two at a time.", AsideDeed.StepEdited, "Two at a time."),
         )
         val group = AsideGroup("Original roadmap", AsideReason.StepDeleted, expected)
@@ -199,6 +200,36 @@ class RoadmapKeeperTest {
         shelf.writes = true
         assertEquals(done, keeper.discard(shown, setOf(first, second)))
         assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
+    }
+
+    @Test
+    fun `a step that was left half made is begun again as its form stood, until it is let go`() = runBlocking {
+        val shelf = phone.shelf()
+        val earlier = keeper(shelf)
+        val (roadmap, other) = listOf("Original roadmap", "Second roadmap").map { earlier.plant(it, "- Big task") }
+        val opened = earlier.open(roadmap)
+        val start = earlier.idOf(roadmap, "Original roadmap")
+        val step = checkNotNull(earlier.beginStep(roadmap, "New task", after = null)).step.copy(
+            description = "All about it.",
+            hue = Hue.Plum,
+            opens = listOf(earlier.idOf(roadmap, "Big task")),
+            opened = other,
+            links = listOf(NewLink("https://example.com/one", "First page")),
+        )
+        val left = HalfMadeStep(step, "example.com/two")
+        assertEquals("New task", step.title)
+        shelf.writes = false
+        assertEquals(Ended.NotWritten, earlier.keep(opened, left))
+        shelf.writes = true
+        assertEquals(done, earlier.keep(opened, left))
+
+        val keeper = keeper(shelf)
+        val begun = left.copy(step = step.copy(requires = listOf(start)))
+        assertEquals(begun, keeper.beginStep(roadmap, "Another task", after = start))
+        assertEquals(emptyList<AsideGroup>(), keeper.roadmaps.setAside)
+
+        assertEquals(done, keeper.keep(opened, step.id, StepWords()))
+        assertNotEquals(step.id, keeper.newStepId(roadmap))
     }
 
     @Test
@@ -249,7 +280,7 @@ class RoadmapKeeperTest {
         val reads = shelf.reads
 
         val elsewhere = keeper(shelf.shelf)
-        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(second)), second, "Big task")))
+        assertEquals(done, elsewhere.create(NewStep(elsewhere.newStepId(second), second, "Big task")))
         keeper.readAgain()
         assertEquals(listOf(1, 2), listOf(first, second).map { keeper.open(it).counts.total })
         assertEquals(listOf(lists, reads + 1), listOf(shelf.lists, shelf.reads))
@@ -379,7 +410,7 @@ class RoadmapKeeperTest {
         assertNotSame(shown, second)
 
         val elsewhere = keeper(shelf.shelf)
-        assertEquals(done, elsewhere.create(NewStep(checkNotNull(elsewhere.newStepId(roadmap)), roadmap, "Big task")))
+        assertEquals(done, elsewhere.create(NewStep(elsewhere.newStepId(roadmap), roadmap, "Big task")))
         keeper.readAgain()
         val third = keeper.roadmaps
         keeper.refreshList()
@@ -436,7 +467,7 @@ class RoadmapKeeperTest {
         assertEquals(listOf(done, done), answers)
         assertEquals(listOf(Listing(roadmap.id, "Original roadmap", Counts(0, 1))), keeper.roadmaps.listed)
 
-        val step = NewStep(checkNotNull(keeper.newStepId(roadmap.id)), roadmap.id, "Big task")
+        val step = NewStep(keeper.newStepId(roadmap.id), roadmap.id, "Big task")
         assertEquals(listOf(done, done), listOf(keeper.create(step), keeper.create(step)))
         assertEquals(listOf("Big task", "Original roadmap"), keeper.board(roadmap.id).upNext.titles.sortedBy { it })
     }
@@ -447,15 +478,15 @@ class RoadmapKeeperTest {
         val earlier = keeper(StoredRoadmap(device))
         val id = earlier.plant("Big task", "")
         val big = earlier.idOf(id, "Big task")
-        val small = checkNotNull(earlier.newStepId(id))
+        val small = earlier.newStepId(id)
         earlier.create(NewStep(small, id, "Small task"))
 
         // The room makes no step that waits for two.
-        val last = checkNotNull(earlier.newStepId(id))
+        val last = earlier.newStepId(id)
         device.Lane().ask {
             val opened = (it.openRoadmap(id).roadmap as AskedRoadmap.Open).roadmap
             val step = StoredNewStep(last, RoadmapHue.SKY, requires = listOf(big, small), opens = emptyList(), roadmap = null, links = emptyList())
-            it.createStep(opened, TypedStep(step, "Last task", ""))
+            it.createStep(opened, TypedStep(step, "Last task", "", line = ""))
         }
         val keeper = keeper(StoredRoadmap(device))
 
@@ -494,7 +525,7 @@ class RoadmapKeeperTest {
         val keeper = keeper(shelf)
         val id = keeper.plant("Original roadmap", "")
         val start = keeper.idOf(id, "Original roadmap")
-        val step = NewStep(checkNotNull(keeper.newStepId(id)), id, "Big task", requires = listOf(start))
+        val step = NewStep(keeper.newStepId(id), id, "Big task", requires = listOf(start))
         val another = NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Second roadmap", plan = null)
         val copied = checkNotNull(keeper.readPlan("- Small task\n", into = id))
         shelf.isKnown = false
@@ -841,7 +872,7 @@ class RoadmapKeeperTest {
         assertEquals(limits, shelf.limits)
         val id = keeper.plant("Original roadmap", "")
 
-        val unfit = NewStep(checkNotNull(keeper.newStepId(id)), id, "a".repeat(201))
+        val unfit = NewStep(keeper.newStepId(id), id, "a".repeat(201))
         val alone = keeper.newRoadmapId().let { NewRoadmap(checkNotNull(it), " ", plan = null) }
         val refusals = listOf(
             keeper.create(unfit),

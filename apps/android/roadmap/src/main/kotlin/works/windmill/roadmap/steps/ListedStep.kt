@@ -13,6 +13,9 @@ import works.windmill.roadmap.kept.StepPage
 interface ListedStep {
     val linked: LinkedStep
 
+    // What is written in its list of links and not added yet. Only a step that is still to be made has a place for it.
+    val line: String
+
     // None where it is not there any more.
     suspend fun page(roadmap: OpenRoadmap): StepPage?
 
@@ -22,13 +25,13 @@ interface ListedStep {
     // The same for a row that waits for no answer.
     fun change(change: StepChange)
 
-    // What is written in its list of links and not added yet. Only a step that is still to be made has a place for it.
     fun write(line: String)
 }
 
 // One that stands is changed at once.
 data class StandingStep(val step: String, val roadmap: String, private val work: RoadmapWork) : ListedStep {
     override val linked get() = LinkedStep.Standing(step)
+    override val line get() = ""
 
     override suspend fun page(roadmap: OpenRoadmap) = roadmap.page(step)
 
@@ -41,6 +44,7 @@ data class StandingStep(val step: String, val roadmap: String, private val work:
 
 // One that is still to be made waits for Create with all that is chosen.
 data class DraftedStep(val step: NewStep, private val pages: RoadmapPages) : ListedStep {
+    override val line get() = pages.open.step?.line.orEmpty()
     override val linked get() = LinkedStep.New(step.places)
 
     override suspend fun page(roadmap: OpenRoadmap) = roadmap.page(step.places)

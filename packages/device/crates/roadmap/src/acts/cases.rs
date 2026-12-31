@@ -444,7 +444,13 @@ fn a_step_is_made_changed_moved_and_deleted_as_the_shared_cases_say() {
                     };
                     let named = act.named().into_iter();
                     let spent = named.filter(|step| scene.spent.contains(step)).collect();
-                    match act.decision(made.clone(), &scene.roadmap, &spent, scene.note.clone()) {
+                    match act.decision(
+                        made.clone(),
+                        &scene.roadmap,
+                        &spent,
+                        scene.note.clone(),
+                        StepDrafts::default(),
+                    ) {
                         Ok(decision) => Ok(written(&registry, decision)),
                         Err(ActError::Refused(refusal)) => Err(refused(&refusal)),
                         Err(error) => panic!("{name}: {error:?}"),

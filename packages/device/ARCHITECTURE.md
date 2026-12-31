@@ -769,6 +769,9 @@ product's too (`written_plan`).
   it takes some along. Each text is kept with the one it was typed over. A long text that changed meanwhile is joined with
   what is typed; a line has no room for both, so the save is refused and says what stands now. Lines that failed while the next was typed wait in the same row. A step's texts and its card
   are two scopes, so a save is two gestures, and each lets go of the words it wrote alone.
+  **TypedStep** (`step/typed_step.rs`) is the form of a step that is still to be made. It lies in the same row, with what was
+  chosen of it, and `BeginStep` gives it back for the next one that is begun, beside the steps that stand by then. The write
+  that makes the step takes it out of the row.
 - **RoadmapAct** (`acts/act.rs`): what a person does, one file for each: a roadmap made, renamed, shown to others and deleted; steps made,
   pasted, marked, changed, moved, recolored and deleted, by `progress-actions.json`, `steps-actions.json` and
   `roadmaps-actions.json`. An act reads what it needs and decides in one turn; its `decision` is of values alone, which is

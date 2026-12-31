@@ -10,6 +10,7 @@ use device_kit::store::{DataPlace, ProductStore};
 use device_kit::watch::{Observed, Watch};
 use device_roadmap::activity::ActivityDay;
 use device_roadmap::acts::act::RoadmapAct;
+use device_roadmap::acts::begin_step::BeginStep;
 use device_roadmap::acts::change_folder::ChangeFolder;
 use device_roadmap::acts::clear_landing::ClearLanding;
 use device_roadmap::acts::create_folder::CreateFolder;
@@ -21,9 +22,8 @@ use device_roadmap::acts::delete_steps::DeleteSteps;
 use device_roadmap::acts::discard_set_aside::DiscardSetAside;
 use device_roadmap::acts::file_roadmap::FileRoadmap;
 use device_roadmap::acts::import_steps::ImportSteps;
-use device_roadmap::acts::keep_draft::KeepDraft;
 use device_roadmap::acts::mark_step::{MarkStep, StepMark};
-use device_roadmap::acts::mint_id::{MintRoadmapId, MintStepId};
+use device_roadmap::acts::mint_id::MintRoadmapId;
 use device_roadmap::acts::move_step::MoveStep;
 use device_roadmap::acts::recolor_steps::RecolorSteps;
 use device_roadmap::acts::rename_roadmap::RenameRoadmap;
@@ -32,7 +32,7 @@ use device_roadmap::acts::settle_folders::SettleFolders;
 use device_roadmap::acts::write_folder_guide::WriteFolderGuide;
 use device_roadmap::coach::proposals::readings::OpenProposal;
 use device_roadmap::coach::proposals::review_graph::ReviewGraph;
-use device_roadmap::errors::{Refusal, Unreadable, WordsError};
+use device_roadmap::errors::{Refusal, Unreadable};
 use device_roadmap::graph::{RoadmapGraph, Unseated};
 use device_roadmap::landing::LandingNote;
 use device_roadmap::list::RoadmapList;
@@ -45,7 +45,7 @@ use device_roadmap::roadmaps::Roadmaps;
 use device_roadmap::step::draft::Typed;
 use device_roadmap::step::new_step::NewStep;
 use device_roadmap::step::page::StepPage;
-use device_roadmap::words::StepWords;
+use device_roadmap::step::typed_step::TypedStep;
 use product_roadmap::addresses::{AppOrigin, RoadmapAddress};
 use product_roadmap::errors::TextError;
 use product_roadmap::folders::SentFolderName;
@@ -102,49 +102,6 @@ where
         act: A,
     ) -> Result<Acted<Refusal, Unreadable, A::Made>, StoreError> {
         self.act(plan, act)
-    }
-}
-
-// A step as a person left its form.
-#[derive(Clone, Debug)]
-pub struct TypedStep {
-    step: NewStep,
-    name: String,
-    description: String,
-}
-
-impl TypedStep {
-    pub fn new(step: NewStep, name: String, description: String) -> TypedStep {
-        TypedStep {
-            step,
-            name,
-            description,
-        }
-    }
-
-    fn creation(self, tree: TreeId) -> Result<CreateStep, Refusal> {
-        let refused = |error| Refusal::Step { place: 0, error };
-        let name = self.name.trim();
-        if name.is_empty() {
-            return Err(refused(WordsError::Label(TextError::Blank)));
-        }
-
-        let step = self.step;
-        let links = step.links().to_vec();
-        let words =
-            StepWords::default().with_color(step.hue()).with_label(name).map_err(refused)?;
-        let words = words.with_description(&self.description).map_err(refused)?;
-        let words = words.with_links(links).map_err(refused)?;
-        Ok(CreateStep::new(tree, words, step.requires().to_vec())
-            .with_followers(step.opens().to_vec())
-            .opening(step.roadmap())
-            .with_id(step.id().clone()))
-    }
-
-    pub(crate) fn keeping(self, tree: TreeId) -> KeepDraft {
-        let draft = self.step.draft(&self.name, &self.description);
-
-        KeepDraft::new(tree, self.step.id().clone(), draft)
     }
 }
 
@@ -404,11 +361,23 @@ impl Device {
         )
     }
 
-    pub fn mint_step_id(&self, open: &Held<OpenRoadmap>) -> Answer<Refusal, StepId> {
+    // The step that was left half made here, or a new one with an id of its own.
+    pub fn begin_step(
+        &self,
+        open: &Held<OpenRoadmap>,
+        name: &str,
+        after: Option<StepId>,
+    ) -> Answer<Refusal, TypedStep> {
         self.roadmap.act(
-            CallName::new("roadmap.mint_step_id"),
+            CallName::new("roadmap.begin_step"),
             self.roadmap_plan(open),
-            || Ok(MintStepId::new(open.shown().tree())),
+            || {
+                Ok(BeginStep::new(
+                    open.shown().tree(),
+                    name.to_owned(),
+                    after.clone(),
+                ))
+            },
         )
     }
 
@@ -569,7 +538,7 @@ impl Device {
         self.roadmap.act(
             CallName::new("roadmap.create_step"),
             self.roadmap_plan(open),
-            || typed.creation(open.shown().tree()),
+            || CreateStep::typed(open.shown().tree(), &typed),
         )
     }
 
@@ -691,6 +660,7 @@ mod tests {
 
     use device_roadmap::activity::MomentKind;
     use device_roadmap::board::BoardQuery;
+    use device_roadmap::errors::WordsError;
     use device_roadmap::step::draft::{DraftLine, LineTarget, Saving, StepDraft, Typed};
     use product_roadmap::reads::graph::StepState;
 
@@ -794,7 +764,7 @@ mod tests {
         assert_eq!(blank, refused(Refusal::Title(TextError::Blank)));
         assert_eq!(phone.device.rename_roadmap(&open, " Renamed "), written());
 
-        let id = made(phone.device.mint_step_id(&open));
+        let id = made(phone.device.begin_step(&open, "", None)).step().id().clone();
         let step = |name: &str| {
             let step = NewStep::new(id.clone()).with_requires(vec![first.clone()]);
             TypedStep::new(step, name.to_owned(), "Its words".to_owned())

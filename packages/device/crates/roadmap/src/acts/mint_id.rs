@@ -1,4 +1,4 @@
-use product_roadmap::ids::{StepId, TreeId};
+use product_roadmap::ids::TreeId;
 use sync_replica_sqlite::function::WritingDesk;
 
 use crate::acts::act::{Decision, IdMint, RoadmapAct};
@@ -17,28 +17,5 @@ impl RoadmapAct for MintRoadmapId {
         let tree = mint.id(desk, |id| TreeId::new(id).ok())?;
 
         Ok(Decision::new(tree, None))
-    }
-}
-
-// The same for a step of one roadmap.
-#[derive(Clone)]
-pub struct MintStepId {
-    tree: TreeId,
-}
-
-impl MintStepId {
-    pub fn new(tree: TreeId) -> MintStepId {
-        MintStepId { tree }
-    }
-}
-
-impl RoadmapAct for MintStepId {
-    type Made = StepId;
-
-    fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<StepId>, ActError> {
-        let mint = IdMint::new(RoadmapScope::Tree(self.tree), DrawnRecord::STEP);
-        let step = mint.id(desk, |id| StepId::new(id).ok())?;
-
-        Ok(Decision::new(step, None))
     }
 }

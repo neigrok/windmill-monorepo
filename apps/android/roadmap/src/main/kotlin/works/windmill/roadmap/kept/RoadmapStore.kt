@@ -13,8 +13,9 @@ interface RoadmapStore {
     // and answered alike, so a tap can be repeated after an answer was lost.
     suspend fun newRoadmapId(): String?
 
-    // A step's id is free within its own roadmap.
-    suspend fun newStepId(roadmap: String): String?
+    // The step that was left half made in this roadmap, or a new one whose id is free within it. Without a name it takes this
+    // one, and it stands after that step too.
+    suspend fun beginStep(roadmap: String, named: String, after: String?): HalfMadeStep?
 
     // The room shows this one from now on, and opens on it the next time.
     suspend fun remember(roadmap: String)
@@ -34,8 +35,8 @@ interface RoadmapStore {
     // shown to, and it may be gone by now: then they are set aside.
     suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords): Ended<Unit>
 
-    // Sets aside what was typed of a step whose roadmap went elsewhere before it was made.
-    suspend fun keep(roadmap: OpenRoadmap, step: NewStep): Ended<Unit>
+    // The same for a step until it is made, and for what was chosen of it.
+    suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep): Ended<Unit>
 
     // Saves these words, while those that are `left` go on being kept, and answers with the page as it then stands, or with
     // none where that cannot be read. What was not saved is kept.

@@ -14,7 +14,6 @@ import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
 import works.windmill.roadmap.coach.CoachDoor
-import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.Refusal
@@ -107,8 +106,8 @@ class OwnStepActs(
         }
 
         scope.launch {
-            val id = work.minted { newStepId(roadmap.id) } ?: return@launch
-            pages.startStep(StepDraft(NewStep(id, roadmap.id, title, requires = listOfNotNull(after))))
+            val begun = work.begun { beginStep(roadmap.id, title, after) } ?: return@launch
+            pages.startStep(StepDraft(begun))
         }
     }
 

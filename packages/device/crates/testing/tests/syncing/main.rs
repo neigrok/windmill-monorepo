@@ -8,6 +8,7 @@ mod closing_kills;
 mod coach_shares;
 mod following;
 mod forgetting;
+mod half_made_step;
 mod holdings;
 mod hours_without_a_service;
 mod kept_readings;

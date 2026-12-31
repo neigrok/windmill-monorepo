@@ -1,12 +1,12 @@
 use std::time::Instant;
 
-use device_app::roadmap::TypedStep;
 use device_app::turn::{End, Lane};
 use device_kit::acts::Held;
 use device_kit::syncing::orders::Heard;
 use device_roadmap::acts::mark_step::StepMark;
 use device_roadmap::open::{Asked, OpenRoadmap};
 use device_roadmap::step::new_step::NewStep;
+use device_roadmap::step::typed_step::TypedStep;
 use product_roadmap::account::OpeningStatus;
 use product_roadmap::ids::StepId;
 use product_roadmap::records::{Hue, Link};
@@ -33,11 +33,11 @@ fn step_named(open: &Held<OpenRoadmap>, name: &str) -> StepId {
 // Between "Big task" and "Small task" of the original roadmap.
 fn makes_a_step_between(phone: &mut WholePhone, name: &str, opening: Option<&str>) {
     let open = opened(phone, "Original roadmap");
-    let End::Done(id) = phone.device.mint_step_id(&open).end().clone() else {
-        panic!("no id was minted");
+    let End::Done(begun) = phone.device.begin_step(&open, "", None).end().clone() else {
+        panic!("no step was begun");
     };
     let link = Link::new("https://example.com/rope".to_owned(), "Rope".to_owned());
-    let step = NewStep::new(id)
+    let step = NewStep::new(begun.step().id().clone())
         .with_hue(Hue::Plum)
         .with_requires(vec![step_named(&open, "Big task")])
         .with_opens(vec![step_named(&open, "Small task")])
