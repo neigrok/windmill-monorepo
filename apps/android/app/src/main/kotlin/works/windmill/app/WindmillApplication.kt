@@ -275,9 +275,8 @@ open class WindmillApplication(
     private fun roadmapCoachCalls() = roadmapCoach.calls(coachSeat(SignInOffer.PickUp))
 
     // Whoever has no account is offered one with what it is for in that product.
-    private fun coachSeat(first: SignInOffer): CoachSeat {
+    private fun coachSeat(offer: SignInOffer): CoachSeat {
         val person = account.person
-        val offer = if (person == null) first else SignInOffer.Again
 
         return CoachSeat(
             person,
@@ -289,32 +288,26 @@ open class WindmillApplication(
     }
 
     // Whoever signs in to share a workout goes on with it as with a roadmap.
-    private fun workoutSharing(): WorkoutSharing {
-        val person = account.person
-        val offer = if (person == null) SignInOffer.KeepLog else SignInOffer.Again
-
-        return WorkoutSharing(
-            workoutLinks,
-            LinkSeat(
-                person?.takeUnless { it.isPaused }?.account,
-                signIn.coversPage,
-                onSignIn = { signIn.offer(offer) { if (it == OfferTurn.Strayed) workoutLinks.close() } },
-            ),
-        )
-    }
+    private fun workoutSharing(): WorkoutSharing = WorkoutSharing(
+        workoutLinks,
+        LinkSeat(
+            account.person?.takeUnless { it.isPaused }?.account,
+            signIn.coversPage,
+            onSignIn = { signIn.offer(SignInOffer.KeepLog) { if (it == OfferTurn.Strayed) workoutLinks.close() } },
+        ),
+    )
 
     private fun sharingSeat(): SharingSeat =
         SharingSeat(isSignedIn = account.person?.isPaused == false, signIn.isOffline, signIn.coversPage, ::offerSharing)
 
     // Whoever signs in to share a roadmap goes on with it once they are back on its page. Out on another one they do not.
     private fun offerSharing(wish: SharingWish) {
-        val first = when (wish) {
+        val offer = when (wish) {
             SharingWish.Share -> SignInOffer.ShareRoadmap
             SharingWish.Fork -> SignInOffer.ForkRoadmap
             SharingWish.Open -> SignInOffer.OpenRoadmap
             SharingWish.Block -> SignInOffer.BlockPerson
         }
-        val offer = if (account.person == null) first else SignInOffer.Again
 
         signIn.offer(offer) { if (it == OfferTurn.Strayed) roadmap.roadmap?.work?.endSharing() }
     }
