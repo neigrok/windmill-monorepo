@@ -30,7 +30,7 @@ impl PgAgents {
         let version: i64 = row.try_get("version").map_err(store_fault)?;
 
         let id = AgentId::new(&id)
-            .map_err(|_| UnreadColumn::quoted(PRODUCT, "roadmap.agents.id", &id))?;
+            .map_err(|_| UnreadColumn::new(PRODUCT, "roadmap.agents.id", id.as_bytes()))?;
         let name = AgentLabel::new(&name)
             .map_err(|_| UnreadColumn::new(PRODUCT, "roadmap.agents.name", name.as_bytes()))?;
         let folder = FolderId::new(&folder)

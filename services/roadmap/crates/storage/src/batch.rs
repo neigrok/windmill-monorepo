@@ -124,16 +124,14 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
         for agent in saved.forgotten_agents().values() {
             let stood = self.agents.delete(connection, agent).await.map_err(BatchError::Fault)?;
             if !stood {
-                let row = VersionedRow::Agent(agent.id().clone());
-                let conflict = OptimisticLockingError::new(row, agent.version());
+                let conflict = OptimisticLockingError::new(VersionedRow::Agent, agent.version());
                 return Err(BatchError::Conflict(conflict));
             }
         }
         for agent in saved.agents().values() {
             let stood = self.agents.save(connection, agent).await.map_err(BatchError::Fault)?;
             if !stood {
-                let row = VersionedRow::Agent(agent.id().clone());
-                let conflict = OptimisticLockingError::new(row, agent.version());
+                let conflict = OptimisticLockingError::new(VersionedRow::Agent, agent.version());
                 return Err(BatchError::Conflict(conflict));
             }
         }

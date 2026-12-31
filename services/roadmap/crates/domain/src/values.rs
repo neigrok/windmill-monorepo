@@ -86,7 +86,7 @@ impl AgentLabel {
 
     pub fn new(text: &str) -> Result<AgentLabel, TextError> {
         let label = BoundedText::new(text, AgentLabel::MAX_CHARS)?;
-        if label.is_blank() {
+        if NameKey::new(text).is_blank() {
             return Err(TextError::Blank);
         }
 
@@ -423,6 +423,7 @@ mod tests {
             &longest,
             &too_long,
             " \n",
+            "\u{a0}\u{3000}",
             "Big\0laptop",
         ]
         .map(|text| AgentLabel::new(text).map(|label| label.as_str().chars().count()));
@@ -436,6 +437,7 @@ mod tests {
                     chars: 61,
                     max_chars: 60
                 }),
+                Err(TextError::Blank),
                 Err(TextError::Blank),
                 Err(TextError::Nul),
             ]

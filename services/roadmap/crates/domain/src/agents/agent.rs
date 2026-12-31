@@ -415,6 +415,32 @@ mod tests {
     }
 
     #[test]
+    fn the_agent_replaced_is_the_one_that_asked_longest_ago_not_the_first_by_id_or_the_first_to_run()
+     {
+        let mut agents = asked_in_turn(48);
+        agents.push(stored("0-running-for-long", 0, hours(20)));
+        agents.push(stored("z-silent", hours(1) - 90_000, hours(1) - 60_000));
+        let full = AccountAgents::new(john(), agents);
+        let newcomer = sent("newcomer", "Big laptop", 1, &["Developer"]);
+
+        let asked = full.ask(&folders(), newcomer, at(hours(25) - 60_000)).unwrap();
+
+        assert_eq!(ids(asked.forgotten_agents()), ["z-silent"]);
+        assert_eq!(ids(asked.agents()), ["newcomer"]);
+    }
+
+    #[test]
+    fn an_account_found_past_its_most_gives_up_as_many_of_the_longest_silent_as_one_more_needs() {
+        let past = AccountAgents::new(john(), asked_in_turn(52));
+        let newcomer = sent("newcomer", "Big laptop", 1, &["Developer"]);
+
+        let asked = past.ask(&folders(), newcomer, at(hours(90))).unwrap();
+
+        assert_eq!(ids(asked.forgotten_agents()), ["a-00", "a-01", "a-02"]);
+        assert_eq!(ids(asked.agents()), ["newcomer"]);
+    }
+
+    #[test]
     fn an_account_with_a_place_left_takes_one_more_and_keeps_the_silent() {
         let agents = AccountAgents::new(john(), asked_in_turn(49));
         let newcomer = sent("newcomer", "Big laptop", 1, &["Developer"]);

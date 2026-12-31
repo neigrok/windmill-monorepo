@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use actions::take_node::{TakeNode, Takes};
 use binding::binding::RoadmapBinding;
@@ -19,7 +18,7 @@ use sync_postgres::store::PgStore;
 use sync_server::actions::erase_account::EraseAccount;
 use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
-use crate::support::{engine, json, with_postgres};
+use crate::support::{engine, json, wait_for_locked, with_postgres};
 
 // Ann with folders 1 and 2 and a folder 3 she deleted, and Bob with a folder 4.
 fn two_accounts() -> Json {
@@ -84,7 +83,7 @@ impl Runners {
         }
     }
 
-    // The agent's request at `minute`: `ok`, or why it was refused.
+    // The agent's request at `minute`: `ok`, or why not, after `busy` where its runner is to send it again.
     async fn ask(
         &self,
         account: &str,
@@ -104,6 +103,7 @@ impl Runners {
 
         match self.take_node.take_node(&caller, &sent).await {
             Ok(()) => "ok".to_owned(),
+            Err(failure) if failure.is_transient() => format!("busy: {failure}"),
             Err(failure) => failure.to_string(),
         }
     }
@@ -115,18 +115,7 @@ impl Runners {
         let held = self.store.write(&ann, &epoch).await.unwrap();
 
         let release = async {
-            loop {
-                let waiting: i64 = sqlx::query_scalar(
-                    "select count(*) from pg_locks where locktype = 'advisory' and not granted",
-                )
-                .fetch_one(tables)
-                .await
-                .unwrap();
-                if waiting == 2 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            wait_for_locked(tables, 2).await;
             held.rollback().await.unwrap();
         };
         let (first, second, ()) = tokio::join!(

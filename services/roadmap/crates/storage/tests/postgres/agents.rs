@@ -77,9 +77,8 @@ async fn an_agent_is_changed_or_forgotten_only_as_it_was_loaded_and_made_only_wh
 
         assert_eq!([made, changed, removed], [Ok(()), Ok(()), Ok(())]);
         let taken =
-            "the agent laptop was new when it was made, and another write has taken its place since";
-        let moved =
-            "the agent laptop was loaded at version 1, and another write has moved it since";
+            "the agent was new when it was made, and another write has taken its place since";
+        let moved = "the agent was loaded at version 1, and another write has moved it since";
         assert_eq!(made_twice, Err(taken.to_owned()));
         assert_eq!(refused, [Err(moved.to_owned()), Err(moved.to_owned())]);
         assert_eq!(names, ["Small laptop"]);

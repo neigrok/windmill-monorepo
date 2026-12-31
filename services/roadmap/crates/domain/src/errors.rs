@@ -4,8 +4,8 @@ use std::ops::RangeInclusive;
 
 use crate::coach::MessageState;
 use crate::ids::{
-    AccountId, AgentId, FolderId, GestureId, KindId, MessageId, ProposalId, RequestId, StepId,
-    ThreadId, TreeId, Version, WriteFateId,
+    AccountId, FolderId, GestureId, KindId, MessageId, ProposalId, RequestId, StepId, ThreadId,
+    TreeId, Version, WriteFateId,
 };
 use crate::intent::{MessageRegister, OverlayRecord};
 use crate::plans::planned::Grant;
@@ -345,18 +345,18 @@ impl fmt::Display for ActivityError {
 
 impl Error for ActivityError {}
 
-// A row that is saved or deleted at the version it was loaded at.
+// A row saved or deleted at the version it was loaded at. An agent's is told without its id, which a person may have typed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VersionedRow {
     Refresh(TreeId),
-    Agent(AgentId),
+    Agent,
 }
 
 impl fmt::Display for VersionedRow {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             VersionedRow::Refresh(tree) => write!(formatter, "the refresh of {}", tree.text()),
-            VersionedRow::Agent(agent) => write!(formatter, "the agent {}", agent.as_str()),
+            VersionedRow::Agent => write!(formatter, "the agent"),
         }
     }
 }

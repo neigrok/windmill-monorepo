@@ -128,7 +128,7 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 | `name` | what the owner reads, 1 to 60 characters; two agents may share one |
 | `folder` | the folder it serves |
 | `kinds` | 1 to 6 kind names, each at most 24 characters, as a kind's label is. Of two that match (§3) one is kept |
-| `running_since` | since when it has asked with no silence of `Agent::SILENCE`, 2 minutes, or longer |
+| `running_since` | since when it has asked with no silence of `Agent::SILENCE_MILLIS`, 2 minutes, or longer |
 | `lease_ends_at` | when it stops counting as running |
 | `version` | moved by every save |
 
@@ -162,8 +162,8 @@ The runner calls `roadmap_take_node` with:
 It is one action, `TakeNode`, that reads and decides in a snapshot and saves in one transaction at its end:
 
 1. Load the agent by its id, or make it. Give it the name, folder and kinds that were sent, and renew its lease:
-   `Agent::LEASE`, 15 minutes. Where it is new, or its last request (the lease's end less `LEASE`) is `SILENCE` or more
-   ago, it runs since now.
+   `Agent::LEASE_MILLIS`, 15 minutes. Where it is new, or its last request (the lease's end less 15 minutes) is 2
+   minutes ago or more, it runs since now.
 2. Read the owner's roadmaps, agents and assignments.
 3. If a step it holds is `Workable`, answer it: the first taken, where there are several.
 4. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, or take over the one there.

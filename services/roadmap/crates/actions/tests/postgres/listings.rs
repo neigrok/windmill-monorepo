@@ -1,5 +1,4 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use actions::refresh_listing::RefreshListing;
 use binding::binding::RoadmapBinding;
@@ -25,7 +24,7 @@ use sync_server::actions::erase_account::EraseAccount;
 use sync_server::ports::product::Origin;
 use sync_server::ports::store::{ReadTransaction, Store, WriteTransaction};
 
-use crate::support::{ProjectedAdmission, Worker, admit_corpus, with_postgres};
+use crate::support::{ProjectedAdmission, Worker, admit_corpus, wait_for_locked, with_postgres};
 
 // Ann's titled roadmaps 1 to `count`: the first of three steps, every other of `steps`, `openers` of them opening it.
 fn roadmaps(count: u64, steps: usize, openers: u64) -> String {
@@ -358,17 +357,7 @@ async fn a_refresh_moved_between_its_read_and_its_write_is_refused_and_reads_aga
         let held = store.write(&EngineAccount::new("A").unwrap(), &epoch).await.unwrap();
 
         let other_writer = async {
-            loop {
-                let waiting: i64 =
-                    sqlx::query_scalar("select count(*) from pg_locks where locktype = 'advisory' and not granted")
-                        .fetch_one(tables)
-                        .await
-                        .unwrap();
-                if waiting > 0 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            wait_for_locked(tables, 1).await;
 
             let fork = Fork::new(TreeId::derived(0xaa), TreeId::derived(4), AccountId::new("B"));
             put_fork(tables, &fork).await;
@@ -409,17 +398,7 @@ async fn a_headless_tree_s_refresh_is_forgotten_at_its_version_and_one_born_mean
         let mut tool = tables.acquire().await.unwrap();
         sqlx::query("select pg_advisory_lock(hashtext('serve'), hashtext('sync'))").execute(&mut *tool).await.unwrap();
         let born_meanwhile = async {
-            loop {
-                let waiting: i64 =
-                    sqlx::query_scalar("select count(*) from pg_locks where locktype = 'advisory' and not granted")
-                        .fetch_one(tables)
-                        .await
-                        .unwrap();
-                if waiting > 0 {
-                    break;
-                }
-                tokio::time::sleep(Duration::from_millis(10)).await;
-            }
+            wait_for_locked(tables, 1).await;
 
             sqlx::query(
                 "insert into sync.scopes (key, kind, owner, tree, governor_scope, governor_type, state, seq, counters,
