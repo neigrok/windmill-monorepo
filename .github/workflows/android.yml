@@ -7,7 +7,7 @@ name: Android CI
 # that only the release speaks to the real services; and the app gone through, a new phone set up from an old one and the
 # probe driven on an emulator. A pull request gets the newest Android with pages of 16 KB. Android 11, the oldest the app
 # serves, Android 14, the first with a preview of Back, and what the release keeps on a phone run each night, and no
-# branch waits for them.
+# branch waits for them. Whoever starts it by hand gets all three Androids.
 # GitHub keeps a night only for a workflow on main, so until this file is there the three run after each merge into
 # android-app instead. The day it reaches main ends that: android-app then leaves the branches and the images below.
 #
@@ -172,7 +172,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        android: ${{ fromJSON((github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && '["android-30;google_apis", "android-34;google_apis"]' || '["android-37.2;google_apis_ps16k"]') }}
+        android: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["android-30;google_apis", "android-34;google_apis", "android-37.2;google_apis_ps16k"]' || (github.event_name == 'schedule' || github.ref == 'refs/heads/android-app') && '["android-30;google_apis", "android-34;google_apis"]' || '["android-37.2;google_apis_ps16k"]') }}
     steps:
       - uses: actions/checkout@v5
       - uses: ./.github/actions/android-tools

@@ -1,6 +1,6 @@
 // Talks to the journal on an emulator as a person does, and says where that goes otherwise than it should: nothing asks for the
-// microphone before Talk is turned on; what is said stands on the page after Stop; and whatever ends a take, Home, the lock, a
-// call or the end of the app, closes the microphone, and no sound comes to the service after that moment.
+// microphone before Talk is turned on; what is said stands on the page after Stop; and whatever ends a take, Home, the lock, an
+// answered call or the end of the app, closes the microphone, and no sound comes to the service after that moment.
 //
 //   node drive/talk.mjs --abi x86_64 [--built]
 //
@@ -143,6 +143,24 @@ async function reachesItsAccountAlone() {
 }
 
 const call = (does) => adb('emu', 'gsm', does, CALLER);
+// By Android's own numbers: 0 where the phone is at rest, 1 while it rings, 2 from the answer on.
+const callIsAt = (state) => phone('dumpsys telephony.registry').includes(`mCallState=${state}`);
+
+// A ring that makes no sound breaks no take: nobody has spoken to anybody else yet, and the app is not told of it. An emulator
+// may have no ringtone, and rings that way then.
+async function answerCall() {
+  call('call');
+  await within(20_000, () => callIsAt(1));
+  phone('input keyevent KEYCODE_CALL');
+  say((await within(10_000, () => callIsAt(2))) !== null, 'the phone rings, and the call is answered');
+}
+
+// The page of the call may stand over ours until then.
+async function hangUp() {
+  call('cancel');
+  await within(10_000, () => !callIsAt(2));
+  await openApp();
+}
 
 async function unlock() {
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
@@ -182,7 +200,7 @@ try {
     await cutShort('Home', () => phone(`input keyevent ${HOME}`), 'Second task', openApp);
     say(await walk.shows(LEFT), 'and the foot says why it ended');
     await cutShort('the lock', () => phone('input keyevent KEYCODE_SLEEP'), 'Third task', unlock);
-    await cutShort('a call', () => call('call'), 'Fourth task', () => call('cancel'));
+    await cutShort('an answered call', answerCall, 'Fourth task', hangUp);
     await cutShort('the end of the app', kill, 'Fifth task', openAgain);
     await reachesItsAccountAlone();
   }, () => heard.told);
