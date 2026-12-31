@@ -909,6 +909,15 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
 - **The way up.** One workflow, started by hand, `android-release.yml`: build the bundle, check it (§11.2), upload it
   to the internal test. The first bundle goes up by hand, since Google's interface for programs only changes an app
   that exists [S25]. From the internal test a version is promoted, never built again.
+- **An update takes nothing away.** From the first upload on, whoever writes something the phone keeps in another form
+  has the new version read the form before it as well, and every one since the first, because a phone may skip versions.
+  That a person has to sign in again is a decision, and never what a change of form happened to do. It holds for the
+  file of credentials and the rows of `phone.db` as for the stores, and for each name by which the phone knows a part of
+  ours: the icon, the tile, the shortcuts, the notification's channel, the job, the key in the keystore. Tests hold the
+  first version's forms and names as they were written then (*of the first version*, *in the first version*). One that
+  turns red asks for a second form beside the first, and not for a new value in the test. The drive of §11.3 holds the
+  rest, over the version before and a real key. Nothing older was ever given out, so no code reads it. What stood open is
+  gone: Android ends an app's activities, and takes down its notifications, as it puts in a new version [S49].
 - **What Google Play asks before the first public version:** the privacy policy's address; whether there are ads
   (none); an account the reviewer can use, which `tools/reviewer-account` makes with a code that does not change,
   since a reviewer gets no mail; the audience's age; the content rating; which data is collected and why; the health
@@ -1297,11 +1306,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 3 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
-all of it in, the library is forecast at about 8.15 MB.
+The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with the sale in, the
+library is forecast at about 8.12 MB.
 
 ## §12 The build order
 
@@ -1522,6 +1530,8 @@ Where it does not answer, the steps stand as they were planted. A mark that the 
 
 **Where a roadmap can't be opened the page does not say why,** since whoever has its address is not told that a private one is
 there. Signed out it offers *Sign in*, for it may be their own. An app that is too old says that it has to be updated.
+A fork of such a roadmap, asked for before the page has heard, says the same. The iPhone and the web still say *Couldn't fork
+this roadmap. Try again.* there, which never helps, and can follow once 1.0 is out.
 
 **Nobody is asked before a link is followed,** since nothing is lost by it: the page lies on those that were open, and what
 was half written there is there after it. Back leads to the app that the link was tapped in; a link that was tapped in this
@@ -1907,7 +1917,7 @@ signing key is **kept** until the name is registered (§10).
 
 ## Appendix B: Sources
 
-Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's own or its release's.
+Read on 2026-12-24, S41 to S47 on 2026-12-26, S49 on 2026-12-31. A date in brackets is the page's own or its release's.
 
 | | What it says | Where |
 |---|---|---|
@@ -1959,3 +1969,4 @@ Read on 2026-12-24, S41 to S47 on 2026-12-26. A date in brackets is the page's o
 | S46 | A time is formatted by the language and by the person's own 12- or 24-hour choice | developer.android.com/reference/android/text/format/DateFormat |
 | S47 | A keyboard for decimals has a point or a comma by the language, and no keyboard is bound to honour the kind asked for | developer.android.com/reference/kotlin/androidx/compose/ui/text/input/KeyboardType |
 | S48 | How Credential Manager ends Google's sheet: a cancellation that may be a wrong configuration; *[16] Account reauth failed* where the console knows another certificate | developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide; github.com/android/identity-samples/issues/90 |
+| S49 | At an update Android ends the app's activities with whatever state they had kept, and takes down its notifications; a job that waits stays | github.com/aosp-mirror/platform_frameworks_base: PackageFreezer, ActivityManagerService, RootWindowContainer, NotificationManagerService, JobSchedulerService |
