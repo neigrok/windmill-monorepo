@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
@@ -61,8 +62,15 @@ class TalkKeeperTest {
         private val account = AccountKeeper(phone, service, vault, { }, { }, BrokenStores(phone, { }, scope), { }, { }, scope)
         val microphone = PlayedMicrophone()
         val stays = CopyOnWriteArrayList<String>()
-        val keeper = TalkKeeper(phone, microphone, line, this, { }, { }, scope)
+        val keeper = TalkKeeper(phone, microphone, line, this, ::readInRoom, { }, scope)
         val door get() = service.doors.last()
+
+        // Whether the journal's room reads what was written, or is not done with it yet.
+        val roomReads = MutableStateFlow(true)
+
+        private suspend fun readInRoom() {
+            roomReads.first { it }
+        }
 
         override fun begin() {
             stays += "begins"
@@ -131,6 +139,24 @@ class TalkKeeperTest {
         assertEquals(TalkPhase.ENDED, keeper.shown.first { it.phase == TalkPhase.ENDED }.phase)
         door.isClosed.first { it }
         assertEquals("Big task" to listOf("begins", "ends"), tonight() to stays)
+    }
+
+    @Test
+    fun `the room reads what was written before anybody is told of it, and what is heard after an end is no part of the take`() = talking {
+        listens()
+        roomReads.value = false
+        door.writes(turn = 1, "Big task")
+        until { tonight() == "Big task" }
+
+        // Both are here before the keeper takes the next of what happened.
+        keeper.hear(TalkHeard.Ended)
+        microphone.hears(1)
+        delay(300)
+        assertEquals("", keeper.shown.value.page?.saved)
+
+        roomReads.value = true
+        until { door.given.isNotEmpty() }
+        assertEquals(listOf("end") to "Big task", door.given to keeper.shown.first { it.phase == TalkPhase.ENDING }.page?.saved)
     }
 
     @Test
