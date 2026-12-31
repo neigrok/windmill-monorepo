@@ -61,7 +61,7 @@ internal fun RoadmapDetails(
 ) {
     val focus = LocalFocusManager.current
     val scroll = rememberScrollState()
-    val export = roadmapExport(roadmap, work, onPlaced = pages::closeAbout)
+    val export = roadmapExport(roadmap, work)
 
     RoomPage(bar = { TopBar(stringResource(R.string.roadmap_details), lead = { BackButton(pages::closeAboutPage) }) }, snackbar = snackbar) { inside ->
         Column(

@@ -1,18 +1,13 @@
 package works.windmill.roadmap
 
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.wrapContentWidth
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Modifier
 import kotlinx.coroutines.launch
 import works.windmill.design.acts.rememberTouch
-import works.windmill.design.theme.ColumnWidth
+import works.windmill.design.pages.PageColumn
 
 // A page of the room: a column no wider than words are read, whose foot rides on the keyboard while that is up.
 @Composable
@@ -22,13 +17,7 @@ internal fun RoomPage(
     snackbar: @Composable () -> Unit = {},
     content: @Composable (PaddingValues) -> Unit,
 ) {
-    Scaffold(
-        modifier = Modifier.wrapContentWidth().widthIn(max = ColumnWidth).imePadding(),
-        topBar = bar,
-        bottomBar = foot,
-        snackbarHost = snackbar,
-        content = content,
-    )
+    PageColumn(bar, snackbar, foot, content)
 }
 
 // Why something was not done, over the foot. A second one takes the place of the first, and does not wait for it to pass.

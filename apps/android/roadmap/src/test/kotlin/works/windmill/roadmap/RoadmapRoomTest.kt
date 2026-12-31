@@ -13,12 +13,15 @@ import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onLast
@@ -27,6 +30,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeLeft
@@ -80,6 +84,7 @@ class RoadmapRoomTest {
     private var store = RoadmapFake(listOf(big, small))
     private val work by lazy { RoadmapWork(store, CoroutineScope(Dispatchers.Main + SupervisorJob())) }
     private var isRead by mutableStateOf(true)
+    private var seat by mutableStateOf(SharingSeat())
 
     @Before
     fun `the empty activity is known`() {
@@ -92,7 +97,7 @@ class RoadmapRoomTest {
         runAndroidComposeUiTest<ComponentActivity> {
             val restoration = StateRestorationTester(this)
             restoration.setContent {
-                WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work).takeIf { isRead }) }
+                WindmillTheme(Palette.Roadmap) { RoadmapRoom(menu = {}, Roadmap(store.moment, work, sharing = seat).takeIf { isRead }) }
             }
             waitForIdle()
             steps(restoration)
@@ -117,10 +122,26 @@ class RoadmapRoomTest {
         onNode(hasText("First task") and hasClickAction()).performTouchInput { click(Offset(28f, centerY)) }
         waitForIdle()
         onNodeWithText("1 of 4 done").assertIsDisplayed()
+        onNode(hasText("First task") and hasClickAction()).assert(hasStateDescription("Done. Use the Reset action to take it back."))
         assertEquals(listOf("Up next", "First task", "Second task", "Small tasks", "Locked", "Third task"), list())
 
         wait(seconds = 3)
         assertEquals(listOf("Up next", "Second task", "Third task", "Small tasks", "Done"), list() + "Done")
+    }
+
+    @Test
+    fun `the line under the name tells that the phone is offline, on the Board and on the Graph`() = inRoom {
+        onNodeWithText("0 of 4 done").assertIsDisplayed()
+
+        seat = SharingSeat(isOffline = true)
+        waitForIdle()
+        onNodeWithText("0 of 4 done · Offline").assertIsDisplayed()
+        tapSymbol("Show Graph")
+        onNodeWithText("0 of 4 done · Offline").assertIsDisplayed()
+
+        seat = SharingSeat()
+        waitForIdle()
+        onNodeWithText("0 of 4 done").assertIsDisplayed()
     }
 
     @Test
@@ -324,6 +345,21 @@ class RoadmapRoomTest {
     }
 
     @Test
+    fun `a search by a kind that no step has any more says that none match`() = inRoom {
+        tap("Big roadmap")
+        tap("Find a step")
+        tap("Learn")
+        assertEquals(listOf("Up next", "Second task"), list())
+
+        store.change("big") { steps -> steps.map { it.copy(hue = Hue.Terracotta) } }
+        waitForIdle()
+        onNodeWithText("No steps match").assertIsDisplayed()
+
+        type("Paint", "Find a step")
+        onNodeWithText("No steps match “Paint”").assertIsDisplayed()
+    }
+
+    @Test
     fun `a new step whose name does not match ends the search that would hide it`() = inRoom {
         tap("Big roadmap")
         tap("Find a step")
@@ -432,6 +468,8 @@ class RoadmapRoomTest {
             copy("# Learn to sail")
             tap("A copied plan")
             waitFor(hasText("Tie a knot"))
+            onNode(hasSetTextAction()).performTextClearance()
+            waitForIdle()
             tap("Create")
             assertEquals(listOf("Learn to sail"), store.moment.roadmaps.map { it.title })
             assertEquals(listOf("Up next", "Tie a knot"), list())
@@ -472,6 +510,7 @@ class RoadmapRoomTest {
             copy("# Learn to sail")
             tap("A copied plan")
             waitFor(hasText("Tie a knot"))
+            onNode(hasText("Create")).assertIsNotEnabled()
             tapSymbol("Close")
             tap("Discard")
             onNodeWithText("No roadmaps yet").assertIsDisplayed()

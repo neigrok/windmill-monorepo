@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
@@ -161,6 +162,7 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
     val menu = acts.menu(row, state)
     val said = saidOf(row, state)
     val openMenu = { isMenuOpen = true }.takeIf { menu.all.isNotEmpty() }
+    val takesBack = stringResource(R.string.done_and_reset)
 
     Box(modifier) {
         Row(
@@ -174,7 +176,10 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs, modifier:
                     onLongClick = openMenu,
                     onClick = { acts.open(row.id) },
                 )
-                .semantics { contentDescription = said }
+                .semantics {
+                    contentDescription = said
+                    if (acts.mark(row.id) == true) stateDescription = takesBack
+                }
                 .heightIn(min = 56.dp)
                 .padding(horizontal = Space.group, vertical = Space.close),
             horizontalArrangement = Arrangement.spacedBy(Space.close),

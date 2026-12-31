@@ -56,6 +56,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     let list = phone.device.roadmaps().0.unwrap().into_parts().0;
     let tree = list.shown().listings()[0].tree();
     phone.device.keep_last_roadmap(tree);
+    phone.device.keep_roadmap_on_graph(tree, true);
     phone.device.keep_introduction_seen();
     phone.device.keep_last_room(Room::Journal);
     assert_eq!(phone.device.is_backed_up().0, Some(true));
@@ -73,6 +74,7 @@ fn whoever_leaves_with_all_sent_leaves_nothing_the_next_person_sees_and_finds_it
     assert_eq!(list.shown().listings().len(), 0);
     let table = KeyedTable::new(&folder.path().join("stores/phone/phone.db")).unwrap();
     assert_eq!(table.value(b"roadmap/last_open"), Ok(None));
+    assert_eq!(table.value(b"roadmap/on_graph"), Ok(None));
     assert_eq!(phone.device.shell().0.opening(), Opening::WhereToStart);
 
     assert_eq!(phone.signs_in("Jane Doe"), rests);

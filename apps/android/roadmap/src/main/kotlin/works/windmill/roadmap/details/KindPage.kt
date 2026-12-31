@@ -106,6 +106,7 @@ internal fun KindPage(
                     stringResource(R.string.what_belongs_here),
                     limits.kindDescription,
                     Modifier.padding(top = Space.close - RowGap).focusRequester(description),
+                    severalLines = true,
                     onNext = KeyboardActionHandler { focus.clearFocus() },
                 ) { words, onEnd -> work.change(roadmap.id, RoadmapChange.DescribeKind(kind.key, words), onEnd) }
             }

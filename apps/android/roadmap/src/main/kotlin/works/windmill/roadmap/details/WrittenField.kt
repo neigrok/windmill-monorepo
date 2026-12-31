@@ -33,6 +33,7 @@ internal fun WrittenField(
     longest: Int,
     modifier: Modifier = Modifier,
     mayBeBlank: Boolean = true,
+    severalLines: Boolean = false,
     onNext: KeyboardActionHandler? = null,
     onWrite: WriteWords,
 ) {
@@ -62,6 +63,7 @@ internal fun WrittenField(
             if (isFocused && !it.isFocused) leave()
             isFocused = it.isFocused
         },
+        severalLines = severalLines,
         inputTransformation = oneLine(longest),
         keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
         onKeyboardAction = onNext,

@@ -11,24 +11,32 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.core.content.IntentCompat
 import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -50,6 +58,8 @@ import works.windmill.gym.coach.Made
 import works.windmill.gym.coach.answer
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.Routine
+import works.windmill.pictures.Phone
+import works.windmill.pictures.assertFieldInSightOverKeyboard
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -422,6 +432,44 @@ class CoachFieldTest {
             waitForIdle()
             assertGone("Get Windmill One", "Sign in", "Add screenshot")
         }
+    }
+
+    // In German at the largest text, on a phone of 800 dp, with a keyboard of 300.
+    @Test
+    fun `over the keyboard the field and its arrow stay whole, what holds a question up scrolls over them, and what was offered gives way`() {
+        val monthUsed = CoachRefusal(CoachRefusal.Why.MonthUsed, LocalDate.parse("2030-07-01"))
+        val rig = CoachRig(emptyList(), hasRoutines = false)
+        rig.calls = CoachCalls(onSend = { _, _ -> null }, refusal = monthUsed)
+
+        Phone(360, 800, language = "de", textScale = 2f).hold()
+        inCoach(rig) {
+            val title = onNode(isHeading() and hasText("Coach")).fetchSemanticsNode().boundsInRoot
+            val offered = onNodeWithText("Screenshot hinzufügen").assertIsDisplayed()
+            assertTrue(offered.fetchSemanticsNode().boundsInRoot.top >= title.bottom)
+            val arrow = { onNodeWithContentDescription("Coach fragen").fetchSemanticsNode().boundsInRoot }
+            val whole = arrow().size
+
+            assertFieldInSightOverKeyboard(height = 300)
+            offered.assertIsNotDisplayed()
+            val field = onNode(hasSetTextAction()).fetchSemanticsNode().boundsInRoot
+            assertEquals(whole, arrow().size)
+            assertTrue(arrow().bottom <= 500)
+
+            val told = onNodeWithText("Die gemeinsame kostenlose KI-Kapazität", substring = true)
+            val shown = told.fetchSemanticsNode().boundsInRoot
+            assertTrue(shown.top >= title.bottom)
+            assertTrue(told.end() > field.top)
+
+            told.performTouchInput { swipeUp() }
+            waitForIdle()
+            assertTrue(told.end() <= field.top)
+        }
+    }
+
+    // Where the words end, seen or not.
+    private fun SemanticsNodeInteraction.end(): Float {
+        val node = fetchSemanticsNode()
+        return node.positionInRoot.y + node.size.height
     }
 
     @Test

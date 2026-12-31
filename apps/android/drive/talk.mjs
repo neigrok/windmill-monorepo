@@ -1,12 +1,13 @@
 // Talks to the journal on an emulator as a person does, and says where that goes otherwise than it should: nothing asks for the
-// microphone before Talk is turned on; what is said stands on the page after Stop; and whatever ends a take, Home, the lock, a
-// call or the end of the app, closes the microphone, and no sound comes to the service after that moment.
+// microphone before Talk is turned on; what is said stands on the page after Stop; and whatever ends a take, Home, the lock, an
+// answered call or the end of the app, closes the microphone, and no sound comes to the service after that moment.
 //
 //   node drive/talk.mjs --abi x86_64 [--built]
 //
 // This machine plays the account's service, the journal's and the AI service at the other end of the cable. An emulator hears
-// silence, which is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it and
-// kills the app as the system's own user, so it goes on no phone that somebody carries. It clears what the app has kept.
+// silence, which is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it,
+// and as the system's own user silences its ring and kills the app, so it goes on no phone that somebody carries. It clears what
+// the app has kept.
 // Pictures of the whole way lie in build/drive afterwards.
 
 import { once } from 'node:events';
@@ -15,7 +16,7 @@ import { parseArgs } from 'node:util';
 import { Worker } from 'node:worker_threads';
 
 import { CODE, USER } from './account.mjs';
-import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
+import { adb, allHolds, APP, giveMoment, installProbe, isEmulator, isLocked, keyboardIsUp, OPTIONS, phone, say, screen, windowInFront, within } from './phone.mjs';
 import { SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -120,7 +121,7 @@ async function cutShort(what, cut, words, back) {
   bid(line, 'write', words);
   await walk.holds(words);
 
-  await cut();
+  await cut(line);
   await isOver(line, what);
   bid(line, 'end', words);
 
@@ -143,6 +144,53 @@ async function reachesItsAccountAlone() {
 }
 
 const call = (does) => adb('emu', 'gsm', does, CALLER);
+// What Telecom says of the one call there is. The modem rings before it does: until then a call is NEW, for Android still asks
+// whether to let it through, and the key that answers opens the phone's own app instead.
+const callIs = () => /\[Call id=\S+ (?:tId=\S+ )?state=(\w+)/.exec(phone('dumpsys telecom'))?.[1] ?? 'none';
+
+async function callComesTo(state) {
+  const hasCome = await within(20_000, () => callIs() === state);
+  if (!hasCome) throw new Error(`Android calls the call ${callIs()}, and not ${state}, with ${windowInFront()}`);
+}
+
+// Android 11 drops a volume that the shell sets, and says nothing of it. The system's own user may set one.
+const ringVolume = () => Number(/^- STREAM_RING\b[^]*?streamVolume:(\d+)/m.exec(phone('dumpsys audio'))?.[1]);
+const setRingVolume = (level) => phone(`su 0 cmd media_session volume --stream 2 --set ${level}`);
+
+// A ring that is heard takes the sound from the app and ends the take by itself, so the phone is set to silent first. It breaks
+// nothing then: nobody has spoken to anybody else yet, and the app is not told of it. The answer has to end the take.
+async function answerCall(line) {
+  setRingVolume(0);
+  if (ringVolume() !== 0) throw new Error(`the phone is to ring without a sound, and its ring stays at ${ringVolume()}`);
+
+  call('call');
+  await callComesTo('RINGING');
+  const { sounds: before } = heard.lines[line];
+  await sleep(3_000);
+  const { sounds, isEnded, isClosed } = heard.lines[line];
+  const isListening = !isEnded && !isClosed && sounds > before && windowInFront().includes(APP);
+  say(isListening, `Talk still listens while a silent phone rings: ${before} sounds, then ${sounds}`);
+
+  phone('input keyevent KEYCODE_CALL');
+  await callComesTo('ACTIVE');
+  say(true, 'the call is answered');
+}
+
+// The page of the call may stand over ours until then.
+async function hangUp() {
+  call('cancel');
+  await callComesTo('none');
+  await openApp();
+}
+
+// By the lost sound, or by the page of the call that came over ours. The app says which, every half a minute.
+async function saysThatCallEndedIt() {
+  const ends = () => heard.told.map((each) => JSON.parse(each)).filter(({ name }) => name === 'journal_talk_ended');
+  const end = await within(60_000, () => ends()[heard.lines.length - 1]);
+  const { cause, microphone } = end?.props ?? {};
+  const why = microphone ? `${cause}, ${microphone}` : cause;
+  say(['microphone', 'background'].includes(cause), `the app says what ended the take: ${why}`);
+}
 
 async function unlock() {
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
@@ -171,6 +219,7 @@ if (!isEmulator()) {
 await once(services, 'message');
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
+const loudness = ringVolume();
 
 try {
   await walk.run(async () => {
@@ -182,11 +231,14 @@ try {
     await cutShort('Home', () => phone(`input keyevent ${HOME}`), 'Second task', openApp);
     say(await walk.shows(LEFT), 'and the foot says why it ended');
     await cutShort('the lock', () => phone('input keyevent KEYCODE_SLEEP'), 'Third task', unlock);
-    await cutShort('a call', () => call('call'), 'Fourth task', () => call('cancel'));
+    await cutShort('an answered call', answerCall, 'Fourth task', hangUp);
+    await saysThatCallEndedIt();
     await cutShort('the end of the app', kill, 'Fifth task', openAgain);
     await reachesItsAccountAlone();
   }, () => heard.told);
 } finally {
+  if (callIs() !== 'none') call('cancel');
+  setRingVolume(loudness);
   phone(`am force-stop ${APP}`);
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
   await services.terminate();
