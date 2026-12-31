@@ -1,6 +1,7 @@
 use std::error::Error;
 use std::fmt;
 
+use device_kit::acts::Undrafted;
 use product_roadmap::errors::{
     AccountError, Capacity, FolderError, FolderRefusal, LinksError, RoadmapError, TextError,
 };
@@ -193,6 +194,17 @@ pub enum ActError {
     Turn(TurnError),
     Unreadable(Unreadable),
     Refused(Refusal),
+}
+
+impl ActError {
+    // Why an act drafts nothing. A store that failed is no reason of the act's, and ends its turn.
+    pub fn undrafted(self) -> Result<Undrafted<Refusal, Unreadable>, TurnError> {
+        match self {
+            ActError::Refused(refusal) => Ok(Undrafted::Refused(refusal)),
+            ActError::Unreadable(unreadable) => Ok(Undrafted::Unreadable(unreadable)),
+            ActError::Turn(error) => Err(error),
+        }
+    }
 }
 
 impl From<ReadingError> for ActError {

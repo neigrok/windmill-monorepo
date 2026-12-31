@@ -69,11 +69,18 @@ pub enum Unwritten<U> {
 #[derive(Debug)]
 pub struct Acted<R, U, M = ()>(Written<Result<M, Undrafted<R, U>>>);
 
-impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
+impl<R, U, M> Acted<R, U, M> {
     pub fn new(written: Written<Result<M, Undrafted<R, U>>>) -> Acted<R, U, M> {
         Acted(written)
     }
 
+    // Whether anything was handed to the store. An act that found all as it leaves it writes nothing.
+    pub fn has_written(&self) -> bool {
+        self.0.decided().is_some()
+    }
+}
+
+impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
     pub fn outcome(&self) -> Outcome<R, U, M> {
         let made = match self.0.answer() {
             Err(Undrafted::Refused(refused)) => return Outcome::Refused(refused.clone()),
@@ -89,11 +96,6 @@ impl<R: Clone, U: Clone, M: Clone> Acted<R, U, M> {
         }
 
         Outcome::Done(made.clone())
-    }
-
-    // Whether anything was handed to the store. An act that found all as it leaves it writes nothing.
-    pub fn has_written(&self) -> bool {
-        self.0.decided().is_some()
     }
 }
 

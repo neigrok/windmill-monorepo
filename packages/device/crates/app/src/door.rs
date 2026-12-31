@@ -302,18 +302,33 @@ impl<P: Product> Door<P> {
         P: Performs<A>,
     {
         let answered = self.call(call, |product| match asked() {
-            Ok(act) => {
-                let acted = product.perform(plan, act)?;
-                Ok(Door::<P>::ended(call, &acted))
-            }
-            Err(refused) => Ok(Answer::new(End::Refused(refused), Turn::default())),
+            Ok(act) => product.perform(plan, act).map(Ok),
+            Err(refused) => Ok(Err(refused)),
         });
 
-        let answer = answered.unwrap_or_else(|unanswered| unanswered.ended(P::LANE));
+        self.ended(call, answered)
+    }
+
+    // What an act came to, whichever it is. It stands beside the call's own work, which the library holds once for each act.
+    #[expect(
+        clippy::type_complexity,
+        reason = "an alias would hide what an act ends with"
+    )]
+    fn ended<R: Clone, M: Clone>(
+        &self,
+        call: CallName,
+        answered: Result<Result<Acted<R, P::Unreadable, M>, R>, Unanswered>,
+    ) -> Answer<R, M> {
+        let answer = match answered {
+            Ok(Ok(acted)) => Door::<P>::told(call, &acted),
+            Ok(Err(refused)) => Answer::new(End::Refused(refused), Turn::default()),
+            Err(unanswered) => unanswered.ended(P::LANE),
+        };
+
         answer.followed_by(self.asks_anew())
     }
 
-    fn ended<R: Clone, M: Clone>(
+    fn told<R: Clone, M: Clone>(
         call: CallName,
         acted: &Acted<R, P::Unreadable, M>,
     ) -> Answer<R, M> {

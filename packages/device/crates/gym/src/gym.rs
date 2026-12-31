@@ -184,9 +184,10 @@ impl Gym {
         A: CoachAct,
         A::Made: Clone,
     {
-        let written = self.store.write(plan, Acting::new(act))?;
+        let mut acting = Acting::new(act);
+        let written = self.store.write_through(&plan, &mut acting)?;
 
-        Ok(Acted::new(written))
+        Ok(Acted::new(written.with_answer(acting.into_answer())))
     }
 
     pub fn seeds(&self) -> &Seeds {

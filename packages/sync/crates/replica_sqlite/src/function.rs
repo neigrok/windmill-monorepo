@@ -86,15 +86,6 @@ impl<A> Drafted<A> {
     }
 }
 
-impl Drafted<()> {
-    pub fn with_answer<A>(self, answer: A) -> Drafted<A> {
-        Drafted {
-            answer,
-            gesture: self.gesture,
-        }
-    }
-}
-
 // What came of it: the function's answer, and the turn its gesture was committed in, none where it made none. A commit may refuse the gesture by a rule of the device, and the answer then tells of a write that is not there.
 #[derive(Debug)]
 pub struct Written<A> {
