@@ -17,6 +17,7 @@ pub mod journal;
 pub mod not_taken;
 pub mod notes;
 pub mod report;
+pub mod restore_key;
 pub mod roadmap;
 pub mod roadmap_coach;
 pub mod roadmap_details;

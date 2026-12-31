@@ -303,6 +303,8 @@
     <string name="proposed_routine_change">Wrote a proposal for one of your routines</string>
     <string name="proposed_routine_removal">Wrote a proposal to remove a routine</string>
     <string name="proposed_workout_change">Wrote a change to this workout</string>
+    <string name="shared_a_workout">Shared a workout</string>
+    <string name="ended_a_workout_link">Ended a workout link</string>
     <string name="read_bodyweight">Read your bodyweight</string>
     <string name="read_last_time">Read the last time you trained a movement</string>
     <string name="read_last_times">Read the last time you trained each movement</string>

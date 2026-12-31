@@ -16,6 +16,7 @@ use sync_replica::decisions::lifecycle::sign_out::SignOutChoice;
 use sync_replica::lineage::signed_out_work::SignedOutWork;
 use sync_replica::model::session::SignInAs;
 use sync_replica::sender::server_answer::ServerAnswer;
+use sync_replica_sqlite::entropy::Entropy;
 
 use crate::account_call::AccountCall;
 use crate::arrival::{Arrival, ArrivalStep, Arriving};
@@ -24,6 +25,10 @@ use crate::person::Person;
 use crate::phone_file::KeptSignOut;
 use crate::phone_stores::{Joining, PhoneStores, SignedIn};
 use crate::questions::{CountedWork, JoinQuestion, SignOutQuestion};
+use crate::restore_key::{
+    KeyChallenge, KeyDuty, KeyMaking, KeyNote, KeyTask, RestoreDoor, RestoreEnd, RestoreStep,
+    Restored,
+};
 use crate::signing_out::SigningOut;
 use crate::welcome::{Waiting, Welcome};
 
@@ -504,6 +509,69 @@ impl AccountDesk {
         )
     }
 
+    // What there is to do about the phone's key while the account is at rest, or none. A key that is begun is noted first: Google's services put it in the place of the one before, so a phone that dies then has none that is kept.
+    pub fn key_task(
+        &self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+        entropy: &dyn Entropy,
+    ) -> Result<Option<KeyTask>, StoreError> {
+        match self.key_duty(stores, credentials)? {
+            KeyDuty::Rests => Ok(None),
+            KeyDuty::Makes(account) => {
+                let challenge = KeyChallenge::drawn(entropy)?;
+                stores.phone().keep_key_note(&KeyNote::Begun(challenge.clone()))?;
+                Ok(Some(KeyTask::Makes(KeyMaking::new(account, challenge))))
+            }
+            KeyDuty::Opens(account) => {
+                let own = KeyChallenge::drawn(entropy)?;
+                Ok(Some(KeyTask::Opens(RestoreDoor::new(account, &own))))
+            }
+            KeyDuty::LetsGo => Ok(Some(KeyTask::LetsGo)),
+        }
+    }
+
+    // What comes of a door that is at its end. Whoever signed in by hand meanwhile has a session, or is about to. A key that was refused is noted, so no start tries it again.
+    pub fn end_restore(
+        &self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+        door: &RestoreDoor,
+    ) -> Result<Restored, StoreError> {
+        let awaited = KeyDuty::Opens(door.account().clone());
+        if self.key_duty(stores, credentials)? != awaited {
+            return Ok(door.unwanted());
+        }
+
+        match door.step() {
+            RestoreStep::Over(RestoreEnd::Opened(session)) => {
+                Ok(Restored::SignsIn(session.clone()))
+            }
+            RestoreStep::Over(RestoreEnd::Refused) => {
+                stores.phone().keep_key_note(&KeyNote::Loose)?;
+                Ok(Restored::Nothing)
+            }
+            RestoreStep::LooksForKey { .. }
+            | RestoreStep::AsksChallenge
+            | RestoreStep::Signs { .. }
+            | RestoreStep::SendsSignature(_)
+            | RestoreStep::Over(RestoreEnd::Nothing) => Ok(Restored::Nothing),
+        }
+    }
+
+    // Google's services hold no key of the phone any more. One that was begun since is another.
+    pub fn key_let_go(
+        &self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<(), StoreError> {
+        if self.key_duty(stores, credentials)? != KeyDuty::LetsGo {
+            return Ok(());
+        }
+
+        stores.phone().keep_key_note(&KeyNote::Nothing)
+    }
+
     // Every step until one is not the stores' to take.
     pub fn go_on(
         &mut self,
@@ -523,9 +591,19 @@ impl AccountDesk {
         stores: &PhoneStores<'_>,
         credentials: &[AccountId],
     ) -> Result<Option<Standstill>, StoreError> {
-        // Who signs in is told of no deletion any more: it may be the account they bring back.
+        // On a phone where no session has been, one that is saved is of a sign-in that no store heard of as the process died. It is taken up, so whoever ends that session finds the phone signed out.
+        if let Wish::Resume = &self.wish
+            && stores.phone().key_note()? == KeyNote::CameAlong
+            && let Some(account) = stores.signed_in()?.account()
+            && credentials.contains(account)
+        {
+            self.wish = Wish::SignIn(SigningIn::new(account.clone(), None));
+        }
+
+        // Who signs in is told of no deletion any more: it may be the account they bring back. No key that is here was kept beside their session.
         if let Wish::SignIn(_) = &self.wish {
             stores.phone().forget_closed_until()?;
+            stores.phone().keep_key_note(&KeyNote::Loose)?;
         }
 
         let Some(kept) = self.kept(stores, credentials)? else {
@@ -553,6 +631,22 @@ impl AccountDesk {
         let known: Vec<AccountId> = known.cloned().collect();
         let step = stores.standing(&known)?.next_step(&kept.change());
         self.take(step, stores, Some(&kept))
+    }
+
+    // Nothing while the account changes.
+    fn key_duty(
+        &self,
+        stores: &PhoneStores<'_>,
+        credentials: &[AccountId],
+    ) -> Result<KeyDuty, StoreError> {
+        if self.changes_hands(stores, credentials)? {
+            return Ok(KeyDuty::Rests);
+        }
+
+        let signed_in = stores.signed_in()?;
+        let has_session =
+            signed_in.served_account().is_some_and(|account| credentials.contains(account));
+        Ok(stores.phone().key_note()?.duty(signed_in.account(), has_session))
     }
 
     // What goes before the wish. What cannot be read is told once and gone by no more.

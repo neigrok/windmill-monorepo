@@ -7,6 +7,7 @@ use sync_core::json::Json;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WorkoutLink {
     url: Secret,
+    token: Secret,
     ends_at: EpochMillis,
 }
 
@@ -23,11 +24,15 @@ impl WorkoutLink {
 
     pub fn heard(answer: ServiceAnswer<'_>) -> Result<WorkoutLink, LinkTrouble> {
         let made = answer.done(200).and_then(|answered| {
-            let url = answered.get("url").and_then(Json::as_str).filter(|url| !url.is_empty())?;
+            let text = |member: &str| {
+                let text = answered.get(member).and_then(Json::as_str);
+                text.filter(|text| !text.is_empty()).map(Secret::new)
+            };
             let ends_at = answered.get("expiresAt")?.as_number()?.safe_count()?;
 
             Some(WorkoutLink {
-                url: Secret::new(url),
+                url: text("url")?,
+                token: text("token")?,
                 ends_at: EpochMillis::new(ends_at),
             })
         });
@@ -45,6 +50,10 @@ impl WorkoutLink {
     // Whoever has it reads the workout, so nothing prints it.
     pub fn url(&self) -> &str {
         self.url.as_str()
+    }
+
+    pub fn token(&self) -> &str {
+        self.token.as_str()
     }
 
     pub fn ends_at(&self) -> EpochMillis {
@@ -109,6 +118,10 @@ mod tests {
                 r#"{"token":"a","url":"https://windmill.works/#/gym/shared/a","expiresAt":3000}"#,
             )),
             Some((200, r#"{"token":"a","url":"","expiresAt":3000}"#)),
+            Some((
+                200,
+                r#"{"url":"https://windmill.works/#/gym/shared/a","expiresAt":3000}"#,
+            )),
             Some((200, "a page of the network's")),
             Some((204, "")),
             Some((401, r#"{"code":"unauthenticated"}"#)),
@@ -124,12 +137,14 @@ mod tests {
         let made = answers.each_ref().map(|said| WorkoutLink::heard(answer(said)));
         let link = WorkoutLink {
             url: Secret::new("https://windmill.works/#/gym/shared/a"),
+            token: Secret::new("a"),
             ends_at: EpochMillis::new(3000),
         };
         assert_eq!(
             made,
             [
                 Ok(link),
+                Err(LinkTrouble::Failed),
                 Err(LinkTrouble::Failed),
                 Err(LinkTrouble::Failed),
                 Err(LinkTrouble::Failed),
@@ -143,7 +158,7 @@ mod tests {
         );
 
         let ended = answers.each_ref().map(|said| WorkoutLink::heard_revoked(answer(said)).is_ok());
-        assert_eq!(ended.iter().position(|&is_ended| is_ended), Some(3));
+        assert_eq!(ended.iter().position(|&is_ended| is_ended), Some(4));
         assert_eq!(ended.iter().filter(|&&is_ended| is_ended).count(), 1);
     }
 }

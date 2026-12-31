@@ -17,8 +17,10 @@ use device_coach::product::{
     RoundMark, TurnRecords,
 };
 use device_coach::told::Told;
+use device_gym::coach::link_call::LinkCall;
 use device_kit::draft::{Draft, RecordWrite};
 use device_kit::own_rows::NoOwnRows;
+use device_kit::service_call::CallFault;
 use device_kit::store::{DataPlace, ProductStore};
 use sync_core::id::{RecordId, ScopeRef};
 use sync_core::json::{Json, ObjectBuilder};
@@ -265,6 +267,14 @@ impl CoachProduct for KeptProduct {
 
     fn sweep_pictures(&mut self) {
         self.life.wrote("sweep");
+    }
+
+    fn link_call(&self) -> Option<&LinkCall> {
+        None
+    }
+
+    fn hear_link(&mut self, _: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        unreachable!("none of its abilities asks a service")
     }
 }
 

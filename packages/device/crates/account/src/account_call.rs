@@ -3,6 +3,7 @@ use sync_core::id::AccountId;
 use sync_core::json::{Json, ObjectBuilder};
 
 use crate::person::Person;
+use crate::restore_key::KeyAnswer;
 use crate::sign_in_methods::Provider;
 
 // The session that a door opened, for whose account the phone keeps its credential.
@@ -50,6 +51,11 @@ pub enum AccountCall {
         code: Secret,
         ticket: Secret,
     },
+    // The public half of the key that opens the account on its person's next phone, to be kept beside this session.
+    KeepRestoreKey(KeyAnswer),
+    MintRestoreChallenge,
+    // What that key signed, on the next phone.
+    SendRestoreSignature(KeyAnswer),
     // What a person tells us of an answer of Coach's. They may be signed out.
     ReportAnswer(Secret),
 }
@@ -58,6 +64,7 @@ impl AccountCall {
     pub fn request(&self) -> ServiceCall {
         let get = |path| ServiceCall::new(CallMethod::Get, path);
         let post = |path| ServiceCall::new(CallMethod::Post, path);
+        let put = |path| ServiceCall::new(CallMethod::Put, path);
         let delete = |path| ServiceCall::new(CallMethod::Delete, path);
         let fields = ObjectBuilder::new();
 
@@ -94,6 +101,11 @@ impl AccountCall {
                     .str("appleTicket", ticket.as_str())
                     .str("sessionTransport", "bearer");
                 post("/v1/auth/verify-code").with_body(&sent.object())
+            }
+            AccountCall::KeepRestoreKey(made) => put("/v1/me/restore-key").with_text(made.body()),
+            AccountCall::MintRestoreChallenge => post("/v1/auth/restore/challenge"),
+            AccountCall::SendRestoreSignature(signed) => {
+                post("/v1/auth/restore").with_text(signed.body())
             }
             // What a report of an answer is called there, which lets it be long.
             AccountCall::ReportAnswer(report) => {

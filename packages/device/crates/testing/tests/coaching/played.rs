@@ -22,6 +22,8 @@ use device_coach::product::{
 };
 use device_coach::profile::Profile;
 use device_coach::told::{Told, TurnTold};
+use device_gym::coach::link_call::LinkCall;
+use device_kit::service_call::CallFault;
 use sync_core::id::AccountId;
 use sync_core::jcs::Canonical;
 use sync_core::json::{Json, ObjectBuilder};
@@ -202,6 +204,14 @@ impl CoachProduct for StoryProduct {
 
     fn sweep_pictures(&mut self) {
         self.desk().sweeps += 1;
+    }
+
+    fn link_call(&self) -> Option<&LinkCall> {
+        None
+    }
+
+    fn hear_link(&mut self, _: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        unreachable!("none of its abilities asks a service")
     }
 }
 
@@ -595,6 +605,7 @@ impl Played {
                     let turned = playing.turn.step();
                     playing.heard(&turned);
                 }
+                TurnNext::Asks(_) => unreachable!("none of its abilities asks a service"),
                 TurnNext::Waits => {
                     let wait = waits.len();
                     waits.push(json_count(left));

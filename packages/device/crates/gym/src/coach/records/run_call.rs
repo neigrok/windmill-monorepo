@@ -18,6 +18,7 @@ use sync_replica_sqlite::function::WritingDesk;
 
 use crate::coach::ability::GymAbility;
 use crate::coach::answer::CoachAnswer;
+use crate::coach::link_call::LinkCall;
 use crate::coach::records::act::{CoachAct, Decision};
 use crate::coach::records::call_register::CallRegister;
 use crate::coach::records::coach_reading::CoachReading;
@@ -48,11 +49,13 @@ impl AskedCall {
     }
 }
 
-// What the model reads of a call that ran.
+// What came of a call: what the model reads of it, or what the service is asked before that.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RanCall {
     Answered(Words),
     Refused(CallOutcome),
+    // Nothing is written of it before the service has answered.
+    AsksService(LinkCall),
 }
 
 // Runs a call of Coach's: what it makes stands in one commit with the call on Coach's message, or neither does. So a call that runs again finds what it made, and makes it once.
@@ -62,8 +65,8 @@ pub struct RunCall<'g> {
     asked: AskedCall,
     seeds: &'g Seeds,
     app: &'g AppOrigin,
-    // Why it is refused without running, where the store would not take what it writes.
-    refused: Option<CoachRefusal>,
+    // What came of it already: the answer of the service, or that the store would not take what it writes.
+    settled: Option<Result<Json, CoachRefusal>>,
 }
 
 impl<'g> RunCall<'g> {
@@ -81,13 +84,13 @@ impl<'g> RunCall<'g> {
             asked,
             seeds,
             app,
-            refused: None,
+            settled: None,
         }
     }
 
-    pub fn refused(self, refusal: CoachRefusal) -> RunCall<'g> {
+    pub fn settled(self, end: Result<Json, CoachRefusal>) -> RunCall<'g> {
         RunCall {
-            refused: Some(refusal),
+            settled: Some(end),
             ..self
         }
     }
@@ -137,8 +140,9 @@ impl<'g> RunCall<'g> {
         before: Option<&Call>,
         gym: &StandingGym<'_>,
     ) -> Result<(Canonical, CoachAnswer), Unanswered> {
-        if let Some(refusal) = self.refused {
-            return Err(Unanswered::Refused(refusal));
+        if let Some(end) = &self.settled {
+            let answer = CoachAnswer::new(end.clone()?);
+            return Ok((answer.result()?, answer));
         }
         if input.depth() > RunCall::MAX_INPUT_DEPTH {
             return Err(Unanswered::Refused(CoachRefusal::InvalidArguments));
@@ -196,6 +200,11 @@ impl<'g> RunCall<'g> {
                     None,
                 )
             }
+            Err(Unanswered::AsksService(link)) => (
+                RanCall::AsksService(link),
+                self.call(&input, CallOutcome::Ok, None),
+                None,
+            ),
             Err(Unanswered::Unreadable(unreadable)) => return Err(unreadable),
         };
 
@@ -207,6 +216,11 @@ impl<'g> RunCall<'g> {
             (false, Some(draft)) => (ran, draft),
             (false, None) => (ran, Draft::new()),
         };
+        // The message has room for it, so the service may be asked.
+        if matches!(ran, RanCall::AsksService(_)) {
+            return Ok(Decision::unchanged(Ok(ran)));
+        }
+
         let draft = match recording.calls() {
             Some(calls) => {
                 let id = RecordId::named(self.message.as_str());
@@ -240,7 +254,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use product_gym::coach::{Held, Message, MessageState, Role};
-    use product_gym::ids::ThreadId;
+    use product_gym::ids::{ThreadId, WorkoutId};
 
     use super::*;
     use crate::cases::{Case, CaseFile};
@@ -280,8 +294,20 @@ mod tests {
         rows: &str,
         ability: GymAbility,
         input: Json,
-        refused: Option<CoachRefusal>,
+        settled: Option<Result<Json, CoachRefusal>>,
     ) -> (RanCall, usize) {
+        let (ran, records) = decided(calls, rows, ability, input, settled);
+
+        (ran.unwrap(), records)
+    }
+
+    fn decided(
+        calls: Vec<Call>,
+        rows: &str,
+        ability: GymAbility,
+        input: Json,
+        settled: Option<Result<Json, CoachRefusal>>,
+    ) -> (Result<RanCall, RecordRefusal>, usize) {
         let file = CaseFile::new("[]");
         let seeds = SeedList::seeds();
         let app = AppOrigin::new("https://example.test");
@@ -297,7 +323,7 @@ mod tests {
         let asked = AskedCall::new(round, "one".to_owned(), ability, input);
         let message = MessageId::new("coach000000001").unwrap();
         let run = RunCall {
-            refused,
+            settled,
             ..RunCall::new(message, asked, &seeds, &app)
         };
         let decision = run.decision(&turn(calls), file.registry(), &gym).unwrap();
@@ -305,7 +331,7 @@ mod tests {
         let (ran, draft) = decision.into_parts();
         let gym = GymScope::new().unwrap();
         let gesture = draft.gesture(file.registry(), gym.scope()).unwrap();
-        (ran.unwrap(), gesture.names().len())
+        (ran, gesture.names().len())
     }
 
     // One note of the account's, under the id that the first `save_note` of the turn would give.
@@ -327,20 +353,21 @@ mod tests {
         }
     }
 
+    // A call of an earlier round, with a name so long.
+    fn earlier(bytes: usize) -> Vec<Call> {
+        vec![Call::new(
+            "earlier".to_owned(),
+            "n".repeat(bytes),
+            None,
+            CallOutcome::Ok,
+            vec![],
+            ReadReceipt::default().served(),
+            None,
+        )]
+    }
+
     #[test]
     fn a_call_that_the_message_has_no_room_for_makes_nothing() {
-        let earlier = |bytes: usize| {
-            vec![Call::new(
-                "earlier".to_owned(),
-                "n".repeat(bytes),
-                None,
-                CallOutcome::Ok,
-                vec![],
-                ReadReceipt::default().served(),
-                None,
-            )]
-        };
-
         // All the calls of a message take 32 KiB at most.
         let (ran, records) = saved(earlier(32_400), "[]");
         assert!(matches!(ran, RanCall::Answered(_)));
@@ -348,6 +375,30 @@ mod tests {
 
         let refused = RanCall::Refused(CallOutcome::CoachTurnVolume);
         assert_eq!(saved(earlier(32_500), "[]"), (refused, 1));
+    }
+
+    #[test]
+    fn a_link_is_asked_for_where_the_message_can_tell_of_it_and_is_written_once_it_is_answered() {
+        let link =
+            |calls: Vec<Call>, workout: &str, settled: Option<Result<Json, CoachRefusal>>| {
+                let input = ObjectBuilder::new().str("sessionId", workout).object();
+                decided(calls, "[]", GymAbility::ShareSession, input, settled)
+            };
+        let workout = WorkoutId::new("big-workout").unwrap();
+        let asked = Ok(RanCall::AsksService(LinkCall::Make(workout)));
+        let refused = || Ok(RanCall::Refused(CallOutcome::Refused));
+
+        assert_eq!(link(vec![], "big-workout", None), (asked, 0));
+        assert_eq!(link(vec![], "Big workout", None), (refused(), 1));
+        let full = Err(RecordRefusal::CallsFull);
+        assert_eq!(link(earlier(32_600), "big-workout", None), (full, 0));
+
+        let words = r#"{"url":"https://example.test/a"}"#;
+        let made = Json::parse(words.as_bytes()).unwrap();
+        let read = Ok(RanCall::Answered(Words::new(words.to_owned())));
+        assert_eq!(link(vec![], "big-workout", Some(Ok(made))), (read, 1));
+        let unmade = Some(Err(CoachRefusal::Refused));
+        assert_eq!(link(vec![], "big-workout", unmade), (refused(), 1));
     }
 
     #[test]
@@ -359,7 +410,7 @@ mod tests {
             "[]",
             GymAbility::SaveNote,
             input.object(),
-            Some(CoachRefusal::Refused),
+            Some(Err(CoachRefusal::Refused)),
         );
 
         assert_eq!(refused, (RanCall::Refused(CallOutcome::Refused), 1));

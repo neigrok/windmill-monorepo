@@ -42,6 +42,9 @@ impl From<&AccountCall> for DoorCall {
             AccountCall::SendAppleReturn { .. } => ApiOperation::SendAppleReturn,
             AccountCall::CreateAppleAccount(_) => ApiOperation::CreateAppleAccount,
             AccountCall::ProveAppleAccount { .. } => ApiOperation::VerifyCode,
+            AccountCall::KeepRestoreKey(_) => ApiOperation::KeepRestoreKey,
+            AccountCall::MintRestoreChallenge => ApiOperation::RequestRestoreChallenge,
+            AccountCall::SendRestoreSignature(_) => ApiOperation::SendRestoreSignature,
             AccountCall::ReportAnswer(_) => ApiOperation::Report,
         };
 

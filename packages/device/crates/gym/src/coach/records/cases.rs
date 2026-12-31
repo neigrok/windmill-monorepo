@@ -32,6 +32,7 @@ use crate::coach::records::show_text::ShowText;
 use crate::coach::records::turn_mark::TurnMark;
 use crate::coach::records::turn_message::TurnMessage;
 use crate::coach::records::withdraw_turn::{WithdrawTurn, WithdrawnFrom};
+use crate::coach::refusal::CoachRefusal;
 use crate::coach::standing_gym::StandingGym;
 use crate::records::{GymScope, HeldGym, StoredRecord};
 use crate::seeds::SeedList;
@@ -291,6 +292,13 @@ impl Case<'_> {
             self.now(),
         );
         let run = RunCall::new(message.clone(), asked, &seeds, &app);
+        // A link's call comes with what the service answered it.
+        let run = match self.asked().get("outcome") {
+            Some(outcome) => {
+                run.settled(outcome.get("result").cloned().ok_or(CoachRefusal::Refused))
+            }
+            None => run,
+        };
         let decision = run.decision(&self.turn(&message), self.registry(), &gym).unwrap();
         let Some(ran) = self.assert_made(decision) else {
             return;
@@ -360,7 +368,7 @@ fn every_case_of_a_conversation_is_answered_or_left_out_by_name() {
             "RecoverMark" => case.recover(),
             "WithdrawTurn" => case.withdraw(),
             "DeleteConversation" => case.delete(),
-            "RunAbility" => case.run_call(),
+            "RunAbility" | "RecordShareCall" => case.run_call(),
             "AbilityCall.recorded" => case.record_call(),
             "CoachRules.held" => case.hold_answer(),
             "FailTurn" => {
@@ -391,10 +399,6 @@ fn every_case_of_a_conversation_is_answered_or_left_out_by_name() {
                 );
                 assert!(WeekInstant::new(week.millis()).is_ok(), "{}", case.name());
             }
-            "RecordShareCall" => {
-                left_out.push(case.name());
-                continue;
-            }
             verb => panic!("{verb} is new to this phone"),
         }
         *answered.entry(case.verb()).or_insert(0) += 1;
@@ -412,6 +416,7 @@ fn every_case_of_a_conversation_is_answered_or_left_out_by_name() {
             ("ForgetRunningTurn", 2),
             ("OpenTurn", 19),
             ("ReadServed.week", 5),
+            ("RecordShareCall", 2),
             ("RecoverMark", 14),
             ("RunAbility", 11),
             ("StreamTurnText", 6),
@@ -426,9 +431,6 @@ fn every_case_of_a_conversation_is_answered_or_left_out_by_name() {
             // No instant of this phone's is before the epoch.
             "an instant before the epoch is held at 1",
             "an instant a week before the epoch is held at 1",
-            // The account makes a link, so these wait for Coach to reach it.
-            "a share recorded on a running turn whose calls this build cannot read is refused unreadable",
-            "a share recorded on a running turn whose receipt this build cannot read is refused unreadable",
         ]
     );
 }

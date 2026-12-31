@@ -9,7 +9,6 @@
 // day alone, so the drive sets the phone's clock, which an emulator allows and a phone does not, and sets it right at the
 // end. It clears what the app has kept. Pictures of the whole way lie in build/drive afterwards.
 
-import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
 import { Account, CODE, USER } from './account.mjs';
@@ -62,36 +61,9 @@ function liveOn(day) {
   if (today !== day) throw new Error(`the phone's clock was set to ${day} and says ${today}`);
 }
 
-// A field has the caret as its page opens, and says so before it takes letters.
-async function type(words) {
-  await within(10_000, keyboardIsUp);
-  await sleep(2_000);
-  phone(`input text '${words.replaceAll(' ', '%s')}'`);
-}
-
 async function endWriting() {
   phone(`input keyevent ${BACK}`);
   await within(10_000, () => !keyboardIsUp());
-}
-
-async function signIn() {
-  console.log('\nThe way in');
-  await openApp();
-  await walk.tap('Skip');
-  await walk.shows('Where to start?');
-  await walk.tap('Sign in');
-  await walk.tap('Continue with email');
-
-  await type(USER.email);
-  await walk.makesRoomForKeyboard(['Back', 'john@example.com', 'Send code']);
-  await walk.keepPicture('address');
-  await walk.tap('Send code');
-
-  await walk.shows('6-digit code');
-  await walk.makesRoomForKeyboard(['Back', '6-digit code']);
-  await walk.keepPicture('code');
-  await type(CODE);
-  say(await walk.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
 }
 
 async function turnOn() {
@@ -108,9 +80,9 @@ async function turnOn() {
 async function writeEarlier() {
   console.log(`\nA page on ${EARLIER}`);
   await walk.tap('Write');
-  await type(EARLIER_WORDS);
+  await walk.type(EARLIER_WORDS);
   phone(`input keyevent ${Array(40).fill(ENTER).join(' ')}`);
-  await type('Small task');
+  await walk.type('Small task');
   await endWriting();
   say(await walk.holds('Small task'), 'a long page is written');
   await walk.keepPicture('earlier');
@@ -122,7 +94,7 @@ async function writeTonight() {
   liveOn(TONIGHT);
   await openApp();
   await walk.tap('Write');
-  await type(TONIGHT_WORDS);
+  await walk.type(TONIGHT_WORDS);
   await endWriting();
   say(await walk.shows(TONIGHT_WORDS), 'and a short one a month later');
 
@@ -179,7 +151,8 @@ phone(`pm clear ${APP}; settings put global auto_time 0`);
 try {
   await walk.run(async () => {
     liveOn(EARLIER);
-    await signIn();
+    console.log('\nThe way in');
+    await walk.signIn(USER.email, CODE);
     await turnOn();
     await writeEarlier();
     await writeTonight();

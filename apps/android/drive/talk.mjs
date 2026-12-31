@@ -42,29 +42,13 @@ const running = () => phone(`pidof ${APP} || true`).split(' ')[0];
 // Android keeps who uses the microphone now, by the permission.
 const microphoneIsOpen = () => /running/.test(phone(`cmd appops get ${APP} RECORD_AUDIO`));
 
-async function type(words) {
-  await within(10_000, keyboardIsUp);
-  await sleep(2_000);
-  phone(`input text '${words.replaceAll(' ', '%s')}'`);
-}
-
-async function signIn() {
-  console.log('\nThe way in');
-  await openApp();
-  await walk.tap('Skip');
-  await walk.shows('Where to start?');
-  await walk.tap('Sign in');
-  await walk.tap('Continue with email');
-  await type(USER.email);
-  await walk.tap('Send code');
-  await walk.shows('6-digit code');
-  await type(CODE);
-  await walk.shows('Where to start?');
+async function writePage() {
+  console.log('\nA page');
   await walk.tap('Journal');
   await walk.leaveEchoesOff();
 
   await walk.tap('Write');
-  await type('Big task');
+  await walk.type('Big task');
   phone(`input keyevent ${BACK}`);
   await within(10_000, () => !keyboardIsUp());
   say(await walk.shows('Big task'), 'a page is written');
@@ -190,7 +174,9 @@ phone(`pm clear ${APP}`);
 
 try {
   await walk.run(async () => {
-    await signIn();
+    console.log('\nThe way in');
+    await walk.signIn(USER.email, CODE);
+    await writePage();
     await allow();
     await stop();
     await cutShort('Home', () => phone(`input keyevent ${HOME}`), 'Second task', openApp);

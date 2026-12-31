@@ -17,11 +17,13 @@ import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 
 import {
-  adb, allHolds, APP, COLLECTOR_PORT, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
+  adb, allHolds, APP, installProbe, isEmulator, OPTIONS, outputs, phone, say, sdk, within,
 } from './phone.mjs';
 
 const REPORT_PATH = '/report';
 const PERSONS_WORDS = /J(ohn|ane) Doe/;
+// Where every build but the release tells what fails, as src/cable says.
+const COLLECTOR_PORT = 8971;
 const WORDS_OF_THE_PANIC = 'John Doe';
 const CALL_AIM_US = 20;
 const KEPT_REPORTS = `/data/data/${APP}/cache/sentry`;
@@ -326,4 +328,12 @@ say(!adb('logcat', '-d').includes(WORDS_OF_THE_PANIC), 'panic: its words are not
 names.forget();
 adb('reverse', '--remove', `tcp:${COLLECTOR_PORT}`);
 collector.close();
+
+// After a crash at its start the app sends the report before it goes on, and Sentry gives that up to five seconds.
+console.log('\nA report that reaches nobody');
+phone(`am start -S -n ${APP}/.probe.ProbeActivity --es fail kotlin`);
+await sleep(3_000);
+const slowest = starts.at(-1);
+const alone = await coldStart();
+say(alone < slowest + 1_000, `it does not hold up the next start: ${alone} ms, where the slowest before took ${slowest} ms`);
 process.exit(allHolds() ? 0 : 1);

@@ -5,8 +5,10 @@ and never what a person wrote. Its events are at the end; each step of android.m
 
 ## Where it goes
 
-Sentry, to the address in the Gradle property `windmill.sentryDsn`. The repository names none, and a build without one
-starts no reporter. `FailureReports` (`apps/android/app`) is the one place that sets the reporter up and the one door
+The release tells Sentry, at the address in the Gradle property `windmill.sentryDsn`. The repository names none, and a
+release without one starts no reporter. Every other build tells the machine at the other end of the cable, port 8971, and
+nobody else, whatever the property says: `drive/probe.mjs` listens there. Where nobody does, a report waits on the phone,
+as it would without a network, and holds nothing up. `FailureReports` (`apps/android/app`) is the one place that sets the reporter up and the one door
 through which a report leaves, and `SentReport` beside it names what of one may. Sentry's library would also start by
 itself; the manifest forbids it.
 
