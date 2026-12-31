@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::{env, fs, process};
 
 use device_coach::changes::Changes;
@@ -6,7 +7,7 @@ use device_gym::coach::records::act::{CoachAct, Decision};
 use device_gym::errors::ReadError;
 use device_gym::gym::Gym;
 use device_kit::acts::Outcome;
-use device_kit::draft::Draft;
+use device_kit::draft::{Draft, RecordWrite};
 use device_kit::store::DataPlace;
 use device_roadmap::acts::act::{self, RoadmapAct};
 use device_roadmap::acts::list_draft::ListDraft;
@@ -15,14 +16,16 @@ use device_roadmap::drawn::RoadmapScope;
 use device_roadmap::errors::ActError;
 use device_roadmap::roadmaps::Roadmaps;
 use product_roadmap::folders::{Folders, SentFolderName};
-use product_roadmap::ids::FolderId;
-use sync_core::id::AccountId;
+use product_roadmap::ids::{FolderId, TreeId};
+use sync_core::id::{AccountId, RecordId};
+use sync_core::json::{Json, ObjectBuilder};
 use sync_replica::clock::ClockReading;
 use sync_replica::instance::presence::Presence;
 use sync_replica_sqlite::asked::AskedRequest;
 use sync_replica_sqlite::function::{WritePlan, WritingDesk};
 
 use crate::device::{Device, DeviceStartIn};
+use crate::roadmap::{AskedRoadmapOut, HeldRoadmap};
 
 // A phone's files, of one test's, which go with it.
 pub struct Folder(PathBuf);
@@ -88,6 +91,40 @@ impl Folder {
         }
     }
 
+    // A roadmap whose steps go by their ids. Each link leads from the step that is followed.
+    pub fn plant_roadmap(&self, id: &str, steps: &[&str], links: &[(&str, &str)]) {
+        let tree = Draft::new().with(RecordWrite::create("tree", RecordId::named(id)));
+        self.plant_roadmaps(vec![(RoadmapScope::Account, tree)]);
+
+        let steps = steps.iter().map(|step| {
+            let step_record = RecordWrite::create("node", RecordId::named(step));
+            step_record.with_value("label", Json::String((*step).into()))
+        });
+        let links = links.iter().map(|(from, to)| {
+            let ends = [*from, *to].map(|end| Json::String(end.into()));
+            RecordWrite::put(
+                "edge",
+                RecordId::new(&Json::Array(ends.into())).unwrap(),
+                true,
+            )
+        });
+        let title = Json::String("Original roadmap".into());
+        let named = RecordWrite::new("meta", "meta").with_value("title", title);
+        let drawn = steps.chain(links).fold(Draft::new().with(named), Draft::with);
+        self.plant_roadmaps(vec![(RoadmapScope::Tree(TreeId::new(id).unwrap()), drawn)]);
+    }
+
+    // One that a step of a planted roadmap owns, as the account makes it.
+    pub fn plant_owned_roadmap(&self, id: &str, home: &str, step: &str) {
+        let place = ObjectBuilder::new().str("tree", home).str("step", step).object();
+        let asked = ObjectBuilder::new().str("tree", home).str("root", home);
+        let asked = asked.str("step", step).str("subtree", id).object();
+        let owned = RecordWrite::create("tree", RecordId::named(id)).with_value("parent", place);
+
+        let made = Draft::new().calling("roadmap.createSubtree", asked).predicting(owned);
+        self.plant_roadmaps(vec![(RoadmapScope::Account, made)]);
+    }
+
     // Two folders under one name, as two phones make them: neither knows of the other's.
     pub fn plant_twins(&self, name: &str) {
         let name = SentFolderName::new(name).unwrap();
@@ -102,6 +139,15 @@ impl Folder {
 impl Drop for Folder {
     fn drop(&mut self) {
         let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+pub fn open_roadmap(device: &Device, id: &str) -> Arc<HeldRoadmap> {
+    match device.open_roadmap(id.to_owned()).roadmap {
+        AskedRoadmapOut::Open { roadmap } => roadmap,
+        AskedRoadmapOut::Missing | AskedRoadmapOut::OnItsWay { .. } | AskedRoadmapOut::NotRead => {
+            panic!("it is not open")
+        }
     }
 }
 

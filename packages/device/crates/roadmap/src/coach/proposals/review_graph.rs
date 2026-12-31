@@ -136,9 +136,10 @@ mod tests {
     use crate::coach::standing::{RoadmapCopy, StandingRoadmaps};
     use crate::held::RoadmapDates;
 
-    // A roadmap of four steps with these links.
+    // A roadmap of four steps with these links, and of one that was deleted.
     fn standing(links: &[(&str, &str)]) -> (StandingRoadmaps, TreeId) {
-        let nodes = ["big", "small", "other", "last"].map(|id| json!({ "id": id, "label": id }));
+        let nodes = ["big", "small", "other", "last", "gone"]
+            .map(|id| json!({ "id": id, "label": id, "present": id != "gone" }));
         let links = links.iter().map(|(from, to)| json!({ "from": from, "to": to }));
         let roadmap = json!([{ "id": "Home", "nodes": nodes, "edges": links.collect::<Value>() }]);
         let records: Vec<RoadmapRecord> = serde_json::from_value(roadmap).unwrap();
@@ -215,19 +216,36 @@ mod tests {
     }
 
     #[test]
+    fn a_step_that_comes_stands_near_the_one_it_follows_and_no_other_is_moved_for_it() {
+        let changes = [
+            json!({ "op": "add_step", "nodeId": "new", "label": "New", "prerequisites": ["small"] }),
+        ];
+        let links = [("big", "small"), ("big", "other"), ("small", "last")];
+
+        let graph = proposed(&links, &changes).unwrap();
+
+        let roadmap = graph.picture().roadmap();
+        let grown = Picture::new(roadmap.clone(), LayoutName::Bubble).unwrap();
+        let seats = graph.picture().seats().iter().zip(grown.seats());
+        let moved = roadmap.steps().iter().zip(seats).filter(|(_, (seat, grown))| seat != grown);
+        let moved: Vec<&str> = moved.map(|(step, _)| step.id().as_str()).collect();
+        assert_eq!(moved, ["new"]);
+    }
+
+    #[test]
     fn links_that_go_are_left_out_where_they_circle_with_those_that_come_and_only_there() {
         let turned = [
-            json!({ "op": "disconnect", "nodeId": "small", "prerequisiteId": "big" }),
+            json!({ "op": "disconnect", "nodeId": "big", "prerequisiteId": "small" }),
             json!({ "op": "disconnect", "nodeId": "last", "prerequisiteId": "other" }),
-            json!({ "op": "connect", "nodeId": "big", "prerequisiteId": "other" }),
+            json!({ "op": "connect", "nodeId": "small", "prerequisiteId": "other" }),
         ];
-        let links = [("big", "small"), ("small", "other"), ("other", "last")];
+        let links = [("small", "big"), ("big", "other"), ("other", "last")];
 
         let graph = proposed(&links, &turned).unwrap();
 
         let (steps, links) = marked(&graph);
         assert_eq!(steps, [] as [&str; 0]);
-        assert_eq!(links, ["other to big added", "other to last removed"]);
+        assert_eq!(links, ["other to last removed", "other to small added"]);
         assert_eq!(graph.picture().links().len(), 3);
     }
 
@@ -261,5 +279,20 @@ mod tests {
         assert_eq!(steps, ["last changed", "other added"]);
         assert_eq!(links, ["small to last added", "big to other added"]);
         assert_eq!(graph.picture().links().len(), 3);
+    }
+
+    #[test]
+    fn once_applied_the_parts_of_a_split_step_are_marked_and_every_link_of_theirs() {
+        let parts = ["small", "last"].map(|id| json!({ "nodeId": id, "label": id }));
+        let changes = parsed(&[json!({ "op": "split", "nodeId": "gone", "parts": parts })]);
+        let (roadmaps, home) = standing(&[("big", "small"), ("small", "last"), ("big", "other")]);
+        let open = roadmaps.open(&home.text(), Some(home)).unwrap();
+        let rows = ReviewRows::new(&changes).recorded(Some(open.roadmap()));
+
+        let graph = ReviewGraph::new(&ReviewStep::standing(&open, &rows)).unwrap();
+
+        let (steps, links) = marked(&graph);
+        assert_eq!(steps, ["last added", "small added"]);
+        assert_eq!(links, ["small to last added", "big to small added"]);
     }
 }

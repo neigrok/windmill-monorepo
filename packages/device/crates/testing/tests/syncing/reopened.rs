@@ -13,10 +13,10 @@ use sync_core::codes::ErrorCode;
 
 use crate::pages::{Folder, Person};
 
-// The disk fails the next sync of the log where a file of this name lies beside it, as the calls of `failing_calls.c` have it.
-fn fail_next_sync(folder: &Folder) {
+// The disk fails the next sync of a store's log where a file of this name lies beside it, as the calls of `failing_calls.c` have it.
+pub fn fail_next_sync(folder: &Folder, product: &str) {
     let place = DataPlace::new(folder.path(), folder.path());
-    File::create(place.store("journal").with_extension("db-wal.no-next-sync")).unwrap();
+    File::create(place.store(product).with_extension("db-wal.no-next-sync")).unwrap();
 }
 
 // The service asked for no push for a while, and only the store remembers that. Nobody writes another page meanwhile, which would ask again.
@@ -69,7 +69,7 @@ fn a_phone_whose_disk_fails_as_its_socket_closes() {
     phone.line().mute_sockets();
     phone.hear(Heard::InFront);
     phone.receive_next();
-    fail_next_sync(&folder);
+    fail_next_sync(&folder, "journal");
     phone.store().hear(Heard::NetworkGone);
     phone.step();
     assert_eq!(phone.take_failures().len(), 1);
@@ -101,7 +101,7 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
     phone.writes_page("2026-01-01");
     phone.signs_in("John Doe");
     phone.writes_held_page("2026-01-02");
-    fail_next_sync(&folder);
+    fail_next_sync(&folder, "journal");
     phone.hear(Heard::Behind);
     assert_eq!(phone.take_failures().len(), 1);
     phone.hear(Heard::Woke);
@@ -134,7 +134,7 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
     let mut pulls = sent.filter(|request| matches!(request.question(), Question::Pull(_)));
     let pull = pulls.next_back().unwrap().ask();
     phone.writes_held_page("2026-01-04");
-    fail_next_sync(&folder);
+    fail_next_sync(&folder, "journal");
     phone.hear(Heard::Behind);
     assert_eq!(phone.take_failures().len(), 1);
     phone.hear(Heard::Woke);
@@ -142,7 +142,7 @@ fn a_phone_whose_disk_fails_while_a_request_is_out() {
 }
 
 #[test]
-fn a_store_that_was_opened_again_waits_for_nothing_of_the_one_before() {
+fn a_store_that_was_opened_again_waits_for_nothing_of_the_one_before_and_follows_what_it_did() {
     let folder = Folder::new("failing_calls");
     fs::create_dir_all(folder.path()).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -159,6 +159,7 @@ fn a_store_that_was_opened_again_waits_for_nothing_of_the_one_before() {
     for failing in [
         "reopened::a_phone_whose_disk_fails_while_a_request_is_out",
         "reopened::a_phone_whose_disk_fails_as_its_socket_closes",
+        "following::a_reader_whose_disk_fails_while_a_shared_roadmap_is_open",
     ] {
         let ended = Command::new(env::current_exe().unwrap())
             .args(["--exact", failing, "--ignored", "--nocapture"])

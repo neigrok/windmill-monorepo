@@ -227,6 +227,7 @@ impl From<&ListedFolder> for ListedFolderOut {
 
 #[cfg(test)]
 mod tests {
+    use crate::roadmap::RoadmapEndOut;
     use crate::testing::Folder;
 
     #[test]
@@ -237,7 +238,8 @@ mod tests {
         let roadmaps = || device.roadmaps().roadmaps.unwrap();
         assert!(roadmaps().has_twins_to_settle().unwrap());
 
-        device.settle_folders(roadmaps());
+        let settled = device.settle_folders(roadmaps());
+        assert!(matches!(settled.end, RoadmapEndOut::Done { .. }));
         assert!(!roadmaps().has_twins_to_settle().unwrap());
     }
 }

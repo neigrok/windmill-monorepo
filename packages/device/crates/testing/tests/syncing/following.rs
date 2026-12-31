@@ -25,6 +25,7 @@ use sync_replica_sqlite::errors::TurnError;
 use sync_replica_sqlite::function::{LentStore, ReadingFunction};
 
 use crate::pages::Folder;
+use crate::reopened::fail_next_sync;
 use crate::whole_phone::{Services, WholePhone};
 
 // What a phone shows of a roadmap that somebody shares: its title, once it is here.
@@ -248,6 +249,30 @@ fn a_shared_roadmap_stays_open_while_its_reader_signs_in_and_is_asked_for_as_the
         assert_eq!(reader.sees(), Seen::Missing);
         sharer.phone.renames_the_first_roadmap("Original roadmap");
     }
+}
+
+// The turn that takes the new title in fails as it commits, and the store is opened again. Nobody closed the roadmap meanwhile.
+#[test]
+#[ignore = "its disk fails: a test of `reopened` runs it, in a process of its own"]
+fn a_reader_whose_disk_fails_while_a_shared_roadmap_is_open() {
+    let services = Services::new();
+    let sharers_folder = Folder::new("failing_sharer");
+    let mut sharer = Sharer::new(&sharers_folder, &services);
+    let folder = Folder::new("failing_reader");
+    let mut reader = Reader::new(WholePhone::new(&folder, &services), &sharer.link());
+    reader.follows();
+    assert_eq!(reader.sees(), Seen::Open("Original roadmap".to_owned()));
+
+    sharer.phone.renames_the_first_roadmap("Small roadmap");
+    reader.phone.take_reports();
+    fail_next_sync(&folder, "roadmap");
+    reader.phone.comes_to_the_front();
+    assert_eq!(reader.phone.take_reports().len(), 1);
+
+    sharer.phone.renames_the_first_roadmap("Big roadmap");
+    reader.phone.comes_to_the_front();
+    assert_eq!(reader.sees(), Seen::Open("Big roadmap".to_owned()));
+    assert_eq!(reader.phone.take_reports(), []);
 }
 
 #[test]

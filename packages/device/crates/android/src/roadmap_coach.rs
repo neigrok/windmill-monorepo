@@ -1035,6 +1035,18 @@ mod tests {
         assert!(matches!(opened, OpenedProposalOut::Gone));
     }
 
+    // It was deleted on another phone, and this one has yet to hear that what Coach proposed for it went too.
+    #[test]
+    fn a_proposal_has_a_graph_for_as_long_as_its_roadmap_is_here() {
+        let folder = Folder::new("roadmap_graphless");
+        planted(&folder);
+        assert!(open(&folder.device()).1.has_graph);
+
+        let gone = RecordWrite::delete("tree", RecordId::named(&tree().text()));
+        folder.plant_roadmaps(vec![(RoadmapScope::Account, Draft::new().with(gone))]);
+        assert!(!open(&folder.device()).1.has_graph);
+    }
+
     #[test]
     fn what_is_no_id_reads_nothing_of_a_roadmap_s_coach_and_writes_nothing() {
         let folder = Folder::new("roadmap_ids");

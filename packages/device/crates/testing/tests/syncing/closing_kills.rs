@@ -519,3 +519,62 @@ fn what_the_account_left_here_earlier_goes_with_it_and_no_log_keeps_it() {
     }
     assert!(deaths > 10, "it died after {deaths} steps alone");
 }
+
+// Three people left work in every store that no service has. John is one of them, and has left two of the stores once more since.
+#[test]
+fn a_long_deletion_takes_a_third_of_the_steps_at_which_a_change_is_said_to_go_round() {
+    let folder = Folder::new("closing_after_many");
+    let services = Services::new();
+    let mut phone = WholePhone::new(&folder, &services);
+    let [janes, jims, johns] = ["Jane Doe", "Jim Doe", "John Doe"].map(|account| {
+        phone.is_let_in = true;
+        phone.signs_in(account);
+        let handles = self::handles(&folder);
+
+        phone.is_let_in = false;
+        phone.writes_page("2026-01-01");
+        phone.makes_routine("Small routine");
+        phone.plants_roadmap("# Small roadmap\n\n- Big task\n");
+        if account != "John Doe" {
+            phone.leaves(account);
+            let left = phone.answers_to_leave(SignOutAnswer::Keep);
+            assert_eq!(left, Progress::Stands(Standstill::Rests));
+        }
+        handles
+    });
+    drop(phone);
+
+    let place = DataPlace::new(folder.path(), folder.path());
+    let journal = Journal::new(&place, Presence::new(true)).unwrap();
+    let gym = Gym::new(&place, Presence::new(true)).unwrap();
+    let leaves = || AskedRequest::SignOut {
+        choice: Some(SignOutChoice::Keep),
+        cleanup: Some(CleanupToken::new("first")),
+    };
+    journal.store().change_account(leaves).unwrap();
+    gym.store().change_account(leaves).unwrap();
+    drop((journal, gym));
+
+    let kept = [&janes, &jims, &johns].map(|handles| rows(&folder, Some(handles)));
+    let is_empty = kept.each_ref().map(|kept| kept.each_ref().map(Vec::is_empty));
+    assert_eq!(is_empty, [[false; 3]; 3]);
+
+    let deletion = Process {
+        folder: &folder,
+        services: &services,
+        word: Word::Deletes,
+        steps: 100,
+    };
+    let ended = deletion.run(&mut vec![AccountId::new("John Doe").unwrap()]);
+
+    assert_eq!(ended.rests, Some(Standstill::Rests));
+    let [of_jane, of_jim, _] = kept;
+    assert_eq!(rows(&folder, Some(&janes)), of_jane);
+    assert_eq!(rows(&folder, Some(&jims)), of_jim);
+    assert_eq!(rows(&folder, Some(&johns)), [const { vec![] }; 3]);
+    assert!(
+        ended.steps * 3 <= AccountDesk::MOST_STEPS,
+        "it took {} steps",
+        ended.steps
+    );
+}

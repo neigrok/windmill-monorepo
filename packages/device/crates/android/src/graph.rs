@@ -512,3 +512,25 @@ impl From<&Caption<'_>> for PlacedNameOut {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use crate::testing::{Folder, open_roadmap};
+
+    // Two phones without a network link the same two steps, each the other way round.
+    #[test]
+    fn steps_that_follow_one_another_have_no_graph_and_that_is_told() {
+        let folder = Folder::new("circle");
+        let id = "t_000000000000000a";
+        folder.plant_roadmap(id, &["big", "small"], &[("big", "small"), ("small", "big")]);
+        let device = folder.device();
+
+        let read = device.roadmap_graph(open_roadmap(&device, id), None);
+
+        assert!(read.graph.is_none());
+        assert_eq!(
+            format!("{:?}", read.turn.reports),
+            r#"[ReportOut { call: "roadmap.graph", cause: Failure { word: "graph.circle", code: None } }]"#
+        );
+    }
+}

@@ -1,6 +1,6 @@
 use std::sync::PoisonError;
 
-use device_account::account_desk::{AccountDesk, Standstill};
+use device_account::account_desk::{AccountDesk, Standstill, Unfinished};
 use device_account::arrival::{ArrivalStep, Arriving};
 use device_account::person::Person;
 use device_account::phone_file::PhoneFile;
@@ -28,7 +28,7 @@ pub enum Progress {
     Stands(Standstill),
     // These do not open, so what they hold is not known, and nothing was changed in any.
     Shut(Vec<StoreOnPhone>),
-    // A store failed on the way. Every store holds what it held or what was asked of it, and the change is taken up again from there.
+    // A store failed on the way, or the change went round. Every store holds what it held or what was asked of it, and the change is taken up again from there.
     Failed,
 }
 
@@ -337,9 +337,14 @@ impl Device {
                 });
                 match went_on {
                     Ok(standstill) => (Progress::Stands(standstill), told),
-                    Err(error) => {
+                    Err(Unfinished::Failed(error)) => {
                         let failed = Unanswered::failed(call, &error).turn();
                         (Progress::Failed, told.followed_by(failed))
+                    }
+                    Err(Unfinished::GoesRound(last)) => {
+                        let change = CallName::new(last.change());
+                        let round = Report::new(change, Cause::word(last.step()));
+                        (Progress::Failed, told.with_report(round))
                     }
                 }
             }

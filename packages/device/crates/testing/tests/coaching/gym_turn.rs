@@ -218,7 +218,9 @@ fn a_growing_answer_changes_its_words_alone_and_the_gym_once_it_ends() {
 
     // The last of them come within that second, and nothing has to follow them.
     wire::hear(&turn, &three);
-    thread::sleep(Duration::from_millis(turn.shows_in().unwrap_or(0)));
+    let waits = turn.shows_in().unwrap();
+    assert!(waits > 100, "they are written after {waits} ms");
+    thread::sleep(Duration::from_millis(waits));
     assert_eq!(turn.show_text().changed(), []);
     assert_eq!(
         (turn.text_writes() - writes_before, turn.shows_in()),

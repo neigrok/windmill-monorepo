@@ -178,12 +178,15 @@ mod tests {
             "https://app.example.evil.example/t/t_0000000000000001",
             "https://app.example@evil.example/t/t_0000000000000001",
             "https://app.example:81/t/t_0000000000000001",
+            "https://app.example.evil.example/#/app/t_0000000000000001",
+            "https://app.example@evil.example/#/app/t_0000000000000001",
+            "https://app.example:81/#/app/t_0000000000000001",
             "https://app.example/t/t_000000000000000A",
             "https://app.example/t/t_0000000000000001/more",
             "https://app.example/t/t_0000000000000001#/browse",
             "https://app.example/gallery",
             &long,
         ];
-        assert_eq!(others.map(named), [const { None }; 11]);
+        assert_eq!(others.map(named), [const { None }; 14]);
     }
 }
