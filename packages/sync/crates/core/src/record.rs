@@ -195,7 +195,7 @@ impl Register {
     }
 
     // The register that `write` wrote.
-    fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
         text.sign(b'[')?;
         let value = text.value()?;
         text.sign(b',')?;
@@ -298,7 +298,7 @@ impl Life {
     }
 
     // The life that `write` wrote.
-    fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
         text.sign(b'[')?;
         let state = LifeState::named(text.plain_text()?)?;
         text.sign(b',')?;
@@ -346,6 +346,11 @@ impl Born {
             Stamp::decode(born).map_err(|error| RecordError::new("", RecordFault::Stamp(error)))?;
 
         Ok(Self::new(stamp))
+    }
+
+    // A birth where a canonical text goes on with one.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        Stamp::read(text).map(Self::new)
     }
 
     pub fn stamp(self) -> Stamp {
@@ -1008,7 +1013,7 @@ impl Record {
             return Some(());
         }
 
-        self.lattices.put_born(Born::new(Stamp::read(record)?)).ok()
+        self.lattices.put_born(Born::read(record)?).ok()
     }
 
     // A part of declared fields alone, one at least.

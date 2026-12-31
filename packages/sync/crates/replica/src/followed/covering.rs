@@ -279,7 +279,9 @@ impl<'a, 'r> Covering<'a, 'r> {
         let predicted = command.predicted().into_iter();
         let mut predicted =
             predicted.filter(|(held, delta)| *held == scope && delta.name() == name);
-        let registers = predicted.next().map(|(_, delta)| delta.registers()).unwrap_or_default();
+        let registers = predicted.next().into_iter().flat_map(|(_, delta)| delta.registers());
+        let registers: Vec<(Box<str>, Register)> =
+            registers.map(|(field, register)| (field.into(), register.clone())).collect();
 
         for queued in self.outbox.places(&[EntryState::Held, EntryState::Ready]) {
             let Some(entry) = self.outbox.entry(queued) else {

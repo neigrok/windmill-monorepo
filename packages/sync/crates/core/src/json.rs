@@ -452,6 +452,23 @@ impl<'a> CanonicalWalk<'a> {
         self.reader.string().ok()
     }
 
+    // The text or the count of the next member, where it has this name, or nothing where the text goes on with another member.
+    pub fn optional_text(&mut self, name: &str) -> Option<Option<Box<str>>> {
+        if self.member(name).is_none() {
+            return Some(None);
+        }
+
+        self.text().map(Some)
+    }
+
+    pub fn optional_count(&mut self, name: &str) -> Option<Option<u64>> {
+        if self.member(name).is_none() {
+            return Some(None);
+        }
+
+        self.count().map(Some)
+    }
+
     pub fn flag(&mut self) -> Option<bool> {
         let rest = self.rest();
         let (flag, length) = match (rest.starts_with(b"true"), rest.starts_with(b"false")) {
@@ -464,11 +481,14 @@ impl<'a> CanonicalWalk<'a> {
         Some(flag)
     }
 
-    // A count as its digits.
+    // A count as its digits, no higher than a number tells every count apart.
     pub fn count(&mut self) -> Option<u64> {
         let digits = self.rest().iter().take_while(|byte| byte.is_ascii_digit()).count();
         let from = self.reader.at;
         let count = number::plain_decimal(&self.reader.text[from..from + digits]).ok()?;
+        if count > Number::MAX_SAFE_COUNT {
+            return None;
+        }
 
         self.reader.at += digits;
         Some(count)

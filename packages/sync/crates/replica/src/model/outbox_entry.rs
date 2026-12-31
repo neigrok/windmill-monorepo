@@ -8,7 +8,7 @@ use sync_core::digest::PayloadDigest;
 use sync_core::errors::RecordError;
 use sync_core::id::{AccountId, GestureId, RecordId, ScopeRef, TreeId};
 use sync_core::jcs::Canonical;
-use sync_core::json::{Json, Object, ObjectBuilder};
+use sync_core::json::{CanonicalWalk, Json, Object, ObjectBuilder};
 use sync_core::receipt::{EffectReceipt, RowReceipt};
 use sync_core::seq::Seq;
 use sync_core::stamp::Stamp;
@@ -435,10 +435,16 @@ impl OutboxEntry {
 
     // The keys of the entry one of its bodies belongs to, by that body's key: its standing's, then its writing's. A key that is neither of the two is the key of no entry's body, whatever handle and local id it begins with: so a body met under its key is always one of the pair answered for it.
     pub fn pair(half: &Key) -> Result<[Key; 2], KeyError> {
-        let local_id = LocalId::parse(&half.text(1, "a local id")?);
-        let local_id = local_id.ok_or(KeyError::new(Self::TABLE, 1, "a local id"))?;
+        let handle = half.handle()?;
+        let local_id = half.text(1, "a local id")?;
+        if LocalId::parse(&local_id).is_none() {
+            return Err(KeyError::new(Self::TABLE, 1, "a local id"));
+        }
 
-        let pair = Self::keys(&half.handle()?, &local_id);
+        let pair = Self::HALVES.map(|name| {
+            let parts = [handle.as_str(), &local_id, name].map(KeyPart::text);
+            Key::new(Self::TABLE, &parts)
+        });
         if !pair.contains(half) {
             let ends_the_key = "standing or writing, with no part after it";
             return Err(KeyError::new(Self::TABLE, 2, ends_the_key));
@@ -1085,6 +1091,84 @@ impl OutboxEntry {
         })
     }
 
+    // An entry from its two bodies, each read as a tree.
+    fn read_trees(
+        handle: Handle,
+        local_id: LocalId,
+        registry: &Registry,
+        writing: &Body,
+        standing: &Body,
+    ) -> Result<Self, BodyError> {
+        let standing = standing.json()?;
+        let writing = writing.json()?;
+        let stands = Members::new(Self::TABLE, "standing", &standing, &Self::STANDING)?;
+        let written = Members::new(Self::TABLE, "writing", &writing, &Self::WRITING)?;
+
+        Self::read_halves(handle, local_id, registry, &written, &stands)
+    }
+
+    // The same without a tree of either: an entry that a gesture's deltas alone made, as almost every one is. None of any other, which `read_trees` reads or refuses.
+    fn read_texts(
+        handle: &Handle,
+        local_id: &LocalId,
+        registry: &Registry,
+        writing: &Body,
+        standing: &Body,
+    ) -> Option<Self> {
+        let mut writing = CanonicalWalk::new(writing.bytes())?;
+        writing.sign(b'{')?;
+        writing.member("intent")?;
+        let intent = Intent::read(registry, &mut writing)?;
+        writing.member("stamp")?;
+        let stamp = Stamp::read(&mut writing)?;
+        writing.sign(b'}')?;
+        writing.end()?;
+
+        let mut standing = CanonicalWalk::new(standing.bytes())?;
+        standing.sign(b'{')?;
+        standing.member("commitOrder")?;
+        let commit_order = standing.count()?;
+        let digest = standing.optional_text("digest")?;
+        standing.member("lineage")?;
+        let lineage = match standing.plain_text()? {
+            "anon" => Lineage::Anon,
+            account => Lineage::Account(AccountId::new(account).ok()?),
+        };
+        let n = standing.optional_count("n")?;
+        let orphan_of = standing.optional_text("orphanOf")?;
+        standing.member("releaseAt")?;
+        let release_at = standing.count()?;
+        let result_epoch = standing.optional_text("resultEpoch")?;
+        let result_seq = standing.optional_count("resultSeq")?;
+        standing.member("state")?;
+        let state = standing.plain_text()?;
+        let state = EntryState::ALL.into_iter().find(|known| known.name() == state)?;
+        standing.sign(b'}')?;
+        standing.end()?;
+
+        Some(Self {
+            handle: handle.clone(),
+            local_id: local_id.clone(),
+            intent,
+            stamp,
+            predict: None,
+            predictions: None,
+            base_texts: None,
+            write_targets: None,
+            accepted_effects: None,
+            inverse_of: None,
+            state,
+            commit_order,
+            lineage,
+            n,
+            digest,
+            release_at,
+            result_seq,
+            result_epoch,
+            orphan_of,
+        })
+    }
+
     pub fn handle(&self) -> &Handle {
         &self.handle
     }
@@ -1475,11 +1559,10 @@ impl Entity for OutboxEntry {
             return Err(KeyError::new(Self::TABLE, 2, "standing, then writing").into());
         }
 
-        let standing_json = standing.json()?;
-        let writing_json = writing.json()?;
-        let stands = Members::new(Self::TABLE, "standing", &standing_json, &Self::STANDING)?;
-        let written = Members::new(Self::TABLE, "writing", &writing_json, &Self::WRITING)?;
-        let entry = Self::read_halves(handle, local_id, registry, &written, &stands)?;
+        let entry = match Self::read_texts(&handle, &local_id, registry, writing, standing) {
+            Some(entry) => entry,
+            None => Self::read_trees(handle, local_id, registry, writing, standing)?,
+        };
 
         // Its key names the gesture its intent holds: a writing under another gesture's key says another entry.
         if entry.local_id.gesture() != entry.intent.gesture() {
@@ -1592,6 +1675,42 @@ mod tests {
         .unwrap()
     }
 
+    // Entries that are read without a tree, with every member that such a one has: one held, that makes a record; one in a tree's scope, of a tuple's id, of texts edited from a rev and from a text, and of a type nobody declares; and an account's, that was sent and answered.
+    fn plain_entries(handle: &Handle) -> [OutboxEntry; 3] {
+        let written = |scope: &str, standing: &str, deltas: &str| {
+            let entry = format!(
+                r#"{{"localId":"g1/0","gestureId":"g1","scope":"{scope}",{standing},"stamp":"5000:0:r_aaaaaaaaaaaa",
+                    "intent":{{"scope":"{scope}","gestureId":"g1","d":[{deltas}]}}}}"#
+            );
+            let entry = Json::parse(entry.as_bytes()).unwrap();
+            OutboxEntry::new(handle.clone(), &probe_registry(), &entry).unwrap()
+        };
+
+        let held = written(
+            "self/probe",
+            r#""state":"held","lineage":"anon","commitOrder":1,"releaseAt":5000"#,
+            r#"{"t":"card","id":"cardAAAA0001","born":"5000:0:r_aaaaaaaaaaaa","life":["alive","5000:0:r_aaaaaaaaaaaa"],
+                "f":{"title":["Big \"task\"\n😀","5000:0:r_aaaaaaaaaaaa"],"ord":["a0","5000:1:r_aaaaaaaaaaaa"],
+                     "rank":[-1.5e-7,"5000:0:r_aaaaaaaaaaaa"],"marks":[{"big":[null,true]},"5000:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+        let in_a_tree = written(
+            "tree/b_00000001",
+            r#""state":"ready","lineage":"anon","commitOrder":2,"releaseAt":0"#,
+            r#"{"t":"link","id":["big","small"],"life":["dead","5000:0:r_aaaaaaaaaaaa"]},
+               {"t":"meta","id":"meta","v":{"number":7},"f":{},
+                "x":{"guide":{"text":"Second draft","base":{"rev":3}},"notes":{"text":"Second","base":{"text":"First"}}}},
+               {"t":"ghost","id":"big","f":{"shine":["gold","5000:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+        let answered = written(
+            "self/probe",
+            r#""state":"acked","lineage":"A","commitOrder":3,"releaseAt":0,"n":4,"digest":"sha256","resultSeq":5,
+               "resultEpoch":"e1","orphanOf":"g0/0""#,
+            r#"{"t":"card","id":"cardAAAA0001","f":{"title":["Big task","5000:0:r_aaaaaaaaaaaa"]}}"#,
+        );
+
+        [held, in_a_tree, answered]
+    }
+
     // A slice of one answer: the whole queue of the entry's replica, which held this entry.
     fn loaded(held: &OutboxEntry) -> Slice {
         let whole_queue = Selection::new(KeySet::replica(Table::OutboxEntry, &held.handle));
@@ -1677,6 +1796,71 @@ mod tests {
     }
 
     // An entry's local id is its intent's gesture id and an index, in the law's form and in a store's keys alike.
+    #[test]
+    fn an_entry_of_deltas_alone_is_read_from_its_texts_as_from_their_trees() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+
+        for entry in plain_entries(&handle) {
+            let [standing, writing] = entry.stored().try_into().unwrap();
+            let read = OutboxEntry::read_texts(
+                &handle,
+                &entry.local_id,
+                &registry,
+                writing.body(),
+                standing.body(),
+            );
+            assert_eq!(read, Some(entry));
+        }
+    }
+
+    #[test]
+    fn an_entry_with_a_byte_changed_is_never_read_from_its_texts_as_its_trees_are_not() {
+        let registry = probe_registry();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let replacements = b"{}[],:\"\\09-. eant\n\x7f\xff";
+        let changed = |body: &Body| {
+            let bytes = body.bytes();
+            let mut changed = vec![[bytes, b" "].concat(), [bytes, bytes].concat()];
+            for at in 0..bytes.len() {
+                let (before, after) = bytes.split_at(at);
+                changed.push(before.to_vec());
+                changed.push([before, &after[1..]].concat());
+                changed.push([before, &after[..1], after].concat());
+                changed
+                    .extend(replacements.iter().map(|new| [before, &[*new], &after[1..]].concat()));
+            }
+            let changed = changed.into_iter().map(|text| Body::stored(body.key().clone(), &text));
+            changed.collect::<Vec<Body>>()
+        };
+
+        for entry in plain_entries(&handle) {
+            let [standing, writing] = entry.stored().try_into().unwrap();
+            let standing = standing.body();
+            let writing = writing.body();
+
+            let of_writing = changed(writing).into_iter().map(|text| (text, standing.clone()));
+            let of_standing = changed(standing).into_iter().map(|text| (writing.clone(), text));
+            for (writing, standing) in of_writing.chain(of_standing) {
+                let local_id = entry.local_id.clone();
+                let read =
+                    OutboxEntry::read_texts(&handle, &local_id, &registry, &writing, &standing);
+                let Some(read) = read else {
+                    continue;
+                };
+
+                let by_trees = OutboxEntry::read_trees(
+                    handle.clone(),
+                    local_id,
+                    &registry,
+                    &writing,
+                    &standing,
+                );
+                assert_eq!(by_trees, Ok(read));
+            }
+        }
+    }
+
     #[test]
     fn an_entry_is_read_from_both_its_halves_under_the_keys_its_writing_names() {
         let registry = probe_registry();
