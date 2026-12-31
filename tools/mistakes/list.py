@@ -1,0 +1,95 @@
+# Talk's rules in Rust: what lived in the trial 52883286808, over the tests that tell a take as a story.
+from mistakes import Cargo, Mistake
+
+DESK = 'packages/device/crates/app/src/talk/desk.rs'
+CHECK = 'packages/device/crates/app/src/talk/check.rs'
+ANSWERS = 'packages/device/crates/app/src/talk/answers.rs'
+ANSWER = 'packages/device/crates/app/src/talk/answer.rs'
+FIGURES = 'packages/device/crates/app/src/talk/figures.rs'
+REFUSAL = 'packages/device/crates/app/src/talk/refusal.rs'
+
+APP = Cargo("-p device_app --lib", "packages/device")
+TALKING = Cargo("-p device_testing --test syncing", "packages/device").only("talking::")
+
+MISTAKES = [
+    Mistake(name, changes, APP.only("talk::"), (APP, TALKING), harmless)
+    for name, changes, harmless in [
+        ('a press during a check begins again', ((DESK, 'if self.check.is_some() || self.is_running() {\n            return;\n        }\n\n        let now', 'if self.is_running() {\n            return;\n        }\n\n        let now'),), None),
+        ('a press during a take', ((DESK, 'if self.check.is_some() || self.is_running() {\n            return;\n        }\n\n        let now', 'if self.check.is_some() {\n            return;\n        }\n\n        let now'),), None),
+        ('the last refusal hides the next end', ((DESK, '        self.refusal = None;\n        self.shown.answer = None;', '        self.shown.answer = None;'),), None),
+        ('an old pass at a press', ((DESK, '        phone.forget_pass();\n', ''),), None),
+        ("quick without the microphone's right", ((DESK, 'is_microphone_allowed && phone.is_turned_on(&account)', 'phone.is_turned_on(&account)'),), None),
+        ('quick though Talk is off', ((DESK, 'is_microphone_allowed && phone.is_turned_on(&account) && phone', 'is_microphone_allowed && phone'),), None),
+        ('a quick press is felt as a slow one', ((DESK, '        if !opens_quick {\n            self.feel', '        if !opens_quick || is_microphone_allowed {\n            self.feel'),), None),
+        ('a press ended while it is looked into goes on', ((DESK, '            self.feel = Some(TalkFeel::PersonEnded);\n            self.drop_check();\n', '            self.feel = Some(TalkFeel::PersonEnded);\n'),), None),
+        ('a cancelled press is not counted', ((DESK, '            self.figures.cancel();\n', ''),), None),
+        ('INV-3: a press outlives the front', ((DESK, '    fn leave_front(&mut self, phone: &dyn TalkPhone) {\n        self.drop_check();\n', '    fn leave_front(&mut self, phone: &dyn TalkPhone) {\n'),), None),
+        ('INV-3: a door is not let go of at the end', ((DESK, 'TakeOrder::CloseDoor(_) => self.close_door(),', 'TakeOrder::CloseDoor(_) => {}'),), None),
+        ('a lost microphone is a taken one', ((DESK, 'MicrophoneStop::Failed => TakeInput::CaptureFailed', 'MicrophoneStop::Failed => TakeInput::MicrophoneTaken'),), None),
+        ('why the microphone stopped is forgotten', ((DESK, '        self.stop = Some(stop);\n', ''),), None),
+        ('a pass that never came is a defect', ((DESK, 'DoorFault::Lost => LiveCode::Offline', 'DoorFault::Lost => LiveCode::Unreadable'),), None),
+        ('words without a pass are asked for no more', ((DESK, '            return self.hear_result(words.call, LiveResult::Unread, phone);', '            return self.hear_result(words.call, LiveResult::Unknown, phone);'),), None),
+        ("renewed once: a result's pass for ever", ((DESK, 'Err(AnswerFault::Refused(CallRefusal::PassExpired)) if !words.has_new_pass =>', 'Err(AnswerFault::Refused(CallRefusal::PassExpired)) =>'),), None),
+        ("renewed once: a result's pass never", ((DESK, 'Err(AnswerFault::Refused(CallRefusal::PassExpired)) if !words.has_new_pass =>', 'Err(AnswerFault::Refused(CallRefusal::PassExpired)) if words.has_new_pass =>'),), None),
+        ("renewed once: a result's second pass is a first one", ((DESK, 'has_new_pass: expired.is_some(),', 'has_new_pass: false,'),), None),
+        ('renewed once: the expired pass is not named for a result', ((DESK, 'return self.read_words(words.call, Some(pass));', 'return self.read_words(words.call, None);'),), None),
+        ('renewed once: the expired pass is not named for a door', ((DESK, 'self.errands.open_door(account, door.call(), Some(pass))', 'self.errands.open_door(account, door.call(), Some(pass).filter(|_| false))'),), None),
+        ('renewed once: the expired pass is not named for an allowance', ((CHECK, 'errands.read(&self.account, Allowance::PATH, pass)', 'errands.read(&self.account, Allowance::PATH, pass.filter(|_| false))'),), None),
+        ('an unread result is not reported', ((DESK, '                    phone.report(TalkDesk::RECOVERING, code);\n                }\n                LiveResult::Unread', '                    let _ = code;\n                }\n                LiveResult::Unread'),), None),
+        ('words gone once are a defect', ((DESK, 'LiveResult::Gone if self.gone_once.contains(&call) => Some', 'LiveResult::Gone if !self.gone_once.contains(&call) => Some'),), None),
+        ('words gone twice are no defect', ((DESK, '                self.gone_once.push(call.clone());\n', ''),), None),
+        ('an unknown call that never listened is reported', ((DESK, '            if self.started.contains(&call) {\n', '            if self.started.contains(&call) || self.started.is_empty() {\n'),), None),
+        ('a missing result is reported twice', ((DESK, '                self.started.retain(|started| *started != call);\n', ''),), None),
+        ('missing words are not counted', ((DESK, '                self.figures.miss_words();\n', ''),), None),
+        ('a full service is a defect', ((DESK, 'Some(429 | 500..=599) => LiveCode::Refused(CallRefusal::Busy)', 'Some(429) => LiveCode::Refused(CallRefusal::Busy)'),), None),
+        ('a door that ended is held open', ((DESK, '        if is_over {\n            self.close_door();\n        }\n', '        let _ = is_over;\n'),), None),
+        ('another door is heard', ((DESK, 'let Some(door) = self.door.as_mut().filter(|door| door.number() == number) else {', 'let Some(door) = self.door.as_mut() else {'),), None),
+        ("another door's sending lets a sound go", ((DESK, 'if let Some(door) = self.door.as_mut().filter(|door| door.number() == number) {', 'if let Some(door) = self.door.as_mut() {'),), None),
+        ("another door's loss", ((DESK, '                if self.door.as_ref().is_some_and(|door| door.number() == number) {\n                    self.lose_door', '                if self.door.is_some() {\n                    self.lose_door'),), None),
+        ('an allowance is forgotten', ((DESK, 'door.reader.allowance().or(self.allowance)', 'self.allowance'),), None),
+        ('why a bridge was needed is forgotten', ((DESK, 'self.bridged_by = Some(code.code())', 'drop(code.code())'),), None),
+        ("the phone's network is not told apart", ((DESK, 'false => self.give_up_door("offline", phone)', 'false => self.give_up_door(cause, phone)'),), None),
+        ('a recovery beside a check', ((DESK, 'if self.check.is_some() || self.is_running() || self.is_recovering() {\n            return;', 'if self.is_running() || self.is_recovering() {\n            return;'),), None),
+        ('a recovery begun twice', ((DESK, 'if self.check.is_some() || self.is_running() || self.is_recovering() {\n            return;', 'if self.check.is_some() || self.is_running() {\n            return;'),), None),
+        ('an unread page is not counted', ((DESK, '            self.figures.miss_page();\n', ''),), None),
+        ('words are taken though their page was not read', ((DESK, '            true => TalkDesk::without_page(input),', '            true => input,'),), None),
+        ('a take keeps the doors of the one before', ((DESK, '            self.started.clear();\n', ''),), "a call's name never comes back, so an old one is only held in memory"),
+        ('a take keeps what was gone in the one before', ((DESK, '            self.gone_once.clear();\n', ''),), "a call's name never comes back, so an old one is only held in memory"),
+        ('a take keeps the allowance of the one before', ((DESK, '            self.allowance = None;\n', ''),), None),
+        ('a take keeps why the last door fell', ((DESK, '            self.bridged_by = None;\n', ''),), None),
+        ('missing sound is not reported', ((DESK, '                        phone.report(TalkDesk::SENDING, "sound_missing");\n', ''),), None),
+        ('a pause is sent as the end', ((DESK, 'SentFrame::Commit => door.send_word(LiveReader::COMMIT)', 'SentFrame::Commit => door.send_word(LiveReader::END)'),), None),
+        ('a take that ended keeps its sound', ((DESK, '        self.sound.let_go();\n', ''),), None),
+        ('a check that never saw the journal is busy', ((DESK, 'None => unanswered.unwrap_or(TalkRefusal::Busy),', 'None => TalkRefusal::Busy,'),), None),
+        ('a service that never answered is a defect', ((DESK, 'None => unanswered.unwrap_or(TalkRefusal::Busy),', 'None => unanswered.unwrap_or(TalkRefusal::Defect),'),), None),
+        ('a refusal in a take is one before it', ((DESK, 'let phase = if take.has_sessions() {', 'let phase = if !take.has_sessions() {'),), None),
+        ('an unpaid take lets in the next', ((DESK, '            && told.is_some_and(TalkRefusal::is_unpaid)\n', '            && told.is_some_and(TalkRefusal::is_unpaid)\n            && self.bridged_by == Some("nothing")\n'),), None),
+        ('whoever leaves loses what they said', ((DESK, '                self.save(&step, &page, false, phone);\n', '                let _ = step;\n'),), None),
+        ('a recovery that a seat ended is not told', ((DESK, '            self.figures.end_recovery_with_seat(answered);\n', '            let _ = answered;\n'),), None),
+        ("a check's time wakes nobody", ((DESK, '[check, door, self.wakes_at]', '[None::<u64>.and(check), door, self.wakes_at]'),), None),
+        ('a plan that never came is a broken one', ((CHECK, 'self.plan_answer.unwrap_or(PlanAnswer::NoAnswer)', 'self.plan_answer.unwrap_or(PlanAnswer::Broken)'),), None),
+        ('a journal looked at less often', ((CHECK, 'LOOK: u64 = 100', 'LOOK: u64 = 200'),), None),
+        ('a check does not wake for its reads', ((CHECK, 'CheckStage::Reads(reads) => Some(reads.until)', 'CheckStage::Reads(reads) => Some(reads.until).filter(|_| false)'),), None),
+        ('a check goes on for somebody else', ((CHECK, '        if !self.is_served(phone) {\n            return', '        if !self.is_served(phone) && matches!(self.stage, CheckStage::AwaitsJournal) {\n            return'),), None),
+        ('the journal is waited for without a connection', ((CHECK, '=> is_connected && !is_too_late,', '=> !is_too_late,'),), None),
+        ("somebody else's yes to the microphone", ((CHECK, 'CheckStage::AsksMicrophone if !self.is_served(phone) =>', 'CheckStage::AsksMicrophone if !self.is_served(phone) && !is_allowed =>'),), None),
+        ('a yes that nobody asked for passes', ((CHECK, 'CheckStage::AwaitsJournal | CheckStage::Reads(_) => CheckTold::Waits,\n            CheckStage::AsksMicrophone if !', 'CheckStage::AwaitsJournal | CheckStage::Reads(_) => CheckTold::Passed,\n            CheckStage::AsksMicrophone if !'),), None),
+        ('any plan is heard', ((CHECK, '            && reads.plan == number\n', '            && number != RequestNumber::default()\n'),), None),
+        ('any allowance is heard', ((CHECK, 'CheckStage::Reads(reads) => reads.allowance == number', 'CheckStage::Reads(reads) => reads.plan != number'),), None),
+        ('let in with nothing left', ((ANSWERS, 'self.plan == PlanAnswer::WindmillOne && self.allowance.pays_for_speech() && !is_unpaid', 'self.plan == PlanAnswer::WindmillOne && self.allowance.pays_for_speech()'),), None),
+        ('the order: Talk is offered before it is paid', ((ANSWERS, '            .or_else(|| self.refused_allowance())\n            .or_else(|| (!is_turned_on).then(|| CheckRefusal::new(TalkRefusal::NotTurnedOn)))', '            .or_else(|| (!is_turned_on).then(|| CheckRefusal::new(TalkRefusal::NotTurnedOn)))\n            .or_else(|| self.refused_allowance())'),), None),
+        ('a used allowance is no unpaid one', ((REFUSAL, '            | TalkRefusal::NotFunded\n            | TalkRefusal::AllowanceUsed { .. } => true,', '            | TalkRefusal::NotFunded => true,\n            TalkRefusal::AllowanceUsed { .. } => false,'),), None),
+        ('no word of when it returns', ((REFUSAL, 'returns_at: allowance.and_then(|allowance| allowance.returns_at())', 'returns_at: allowance.and_then(|allowance| allowance.returns_at()).filter(|_| false)'),), None),
+        ('a phone that was left is felt', ((ANSWER, 'EndCause::Person | EndCause::LeftFront => None', 'EndCause::Person => None,\n            EndCause::LeftFront => Some(TalkFeel::EndedItself)'),), None),
+        ('a wait is told by the next name', ((FIGURES, 'waited <= *last', 'waited < *last'),), None),
+        ('a length is told by the next name', ((FIGURES, 'listened / 1_000 <= *last', 'listened / 1_000 < *last'),), None),
+        ('a taken microphone is told with any end', ((FIGURES, 'stop.filter(|_| end.cause() == EndCause::Microphone)', 'stop.filter(|_| end.cause() != EndCause::Person)'),), None),
+        ('a wait to recover is told after a recovery', ((FIGURES, 'if self.has_recovered || self.waits_told.contains(&reason) {', 'if self.waits_told.contains(&reason) {'),), None),
+        ('before: a quick press whose service answered needs a connection', ((REFUSAL, '            Awaits::Answers if is_connected => TalkRefusal::Busy,\n', ''),), None),
+        ('a service that answered is busy without a connection too', ((REFUSAL, 'Awaits::Answers if is_connected => TalkRefusal::Busy,', 'Awaits::Answers => TalkRefusal::Busy,'), (REFUSAL, 'Awaits::Answers | Awaits::Network => TalkRefusal::Offline,', 'Awaits::Network => TalkRefusal::Offline,'),), None),
+        ('before: a press clears what is gone beside a recovery', ((DESK, 'if is_press && !was_recovering {', 'if is_press {'),), None),
+        ('what keeps the pages is not told of a take that waited', ((CHECK, '                let awaits = phone.awaits_pages()?;\n', '                let awaits = phone.awaits_pages().filter(|_| false)?;\n'),), None),
+        ('what the plan did not answer is not told of a take that waited', ((CHECK, 'let refusal = reads.answers_so_far().refusal(is_connected, is_turned_on)?;', 'let refusal = reads.answers_so_far().refusal(is_connected, is_turned_on).filter(|_| false)?;'),), None),
+        ('a journal is waited for whatever keeps it', ((CHECK, 'Awaits::SignIn | Awaits::Update => false,', 'Awaits::SignIn | Awaits::Update => is_connected,'),), None),
+    ]
+]
