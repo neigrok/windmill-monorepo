@@ -333,10 +333,9 @@ fn a_notice_whose_bytes_do_not_parse_is_counted_and_ends_no_reading_and_one_unde
 
     // A key with a part more than a notice's.
     let handle = johns_handle();
-    let parts = ["notice:g_far/0", "more"].map(KeyPart::text);
-    let parts = [KeyPart::text(handle.as_str())].into_iter().chain(parts).collect();
+    let parts = [handle.as_str(), "notice:g_far/0", "more"].map(KeyPart::text);
     let misplaced = ByteRecord::new(
-        Key::new(Table::Notice, parts).bytes().to_vec(),
+        Key::new(Table::Notice, &parts).bytes().to_vec(),
         br#"{"notice":"#.to_vec(),
         Vec::new(),
     );

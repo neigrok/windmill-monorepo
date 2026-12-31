@@ -199,7 +199,7 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                 for entry in outbox {
                     let local_id = entry.get("localId").and_then(Json::as_str).unwrap();
                     let writing = [handle.as_str(), local_id, "writing"].map(KeyPart::text);
-                    let writing = Key::new(Table::OutboxEntry, writing.to_vec());
+                    let writing = Key::new(Table::OutboxEntry, &writing);
                     let records = store.records();
                     let record =
                         records.iter().find(|record| record.body().key() == &writing).unwrap();
@@ -262,11 +262,12 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                     }
 
                     for search_key in record.search_keys() {
-                        let [KeyPart::Text(kind), _, _, KeyPart::Text(id), _] = search_key.parts()
+                        let [KeyPart::Text(kind), _, _, KeyPart::Text(id), _] =
+                            &search_key.parts()[..]
                         else {
                             continue;
                         };
-                        if &**kind != "touched" {
+                        if kind != "touched" {
                             continue;
                         }
 
@@ -318,12 +319,12 @@ fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
                 KeyPart::Text(type_name),
                 KeyPart::Text(id),
                 KeyPart::Text(scope),
-            ] = search_key.parts()
+            ] = &search_key.parts()[..]
             else {
                 return None;
             };
             let named = (scope.to_string(), type_name.to_string(), id.to_string());
-            (&**kind == "touched").then_some(named)
+            (kind == "touched").then_some(named)
         });
         let touched: BTreeSet<(String, String, String)> = touched.collect();
 
@@ -385,11 +386,14 @@ fn the_entries_that_write_a_scope_are_found_by_it_whatever_they_name_there() {
                     let found = store
                         .load(&Selection::new(KeySet::touching_scope(&handle, &scope)))
                         .unwrap();
-                    let found =
-                        found.bodies().iter().map(|body| body.key().text(1, "a local id").unwrap());
+                    let found = found
+                        .bodies()
+                        .iter()
+                        .map(|body| body.key().text(1, "a local id").unwrap().into_owned());
+                    let local_ids = local_ids.iter().map(|local_id| (*local_id).to_owned());
                     assert_eq!(
-                        &found.collect::<BTreeSet<&str>>(),
-                        local_ids,
+                        found.collect::<BTreeSet<String>>(),
+                        local_ids.collect::<BTreeSet<String>>(),
                         "{}",
                         device.place()
                     );
@@ -609,7 +613,7 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
                     walked
                         .entry(gesture)
                         .or_default()
-                        .insert(Key::new(Table::OutboxEntry, writing.to_vec()));
+                        .insert(Key::new(Table::OutboxEntry, &writing));
                 }
 
                 let notices = replica.get("notices").and_then(Json::as_array).unwrap_or_default();
@@ -618,10 +622,7 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
                     let local_id = id.strip_prefix("notice:").unwrap();
                     let (gesture, _) = local_id.rsplit_once('/').unwrap();
                     let key = [handle.as_str(), id].map(KeyPart::text);
-                    walked
-                        .entry(gesture)
-                        .or_default()
-                        .insert(Key::new(Table::Notice, key.to_vec()));
+                    walked.entry(gesture).or_default().insert(Key::new(Table::Notice, &key));
                 }
 
                 // An Undo record is named by the first gesture id it took, and a request took a second for its inverse act.
@@ -645,7 +646,7 @@ fn a_gesture_id_is_found_taken_in_whichever_replica_holds_it_and_free_where_none
                             taken.iter().map(|id| record.get(id).and_then(Json::as_str).unwrap());
                         let taken: Vec<&str> = taken.collect();
                         let key = [handle.as_str(), taken[0]].map(KeyPart::text);
-                        let key = Key::new(table, key.to_vec());
+                        let key = Key::new(table, &key);
 
                         for gesture in taken {
                             walked.entry(gesture).or_default().insert(key.clone());
@@ -728,10 +729,11 @@ fn the_acts_that_read_a_record_before_they_wrote_it_are_found_by_that_record_in_
                     let found = found
                         .bodies()
                         .iter()
-                        .map(|body| body.key().text(1, "an act's id").unwrap());
+                        .map(|body| body.key().text(1, "an act's id").unwrap().into_owned());
+                    let act_ids = act_ids.iter().map(|act_id| (*act_id).to_owned());
                     assert_eq!(
-                        &found.collect::<BTreeSet<&str>>(),
-                        act_ids,
+                        found.collect::<BTreeSet<String>>(),
+                        act_ids.collect::<BTreeSet<String>>(),
                         "{}",
                         device.place()
                     );

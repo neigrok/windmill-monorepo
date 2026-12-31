@@ -11,6 +11,7 @@ import androidx.savedstate.serialization.encodeToSavedState
 import kotlinx.serialization.Serializable
 import works.windmill.coach.FieldKey
 import works.windmill.coach.OpenTalk
+import works.windmill.coach.Purpose
 import works.windmill.roadmap.coach.OpenCoach
 import works.windmill.roadmap.folders.FolderNaming
 import works.windmill.roadmap.kept.BoardOrder
@@ -297,11 +298,11 @@ class RoadmapPages(kept: OpenPages = OpenPages(), private val views: () -> LeftV
     }
 
     // To write on in what was said last about it, or in a new chat.
-    fun askCoach(about: FieldKey) = show(OpenCoach(about, OpenTalk(open.chats[about], wantsKeyboard = true), over = open.trail.size))
+    fun askCoach(about: FieldKey) = show(OpenCoach(about, OpenTalk(open.chats[about], purpose = Purpose.Write), over = open.trail.size))
 
     // To read it. Where nobody says what it is about, that comes to light as it is read.
     fun openChat(about: FieldKey?, conversation: String?) {
-        show(OpenCoach(about ?: known(conversation), OpenTalk(conversation), over = open.trail.size))
+        show(OpenCoach(about ?: known(conversation), OpenTalk(conversation, purpose = Purpose.Read), over = open.trail.size))
     }
 
     fun turnChat(change: OpenTalk.() -> OpenTalk) {
@@ -316,7 +317,7 @@ class RoadmapPages(kept: OpenPages = OpenPages(), private val views: () -> LeftV
             coach.talk.conversation -> coach.about
             else -> known(conversation)
         }
-        show(OpenCoach(about, OpenTalk(conversation), coach.over))
+        show(OpenCoach(about, OpenTalk.opened(conversation), coach.over))
     }
 
     fun knowAbout(conversation: String, about: FieldKey) {

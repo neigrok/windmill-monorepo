@@ -19,7 +19,7 @@ interface Talks<out P : AnswerPart> {
     // One that is gone is read, and has no title.
     suspend fun conversation(id: String): Conversation<P>?
 
-    // A picture of a message.
+    // A picture of a message, or of a question that is not sent yet.
     suspend fun sentPicture(id: String): SentPicture
 }
 

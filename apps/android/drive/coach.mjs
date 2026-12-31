@@ -2,8 +2,8 @@
 // should: the first question waits for the word about the AI service; Android has a job for the turn from the moment of
 // asking; the process is killed while the answer is still coming; Android starts it again by itself, and it reads the
 // answer to its end without a word sent twice. That answer is reported. Then a change to a routine is asked for, reviewed
-// and applied; what one reads stands still while an answer comes; TalkBack is given an answer once; and the room is read
-// in German and in the largest text.
+// and applied; what one reads stands still while an answer comes; TalkBack is given an answer once; a new chat opens with the
+// keyboard and an old one where its last answer begins; and the room is read in German and in the largest text.
 //
 //   node drive/coach.mjs [--abi arm64-v8a] [--built]
 //
@@ -221,6 +221,27 @@ async function readingBack() {
   say(await walk.shows('Part 42'), 'and one tap leads to its end');
 }
 
+async function newAndOld() {
+  console.log('\nA new chat, and an old one');
+  await walk.tap('History');
+  await walk.tap('New chat');
+  say((await within(20_000, keyboardIsUp)) !== null, 'a new chat opens with the keyboard');
+
+  await walk.tap('History');
+  await walk.tap('Big question');
+  say((await walk.shows('Part 1')) && !keyboardIsUp(), 'an old one opens without it, where the last answer begins');
+  await walk.keepPicture('opened-to-read');
+
+  await walk.tap(FIELD);
+  await within(20_000, keyboardIsUp);
+  const { x, y } = await walk.place('Part 1');
+  phone(`input swipe ${x} ${y} ${x} ${y + 100} 800`);
+  say((await within(20_000, () => !keyboardIsUp())) !== null, 'and a drag puts the keyboard away');
+
+  await walk.tap('Jump to latest');
+  await walk.shows('Part 42');
+}
+
 async function otherReaders() {
   // An app has a language of its own from Android 13 on.
   if (Number(phone('getprop ro.build.version.sdk')) < 33) return;
@@ -258,6 +279,7 @@ try {
     await reported();
     await proposal();
     await readingBack();
+    await newAndOld();
     await otherReaders();
   }, () => services.told);
 } finally {

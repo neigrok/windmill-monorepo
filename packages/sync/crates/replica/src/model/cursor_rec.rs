@@ -13,6 +13,7 @@ use crate::model::confirmed_row::ConfirmedRow;
 use crate::store::body::{Body, Members};
 use crate::store::entity::{Bodies, Entity, Stored, StoredRecord};
 use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
+use crate::store::selection::KeySet;
 
 // What a cursor's record keeps of one row set, so that no decision counts or sums it: its digest and its capped counts.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -144,8 +145,8 @@ impl CursorRec {
     ];
 
     pub fn key(handle: &Handle, scope: &ScopeRef) -> Key {
-        let parts = [handle.as_str(), &scope.to_string()].map(KeyPart::text);
-        Key::new(Self::TABLE, parts.to_vec())
+        let parts = [KeyPart::text(handle.as_str()), KeyPart::scope(scope)];
+        Key::new(Self::TABLE, &parts)
     }
 
     // A record from the law's form of it and the tallies of its row sets, which that form leaves out.
@@ -258,10 +259,11 @@ impl CursorRec {
 
     // Whether a row under this key is of a set no view reads any more.
     pub fn leaves(&self, row: &Key) -> bool {
-        let mut leaving = self.leaving.iter().map(|generation| {
-            RowSet::new(self.handle.clone(), self.scope.clone(), *generation).parts()
-        });
-        leaving.any(|set| row.parts().starts_with(&set))
+        let mut leaving = self
+            .leaving
+            .iter()
+            .map(|generation| RowSet::new(self.handle.clone(), self.scope.clone(), *generation));
+        leaving.any(|set| KeySet::row_set(&set).holds(row))
     }
 
     // The record once the last row of the set it lets go of first is deleted.
@@ -450,8 +452,7 @@ impl CursorRec {
 
     // The law's name for the table a row under this key is kept in: `Staging` in the row set a boot stages, `ConfirmedRow` in any other.
     pub fn rows_table(&self, row: &Key) -> &'static str {
-        let staged =
-            self.staging_set().is_some_and(|staging| row.parts().starts_with(&staging.parts()));
+        let staged = self.staging_set().is_some_and(|staging| KeySet::row_set(&staging).holds(row));
         if staged {
             return Self::STAGING;
         }

@@ -63,10 +63,10 @@ impl WrittenRecord {
         let mut records: Vec<WrittenRecord> = Vec::new();
         for record in refusal.records() {
             let written = record.written();
-            let registers = written.registers().into_iter().filter_map(|(field, register)| {
-                Some((field, register.value().as_str()?.trim().to_owned()))
+            let registers = written.registers().filter_map(|(field, register)| {
+                Some((field.into(), register.value().as_str()?.trim().to_owned()))
             });
-            let texts = written.texts().into_iter();
+            let texts = written.texts();
             let texts = texts.map(|(field, text)| (field.into(), text.text().trim().to_owned()));
             let values = registers.chain(texts);
 

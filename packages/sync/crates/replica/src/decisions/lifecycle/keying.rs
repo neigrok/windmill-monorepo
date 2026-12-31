@@ -53,9 +53,9 @@ impl Keying {
             .skip_while(|(table, _)| begins_in.is_some_and(|begins_in| *table != begins_in));
 
         for (table, slice) in left {
-            let every_body = Range::new(Vec::new());
+            let every_body = Range::new(&[]);
             let range = match self.through.as_ref().filter(|through| through.table() == table) {
-                Some(through) => every_body.with_after(through.parts().to_vec()),
+                Some(through) => every_body.with_after(&through.parts()),
                 None => every_body,
             };
             let next =

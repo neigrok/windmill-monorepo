@@ -2,7 +2,7 @@ use std::fmt;
 
 use crate::errors::{DecimalError, StampError};
 use crate::jcs::Canonical;
-use crate::json::Json;
+use crate::json::{CanonicalWalk, Json};
 use crate::number::{self, Number};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -68,6 +68,11 @@ impl Stamp {
         let actor = Actor::new(actor_text)?;
 
         Self::new(ms, counter, actor)
+    }
+
+    // A stamp where a canonical text goes on with one.
+    pub fn read(text: &mut CanonicalWalk<'_>) -> Option<Self> {
+        Self::parse(text.plain_text()?).ok()
     }
 
     // A stamp as JSON carries it: its text.
