@@ -29,6 +29,7 @@ const ROOMS = ['Gym', 'Journal', 'Roadmap'];
 const EMPTY = 'empty@example.com';
 const QUESTION = 'Small question';
 const ANSWER = 'One small task a day is enough.';
+const COMING_BACK = 'Bringing it back';
 
 const WHOLE_MS = 5 * 60_000;
 const BETWEEN_LOOKS_MS = 15_000;
@@ -78,7 +79,8 @@ async function becomesWhole(who) {
 const inBar = ({ y }) => y < Number(phone('wm size').match(/\d+x(\d+)/)[1]) * 0.15;
 
 // The symbol of the room at hand has its name, and opens the menu of all of them.
-const roomAtHand = (waitMs) => within(waitMs, () => screen().find((part) => ROOMS.includes(part.said) && inBar(part)));
+const roomInBar = () => screen().find((part) => ROOMS.includes(part.said) && inBar(part));
+const roomAtHand = (waitMs) => within(waitMs, roomInBar);
 
 async function choose(entry) {
   const symbol = await roomAtHand(40_000);
@@ -148,11 +150,12 @@ async function isWithServicesOnce(words) {
 }
 
 // From the page that asks where to start. Nobody chooses a room there: the one that was written to last opens once all of it has
-// come.
+// come. A small room is here before the page that says so can be seen, and nobody waits for that page then.
 async function signIn(who) {
   await walk.enterAccount(email, code);
   const began = Date.now();
-  if (await walk.shows('Bringing it back')) await walk.keepPicture('coming-back');
+  const shown = await within(WHOLE_MS, () => walk.find(COMING_BACK) ?? roomInBar());
+  if (shown?.said === COMING_BACK) await walk.keepPicture('coming-back');
   const room = await roomAtHand(WHOLE_MS);
   const seconds = Math.round((Date.now() - began) / 1000);
   say(room !== null, `a person signs in, and is led into ${room?.said ?? 'no room'} after ${seconds} s`);
