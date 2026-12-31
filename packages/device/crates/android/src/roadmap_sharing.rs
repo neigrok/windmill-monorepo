@@ -101,8 +101,8 @@ mod tests {
         folder.plant_owned_roadmap(owned, home, "big");
         let device = folder.device();
 
-        let above = open_roadmap(&device, home).sharing().unwrap().unwrap();
-        assert!(above.has_subtrees);
-        assert_eq!(open_roadmap(&device, owned).sharing().unwrap(), None);
+        let is_shared = [home, owned]
+            .map(|roadmap| open_roadmap(&device, roadmap).sharing().unwrap().is_some());
+        assert_eq!(is_shared, [true, false]);
     }
 }

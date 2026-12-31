@@ -95,7 +95,22 @@ impl Folder {
     pub fn plant_roadmap(&self, id: &str, steps: &[&str], links: &[(&str, &str)]) {
         let tree = Draft::new().with(RecordWrite::create("tree", RecordId::named(id)));
         self.plant_roadmaps(vec![(RoadmapScope::Account, tree)]);
+        self.plant_steps(id, steps, links);
+    }
 
+    // One that a step of a planted roadmap owns. It knows its place, and the step does not open it yet.
+    pub fn plant_owned_roadmap(&self, id: &str, home: &str, step: &str) {
+        let place = ObjectBuilder::new().str("tree", home).str("step", step).object();
+        let asked = ObjectBuilder::new().str("tree", home).str("root", home);
+        let asked = asked.str("step", step).str("subtree", id).object();
+        let owned = RecordWrite::create("tree", RecordId::named(id)).with_value("parent", place);
+
+        let made = Draft::new().calling("roadmap.createSubtree", asked).predicting(owned);
+        self.plant_roadmaps(vec![(RoadmapScope::Account, made)]);
+        self.plant_steps(id, &["small"], &[]);
+    }
+
+    fn plant_steps(&self, id: &str, steps: &[&str], links: &[(&str, &str)]) {
         let steps = steps.iter().map(|step| {
             let step_record = RecordWrite::create("node", RecordId::named(step));
             step_record.with_value("label", Json::String((*step).into()))
@@ -112,17 +127,6 @@ impl Folder {
         let named = RecordWrite::new("meta", "meta").with_value("title", title);
         let drawn = steps.chain(links).fold(Draft::new().with(named), Draft::with);
         self.plant_roadmaps(vec![(RoadmapScope::Tree(TreeId::new(id).unwrap()), drawn)]);
-    }
-
-    // One that a step of a planted roadmap owns, as the account makes it.
-    pub fn plant_owned_roadmap(&self, id: &str, home: &str, step: &str) {
-        let place = ObjectBuilder::new().str("tree", home).str("step", step).object();
-        let asked = ObjectBuilder::new().str("tree", home).str("root", home);
-        let asked = asked.str("step", step).str("subtree", id).object();
-        let owned = RecordWrite::create("tree", RecordId::named(id)).with_value("parent", place);
-
-        let made = Draft::new().calling("roadmap.createSubtree", asked).predicting(owned);
-        self.plant_roadmaps(vec![(RoadmapScope::Account, made)]);
     }
 
     // Two folders under one name, as two phones make them: neither knows of the other's.
