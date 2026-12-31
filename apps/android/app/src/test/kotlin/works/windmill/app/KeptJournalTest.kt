@@ -12,12 +12,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +36,7 @@ import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
 import works.windmill.journal.LookingBack
+import works.windmill.journal.Writing
 import works.windmill.pictures.waitUntilSo
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -131,6 +134,20 @@ class KeptJournalTest {
         waitUntilSo { app.field?.isEnabled == true }
         waitForIdle()
         assertFalse(isAsked())
+    }
+
+    @Test
+    fun `the note on how to begin stands once on a phone, though nobody has written yet`() = played { app ->
+        val nextStart = StoredJournal(phoneDevice(folder.root))
+        val tonight = { checkNotNull(runBlocking { nextStart.read() }).tonight(LocalDate.of(2026, 10, 4)) }
+        app.scope.launch { app.account.resume() }
+        waitUntilSo { isAsked() }
+        assertEquals(listOf(true, true), listOf(tonight().isFirstOpen, tonight().showsNote))
+
+        onNode(hasText("Leave off") and hasClickAction()).performClick()
+        waitUntilSo { !tonight().showsNote }
+        assertEquals(Writing.FirstOpen.NoteStands, app.journal.open?.writing?.firstOpen)
+        assertTrue(tonight().isFirstOpen)
     }
 
     @Test

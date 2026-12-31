@@ -22,7 +22,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     var offersHint by mutableStateOf(tonight.offersHint)
         private set
 
-    var firstOpen by mutableStateOf(if (tonight.isFirstOpen) FirstOpen.NoteStands else FirstOpen.Over)
+    var firstOpen by mutableStateOf(if (tonight.showsNote) FirstOpen.NoteStands else FirstOpen.Over)
         private set
 
     // Whether nobody had written in this journal, and whether somebody has here since.
@@ -31,7 +31,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         private set
 
     // A note may also come later, and then it finds a page that a finger may be on its way to.
-    val openedWithNote = tonight.isFirstOpen
+    val openedWithNote = tonight.showsNote
 
     // Why the words are not kept, until a save of them is made.
     var trouble by mutableStateOf(fullness(tonight.page.words))
@@ -75,10 +75,8 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         if (!isUntouched || words.isNotEmpty()) return
 
         if (tonight.offersHint) offersHint = true
-        if (tonight.isFirstOpen) {
-            isFirst = true
-            firstOpen = FirstOpen.NoteStands
-        }
+        if (tonight.isFirstOpen) isFirst = true
+        if (tonight.showsNote) firstOpen = FirstOpen.NoteStands
     }
 
     // The person has come to write, which lifts the note, and has gone again.

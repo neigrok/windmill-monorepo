@@ -16,6 +16,7 @@ use sync_replica::model::replica_meta::Binding;
 use sync_replica::outcome::DecidedAnswer;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
 use sync_replica::queries::binding::BindingQuery;
+use sync_replica::queries::kept_work::KeptWorkQuery;
 use sync_replica::queries::standing::StandingQuery;
 use sync_replica::store::key::Handle;
 use sync_replica_sqlite::asked::AskedRequest;
@@ -47,6 +48,17 @@ impl ReadingFunction for ReadBinding {
 
     fn run(self, store: &mut LentStore<'_, '_>) -> Result<Option<Binding>, TurnError> {
         store.read(&BindingQuery)
+    }
+}
+
+#[derive(Clone)]
+struct ReadKeptWork;
+
+impl ReadingFunction for ReadKeptWork {
+    type Answer = bool;
+
+    fn run(self, store: &mut LentStore<'_, '_>) -> Result<bool, TurnError> {
+        store.read(&KeptWorkQuery)
     }
 }
 
@@ -301,6 +313,17 @@ impl<'s> PhoneStores<'s> {
         }
 
         Ok(true)
+    }
+
+    // Whether an account that signed out left changes here, which are there again once it signs in.
+    pub fn is_work_kept(&self) -> Result<bool, StoreError> {
+        for store in [self.seat].into_iter().chain(self.beside.iter().copied()) {
+            if store.read(ReadKeptWork)?.into_parts().0 {
+                return Ok(true);
+            }
+        }
+
+        Ok(false)
     }
 
     // Whether a service takes only a newer app than this one. It is asked for nothing more by this version.

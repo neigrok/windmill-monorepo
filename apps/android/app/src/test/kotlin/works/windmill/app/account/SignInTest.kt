@@ -884,6 +884,7 @@ class SignInTest {
             tap("Keep")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
             assertEquals("", app.words())
+            waitUntilSo { count(KEPT_CHANGES) == 1 }
 
             signIn(app, pages)
             assertEquals("Big task", app.words())
@@ -892,8 +893,27 @@ class SignInTest {
             tap("Sign out")
             tap("Discard")
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
+            waitUntilSo { app.account.holdings?.isWorkKept == false }
+            waitForIdle()
+            assertEquals(0, count(KEPT_CHANGES))
+
             signIn(app, pages)
             assertEquals("", app.words())
+        }
+
+    @Test
+    fun `You counts what a phone holds that nobody is signed in on, each time a person comes to it`() =
+        played(Page.WhereToStart) { app, pages ->
+            runOnIdle { pages.open(Page.You) }
+            waitUntilSo { app.account.holdings != null }
+            waitForIdle()
+            assertEquals(listOf(1, 0), listOf(count("Not signed in"), count("Only on this phone")))
+
+            runOnIdle { pages.back() }
+            app.writes("Big task")
+            runOnIdle { pages.open(Page.You) }
+            waitUntilSo { count("Only on this phone") == 1 }
+            assertEquals(listOf(0, 1), listOf(count("Not signed in"), count("1 page")))
         }
 
     @Test
@@ -1154,6 +1174,7 @@ class SignInTest {
         val DAY: LocalDate = LocalDate.parse("2026-01-01")
         const val WRONG = "That code didn’t work. Check the digits, or send a fresh one."
         const val NOT_FINISHED = "Couldn’t continue with Apple. Try again, or use email instead."
+        const val KEPT_CHANGES = "Changes you kept will return when you sign in to the same account."
         const val NOT_NOW = "Can’t complete sign-in right now. Your writing is still on this phone."
         const val EMAIL_ALONE = """{"signInMethods":[{"kind":"email","email":"john@example.com"}]}"""
         const val OPENED = """{"user":{"id":"John Doe","email":"john@example.com","name":"John"},"session":"first-token"}"""

@@ -70,6 +70,14 @@
     <string name="continue_with_apple_again">Continue with Apple again</string>
     <string name="continue_with_email">Continue with email</string>
     <string name="continue_with_google">Continue with Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s custom movement</item>
+        <item quantity="other">%1$s custom movements</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s page</item>
+        <item quantity="other">%1$s pages</item>
+    </plurals>
     <string name="could_not_charge">%1$s couldn’t charge your payment method.</string>
     <string name="could_not_charge_yet">%1$s couldn’t charge your payment method. Windmill One comes back when a charge goes through.</string>
     <string name="could_not_load">Couldn’t load</string>

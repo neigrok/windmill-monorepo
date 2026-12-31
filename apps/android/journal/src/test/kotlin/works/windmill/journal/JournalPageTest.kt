@@ -71,6 +71,7 @@ class JournalPageTest {
     private var keepsPages = false
     private var refusedDays by mutableStateOf(emptySet<LocalDate>())
     private var onReadAgain by mutableStateOf<(() -> Unit)?>(null)
+    private var notesShown = 0
     private val felt = mutableListOf<HapticFeedbackType>()
     private var saved: (String) -> Saved = Saved::Made
     private val pages = object : Pages {
@@ -92,7 +93,7 @@ class JournalPageTest {
     private var shown by mutableStateOf(listOf(DayPage(yesterday, "Small task")))
 
     private fun writing(words: String, isFirstOpen: Boolean = false) =
-        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen), pages, scope)
+        Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen, showsNote = isFirstOpen), pages, scope)
 
     private class Given(private val pages: List<DayPage>) : EarlierPages {
         override val count = pages.size
@@ -118,7 +119,8 @@ class JournalPageTest {
             CompositionLocalProvider(LocalHapticFeedback provides Touches()) {
                 WindmillTheme(Palette.Journal) {
                     JournalPage(
-                        writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep, onReadAgain = onReadAgain,
+                        writing, deletion, Given(shown), lookingBack, activity!!.window, refusedDays, onKeep,
+                        onNoteShown = { notesShown++ }, onReadAgain = onReadAgain,
                     ) {}
                 }
             }
@@ -495,12 +497,21 @@ class JournalPageTest {
         onPage(earlier = emptyList(), first) {
             assertEquals("Start anywhere.", field.hint.toString())
             assertEquals(Writing.FirstOpen.NoteStands, first.firstOpen)
+            assertEquals(1, notesShown)
 
             list.performTouchInput { click(Offset(200f, 300f)) }
             waitForIdle()
             assertTrue(field.isFocused)
             assertEquals(Writing.FirstOpen.Written, first.firstOpen)
+            assertEquals(1, notesShown)
         }
+    }
+
+    @Test
+    fun `a note that the window is too low for was not shown`() {
+        RuntimeEnvironment.setQualifiers("en-w712dp-h320dp-land-mdpi")
+
+        onPage(earlier = emptyList(), writing("", isFirstOpen = true)) { assertEquals(0, notesShown) }
     }
 
     @Test
@@ -533,11 +544,11 @@ class JournalPageTest {
 
     @Test
     fun `a note that comes later leaves the first line where a finger may be on its way to it`() {
-        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true)
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true, showsNote = true)
 
         for (window in listOf("en-w412dp-h839dp-mdpi", "en-w360dp-h724dp-mdpi")) {
             RuntimeEnvironment.setQualifiers(window)
-            val page = Writing(first.copy(offersHint = false, isFirstOpen = false), pages, scope)
+            val page = Writing(first.copy(offersHint = false, isFirstOpen = false, showsNote = false), pages, scope)
 
             onPage(earlier = emptyList(), page) {
                 val place = { IntArray(2).also(field::getLocationInWindow).toList() }

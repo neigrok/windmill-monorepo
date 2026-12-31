@@ -69,6 +69,18 @@
     <string name="continue_with_apple_again">Продолжить с Apple снова</string>
     <string name="continue_with_email">Продолжить с почтой</string>
     <string name="continue_with_google">Продолжить с Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s своё упражнение</item>
+        <item quantity="few">%1$s своих упражнения</item>
+        <item quantity="many">%1$s своих упражнений</item>
+        <item quantity="other">%1$s своего упражнения</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s страница</item>
+        <item quantity="few">%1$s страницы</item>
+        <item quantity="many">%1$s страниц</item>
+        <item quantity="other">%1$s страницы</item>
+    </plurals>
     <string name="could_not_charge">%1$s не удалось списать деньги с твоего способа оплаты.</string>
     <string name="could_not_charge_yet">%1$s не удалось списать деньги с твоего способа оплаты. Windmill One вернётся, когда списание пройдёт.</string>
     <string name="could_not_load">Не удалось загрузить</string>

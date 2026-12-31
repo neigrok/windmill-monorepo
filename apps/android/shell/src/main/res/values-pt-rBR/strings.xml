@@ -69,6 +69,16 @@
     <string name="continue_with_apple_again">Continuar com a Apple de novo</string>
     <string name="continue_with_email">Continuar com e-mail</string>
     <string name="continue_with_google">Continuar com o Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s exercício personalizado</item>
+        <item quantity="many">%1$s de exercícios personalizados</item>
+        <item quantity="other">%1$s exercícios personalizados</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s página</item>
+        <item quantity="many">%1$s de páginas</item>
+        <item quantity="other">%1$s páginas</item>
+    </plurals>
     <string name="could_not_charge">%1$s não conseguiu cobrar no seu método de pagamento.</string>
     <string name="could_not_charge_yet">%1$s não conseguiu cobrar no seu método de pagamento. O Windmill One volta quando uma cobrança for concluída.</string>
     <string name="could_not_load">Não foi possível carregar</string>

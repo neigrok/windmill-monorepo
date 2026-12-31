@@ -64,6 +64,7 @@ import works.windmill.shell.SignInStand
 import works.windmill.shell.SignInWays
 import works.windmill.shell.SignOutQuestion
 import works.windmill.shell.UnfinishedSignIn
+import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
 // What of the way in stands over every page, and the steps from one of its pages to the next.
@@ -312,6 +313,33 @@ internal fun LookAgain(account: AccountKeeper) = LifecycleStartEffect(account) {
     onStopOrDispose { looking.cancel() }
 }
 
+// While somebody is signed in the rooms are theirs, and nobody tells of what the phone holds.
+@Composable
+private fun CountAgain(account: AccountKeeper) = LifecycleStartEffect(account, account.whose) {
+    val counting = lifecycleScope.launch { if (account.whose == Whose.Phones) account.count() }
+    onStopOrDispose { counting.cancel() }
+}
+
+// Whoever is signed in, or on their way, is not asked to sign in again.
+private val SignInKeeper.wayBack: (() -> Unit)?
+    get() = when (account.whose) {
+        Whose.Phones, null -> ({ offer(SignInOffer.PickUp) }).takeIf { !account.isJoining }
+        is Whose.Persons -> null
+    }
+
+// The way into the rooms, with a word for whoever kept changes here as they signed out.
+@Composable
+fun KeptWhereToStart(signIn: SignInKeeper, onRoom: (Room) -> Unit) {
+    val account = signIn.account
+    CountAgain(account)
+
+    WhereToStart(
+        onRoom,
+        onSignIn = signIn.wayBack,
+        keptWork = account.whose == Whose.Phones && account.holdings?.isWorkKept == true,
+    )
+}
+
 @Composable
 fun KeptYou(
     signIn: SignInKeeper,
@@ -330,6 +358,7 @@ fun KeptYou(
     if (stand != null) Viewed(signIn, AccountScreen.AUTH_PENDING)
 
     LookAgain(account)
+    CountAgain(account)
     if (plans != null && payer != null) {
         LifecycleStartEffect(plans, payer) {
             val reading = lifecycleScope.launch { plans.read(payer) }
@@ -362,6 +391,7 @@ fun KeptYou(
             )
             // One sign-in is brought to its end before another begins.
             Whose.Phones, null -> Owner.Phone(
+                account.holdings,
                 doors = signIn.doors(SignInOffer.PickUp) {
                     signIn.choose(AccountScreen.YOU, AccountAction.EMAIL)
                     pages.open(Page.EmailAddress)

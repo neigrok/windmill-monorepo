@@ -6,6 +6,7 @@ pub mod coach;
 pub mod errors;
 pub mod gym;
 pub mod history;
+pub mod holding;
 pub mod movement_edit;
 pub mod not_taken;
 pub mod notes;

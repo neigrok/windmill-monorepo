@@ -143,6 +143,7 @@ fun JournalPage(
     asksToWrite: Boolean = false,
     onAsked: () -> Unit = {},
     talk: Talk? = null,
+    onNoteShown: () -> Unit = {},
     onReadAgain: (() -> Unit)? = null,
     menu: @Composable () -> Unit,
 ) = Box {
@@ -388,7 +389,7 @@ fun JournalPage(
                         modifier = Modifier.fillMaxWidth().litBehind(lit, field),
                         spoken = spoken,
                     )
-                    if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar)
+                    if (noteStands) InkNote(caret = PageField.lineHeight() / 2, bar = statusBar + bar, onNoteShown)
                 }
                 val trouble = writing.trouble
                     ?: Writing.Trouble.NotRead.takeIf { onReadAgain != null }

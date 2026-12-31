@@ -69,6 +69,14 @@
     <string name="continue_with_apple_again">আবার Apple দিয়ে চালিয়ে যান</string>
     <string name="continue_with_email">ইমেইল দিয়ে চালিয়ে যান</string>
     <string name="continue_with_google">Google দিয়ে চালিয়ে যান</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$sটি নিজস্ব ব্যায়াম</item>
+        <item quantity="other">%1$sটি নিজস্ব ব্যায়াম</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$sটি পাতা</item>
+        <item quantity="other">%1$sটি পাতা</item>
+    </plurals>
     <string name="could_not_charge">%1$s আপনার পেমেন্ট পদ্ধতি থেকে টাকা নিতে পারেনি।</string>
     <string name="could_not_charge_yet">%1$s আপনার পেমেন্ট পদ্ধতি থেকে টাকা নিতে পারেনি। চার্জ সফল হলে Windmill One ফিরে আসবে।</string>
     <string name="could_not_load">লোড করা যায়নি</string>

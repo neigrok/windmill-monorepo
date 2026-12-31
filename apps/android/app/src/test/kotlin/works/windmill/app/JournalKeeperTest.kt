@@ -46,10 +46,12 @@ class JournalKeeperTest {
             return if (opens) Moment(pages.toSortedMap(), offersKeep) else null
         }
 
+        override suspend fun keepNoteShown() = Unit
+
         inner class Moment(private val held: Map<LocalDate, String>, override val offersKeep: Boolean) : JournalMoment {
             override val refusedDays = this@Store.refusedDays
 
-            override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false)
+            override fun tonight(today: LocalDate) = Tonight(DayPage(today, words(today)), offersHint = false, isFirstOpen = false, showsNote = false)
 
             override fun earlier(before: LocalDate) = object : EarlierPages {
                 private val days = held.filterKeys { it < before }.map { (day, words) -> DayPage(day, words) }

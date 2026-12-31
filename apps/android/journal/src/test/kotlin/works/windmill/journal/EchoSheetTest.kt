@@ -97,7 +97,7 @@ class EchoSheetTest {
         words: String = "Big task",
         steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
     ) = runAndroidComposeUiTest<ComponentActivity> {
-        val writing = Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen = false), pages, scope)
+        val writing = Writing(Tonight(DayPage(tonight, words), offersHint = true, isFirstOpen = false, showsNote = false), pages, scope)
         val deletion = Deletion(pages, scope)
         setContent {
             WindmillTheme(Palette.Journal) {

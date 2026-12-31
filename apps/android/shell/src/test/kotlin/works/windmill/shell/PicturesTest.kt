@@ -31,8 +31,11 @@ import works.windmill.core.AiAnswers
 import works.windmill.core.AiFeature
 import works.windmill.core.AppleMethod
 import works.windmill.core.CountedWork
+import works.windmill.core.GymHolding
+import works.windmill.core.GymHoldingKind
 import works.windmill.core.LaneName
 import works.windmill.core.Money
+import works.windmill.core.PhoneHoldings
 import works.windmill.core.PlanCharge
 import works.windmill.core.PlanStanding
 import works.windmill.core.Provider
@@ -205,9 +208,10 @@ class PicturesTest {
         repeat(page - 1) { press(hasText(next)) }
     }
 
-    // While this phone holds work of its own. No room keeps any so far, so the app does not say it yet.
+    // While this phone holds work of its own.
     private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
-        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone("35 workouts")) }
+        val holdings = PhoneHoldings(pages = 3u, GymHolding(GymHoldingKind.WORKOUTS, 35u), roadmaps = 1u, isWorkKept = false)
+        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone(holdings)) }
     }
 
     private fun signedIn(name: String, phone: Phone, isBackedUp: Boolean? = null, isPaused: Boolean = false) =

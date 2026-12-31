@@ -22,7 +22,6 @@ import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.PlanKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
-import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.outside.Way
 import works.windmill.design.bars.underButtons
@@ -34,7 +33,6 @@ import works.windmill.shell.Appearance
 import works.windmill.shell.Introduction
 import works.windmill.shell.Room
 import works.windmill.shell.RoomMenu
-import works.windmill.shell.SignInOffer
 import works.windmill.shell.WhereToStart
 import works.windmill.shell.YouPage
 
@@ -107,7 +105,7 @@ fun Windmill(
                                 remembered.introductionSeen()
                             },
                         )
-                        Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
+                        Page.WhereToStart -> if (signIn != null) KeptWhereToStart(signIn, ::enter) else WhereToStart(::enter)
                         Page.BringingBack -> signIn?.let { KeptArrival(it, pages) }
                         is Page.InRoom -> InRoom(
                             page.room,
@@ -182,13 +180,6 @@ private fun wayToOtherApp(onGone: () -> Unit): () -> Unit {
 
     return leave
 }
-
-// Whoever is signed in, or on their way, is not asked to sign in again.
-private val SignInKeeper.wayBack: (() -> Unit)?
-    get() = when (account.whose) {
-        Whose.Phones, null -> ({ offer(SignInOffer.PickUp) }).takeIf { !account.isJoining }
-        is Whose.Persons -> null
-    }
 
 private val Page.palette: Palette
     get() = when (this) {

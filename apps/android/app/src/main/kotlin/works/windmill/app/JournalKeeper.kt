@@ -23,6 +23,9 @@ interface JournalStore {
 
     // None where it could not be read.
     suspend fun read(): JournalMoment?
+
+    // No journal that is read on this phone from now on opens with the note.
+    suspend fun keepNoteShown()
 }
 
 // The journal as it stood when it was read. After a write another one is read.
@@ -139,6 +142,11 @@ class JournalKeeper(
         } else {
             open.writing.arrived(DayPage(today, tonight.page.words))
         }
+    }
+
+    // The person has the note before them, where it stands until they write.
+    fun keepNoteShown() {
+        scope.launch { store.keepNoteShown() }
     }
 
     fun declineKeep() {

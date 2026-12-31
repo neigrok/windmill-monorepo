@@ -69,6 +69,16 @@
     <string name="continue_with_apple_again">Volver a continuar con Apple</string>
     <string name="continue_with_email">Continuar con correo</string>
     <string name="continue_with_google">Continuar con Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s ejercicio personalizado</item>
+        <item quantity="many">%1$s de ejercicios personalizados</item>
+        <item quantity="other">%1$s ejercicios personalizados</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s página</item>
+        <item quantity="many">%1$s de páginas</item>
+        <item quantity="other">%1$s páginas</item>
+    </plurals>
     <string name="could_not_charge">%1$s no pudo hacer el cargo a tu método de pago.</string>
     <string name="could_not_charge_yet">%1$s no pudo hacer el cargo a tu método de pago. Windmill One vuelve cuando se complete un cargo.</string>
     <string name="could_not_load">No se pudo cargar</string>

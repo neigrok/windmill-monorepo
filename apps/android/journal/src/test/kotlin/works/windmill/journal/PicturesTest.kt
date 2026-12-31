@@ -323,10 +323,10 @@ class PicturesTest {
     @Composable
     private fun FirstOpen(comesLater: Boolean) {
         val scope = rememberCoroutineScope()
-        val first = Tonight(tonight.copy(words = ""), offersHint = true, isFirstOpen = true)
+        val first = Tonight(tonight.copy(words = ""), offersHint = true, isFirstOpen = true, showsNote = true)
         val writing = remember {
             when {
-                comesLater -> Writing(first.copy(offersHint = false, isFirstOpen = false), NoPages(), scope).apply { invited(first) }
+                comesLater -> Writing(first.copy(offersHint = false, isFirstOpen = false, showsNote = false), NoPages(), scope).apply { invited(first) }
                 else -> Writing(first, NoPages(), scope)
             }
         }
@@ -347,7 +347,7 @@ class PicturesTest {
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
-            Writing(Tonight(page, offersHint = true, isFirstOpen = false), NoPages(saved), scope).apply {
+            Writing(Tonight(page, offersHint = true, isFirstOpen = false, showsNote = false), NoPages(saved), scope).apply {
                 typed(typed, composing = false)
                 save()
             }

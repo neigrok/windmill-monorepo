@@ -40,6 +40,7 @@ import works.windmill.core.HelloAnswer
 import works.windmill.core.JoinChoice
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
+import works.windmill.core.PhoneHoldings
 import works.windmill.core.RestoreOutcome
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
@@ -131,6 +132,10 @@ class AccountKeeper(
 
     // Whether the account has all that was made on this phone, and none until the stores have said so.
     var isBackedUp by mutableStateOf<Boolean?>(null)
+        private set
+
+    // What the phone holds that nobody is signed in on, and none until that was counted.
+    var holdings by mutableStateOf<PhoneHoldings?>(null)
         private set
 
     // The last sign-out came to nothing, and its person is still signed in.
@@ -257,6 +262,13 @@ class AccountKeeper(
         val before = whose
         val found = whose()
         if (before is Whose.Persons && found is Whose.Persons && whose === before) whose = found
+    }
+
+    // The rooms fill behind the pages that tell of them, so each of these counts anew as it comes to the front.
+    suspend fun count() {
+        val counted = lane.ask(Device::holdings)
+        phone.tell(counted.turn)
+        holdings = counted.holdings
     }
 
     // Whatever waits is tried again.

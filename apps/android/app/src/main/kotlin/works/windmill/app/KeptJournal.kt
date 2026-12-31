@@ -67,6 +67,7 @@ fun KeptJournal(
                 asksToWrite = asksToWrite && isAskKnown,
                 onAsked,
                 talk,
+                onNoteShown = journal::keepNoteShown,
                 onReadAgain = { journal.look() }.takeIf { journal.isBehind },
                 menu,
             )

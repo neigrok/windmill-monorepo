@@ -69,6 +69,12 @@
     <string name="continue_with_apple_again">Lanjutkan dengan Apple lagi</string>
     <string name="continue_with_email">Lanjutkan dengan email</string>
     <string name="continue_with_google">Lanjutkan dengan Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="other">%1$s gerakan kustom</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="other">%1$s halaman</item>
+    </plurals>
     <string name="could_not_charge">%1$s tidak bisa menagih metode pembayaranmu.</string>
     <string name="could_not_charge_yet">%1$s tidak bisa menagih metode pembayaranmu. Windmill One kembali saat penagihan berhasil.</string>
     <string name="could_not_load">Tidak bisa dimuat</string>
