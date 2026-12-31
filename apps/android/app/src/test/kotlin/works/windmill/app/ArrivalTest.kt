@@ -34,6 +34,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
+import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.syncing.Driver
@@ -111,34 +112,39 @@ class ArrivalTest {
         val restored get() = told.filterIsInstance<AppEvent.SignInRestore>().map { it.stage }
     }
 
-    // What the other phone made is with the services before the new one asks.
-    private suspend fun CoroutineScope.makes(services: ServicesOnLoopback, other: File, records: Map<String, Int>, make: suspend (PhoneDevice) -> Unit) {
+    // One thing that the other phone made of a product.
+    private class Made(val product: String, val make: suspend CoroutineScope.(PhoneDevice) -> Unit)
+
+    private val journalPage =
+        Made("journal") { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") }
+
+    // It returns once the service has it. The services say what was written last by when they took it, so whatever comes next is the later one there too.
+    private suspend fun CoroutineScope.brings(services: ServicesOnLoopback, other: File, made: Made) {
         val phone = phoneDevice(other)
-        make(phone)
+        made.make(this, phone)
 
         val sessions = Sessions { account -> Holding.Kept(Credential("session of $account")) }
         val driver = Driver(phone, PlainNetwork(services.origin, lostAnswers = 0), sessions, { }, this)
         driver.start()
         driver.hear(Heard.InFront)
         withTimeout(30_000) {
-            for ((product, count) in records) {
-                while (withContext(Dispatchers.IO) { services.records(product) }.count { it.startsWith("acct:John Doe") } < count) delay(100)
-            }
+            while (withContext(Dispatchers.IO) { services.records(made.product) }.none { it.startsWith("acct:John Doe") }) delay(100)
         }
     }
 
     private fun played(
-        records: Map<String, Int>,
-        make: suspend CoroutineScope.(PhoneDevice) -> Unit,
+        made: List<Made>,
         first: Page = Page.WhereToStart,
         answers: Deferred<Unit> = CompletableDeferred(Unit),
         uses: ComposeUiTest.(App, Pages) -> Unit,
     ) = runEmptyComposeUiTest {
         val (other, new) = listOf("other", "new").map(folder::newFolder)
         ServicesOnLoopback(listOf(other)).use { services ->
-            runBlocking {
-                makes(services, other, records) { make(it) }
-                coroutineContext.job.cancelChildren()
+            for (each in made) {
+                runBlocking {
+                    brings(services, other, each)
+                    coroutineContext.job.cancelChildren()
+                }
             }
 
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -176,14 +182,14 @@ class ArrivalTest {
 
     @Test
     fun `what comes back is counted on its page, which leads to the room written to last once that is here`() = played(
-        records = mapOf("journal" to 1, "gym" to 1),
-        make = { phone ->
-            checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "")
-            delay(20)
-            checkNotNull(StoredGym(phone).read()).workout.start(routine = null)
-            val open = checkNotNull(StoredGym(phone).read()).workout
-            assertEquals(GymEnd.Done, open.finish(checkNotNull(open.open).id))
-        },
+        made = listOf(
+            journalPage,
+            Made("gym") { phone ->
+                checkNotNull(StoredGym(phone).read()).workout.start(routine = null)
+                val open = checkNotNull(StoredGym(phone).read()).workout
+                assertEquals(GymEnd.Done, open.finish(checkNotNull(open.open).id))
+            },
+        ),
     ) { app, pages ->
         app.server.slow = "gym"
         signIn(pages)
@@ -206,8 +212,7 @@ class ArrivalTest {
     fun `whoever signs in before the first look is answered is led to what comes back`() {
         val answers = CompletableDeferred<Unit>()
         played(
-            records = mapOf("journal" to 1),
-            make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+            made = listOf(journalPage),
             answers = answers,
         ) { app, pages ->
             waitUntilSo { app.lookedAt.size == 1 }
@@ -222,15 +227,31 @@ class ArrivalTest {
         }
     }
 
+    // Google signs in over the page to start on, which stays as it is, and its person may be away from the app until that is done.
+    @Test
+    fun `whoever is signed in while no screen is drawn is led to what comes back`() = played(made = listOf(journalPage)) { app, pages ->
+        waitUntilSo { app.lookedAt.size == 1 }
+
+        mainClock.autoAdvance = false
+        val john = OpenedSession("John Doe", Credential("session of John Doe"), name = "John", email = "john@example.com")
+        val signedIn = app.scope.async { app.account.signIn(john) }
+        waitUntilSo { signedIn.isCompleted }
+        assertEquals(AccountProgress.Rests to listOf<Page>(Page.WhereToStart), app.account.progress to pages.all.toList())
+
+        mainClock.autoAdvance = true
+        waitUntilSo { pages.all.toList() == listOf<Page>(Page.InRoom(Room.Journal)) }
+    }
+
     @Test
     fun `whoever has roadmaps alone comes into Roadmap while they are still coming, and nothing is counted`() = played(
-        records = mapOf("roadmap" to 1),
-        make = { phone ->
-            val keeper = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
-            keeper.look()
-            coroutineContext.job.children.forEach { it.join() }
-            keeper.create(NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Big roadmap", plan = null))
-        },
+        made = listOf(
+            Made("roadmap") { phone ->
+                val keeper = RoadmapKeeper(StoredRoadmap(phone), NobodyShares, this)
+                keeper.look()
+                coroutineContext.job.children.forEach { it.join() }
+                keeper.create(NewRoadmap(checkNotNull(keeper.newRoadmapId()), "Big roadmap", plan = null))
+            },
+        ),
     ) { app, pages ->
         app.server.slow = "roadmap"
         signIn(pages)
@@ -241,8 +262,7 @@ class ArrivalTest {
 
     @Test
     fun `whoever went into a room while they were asked something stays there`() = played(
-        records = mapOf("journal" to 1),
-        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+        made = listOf(journalPage),
     ) { app, pages ->
         val written = app.scope.async { app.writes("Small task") }
         waitUntilSo { written.isCompleted }
@@ -261,8 +281,7 @@ class ArrivalTest {
 
     @Test
     fun `whoever taps a room before the first look is answered stays there, and nobody looks while the app is behind`() = played(
-        records = mapOf("journal" to 1),
-        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+        made = listOf(journalPage),
     ) { app, pages ->
         app.server.slow = "journal"
         app.signIn.arrivals.hearFront(isInFront = false)
@@ -285,8 +304,7 @@ class ArrivalTest {
 
     @Test
     fun `whoever leaves and comes back at once is led into their room again`() = played(
-        records = mapOf("journal" to 1),
-        make = { phone -> checkNotNull(StoredJournal(phone).read()).save(LocalDate.parse("2026-01-01"), "Big task", over = "") },
+        made = listOf(journalPage),
     ) { app, pages ->
         signIn(pages)
         waitUntilSo { pages.standAt(Page.InRoom(Room.Journal)) }
@@ -302,12 +320,12 @@ class ArrivalTest {
 
     @Test
     fun `a page that Android kept without its app leads back to Where to start`() =
-        played(records = emptyMap(), make = { }, first = Page.BringingBack) { _, pages ->
+        played(made = emptyList(), first = Page.BringingBack) { _, pages ->
             waitUntilSo { pages.all.toList() == listOf<Page>(Page.WhereToStart) }
         }
 
     @Test
-    fun `whoever has nothing in their account chooses a room, as before`() = played(records = emptyMap(), make = { }) { app, pages ->
+    fun `whoever has nothing in their account chooses a room, as before`() = played(made = emptyList()) { app, pages ->
         signIn(pages)
         waitUntilSo { app.account.progress == AccountProgress.Rests && pages.all.toList() == listOf<Page>(Page.WhereToStart) }
         waitALittle()

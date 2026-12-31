@@ -314,6 +314,9 @@ pub enum ApiOperation {
     SendGoogleStatement,
     SendAppleReturn,
     CreateAppleAccount,
+    KeepRestoreKey,
+    RequestRestoreChallenge,
+    SendRestoreSignature,
     ReadEchoes,
     MarkEchoes,
     Report,
@@ -609,6 +612,9 @@ impl ApiOperation {
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
             ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
+            ApiOperation::KeepRestoreKey => ("PUT", "/v1/me", "auth_restore_key"),
+            ApiOperation::RequestRestoreChallenge => ("POST", "/v1/auth", "auth_restore_challenge"),
+            ApiOperation::SendRestoreSignature => ("POST", "/v1/auth", "auth_restore"),
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
             ApiOperation::Report => ("POST", "/v1/feedback", "feedback"),
@@ -714,6 +720,27 @@ mod tests {
         for (step, name) in without_a_property {
             assert_eq!(told(step), Event::new(name, vec![]));
         }
+    }
+
+    #[test]
+    fn a_start_tells_what_it_found_and_whether_the_phone_is_a_new_one() {
+        let told = |is_new_phone: bool| {
+            let outcome = RestoreOutcome::Paused;
+            Event::from(AppEvent::AuthRestore {
+                outcome,
+                is_new_phone,
+            })
+        };
+        let said = |phone: &'static str| {
+            let outcome = ("outcome", EventValue::Label("paused"));
+            Event::new(
+                "auth_restore",
+                vec![outcome, ("phone", EventValue::Label(phone))],
+            )
+        };
+
+        assert_eq!(told(true), said("new"));
+        assert_eq!(told(false), said("same"));
     }
 
     #[test]

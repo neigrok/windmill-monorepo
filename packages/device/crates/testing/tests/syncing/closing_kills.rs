@@ -264,6 +264,7 @@ fn assert_that_john_is_gone(folder: &Folder, handles: &[[String; 3]; 2], after: 
 fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothing_of_it() {
     for is_erased in [false, true] {
         let mut deaths = 0;
+        let mut half_way = 0;
         let mut ends = vec![];
 
         loop {
@@ -289,6 +290,13 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
                 assert_eq!(rows(&folder, None), all, "{after}");
                 assert!(folder.path().join("set_aside").exists(), "{after}");
             }
+
+            // Nobody may ever open the app again, so a store that John has left holds nothing of his already.
+            let seats = self::handles(&folder);
+            let his = rows(&folder, Some(&handles[1]));
+            let left: Vec<usize> = (0..3).filter(|at| seats[*at] != handles[1][*at]).collect();
+            assert!(left.iter().all(|at| his[*at].is_empty()), "{after}");
+            half_way += usize::from(first.rests.is_none() && !left.is_empty());
 
             if is_erased {
                 services.accounts.erases_what_it_closed();
@@ -330,6 +338,10 @@ fn a_deletion_that_dies_after_any_step_takes_the_account_whole_or_touches_nothin
             false => assert_eq!(ends, ["untouched", "gone"]),
         }
         assert!(deaths > 14, "it died after {deaths} steps alone");
+        assert!(
+            half_way > 3,
+            "a store had been left at {half_way} deaths alone"
+        );
     }
 }
 

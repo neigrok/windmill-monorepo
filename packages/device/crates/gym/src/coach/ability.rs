@@ -4,6 +4,7 @@ use sync_core::json::Json;
 
 use crate::coach::answer::CoachAnswer;
 use crate::coach::input::CallInput;
+use crate::coach::link_call::LinkCall;
 use crate::coach::reads::get_last_times::GetLastTimes;
 use crate::coach::reads::get_session::GetSession;
 use crate::coach::reads::get_sessions::GetSessions;
@@ -24,7 +25,7 @@ use crate::coach::writes::propose_routine::ProposeRoutine;
 use crate::coach::writes::propose_workout_change::ProposeWorkoutChange;
 use crate::coach::writes::save_note::SaveNote;
 
-// What this phone runs for Coach, by the catalog's names. A link to a workout is the account's to make, so no share is among them.
+// What Coach may do here, by the catalog's names. The phone answers each by itself but for a workout's link, which the service makes and ends.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GymAbility {
     ListRoutines,
@@ -45,10 +46,12 @@ pub enum GymAbility {
     ProposeRoutineChange,
     ProposeRoutineRemoval,
     ProposeWorkoutChange,
+    ShareSession,
+    RevokeShare,
 }
 
 impl GymAbility {
-    pub fn all() -> [GymAbility; 18] {
+    pub fn all() -> [GymAbility; 20] {
         [
             GymAbility::ListRoutines,
             GymAbility::ListExercises,
@@ -68,6 +71,8 @@ impl GymAbility {
             GymAbility::ProposeRoutineChange,
             GymAbility::ProposeRoutineRemoval,
             GymAbility::ProposeWorkoutChange,
+            GymAbility::ShareSession,
+            GymAbility::RevokeShare,
         ]
     }
 
@@ -91,10 +96,12 @@ impl GymAbility {
             GymAbility::ProposeRoutineChange => "propose_routine_change",
             GymAbility::ProposeRoutineRemoval => "propose_routine_removal",
             GymAbility::ProposeWorkoutChange => "propose_workout_change",
+            GymAbility::ShareSession => "share_session",
+            GymAbility::RevokeShare => "revoke_share",
         }
     }
 
-    // What it makes, under an id the turn gives and never the model. None of one that reads, or that changes what there is.
+    // The record it makes, under an id the turn gives and never the model. None of one that reads, or that changes what there is, or of a link, which is no record.
     pub fn creates(self) -> Option<CreatedKind> {
         match self {
             GymAbility::CreateRoutine => Some(CreatedKind::Routine),
@@ -115,7 +122,9 @@ impl GymAbility {
             | GymAbility::ListNotes
             | GymAbility::ListBodyweight
             | GymAbility::EditNote
-            | GymAbility::DeleteNote => None,
+            | GymAbility::DeleteNote
+            | GymAbility::ShareSession
+            | GymAbility::RevokeShare => None,
         }
     }
 
@@ -146,6 +155,8 @@ impl GymAbility {
             GymAbility::ProposeRoutineChange => ProposeRoutine::change(input)?.answer(gym, app),
             GymAbility::ProposeRoutineRemoval => ProposeRoutine::removal(input)?.answer(gym, app),
             GymAbility::ProposeWorkoutChange => ProposeWorkoutChange::new(input)?.answer(gym),
+            GymAbility::ShareSession => Err(LinkCall::making(input)?.into()),
+            GymAbility::RevokeShare => Err(LinkCall::ending(input)?.into()),
         }
     }
 }

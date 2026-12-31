@@ -30,6 +30,8 @@ pub enum ForkEnd {
     Made(TreeId),
     // It takes the credential no more.
     SignedOut,
+    // There is no such roadmap, or none that this account may read.
+    NoSource,
     // It makes none under that name, so one asked for again needs a name of its own.
     Refused,
     // Nobody knows whether it is made, and the same call may be sent again.
@@ -44,6 +46,9 @@ impl ForkEnd {
         });
         if let Some(made) = made {
             return ForkEnd::Made(made);
+        }
+        if answer.is_refused(404, "no-source") {
+            return ForkEnd::NoSource;
         }
 
         match answer.status() {
@@ -82,6 +87,7 @@ mod tests {
             heard(201, "a page of the network's"),
             heard(401, r#"{"code":"unauthenticated"}"#),
             heard(404, r#"{"code":"no-source"}"#),
+            heard(404, ""),
             heard(409, r#"{"code":"source-moved"}"#),
             heard(429, ""),
             heard(503, r#"{"code":"busy"}"#),
@@ -94,6 +100,7 @@ mod tests {
                 ForkEnd::Made(TreeId::new("t_0000000000000003").unwrap()),
                 ForkEnd::Unknown,
                 ForkEnd::SignedOut,
+                ForkEnd::NoSource,
                 ForkEnd::Refused,
                 ForkEnd::Refused,
                 ForkEnd::Unknown,

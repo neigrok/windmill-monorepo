@@ -2,7 +2,7 @@ name: Android's release drive
 
 # The app as a person has it who comes back to it after a year (docs/foundation/android.md §11.3): our own services on
 # throwaway databases, an account with a year of work, the version before of the app, and the new version over it, on one
-# emulator. It takes over an hour, so it is started by hand, and by a pull request that changes the drive itself. No other
+# emulator. It takes close to an hour, so it is started by hand, and by a pull request that changes the drive itself. No other
 # request waits for it. Its jobs come one after another, and one run at a time: it never takes a second machine.
 #
 # The services are those of `main`, since they are what an app that ships meets. The app and the drive are the request's.
@@ -66,9 +66,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      # The last commit before the phone's own file was kept another way (#1259), so this update has the most to carry over.
-      # It has no twin, so its probe stands for it. Once the twin is there, a later commit here can be one.
-      BEFORE: ae87aa59008ce8b96f37fb4ca2a2d291c4710645
+      # The first commit whose sessions this version can still open (#1259): one before it leaves everybody signed out. It has no
+      # twin, so its probe stands for it. A later commit here can be one.
+      BEFORE: d068f343b9418cc8060050f4013955b90ceac8b5
       # The key of both apps lies here, for Android puts no app over one with another key.
       ANDROID_USER_HOME: ${{ github.workspace }}/before/home
     steps:

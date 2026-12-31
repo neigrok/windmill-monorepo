@@ -265,3 +265,17 @@ impl Walk {
         Some(line.targets().sets().unwrap_or_default().len())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // No service has it, so a version that reads it otherwise lets go of the order a person made. What was not read would be written as nothing.
+    #[test]
+    fn a_row_of_the_first_version_in_a_shop_is_read_whole() {
+        let row = r#"{"dialled":{"exerciseId":"big-lift","number":2,"reps":5,"weightKg":82.5},"hidden":true,"order":["small-lift","big-lift"],"selected":"big-lift","startedPlan":{"entries":[{"exerciseId":"big-lift","restSeconds":90,"sets":[{"reps":5,"weightKg":80}]}],"routine":"Big day"}}"#;
+        let row = Json::parse(row.as_bytes()).unwrap();
+
+        assert_eq!(Walk::new(Some(&row)).written(), row);
+    }
+}

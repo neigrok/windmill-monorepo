@@ -3,6 +3,7 @@ use std::fs;
 use device_account::account_desk::Standstill;
 use device_account::event_queue::{Event, EventSource};
 use device_account::person::Person;
+use device_account::phone_file::PhoneFile;
 use device_account::phone_stores::SignedIn;
 use device_account::questions::{CountedWork, JoinQuestion};
 use device_account::welcome::Waiting;
@@ -10,6 +11,7 @@ use device_app::account::Progress;
 use device_app::store_on_phone::StoreOnPhone;
 use device_app::turn::Lane;
 use device_gym::coach::records::chat::Chat;
+use device_kit::store::DataPlace;
 use sync_core::id::AccountId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -234,6 +236,26 @@ fn whoever_is_signed_in_is_named_in_every_process_and_nobody_once_they_are_gone(
             [""; 0]
         );
     }
+}
+
+// The stores say who it is, and the phone's file only how they are called.
+#[test]
+fn whoever_is_signed_in_is_never_shown_by_somebody_elses_name() {
+    let services = Services::new();
+    let folder = Folder::new("shown_by_their_own_name");
+    let mut phone = WholePhone::new(&folder, &services);
+    phone.signs_in("John Doe");
+    let john = AccountId::new("John Doe").unwrap();
+    let jane = AccountId::new("Jane Doe").unwrap();
+
+    let place = DataPlace::new(folder.path(), folder.path());
+    PhoneFile::new(&place).unwrap().keep_person(&WholePhone::person(jane)).unwrap();
+
+    let nameless = Person::new(john, "", "");
+    assert_eq!(
+        phone.device.signed_in().0,
+        Some(SignedIn::Account(nameless))
+    );
 }
 
 #[test]

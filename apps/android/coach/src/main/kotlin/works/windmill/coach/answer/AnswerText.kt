@@ -28,10 +28,12 @@ private const val ESCAPABLE = "\\`*_~[]()#+-.!|<>{}\"'"
 
 private val WholeLink = Regex("""(!?)\[([^\]\n]*)]\(([^)\s]*)(?:\s+"[^"\n]*")?\)""")
 private val HalfLink = Regex("""(!?)\[([^\]\n]*)]\([^)\n]*$""")
+private val BareAddress = Regex("""https?://[^\s<>]+""", RegexOption.IGNORE_CASE)
 
 // Reads the marks within a line or a paragraph. While its text is still `growing`, a mark that waits for its other half holds
-// to the end, one with nothing after it is not shown, and neither is an address that has only begun.
-internal class MarkedWords(private val text: String, private val growing: Boolean) {
+// to the end, one with nothing after it is not shown, and neither is an address that has only begun. The words of a link
+// hold no other.
+internal class MarkedWords(private val text: String, private val growing: Boolean, private val isOfLink: Boolean = false) {
     private sealed interface Piece
 
     private class Plain(val words: AnswerText) : Piece
@@ -68,8 +70,21 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
         while (at < line.length) {
             val sign = line[at]
             val run = line.runLength(at)
+            val address = if (isOfLink) null else line.bareAddress(at)
 
             when {
+                // One that may still grow leads nowhere yet, and none of its signs is a mark.
+                address != null -> {
+                    val mayGrow = growing && BareAddress.matchAt(line, at)?.range?.last == line.lastIndex
+                    if (mayGrow) {
+                        plain.append(address)
+                    } else {
+                        closePlain()
+                        pieces += Plain(AnswerText(address, listOf(Mark(MarkStyle.Link(address), 0, address.length))))
+                    }
+                    at += address.length
+                }
+
                 sign == '\\' && ESCAPABLE.contains(line.getOrNull(at + 1) ?: ' ') -> {
                     plain.append(line[at + 1])
                     at += 2
@@ -97,7 +112,7 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
                     } else if (half != null) {
                         closePlain()
                         val (image, label) = half.destructured
-                        if (image.isEmpty()) pieces += Plain(MarkedWords(label, growing = false).read())
+                        if (image.isEmpty()) pieces += Plain(MarkedWords(label, growing = false, isOfLink = true).read())
                         at = line.length
                     } else {
                         plain.append(sign)
@@ -130,7 +145,7 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
     // A picture shows the words it has in its place. Only what a browser opens is a link.
     private fun link(match: MatchResult) {
         val (image, label, address) = match.destructured
-        val inside = MarkedWords(label, growing = false).read()
+        val inside = MarkedWords(label, growing = false, isOfLink = true).read()
         val leads = image.isEmpty() && (address.startsWith("https://", true) || address.startsWith("http://", true))
 
         val marks = if (leads) inside.marks + Mark(MarkStyle.Link(address), 0, inside.words.length) else inside.marks
@@ -232,6 +247,17 @@ internal class MarkedWords(private val text: String, private val growing: Boolea
 
 // A letter with its accent can be written as one sign or as two, and a name is found in either.
 internal fun composed(words: String): String = Normalizer.normalize(words, Normalizer.Form.NFC)
+
+// An address that stands there as it is. The signs after it that end a sentence, or close what it stands in, are not its own.
+private fun String.bareAddress(at: Int): String? {
+    if (getOrNull(at - 1)?.isLetterOrDigit() == true) return null
+
+    var address = BareAddress.matchAt(this, at)?.value ?: return null
+    while (address.last() in ".,!?:*_~'\"" || address.last() == ')' && address.count { it == ')' } > address.count { it == '(' }) {
+        address = address.dropLast(1)
+    }
+    return address.takeIf(BareAddress::matches)
+}
 
 // How many of the same sign stand from there on.
 private fun String.runLength(from: Int): Int {

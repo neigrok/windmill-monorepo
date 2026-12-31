@@ -43,7 +43,7 @@ internal fun forking(
                 work.leaveFork()
                 seat.onSignIn(SharingWish.Fork)
             }
-            ForkEnd.Refused, ForkEnd.Unknown, null -> Unit
+            ForkEnd.NoSource, ForkEnd.Refused, ForkEnd.Unknown, null -> Unit
         }
     }
 
@@ -68,6 +68,7 @@ internal fun forking(
     val trouble = when {
         isUnderWay -> null
         lacksNetwork -> R.string.forking_needs_connection
+        fork?.end == ForkEnd.NoSource -> R.string.cannot_be_opened
         fork != null -> R.string.not_forked
         else -> null
     }

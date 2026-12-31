@@ -5,7 +5,8 @@ set -euo pipefail
 # Every edge a crate here may have outside its tests, one `crate -> dependency` per line, crates of this repository and
 # from outside alike, those behind a feature included. Each addition is a reviewed decision: what stands here is built
 # into the app on a person's phone.
-ALLOWED_EDGES='device_account -> device_kit
+ALLOWED_EDGES='device_account -> base64
+device_account -> device_kit
 device_account -> sync_core
 device_account -> sync_replica
 device_account -> sync_replica_sqlite

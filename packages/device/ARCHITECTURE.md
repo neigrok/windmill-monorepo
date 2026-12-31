@@ -47,7 +47,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
   decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
-  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of a Coach says by `CHANGES` whether it changes them or the product.
+  its end. A call that the gym's service answers is given as `Asks`, and `hear_link` takes in what it said. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of a Coach says by `CHANGES` whether it changes them or the product.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
   whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
@@ -277,6 +277,7 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   what was given signed out, or what waits for an account, so none is two at once. The answers outlive every sign-in and
   sign-out; what was mirrored from one account decides nothing for the next. Answers that cannot be read are none, so
   nothing is on and the person is asked. `AiAnswers::ask` is the question a use raises, `AiAsk::chosen` what a choice says.
+  `AiStanding` says whose the answers are with them, so a page that waits for them decides by nothing else.
 - **AiExchange** (`ai_exchange.rs`): what goes between those answers and the account's door, a request at a time: the
   account's are read first, then what waits is written. A door that fails is left alone until the person answers again,
   the account is at rest again or the network is back. A write that the door will not take, whatever comes, is not sent
@@ -310,6 +311,26 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   process (`resumed`), which goes on at the same step. Any app may open such a link: an `error` is a word to whoever waits,
   and a code the service does not take leaves the walk waiting for its own. Whether a code is late is the service's to
   say; the phone's clock only clears away what nobody came back for.
+- **The restore key** (`restore_key.rs`) opens the account on its person's next phone (android.md §7.2). Google's services make
+  it, hold one for the app and carry it over. What they are asked, in WebAuthn's words, and what is read of their answers is
+  in this file alone, and nothing of it is ever said to the person.
+  - **The note** (`KeyNote`) in `phone.db` says what of a key has been here: none; one that came along with a copy of the
+    file, before any session has been here; a loose one, which no session here stands behind; one that is begun; one that is
+    kept beside the session that is here. `KeyNote::duty` goes by that note, by who is named here and by whether they have a
+    session, and is the one place that decides what is to be done: make a key, open the account by it, or let go of it.
+  - **AccountDesk::key_task** says so wherever the account is at rest. It is asked again after each task, and after a kill it
+    answers from the same note.
+  - **KeyMaking**: a key begins with its challenge in the note, in the place of whatever the note said before, since the
+    phone loses its last key as it makes the next. Only the service's `204` to that very key makes it *kept*. So a phone that
+    dies at any step makes another, and an answer that comes after the next sign-in, whose session keeps none, notes nothing.
+  - **RestoreDoor**: the way in, a step at a time. The key first signs words of the phone's own, which says without any
+    service whether one is here and whose. Only the key of the person who is named asks for a challenge and is shown to the
+    service. A refused one becomes loose; after anything else that goes wrong the next start tries again. The session comes
+    out of `end_restore` alone: to sign in by as any other, or to be ended where its person was quicker by hand.
+  - **A phone comes in by a key once.** Every sign-in makes the note loose before a store hears of it. So a phone whose
+    session is refused lets go of its key and asks no service. A session that was saved as the phone died is taken up at the
+    next start, where the note still says *came along*. A copy of the file may come in only by a key that was kept, or that
+    had come along and opened nothing yet.
 - **AccountDesk** (`account_desk.rs`) is where the phone's one change of account at a time is made. The order of it over
   three stores is the replica's (`account_change`): the desk reads where each store stands, takes the next step, and reads
   again. So a process that died after any step goes on by the same steps, and the desk keeps nothing on the disk. What no
@@ -626,9 +647,12 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 What the model may read and write of the gym, and the turn that keeps it.
 
-- **GymAbility** (`ability.rs`): the eighteen that this phone runs, one file for each under `reads/` and `writes/`; the two
-  proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
-  state, and answered over a `StandingGym`: one reading of the store, of which a part is read only as a call asks for it.
+- **GymAbility** (`ability.rs`): the twenty that Coach has. The phone runs eighteen by itself, one file for each under
+  `reads/` and `writes/`; the two proposals over a routine are one. Each is read from its call, a `CallInput` that holds the
+  bounds a strict schema cannot state, and answered over a `StandingGym`: one reading of the store, of which a part is read
+  only as a call asks for it.
+- **LinkCall** (`link_call.rs`): the other two, which make and end the link to a workout. The gym's service answers them, by
+  the calls of `WorkoutLink`. `GymTurn` holds the call that waits, and `RunCall` writes it down once it is answered.
 - **CoachAnswer** (`answer.rs`): what the model reads, how much of the log it was handed, and a `Draft` that nobody has
   committed. A write whose id stands already is answered by what stands there, and writes nothing. What a call
   makes is named beside its draft; a change to a note or its deletion names nothing.
@@ -667,8 +691,8 @@ What the model may read and write of the gym, and the turn that keeps it.
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
 
-They answer eighteen of the files of `abilities-3` to the byte. A test names the others: the two shares are the
-account's to run, and the catalog withholds the rest from Coach.
+They answer twenty of the files of `abilities-3` to the byte. A test names the others, which the catalog withholds from
+Coach.
 
 ## `device_roadmap`
 
@@ -905,7 +929,7 @@ the load changes (`load_steps`).
 | Crate | May depend on |
 |---|---|
 | `device_app` | `device_account`, `device_ai`, `device_coach`, `device_graph`, `device_gym`, `device_journal`, `device_kit`, `device_roadmap`, `sync_core`, `sync_replica`, `sync_replica_sqlite`, `product_gym`, `product_journal`, `product_roadmap` |
-| `device_account` | `device_kit`, `sync_replica_sqlite` |
+| `device_account` | `device_kit`, `sync_replica_sqlite`, `sync_replica`, `sync_core`; `base64`, for the words of a restore key |
 | `device_ai` | `sync_core` |
 | `device_coach` | `device_ai`, `sync_core`; `base64`, for a picture's row |
 | `device_graph` | nothing |

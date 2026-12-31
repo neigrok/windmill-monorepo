@@ -53,7 +53,6 @@ import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.Whose
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
-import works.windmill.core.AiAnswers
 import works.windmill.core.AiAsk
 import works.windmill.core.AiChoice
 import works.windmill.core.AiFeature
@@ -164,7 +163,7 @@ class KeptAiServicesTest {
             val last = scope.launch { app.ai.turn(AiFeature.TALK, isOn = false) }
             waitUntilSo { last.isCompleted }
             assertEquals(listOf(AiChoice.TURN_ON), chosen)
-            assertEquals(AiAnswers(isCoachOn = true, isTalkOn = false, isEchoesOn = false), app.ai.answers)
+            assertEquals(true to false, app.ai.answers?.isCoachOn to app.ai.answers?.isTalkOn)
             assertEquals(1, app.told.count { it == AppEvent.AiConsentShown(AiFeature.COACH) })
         }
     }

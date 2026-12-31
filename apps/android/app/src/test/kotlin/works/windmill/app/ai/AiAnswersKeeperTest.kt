@@ -113,8 +113,9 @@ class AiAnswersKeeperTest {
         suspend fun losesItsCredential(account: String) = vault.end(account)
     }
 
-    private val nothingOn = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
-    private val coachOn = AiAnswers(isCoachOn = true, isTalkOn = false, isEchoesOn = false)
+    private val echoes = AiAsk(AiFeature.ECHOES, isBlocking = true)
+    private val nothingOn = AiAnswers("John Doe", isCoachOn = false, isTalkOn = false, isEchoesOn = false, journalAsk = echoes)
+    private val coachOn = nothingOn.copy(isCoachOn = true)
     private val coach = AiAsk(AiFeature.COACH, isBlocking = false)
 
     @Test
@@ -129,9 +130,9 @@ class AiAnswersKeeperTest {
         assertTrue(app.ai.choose(AiUse.SEND_TO_COACH, coach, AiChoice.TURN_ON))
         app.settles()
         assertEquals(null, app.ai.ask(AiUse.SEND_TO_COACH))
-        assertEquals(coachOn, app.ai.answers)
+        assertEquals(coachOn.copy(account = null), app.ai.answers)
         assertEquals(emptyList<String>(), server.asked)
-        assertEquals(coachOn, App(folder.root, server, this).also { it.ai.readAgain() }.apply { settles() }.ai.answers)
+        assertEquals(coachOn.copy(account = null), App(folder.root, server, this).also { it.ai.readAgain() }.apply { settles() }.ai.answers)
 
         val expected = listOf(
             AppEvent.AiConsentShown(AiFeature.COACH),
@@ -169,13 +170,13 @@ class AiAnswersKeeperTest {
         app.ai.turn(AiFeature.COACH, isOn = true)
         app.settles()
         app.signsOut("John Doe")
-        assertEquals(coachOn, app.ai.answers)
+        assertEquals(coachOn.copy(account = null), app.ai.answers)
 
         server.status = 200
         server.asked.clear()
         app.told.clear()
         app.signsIn("Jane Doe")
-        assertEquals(nothingOn, app.ai.answers)
+        assertEquals(nothingOn.copy(account = "Jane Doe"), app.ai.answers)
         assertEquals(listOf("Jane Doe GET /v1/me/ai-services"), server.asked)
         assertEquals(listOf<AppEvent>(AppEvent.AiConsentDropped(AiFeature.COACH)), app.told)
     }
@@ -306,7 +307,7 @@ class AiAnswersKeeperTest {
         leaving.cancel()
         app.settles()
 
-        assertEquals(coachOn, app.ai.answers)
+        assertEquals(coachOn.copy(account = null), app.ai.answers)
         assertTrue(AppEvent.AiConsentChanged(AiFeature.COACH, isOn = true, AiChangePlace.ASK) in app.told)
     }
 }

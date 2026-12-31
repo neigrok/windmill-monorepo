@@ -30,7 +30,7 @@ const EMPTY = 'empty@example.com';
 const QUESTION = 'Small question';
 const ANSWER = 'One small task a day is enough.';
 
-const WHOLE_MS = 15 * 60_000;
+const WHOLE_MS = 5 * 60_000;
 const BETWEEN_LOOKS_MS = 15_000;
 
 const { values: asked } = parseArgs({

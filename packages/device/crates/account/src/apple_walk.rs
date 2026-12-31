@@ -283,6 +283,9 @@ impl AppleWalk {
             | AccountCall::ReadSubscription
             | AccountCall::MintGoogleNonce
             | AccountCall::SendGoogleStatement(_)
+            | AccountCall::KeepRestoreKey(_)
+            | AccountCall::MintRestoreChallenge
+            | AccountCall::SendRestoreSignature(_)
             | AccountCall::ReportAnswer(_) => {
                 unreachable!("Apple's walk makes no call of another door")
             }

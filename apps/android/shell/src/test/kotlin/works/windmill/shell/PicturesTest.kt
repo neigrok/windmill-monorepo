@@ -366,8 +366,8 @@ class PicturesTest {
     private fun aiServices(folder: String, phone: Phone, isWhole: Boolean = false): List<Picture> {
         fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
             Picture("ai-services-$folder", name, phone, layers = layers) { Shell(content) }
-        val some = AiAnswers(isCoachOn = true, isTalkOn = true, isEchoesOn = false)
-        val none = AiAnswers(isCoachOn = false, isTalkOn = false, isEchoesOn = false)
+        val none = AiAnswers("John Doe", isCoachOn = false, isTalkOn = false, isEchoesOn = false, journalAsk = null)
+        val some = none.copy(isCoachOn = true, isTalkOn = true)
         val john = Owner.Person("John", "john@example.com", isBackedUp = true, onAccount = {})
 
         // Its text fades out over the answers, and a letter that is half there is a step of colour off on another machine.

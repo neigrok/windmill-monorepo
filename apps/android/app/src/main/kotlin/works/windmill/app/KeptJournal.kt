@@ -49,12 +49,11 @@ fun KeptJournal(
         open != null -> {
             var ask by remember { mutableStateOf<AiAsk?>(null) }
             var isAskKnown by remember { mutableStateOf(false) }
-            // Another account may hold the same answers and not have been asked, so each reading is looked at as it ends.
             // Where the phone cannot say what was answered, nothing is asked, and the page is not held up for long.
-            LaunchedEffect(aiAnswers?.answers, aiAnswers?.isReading) {
+            LaunchedEffect(aiAnswers?.answers) {
                 if (aiAnswers != null && aiAnswers.answers == null) delay(LongestSilence)
 
-                ask = aiAnswers?.takeIf { it.answers != null }?.ask(AiUse.OPEN_JOURNAL)
+                ask = aiAnswers?.answers?.journalAsk
                 isAskKnown = true
             }
 

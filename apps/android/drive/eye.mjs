@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { adb, isEmulator, phone, project, timed } from './cable.mjs';
 
 const EYE = 'works.windmill.eye';
-const APK = join(project, 'eye/build/outputs/apk/debug/eye-debug.apk');
+export const EYE_APK = join(project, 'eye/build/outputs/apk/debug/eye-debug.apk');
 const PORT = 8973;
 
 // curl's own numbers for an answer that came and for one that says there is nothing.
@@ -25,7 +25,7 @@ const pause = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 
 // It runs until it is stopped, so nothing waits for its end.
 function openEye() {
-  adb('install', '-r', APK);
+  adb('install', '-r', EYE_APK);
   adb('forward', `tcp:${PORT}`, 'localabstract:windmill-eye');
   phone(`nohup am instrument -w ${EYE}/.Eye </dev/null >/dev/null 2>&1 &`);
 
