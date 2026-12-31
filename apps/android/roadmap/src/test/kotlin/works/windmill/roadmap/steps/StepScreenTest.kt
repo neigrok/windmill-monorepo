@@ -420,6 +420,22 @@ class StepScreenTest {
     }
 
     @Test
+    fun `what stands in the line at the press is saved, though its last letters are not read yet`() = inRoom {
+        does("Edit", "First task")
+        tap("Links")
+        tap("New link")
+        type("https://example.com/shop", "New link")
+        val read = CompletableDeferred<Unit>()
+        store.readsAddress = read
+        type("https://example.com/shop/nails", "New link")
+        tapSymbol("Save")
+        read.complete(Unit)
+        waitForIdle()
+
+        assertEquals(listOf("https://example.com/shop/nails"), step("one").links.map { it.url })
+    }
+
+    @Test
     fun `the history tells when a step was done and when it was added, by the day`() = inRoom {
         tap("First task")
         tap("Complete")

@@ -74,7 +74,7 @@ impl Governed {
         let handle = work.meta().handle();
         let source = ViewSource::read(reader, registry, handle, &self.scope, &part)?;
         let writings: Vec<Selection> =
-            part.writings(handle, &self.scope).into_iter().map(Selection::new).collect();
+            part.writings(registry, handle, &self.scope).into_iter().map(Selection::new).collect();
         let queue = Queue::select(reader, registry, &writings, &Ending::none())?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);

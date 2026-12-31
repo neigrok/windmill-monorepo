@@ -65,7 +65,7 @@ impl TypedQuery for PendingRecordsQuery {
         };
 
         let part = ViewPart::Whole;
-        let writings = part.writings(active.handle(), &self.scope);
+        let writings = part.writings(registry, active.handle(), &self.scope);
         let Some(queue) = Queue::read(reader, registry, &writings, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };

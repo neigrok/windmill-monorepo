@@ -19,12 +19,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import kotlinx.coroutines.flow.collectLatest
+import works.windmill.design.acts.rememberTouch
 
 private val EdgeOfList = 72.dp
 private val FastestScroll = 12.dp
@@ -104,17 +103,17 @@ internal fun rememberDragging(
     onDrop: (Any) -> Unit = {},
     onPass: (Any, Any) -> Unit,
 ): Dragging {
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val passable by rememberUpdatedState(canPass)
     val pass by rememberUpdatedState(onPass)
     val drop by rememberUpdatedState(onDrop)
 
-    return remember(list, haptics) {
+    return remember(list, touch) {
         Dragging(
             list,
             canPass = { passable(it) },
             onPass = { held, passed ->
-                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                touch.step()
                 // Otherwise the list would follow the row that stood first, when that one is passed.
                 list.requestScrollToItem(list.firstVisibleItemIndex, list.firstVisibleItemScrollOffset)
                 pass(held, passed)

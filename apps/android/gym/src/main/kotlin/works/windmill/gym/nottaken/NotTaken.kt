@@ -137,5 +137,6 @@ class NotTakenWork(private val store: NotTakenStore, private val scope: Coroutin
 
     data class Asked(val workout: String, val act: NotTakenAct)
 
-    data class Answer(val asked: Asked, val end: LogEnd)
+    // Two that say the same are two, and each is heard, so this is no data class.
+    class Answer(val asked: Asked, val end: LogEnd)
 }

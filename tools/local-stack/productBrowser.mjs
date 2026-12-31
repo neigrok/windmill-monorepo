@@ -37,6 +37,19 @@ class ServiceTransport {
   }
 }
 
+// The databases that stand in for a browser's keep every transaction for good, with all that it wrote over. A year of work
+// takes gigabytes that way, so those that have ended are let go of as the next one writes.
+function leanStorage() {
+  const storage = new FakeStorage(new IDBFactory());
+  storage.on('readwrite', () => {
+    for (const { _rawDatabase: database } of storage.connections) {
+      database.transactions = database.transactions.filter((transaction) => transaction._state !== 'finished');
+    }
+  });
+
+  return storage;
+}
+
 export class ProductBrowser {
   static async open({ service, account, token, product }) {
     const { registry } = product;
@@ -44,7 +57,7 @@ export class ProductBrowser {
     timers.time = Date.now();
 
     const page = new FakePage();
-    const store = { indexedDB: new FakeStorage(new IDBFactory()), keyRange: IDBKeyRange, storeName: new StoreName('browser') };
+    const store = { indexedDB: leanStorage(), keyRange: IDBKeyRange, storeName: new StoreName('browser') };
     const transport = new ServiceTransport(new HttpTransport({ schema: registry.version, base: service, timers: globalThis,
       reading: () => ({ wall: timers.time, mono: timers.time, boot: 'browser' }),
       scopedCommands: [...registry.commands.values()].filter((command) => command.scopedEffects).map((command) => command.name),

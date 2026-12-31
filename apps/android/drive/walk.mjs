@@ -77,11 +77,23 @@ export class Walk {
     phone(`input text '${words.replaceAll(' ', '%s')}'`);
   }
 
-  // From the first page of an app that has kept nothing to its rooms, with the account of this address.
-  async signIn(email, code) {
+  // From the first page of an app that has kept nothing to the one that asks where to start.
+  async skipIntroduction() {
     await openApp();
     await this.tap('Skip');
     await this.shows('Where to start?');
+  }
+
+  // From the first page of an app that has kept nothing to its rooms, with the account of this address, which holds nothing.
+  async signIn(email, code) {
+    await this.skipIntroduction();
+    await this.enterAccount(email, code);
+    say(await this.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
+  }
+
+  // From the page that asks where to start as far as the code. An account that holds something leads into a room by itself once
+  // it is here.
+  async enterAccount(email, code) {
     await this.tap('Sign in');
     await this.tap('Continue with email');
 
@@ -94,7 +106,6 @@ export class Walk {
     await this.makesRoomForKeyboard(['Back', '6-digit code']);
     await this.keepPicture('code');
     await this.type(code);
-    say(await this.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
   }
 
   // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive
@@ -111,14 +122,17 @@ export class Walk {
 
   // From the first page of an app that has kept nothing, to a routine of one movement in the gym's list.
   async makeRoutine(name) {
-    await openApp();
-    await this.tap('Skip');
-    await this.shows('Where to start?');
+    await this.skipIntroduction();
     await this.tap('Gym');
 
     // Coach speaks first in a gym without a routine.
     await this.holds('I can help you with');
     await this.tap('Routines');
+    await this.addRoutine(name);
+  }
+
+  // From the gym's list of routines to one more in it.
+  async addRoutine(name) {
     await this.tap('New routine');
     await this.tap('Add movement');
     await this.tap('Back Squat');

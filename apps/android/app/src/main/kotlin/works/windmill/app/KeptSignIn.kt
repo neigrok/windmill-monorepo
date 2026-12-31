@@ -411,7 +411,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             methods.open(person.account)
             onDispose(methods::leave)
         }
-        LaunchedEffect(methods.apple?.stand, methods.apple?.ended) { methods.hearApple() }
+        LaunchedEffect(methods.apple?.stop) { methods.hearApple() }
     }
     val opens = methods?.methods
 
