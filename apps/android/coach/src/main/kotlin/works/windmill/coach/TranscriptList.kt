@@ -2,6 +2,7 @@ package works.windmill.coach
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.DragInteraction
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -37,6 +38,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -79,12 +81,13 @@ internal class TranscriptActs(
     val onSignIn: (() -> Unit)? = null,
 )
 
-// A conversation from its oldest part in sight to its newest. It opens at its end and stays there as an answer arrives,
-// until one drags away from it to read.
+// A conversation from its oldest part in sight to its newest. Whoever has just opened it to read begins at the item
+// `beginsAt`. It stays at its end as an answer arrives, until one drags away from it to read.
 @Composable
 internal fun <P : AnswerPart> TranscriptList(
     conversation: Conversation<P>,
     items: List<TalkItem<P>>,
+    beginsAt: Int?,
     selecting: String?,
     talks: Talks<P>,
     dates: Dates,
@@ -97,7 +100,16 @@ internal fun <P : AnswerPart> TranscriptList(
     var held by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
+    val focus = LocalFocusManager.current
     val lit = MaterialTheme.colorScheme.primaryContainer
+
+    // Where they were the last time does not count, and nothing of the item before it shows over it.
+    remember(scroll) {
+        if (beginsAt == null) return@remember
+
+        isFollowing = beginsAt == items.lastIndex
+        if (!isFollowing) scroll.requestScrollToItem(beginsAt, with(density) { Space.close.roundToPx() })
+    }
 
     // Not while a finger or a fling moves it.
     remember(conversation) {
@@ -106,8 +118,15 @@ internal fun <P : AnswerPart> TranscriptList(
 
     LaunchedEffect(scroll) {
         snapshotFlow { scroll.isScrollInProgress to scroll.leftToTheEnd }.collect { (moves, left) ->
-            if (moves) isFollowing = with(density) { left <= (if (isFollowing) LeavesAt else ReturnsAt).toPx() }
+            if (moves || !isFollowing) isFollowing = with(density) { left <= (if (isFollowing) LeavesAt else ReturnsAt).toPx() }
         }
+    }
+
+    // Whoever drags it reads, and needs the keyboard's room for that. What is selected in an answer would go with the focus.
+    LaunchedEffect(scroll, selecting) {
+        if (selecting != null) return@LaunchedEffect
+
+        scroll.interactionSource.interactions.collect { if (it is DragInteraction.Start) focus.clearFocus() }
     }
 
     // The keyboard and a growing field take their room from its end.
@@ -167,7 +186,7 @@ internal fun <P : AnswerPart> TranscriptList(
             }
         }
 
-        if (!isFollowing) {
+        if (!isFollowing && scroll.canScrollForward) {
             IconButton(
                 Design.drawable.arrow_downward,
                 stringResource(R.string.jump_to_latest),
@@ -182,10 +201,10 @@ internal fun <P : AnswerPart> TranscriptList(
     }
 }
 
-// How far its end lies under what is in sight, and beyond all measure where that is another part.
+// How far its end lies under what is in sight, and beyond all measure where that is another part or nothing is drawn yet.
 private val LazyListState.leftToTheEnd: Float
     get() {
-        val last = layoutInfo.visibleItemsInfo.lastOrNull() ?: return 0f
+        val last = layoutInfo.visibleItemsInfo.lastOrNull() ?: return Float.POSITIVE_INFINITY
         if (last.index < layoutInfo.totalItemsCount - 1) return Float.POSITIVE_INFINITY
 
         return (last.offset + last.size + layoutInfo.afterContentPadding - layoutInfo.viewportEndOffset).toFloat()

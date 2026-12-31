@@ -112,12 +112,15 @@ private fun Proposal.subject(isWorkoutOpen: Boolean): Subject = when (target) {
 private fun Proposal.suggested(isWorkoutOpen: Boolean): String? {
     if (isRemoval) return stringResource(R.string.remove_a_routine)
 
-    val whenever = when (target) {
-        is ProposalTarget.OfRoutine -> if (isWorkoutOpen) stringResource(R.string.next_time) else null
-        is ProposalTarget.OfWorkout -> stringResource(R.string.now_in_workout)
-    }
     val count = countOfChanges?.let { counted(OfCoach.plurals.suggested_changes, it) }
-    return listOfNotNull(count, whenever).joinToString(" · ").ifEmpty { null }
+    return listOfNotNull(count, begins(isWorkoutOpen)).joinToString(" · ").ifEmpty { null }
+}
+
+// When it would begin to hold, where a workout is open.
+@Composable
+internal fun Proposal.begins(isWorkoutOpen: Boolean): String? = when (target) {
+    is ProposalTarget.OfRoutine -> if (isWorkoutOpen) stringResource(R.string.next_time) else null
+    is ProposalTarget.OfWorkout -> stringResource(R.string.now_in_workout)
 }
 
 @Composable

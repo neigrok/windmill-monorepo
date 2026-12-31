@@ -133,6 +133,14 @@ internal class Transcript {
     }
 }
 
+// The item where whoever opens a conversation begins to read: the first words of its newest answer, or the end while those
+// are still written or there are none.
+internal fun List<TalkItem<*>>.readFrom(newest: Message.Answer<*>?): Int {
+    val begins = indexOfFirst { it is TalkItem.Written && it.answer.id == newest?.id && !it.answer.standing.isUnderWay }
+
+    return if (begins >= 0) begins else lastIndex
+}
+
 // How far a part stands under the one before it.
 internal fun TalkItem<*>.gap(before: TalkItem<*>?): Dp = when (this) {
     is TalkItem.Stamp -> if (before == null) 0.dp else Space.group

@@ -198,7 +198,11 @@ class TalksFake(rows: List<ConversationRow> = emptyList(), talks: Map<String, Ta
 
         override suspend fun notes(): Notes? = NotesFake(written, isWhole).takeIf { reads }
 
-        override suspend fun sentPicture(id: String): SentPicture = pictures[id]?.let(SentPicture::Here) ?: SentPicture.Elsewhere
+        override suspend fun sentPicture(id: String): SentPicture {
+            val chosen = typed.values.firstNotNullOfOrNull { field -> field.picture?.takeIf { it.id == id }?.bytes }
+
+            return (pictures[id] ?: chosen)?.let(SentPicture::Here) ?: SentPicture.Elsewhere
+        }
     }
 }
 
