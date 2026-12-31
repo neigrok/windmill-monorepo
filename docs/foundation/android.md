@@ -1287,6 +1287,13 @@ much:
 - a call that changes the account nothing beyond that. Until 2026-12-31 the whole change was written out for each of the
   twelve, since what is said to the desk was a type of its own. Now it goes on in a box (`Device::carry_change`), the
   questions of all the stores go one way as those of one store do, and the library holds 60 KB less;
+- a call that fails nothing beyond a jump. Until 2026-12-31 the way from a panic to what Kotlin is told was written out
+  for each of some two hundred calls, half of them parts of a picture (`FailureOut::or_read`). **A closure that stands in
+  a generic function is written out for each type the function is called with, though it uses none of them;** a plain
+  function in its place stands there once. Three such places became plain functions (`Watch::report` in `device_app`,
+  `FailureOut::from` in the binding), and the library holds 24 KB less. The other way was tried too, one plain function
+  that is handed each call's work as a `dyn FnMut`: it takes 4 KB more, since the work of each call becomes a function of
+  its own, with its line in the tables above;
 - a question asked of the store (a `TypedQuery`) 0.7 KB beside what its answer is made of. Until 2026-12-30 it was 3.8 KB,
   since the way under a question was written out for each of the twenty: what it reads through, what it lacks, and
   asking again. Now that way is there once and knows a question only by whether it is answered (`Question` in

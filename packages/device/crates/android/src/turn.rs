@@ -98,9 +98,15 @@ impl FailureOut {
     ) -> Result<Part, FailureOut> {
         let handed = Entry::new().run(CallName::new(call), read);
 
-        handed.map_err(|report| FailureOut::NotRead {
+        handed.map_err(FailureOut::from)
+    }
+}
+
+impl From<Report> for FailureOut {
+    fn from(report: Report) -> Self {
+        FailureOut::NotRead {
             report: ReportOut::from(&report),
-        })
+        }
     }
 }
 
@@ -112,12 +118,19 @@ mod tests {
     fn a_panic_while_a_picture_is_read_names_the_call_and_quotes_nobody() {
         let words = String::from("Big task");
 
+        let line = line!() + 2;
         let failed = FailureOut::or_read("journal.page", || {
             words.parse::<u32>().expect(&words);
         });
 
         let failed = failed.unwrap_err();
         assert_eq!(failed.to_string(), "journal.page failed");
-        assert!(!format!("{failed:?}").contains("Big task"));
+        let place = format!("file: Some({:?}), line: Some({line})", file!());
+        assert_eq!(
+            format!("{failed:?}"),
+            format!(
+                "NotRead {{ report: ReportOut {{ call: \"journal.page\", cause: Panic {{ {place} }} }} }}"
+            )
+        );
     }
 }
