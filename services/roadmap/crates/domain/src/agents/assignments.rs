@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
 use crate::agents::agent::{AccountAgents, AskedAgent};
-use crate::agents::standings::{StepStanding, StepStandings};
+use crate::agents::standings::{HeldStanding, StepStandings};
 use crate::batch::{Batch, VersionedBatch};
 use crate::ids::{AccountId, AgentId, TreeId, Version};
 use crate::reads::summaries::TreeDates;
@@ -64,15 +64,14 @@ impl Assignment {
     }
 }
 
-// A step an agent holds: one to be worked now, or one that waits.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeldStep {
     place: Parent,
-    standing: StepStanding,
+    standing: HeldStanding,
 }
 
 impl HeldStep {
-    pub fn new(place: Parent, standing: StepStanding) -> HeldStep {
+    pub fn new(place: Parent, standing: HeldStanding) -> HeldStep {
         HeldStep { place, standing }
     }
 
@@ -80,8 +79,8 @@ impl HeldStep {
         &self.place
     }
 
-    pub fn is_workable(&self) -> bool {
-        self.standing == StepStanding::Workable
+    pub fn standing(&self) -> HeldStanding {
+        self.standing
     }
 }
 
@@ -102,7 +101,10 @@ impl AgentSteps {
 
     // The step to work on next, if one it holds can be worked.
     pub fn next(&self) -> Option<&Parent> {
-        self.holds.iter().find(|held| held.is_workable()).map(HeldStep::place)
+        self.holds
+            .iter()
+            .find(|held| held.standing() == HeldStanding::Workable)
+            .map(HeldStep::place)
     }
 }
 
@@ -167,7 +169,8 @@ impl AccountAssignments {
             return false;
         };
 
-        !asked.replaces(holder.id()) && standings.standing(holder.served(), place).is_held()
+        let standing = standings.standing(holder.served(), place);
+        !asked.replaces(holder.id()) && standing.held().is_some()
     }
 
     // An agent keeps what it holds. Only one that is ready, and holds nothing it could work, takes the first free step.
@@ -184,22 +187,19 @@ impl AccountAssignments {
         batch.save_agent(agent.clone());
         for replaced in asked.replaced() {
             batch.forget_agent(replaced.clone());
-            for assignment in self.taken_by(replaced.id()) {
-                batch.forget_assignment(assignment.clone());
-            }
         }
 
         let mut holds = Vec::new();
         let mut over = Vec::new();
         for assignment in self.taken_by(agent.id()) {
             let standing = standings.standing(agent.served(), assignment.place());
-            match standing.is_held() {
-                true => holds.push(HeldStep::new(assignment.place().clone(), standing)),
-                false => over.push(assignment),
+            match standing.held() {
+                Some(held) => holds.push(HeldStep::new(assignment.place().clone(), held)),
+                None => over.push(assignment),
             }
         }
 
-        let works_on = holds.iter().any(HeldStep::is_workable);
+        let works_on = holds.iter().any(|held| held.standing() == HeldStanding::Workable);
         if works_on || !ready {
             return AnsweredAgent::new(AgentSteps::new(holds), batch);
         }
@@ -211,10 +211,10 @@ impl AccountAssignments {
         };
 
         // Whom the step is taken from is saved as it was read, so a request of its own meanwhile refuses this one.
-        if let Some(left) = self.assignments.get(&place) {
+        let left = self.assignments.get(&place).filter(|left| !asked.replaces(left.agent()));
+        if let Some(left) = left {
             batch.forget_assignment(left.clone());
-            let holder = self.agents.find(left.agent());
-            if let Some(holder) = holder.filter(|holder| !asked.replaces(holder.id())) {
+            if let Some(holder) = self.agents.find(left.agent()) {
                 batch.save_agent(holder.clone());
             }
         }
@@ -227,7 +227,7 @@ impl AccountAssignments {
             place.clone(),
             now,
         ));
-        holds.push(HeldStep::new(place, StepStanding::Workable));
+        holds.push(HeldStep::new(place, HeldStanding::Workable));
 
         AnsweredAgent::new(AgentSteps::new(holds), batch)
     }
@@ -385,10 +385,9 @@ mod tests {
         let steps = answered.into_steps();
         let next = steps.next().map(|place| format!("next {}", place.step().as_str()));
         let holds = steps.holds().iter().map(|held| {
-            let waits = if held.is_workable() {
-                ""
-            } else {
-                ", which waits"
+            let waits = match held.standing() {
+                HeldStanding::Workable => "",
+                HeldStanding::Locked => ", which waits",
             };
             format!("holds {}{waits}", held.place().step().as_str())
         });
@@ -421,10 +420,10 @@ mod tests {
     fn an_agent_with_a_step_to_work_is_answered_the_first_it_took_and_is_handed_no_other() {
         let agents = vec![stored("laptop", "Developer", 60_000)];
         let assignments = vec![
-            taken("laptop", "a-task", 3_000),
+            taken("laptop", "a-task", 4_000),
             taken("laptop", "c-task", 2_000),
-            taken("laptop", "done-task", 1_500),
-            taken("laptop", "locked-task", 1_000),
+            taken("laptop", "done-task", 1_000),
+            taken("laptop", "locked-task", 3_000),
         ];
 
         let (steps, saved) = answer(agents, assignments, "laptop", true, 90_000);
@@ -433,8 +432,8 @@ mod tests {
             steps,
             [
                 "next c-task",
-                "holds locked-task, which waits",
                 "holds c-task",
+                "holds locked-task, which waits",
                 "holds a-task",
             ]
         );
@@ -499,7 +498,7 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_whose_place_is_taken_leaves_all_its_steps_and_the_newcomer_may_take_one_of_them() {
+    fn what_an_agent_took_is_free_once_its_place_is_taken_and_the_newcomer_may_have_it() {
         let day = AccountAgents::KEPT_MILLIS;
         let mut agents: Vec<Agent> = (1..AccountAgents::MOST)
             .map(|number| stored(&format!("a-{number:02}"), "Developer", day))
@@ -519,23 +518,28 @@ mod tests {
             [
                 "forget silent at 7",
                 "save new laptop, silent 0 ms",
-                "silent leaves b-task",
-                "silent leaves locked-task",
                 "laptop takes b-task",
             ]
         );
     }
 
     #[test]
-    fn a_ready_agent_is_told_of_no_step_where_others_hold_all_it_could_work() {
-        let agents = vec![stored("desktop", "Developer", 60_000)];
-        let assignments = ["a-task", "b-task", "c-task", "last-task"]
-            .map(|step| taken("desktop", step, 1_000))
-            .into();
+    fn a_ready_agent_is_handed_none_where_others_hold_all_it_could_work_and_keeps_what_is_over() {
+        let agents = vec![
+            stored("desktop", "Developer", 60_000),
+            stored("laptop", "Developer", 60_000),
+        ];
+        let assignments = vec![
+            taken("desktop", "a-task", 1_000),
+            taken("desktop", "b-task", 1_000),
+            taken("desktop", "c-task", 1_000),
+            taken("desktop", "last-task", 1_000),
+            taken("laptop", "design-task", 1_000),
+        ];
 
         let (steps, saved) = answer(agents, assignments, "laptop", true, 90_000);
 
         assert_eq!(steps, [""; 0]);
-        assert_eq!(saved, ["save new laptop, silent 0 ms"]);
+        assert_eq!(saved, ["save laptop at 7, silent 0 ms"]);
     }
 }

@@ -1,5 +1,6 @@
 use domain::agents::agent::{SentAgent, ServedKinds};
 use domain::agents::assignments::AgentSteps;
+use domain::agents::standings::HeldStanding;
 use domain::errors::ServedKindsError;
 use domain::ids::{AgentId, FolderId};
 use domain::records::Parent;
@@ -72,9 +73,9 @@ impl TakeNode {
             .iter()
             .map(|held| {
                 let mut hold = node(held.place());
-                hold["standing"] = match held.is_workable() {
-                    true => json!("workable"),
-                    false => json!("locked"),
+                hold["standing"] = match held.standing() {
+                    HeldStanding::Workable => json!("workable"),
+                    HeldStanding::Locked => json!("locked"),
                 };
                 hold
             })
@@ -87,7 +88,6 @@ impl TakeNode {
 #[cfg(test)]
 mod tests {
     use domain::agents::assignments::HeldStep;
-    use domain::agents::standings::StepStanding;
     use domain::ids::{StepId, TreeId};
 
     use super::*;
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn an_agent_is_told_the_first_step_it_can_work_and_all_it_holds_or_that_there_is_none() {
-        let held = |step: &str, standing: StepStanding| {
+        let held = |step: &str, standing: HeldStanding| {
             let tree = TreeId::new("t_0000000000000001").unwrap();
             HeldStep::new(Parent::new(tree, StepId::new(step).unwrap()), standing)
         };
@@ -136,11 +136,11 @@ mod tests {
 
         let answers = [
             vec![
-                held("small-task", StepStanding::Locked),
-                held("big-task", StepStanding::Workable),
-                held("last-task", StepStanding::Workable),
+                held("small-task", HeldStanding::Locked),
+                held("big-task", HeldStanding::Workable),
+                held("last-task", HeldStanding::Workable),
             ],
-            vec![held("small-task", StepStanding::Locked)],
+            vec![held("small-task", HeldStanding::Locked)],
             vec![],
         ]
         .map(|holds| call.answer(&AgentSteps::new(holds)));

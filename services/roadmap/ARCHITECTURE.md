@@ -306,7 +306,7 @@ The product's own tables in the `roadmap` schema (`migrations/`, `0001_roadmap.s
 `0003_activity_agent.sql`, `0004_agents.sql` and `0005_assignments.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per
 table, each on its own table alone: `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest
 first), `PgAgents` (an account's agents, a new one inserted only while fewer than 50 stand), `PgAssignments` (who took
-which step, a row inserted only where the step has none and never updated), `PgForks`,
+which step, a row inserted only where the step has none, never updated, and deleted with its agent), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of
 public listings read from the partial index `listings_public` alone) and `PgRefreshes`, whose every write draws a version
@@ -320,8 +320,9 @@ visibility map covers the table), and the projection moving and rolling back wit
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
 through the server's door and a replica. It pins the tree order too: a save, a write and a purge, each held between
 its two refresh rows by a third session's row lock while a writer of the same rows comes second, finish first, and
-the second waits for them, with no deadlock. And it pins an agent changed or forgotten only at the version it was loaded at, a step taken once and
-handed over only from the row that was read, and a purged roadmap's and an erased account's assignments gone.
+the second waits for them, with no deadlock; so do a purge and a save that end the same assignments. And it pins an
+agent changed or forgotten only at the version it was loaded at, a step taken once and handed over only from the row
+that was read, and the assignments of a replaced agent, a purged roadmap and an erased account gone.
 
 ### `actions`
 

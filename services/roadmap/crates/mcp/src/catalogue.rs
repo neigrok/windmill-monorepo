@@ -1319,7 +1319,7 @@ mod tests {
 
     use domain::account::Account;
     use domain::agents::assignments::{AgentSteps, HeldStep};
-    use domain::agents::standings::StepStanding;
+    use domain::agents::standings::HeldStanding;
     use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree;
     use domain::plans::create_tree::{self, TreeCreated};
@@ -1612,13 +1612,13 @@ mod tests {
                             "kinds": ["Developer"],
                             "ready": true,
                         });
-                        let held = |step: &str, standing: StepStanding| {
+                        let held = |step: &str, standing: HeldStanding| {
                             let tree = TreeId::new("t_0000000000000001").unwrap();
                             HeldStep::new(Parent::new(tree, StepId::new(step).unwrap()), standing)
                         };
                         let steps = AgentSteps::new(vec![
-                            held("Small task", StepStanding::Locked),
-                            held("Big task", StepStanding::Workable),
+                            held("Small task", HeldStanding::Locked),
+                            held("Big task", HeldStanding::Workable),
                         ]);
                         TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&steps)
                     }

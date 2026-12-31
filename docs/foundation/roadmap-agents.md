@@ -134,21 +134,24 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 | `lease_ends_at` | when it stops counting as running |
 | `version` | moved by every save |
 
-**`roadmap.assignments`**, primary key `(tree, step)`: the `owner` and the `agent` that took the step, `taken_at` and
-`version`. A row never changes. A step that goes from one agent to another has its row deleted, at the version read, and
-another inserted in the same save.
+**`roadmap.assignments`**, primary key `(owner, tree, step)`: the `agent` that took the step, `taken_at` and `version`.
+A row never changes. A step that goes from one agent to another has its row deleted, at the version read, and another
+inserted in the same save. The key begins with the owner, so what refuses an insert is always a row the owner's next
+read shows. A foreign key ties each row to its agent's, and deletes it with that.
 
 - **An account has 50 agents at most.** One more takes the place of the one that has been silent longest, if that is a
   day or more, and that one's assignments go with it. Otherwise it is refused. So nobody has to clean up, and ids that a
   faulty client makes up do not pile up. The insert of a new agent counts the account's rows under its lock, and is
   refused for a version where 50 stand: two that ask for the last place at once cannot both take it.
 - **Purges.** A purged roadmap's assignments go with it (`scopes_purged`). An erased account's agents and assignments
-  go with it (`account_erased`).
+  go with it (`account_erased`). A purge locks its rows in the key's order, as a take deletes its own.
 - **Every save an action makes goes through the account's own write** (`Store::write`), which holds the account's lock
   until it commits and refuses an erased account. The listing worker's `Store::maintain` does neither, so it is not
   the precedent here. Every admission of the owner's holds the same lock. So a take, a takeover and an edit never
   overlap, and rows saved in different orders cannot deadlock. The engine's purges run in transactions of their own, so
-  a take that meets one may be refused for a version, and runs again, or lose a deadlock, and answers `busy` (§6).
+  a take that meets one may be refused for a version, and runs again. Where the take also replaces an agent, whose rows
+  go in no set order, one of the two may lose a deadlock: the take then answers `busy` (§6), and a purge is tried again
+  by the next sweep.
 
 ## §6 `take_node`
 

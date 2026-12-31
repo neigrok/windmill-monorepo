@@ -44,20 +44,20 @@ impl PgAssignments {
         Ok(assignment.with_version(Version::new(version.cast_unsigned())))
     }
 
-    // The step taken, if no other agent has it; else false.
+    // The step taken, if no agent has it; else false. The agent is stored before it.
     pub async fn insert(
         &self,
         connection: &mut PgConnection,
         assignment: &Assignment,
     ) -> Result<bool, StoreFault> {
         let inserted = sqlx::query(
-            "insert into roadmap.assignments (tree, step, owner, agent, taken_at, version)
+            "insert into roadmap.assignments (owner, tree, step, agent, taken_at, version)
              values ($1, $2, $3, $4, $5, nextval('roadmap.assignment_versions'))
-             on conflict (tree, step) do nothing",
+             on conflict (owner, tree, step) do nothing",
         )
+        .bind(assignment.owner().as_str())
         .bind(assignment.place().tree().text())
         .bind(assignment.place().step().as_str())
-        .bind(assignment.owner().as_str())
         .bind(assignment.agent().as_str())
         .bind(assignment.taken_at().millis().cast_signed())
         .execute(connection)
@@ -74,8 +74,10 @@ impl PgAssignments {
         assignment: &Assignment,
     ) -> Result<bool, StoreFault> {
         let deleted = sqlx::query(
-            "delete from roadmap.assignments where tree = $1 and step = $2 and version = $3",
+            "delete from roadmap.assignments
+             where owner = $1 and tree = $2 and step = $3 and version = $4",
         )
+        .bind(assignment.owner().as_str())
         .bind(assignment.place().tree().text())
         .bind(assignment.place().step().as_str())
         .bind(assignment.version().map(|loaded| loaded.value().cast_signed()))
@@ -86,6 +88,7 @@ impl PgAssignments {
         Ok(deleted.rows_affected() == 1)
     }
 
+    // Each tree's rows deleted, every row locked first in the steps' order, as a save takes its own.
     pub async fn purge(
         &self,
         connection: &mut PgConnection,
@@ -93,28 +96,16 @@ impl PgAssignments {
     ) -> Result<(), StoreFault> {
         let trees: Vec<String> = trees.iter().map(|tree| tree.text()).collect();
 
+        sqlx::query(
+            "select step from roadmap.assignments where tree = any($1::text[]) order by tree, step for update",
+        )
+        .bind(&trees)
+        .execute(&mut *connection)
+        .await
+        .map_err(store_fault)?;
+
         sqlx::query("delete from roadmap.assignments where tree = any($1::text[])")
             .bind(trees)
-            .execute(connection)
-            .await
-            .map_err(store_fault)?;
-
-        Ok(())
-    }
-
-    pub async fn erase(
-        &self,
-        connection: &mut PgConnection,
-        owners: &[&AccountId],
-    ) -> Result<(), StoreFault> {
-        if owners.is_empty() {
-            return Ok(());
-        }
-
-        let owners: Vec<&str> = owners.iter().map(|owner| owner.as_str()).collect();
-
-        sqlx::query("delete from roadmap.assignments where owner = any($1::text[])")
-            .bind(owners)
             .execute(connection)
             .await
             .map_err(store_fault)?;

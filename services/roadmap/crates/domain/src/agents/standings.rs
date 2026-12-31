@@ -22,16 +22,24 @@ pub enum StepStanding {
 }
 
 impl StepStanding {
-    // Whether the agent that took the step holds it still: it waits, or is to be worked. Else its hold is over.
-    pub fn is_held(self) -> bool {
+    // What the step is to the agent that took it, for as long as that agent holds it. None: its hold is over.
+    pub fn held(self) -> Option<HeldStanding> {
         match self {
-            StepStanding::Locked | StepStanding::Workable => true,
+            StepStanding::Locked => Some(HeldStanding::Locked),
+            StepStanding::Workable => Some(HeldStanding::Workable),
             StepStanding::Gone
             | StepStanding::Complete
             | StepStanding::Split
-            | StepStanding::OtherKind => false,
+            | StepStanding::OtherKind => None,
         }
     }
+}
+
+// A step an agent holds waits, or is to be worked now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HeldStanding {
+    Locked,
+    Workable,
 }
 
 // An account's steps as agents are told of them. Each standing roadmap is read once, for every step and agent asked of.

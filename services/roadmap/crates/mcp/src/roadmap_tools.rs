@@ -453,7 +453,7 @@ mod tests {
     use actions::create_subtree::SubtreeAnswer;
     use domain::agents::agent::SentAgent;
     use domain::agents::assignments::{AgentSteps, HeldStep};
-    use domain::agents::standings::StepStanding;
+    use domain::agents::standings::HeldStanding;
 
     use service_mcp::endpoint::{Answered, Called, Endpoint, Reply};
     use service_mcp::tools::{AgentName, CredentialKey};
@@ -582,7 +582,7 @@ mod tests {
                 "f_0000000000000001" if ready => {
                     let tree = TreeId::new("t_0000000000000001").unwrap();
                     let place = Parent::new(tree, StepId::new("big-task").unwrap());
-                    let held = HeldStep::new(place, StepStanding::Workable);
+                    let held = HeldStep::new(place, HeldStanding::Workable);
                     Ok(AgentSteps::new(vec![held]))
                 }
                 "f_0000000000000001" => Ok(AgentSteps::new(vec![])),

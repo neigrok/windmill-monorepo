@@ -100,7 +100,6 @@ impl PgBatchWriter {
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
         self.listings.erase(connection, &erased).await?;
         self.agents.erase(connection, &erased).await?;
-        self.assignments.erase(connection, &erased).await?;
 
         Ok(())
     }
