@@ -398,6 +398,15 @@
     </plurals>
     <string name="save_words">Enregistrer</string>
     <string name="step_deleted_elsewhere">L’étape a été supprimée ailleurs.</string>
+    <string name="landed">Synchronisée : %1$s</string>
+    <string name="follows_now">Suit maintenant %1$s</string>
+    <string name="landed_and_follows">Synchronisée : %1$s · elle suit maintenant %2$s</string>
+    <string name="came_back">%1$s est de retour</string>
+    <string name="edited_while_removed">Tu l’as modifiée pendant qu’elle était supprimée ailleurs</string>
+    <string name="came_back_and_was_edited">%1$s est de retour · tu l’as modifiée pendant qu’elle était supprimée ailleurs</string>
+    <string name="deleted_before_landing">L’étape %1$s a été supprimée sur un autre appareil avant la synchronisation, cette étape suit donc maintenant %2$s.</string>
+    <string name="several_deleted_before_landing">Les étapes %1$s ont été supprimées sur un autre appareil avant la synchronisation, cette étape suit donc maintenant %2$s.</string>
+    <string name="made_here">Créée sur ce téléphone (%1$s). %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">Débloque %1$s étape</item>
         <item quantity="many">Débloque %1$s d’étapes</item>

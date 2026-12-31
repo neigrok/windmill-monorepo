@@ -2,4 +2,5 @@
 <resources>
     <string name="roadmap_coach_needs_sign_in">Este dispositivo está vinculado a uma conta. Entre para perguntar ao Coach.</string>
     <string name="roadmap_arriving">Seu roteiro ainda está chegando neste dispositivo. Aplique de novo daqui a pouco.</string>
+    <string name="made_here">Criada neste dispositivo em %1$s. %2$s</string>
 </resources>

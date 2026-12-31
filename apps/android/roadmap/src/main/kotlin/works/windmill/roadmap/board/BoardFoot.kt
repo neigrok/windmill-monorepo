@@ -1,5 +1,6 @@
 package works.windmill.roadmap.board
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -7,6 +8,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
@@ -24,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.res.painterResource
@@ -76,6 +82,39 @@ internal fun RestingFoot(door: FootDoor?, round: @Composable RowScope.() -> Unit
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.close, Alignment.End), content = round)
     } else {
         WideAct({ door.Wide(step = null) }, round = round)
+    }
+}
+
+// The foot while it leads to one step, with the door round beside that.
+@Composable
+internal fun LeadingFoot(door: FootDoor?, step: String?, way: @Composable () -> Unit) = Foot {
+    if (door == null) way() else WideAct(way) { door.Round(step) }
+}
+
+// Round at its ends, also where large words stand in it on many lines.
+private val FootShape = RoundedCornerShape(30.dp)
+
+// A wide way in the foot that has words of its own. What a touch does and what TalkBack says of it stand in `use`.
+@Composable
+internal fun FootCapsule(use: Modifier, words: @Composable RowScope.() -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(FootShape)
+            .background(MaterialTheme.colorScheme.secondaryContainer)
+            .then(use)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Space.group, vertical = Space.close),
+        horizontalArrangement = Arrangement.spacedBy(Space.close),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        words()
+        Icon(
+            painterResource(Design.drawable.chevron_right),
+            contentDescription = null,
+            Modifier.size(20.dp),
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 

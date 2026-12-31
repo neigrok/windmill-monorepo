@@ -10,6 +10,7 @@ use device_roadmap::acts::save_step::SaveStep;
 use device_roadmap::errors::{Refusal, WordsError};
 use device_roadmap::open::OpenRoadmap;
 use device_roadmap::step::draft::{Saving, StepDraft};
+use device_roadmap::step::typed_step::TypedStep;
 use device_roadmap::words::StepWords;
 use product_roadmap::errors::TextError;
 use product_roadmap::ids::{StepId, TreeId};
@@ -17,7 +18,6 @@ use product_roadmap::records::EdgeKey;
 
 use crate::device::Device;
 use crate::report::CallName;
-use crate::roadmap::TypedStep;
 use crate::turn::{Answer, End};
 
 // What a person does on one step's page.
@@ -36,12 +36,20 @@ impl Device {
         )
     }
 
-    // What was typed of a step whose roadmap went elsewhere before it was made.
+    // What was typed of a step that is still to be made.
     pub fn keep_new_step(&self, open: &Held<OpenRoadmap>, typed: TypedStep) -> Answer<Refusal> {
+        let step = typed.step().id().clone();
+
         self.roadmap.act(
             CallName::new("roadmap.keep_new_step"),
             self.roadmap_plan(open),
-            || Ok(typed.keeping(open.shown().tree())),
+            || {
+                Ok(KeepDraft::new(
+                    open.shown().tree(),
+                    step.clone(),
+                    typed.draft(),
+                ))
+            },
         )
     }
 

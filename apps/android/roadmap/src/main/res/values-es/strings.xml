@@ -398,6 +398,15 @@
     </plurals>
     <string name="save_words">Guardar</string>
     <string name="step_deleted_elsewhere">El paso se eliminó en otro lugar.</string>
+    <string name="landed">Se sincronizó %1$s</string>
+    <string name="follows_now">Ahora va después de %1$s</string>
+    <string name="landed_and_follows">Se sincronizó %1$s · ahora va después de %2$s</string>
+    <string name="came_back">%1$s ha vuelto</string>
+    <string name="edited_while_removed">Lo editaste mientras se eliminaba en otro lugar</string>
+    <string name="came_back_and_was_edited">%1$s ha vuelto · lo editaste mientras se eliminaba en otro lugar</string>
+    <string name="deleted_before_landing">%1$s se eliminó en otro dispositivo antes de sincronizarse, así que este paso ahora va después de %2$s.</string>
+    <string name="several_deleted_before_landing">%1$s se eliminaron en otro dispositivo antes de sincronizarse, así que este paso ahora va después de %2$s.</string>
+    <string name="made_here">Creado en este teléfono el %1$s. %2$s</string>
     <plurals name="unlocks_steps">
         <item quantity="one">Desbloquea %1$s paso</item>
         <item quantity="many">Desbloquea %1$s de pasos</item>

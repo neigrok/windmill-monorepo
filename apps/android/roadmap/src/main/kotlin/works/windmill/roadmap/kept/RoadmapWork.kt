@@ -79,9 +79,14 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     fun edit(roadmap: String, step: String): StepEdit =
         edits.getOrPut(roadmap to step) { StepEdit(roadmap, step, store, scope) }
 
-    // The roadmap that it was typed for has gone elsewhere, and its form with it.
-    fun setAside(step: NewStep, roadmap: OpenRoadmap) {
+    // Where its roadmap has gone elsewhere meanwhile, it is among what was set aside.
+    fun keep(step: HalfMadeStep, roadmap: OpenRoadmap) {
         scope.launch { store.keep(roadmap, step) }
+    }
+
+    // The person closed its form.
+    fun letGo(step: NewStep, roadmap: OpenRoadmap) {
+        scope.launch { store.keep(roadmap, step.id, StepWords()) }
     }
 
     // One change to a step after another, however fast they come. The page shows what it comes to.
@@ -100,6 +105,11 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     // The same for what a roadmap says of itself.
     fun change(roadmap: String, change: RoadmapChange, onEnd: (isMade: Boolean) -> Unit = {}) =
         write(onEnd) { store.change(roadmap, change) }
+
+    // Where this is not written, the person is told once more another time.
+    fun clearLanded(roadmap: String, landed: LandedStep) {
+        scope.launch { store.clearLanded(roadmap, landed) }
+    }
 
     // Two that are moved one after the other are both moved, however fast that comes.
     fun file(roadmap: String, folder: String?) = write { store.file(roadmap, folder) }
@@ -347,10 +357,10 @@ class RoadmapWork(val store: RoadmapStore, private val scope: CoroutineScope) {
     }
 
     // An id for something new. Without one nothing new can begin, and the answer says so.
-    suspend fun minted(mint: suspend RoadmapStore.() -> String?): String? {
-        val id = store.mint()
-        if (id == null) answer = Answer.Refused(Refusal.Other)
-        return id
+    suspend fun <T : Any> begun(begin: suspend RoadmapStore.() -> T?): T? {
+        val begun = store.begin()
+        if (begun == null) answer = Answer.Refused(Refusal.Other)
+        return begun
     }
 
     // What a text holds, read once. None where it is no plan, or where its text went with an app that was ended.

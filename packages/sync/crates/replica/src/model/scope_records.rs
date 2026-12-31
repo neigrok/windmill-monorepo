@@ -94,6 +94,11 @@ impl SpentId {
         self.born
     }
 
+    // The place of its delete among all that the scope's server took, where the dead row told it.
+    pub fn seq(&self) -> Option<u64> {
+        self.seq
+    }
+
     pub fn canonical(&self) -> Canonical {
         let spent = ObjectBuilder::new()
             .str("t", &self.type_name)

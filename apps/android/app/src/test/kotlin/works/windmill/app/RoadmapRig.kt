@@ -16,6 +16,7 @@ import works.windmill.roadmap.kept.Board
 import works.windmill.roadmap.kept.BoardQuery
 import works.windmill.roadmap.kept.Ended
 import works.windmill.roadmap.kept.ForkEnd
+import works.windmill.roadmap.kept.HalfMadeStep
 import works.windmill.roadmap.kept.Hue
 import works.windmill.roadmap.kept.NewRoadmap
 import works.windmill.roadmap.kept.NewStep
@@ -64,7 +65,7 @@ internal class Unsteady(val shelf: RoadmapShelf) : RoadmapShelf by shelf {
 
     override suspend fun keep(roadmap: OpenRoadmap, step: String, words: StepWords) = ended { shelf.keep(roadmap, step, words) }
 
-    override suspend fun keep(roadmap: OpenRoadmap, step: NewStep) = ended { shelf.keep(roadmap, step) }
+    override suspend fun keep(roadmap: OpenRoadmap, step: HalfMadeStep) = ended { shelf.keep(roadmap, step) }
 
     private inner class ReadList(private val list: ListMoment) : ListMoment by list {
         override val awaits = this@Unsteady.awaits
@@ -172,6 +173,8 @@ internal suspend fun RoadmapKeeper.plant(title: String, text: String): String {
     assertEquals(done, create(NewRoadmap(id, title, readPlan(text, into = null))))
     return id
 }
+
+internal suspend fun RoadmapKeeper.newStepId(roadmap: String) = checkNotNull(beginStep(roadmap, named = "", after = null)).step.id
 
 internal suspend fun RoadmapKeeper.idOf(roadmap: String, title: String): String {
     val board = board(roadmap)
