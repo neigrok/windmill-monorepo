@@ -5,22 +5,26 @@ The service that owns every fact about a paid Windmill One subscription. Specifi
 configuration live in [RUNBOOK.md](RUNBOOK.md). The repository's layout and its own
 dependency rule are in [STRUCTURE.md](../../STRUCTURE.md); this file holds the service's.
 
-The Rust workspace, its four crates and one tool exist. `domain` models the subscription and folds
+The Rust workspace, its five crates and two tools exist. `domain` models the subscription and folds
 the stores' observations into it ([Domain](#domain)); `app_store` verifies App Store signed payloads
 ([below](#app-store-signature-verification)), decodes them into observations
 ([App Store decoding](#app-store-decoding)) and calls the App Store Server API
 ([App Store Server API](#app-store-server-api)), and the tool `app_store_test_signer` signs them under a
-chain only tests trust ([App Store test signer](#app-store-test-signer)); `storage` keeps the ledger,
+chain only tests trust ([App Store test signer](#app-store-test-signer)); `play_store` proves who brings
+Google Play's messages and reads its purchases and orders ([Google Play](#google-play)), and the tool
+`play_store_test_google` plays Google for tests; `storage` keeps the ledger,
 the service's own database: it migrates it, keeps what the stores sent, applies observations in one
 transaction each and reads the feed and each account ([Storage](#storage)); `subscriptions`, the server
 binary, opens the ledger before it listens, answers health on both of its listeners, keeps and applies the
 App Store's notifications on its public one, serves the backend the feed, the account read, the claim, the
-refresh and an account's erasure behind a bearer secret on its internal one, runs the sweep (every minute for
-unsettled inbox rows and owed store hints, and hourly for due subscriptions, stale-record drift detection and
+refresh and an account's erasure behind a bearer secret on its internal one, does the same for Google Play
+where a deployment holds its settings, runs the sweep (every minute for
+unsettled inbox rows, owed store hints and owed acknowledgements, and hourly for due subscriptions, stale-record drift detection and
 notification history replay, watched by a Sentry Cron Monitor), logs every request and reports to Sentry ([Server](#server)).
 In production the public listener answers `GET /health` and the App Store notification door, and 404s
 every other path; no App Store Connect setting sends notifications to the door yet, and no deployment holds
-the in-app purchase key the claim and the refresh need, so both answer 503 there. Backend CI publishes
+the in-app purchase key the claim and the refresh need, so both answer 503 there, nor Google Play's settings,
+so its notification door is a 404 there. Backend CI publishes
 its image beside the server's; every deploy provisions its database and brings the service up, on a
 new image only when the commit changes what it is built from
 ([deploy README](../../deploy/README.md#the-subscription-service)).
@@ -31,11 +35,13 @@ new image only when the commit changes what it is built from
 |---|---|
 | `domain` | D-1…D-9, `observe`, `erase`, `transfer`, `grantsAccess` and the entitlement fold; no I/O, no async |
 | `app_store` | signature verification, notification and transaction decoding into observations, the App Store Server API client |
+| `play_store` | the proof of a push delivery, Google Play's message, purchase and order decoded into observations, the Google Play Developer API client |
 | `storage` | Postgres: the inbox, subscriptions, periods, events and the feed read |
 | `server` | the composition root, built as the binary `subscriptions`: both listeners, the sweep, configuration |
 
 `crates/` holds the service and nothing else. `tools/` holds the workspace's other crates, which the
-service never runs: `app_store_test_signer` ([below](#app-store-test-signer)). Every crate inherits
+service never runs: `app_store_test_signer` ([below](#app-store-test-signer)) and `play_store_test_google`
+([below](#google-play)). Every crate inherits
 `[workspace.lints]`, which forbids `unsafe` code.
 
 ## Dependency rule
@@ -44,14 +50,14 @@ service never runs: `app_store_test_signer` ([below](#app-store-test-signer)). E
   tests and never the service, and the crates named in `DOMAIN_ALLOWED_CRATES` at the top of
   `check-dependencies.sh`, which is empty. An I/O library cannot reach the domain without a
   reviewed change to that line.
-- `app_store` and `storage` depend on `domain` and not on each other. A later store is one more crate
-  beside `app_store`, with the same edges.
-- `server` depends on `domain`, `app_store` and `storage`.
-- `app_store_test_signer` depends on no crate of the workspace, and no crate depends on it but
-  through dev-dependencies, so no build of `subscriptions` contains it.
+- `app_store`, `play_store` and `storage` depend on `domain` and not on each other. A later store is one
+  more crate beside them, with the same edges.
+- `server` depends on `domain`, `app_store`, `play_store` and `storage`.
+- `app_store_test_signer` and `play_store_test_google` depend on no crate of the workspace, and no crate
+  depends on either but through dev-dependencies, so no build of `subscriptions` contains them.
 
 `check-dependencies.sh` reads `cargo metadata` and fails, naming each offending edge, when a normal
-or build dependency between the crates is not one of the five edges above, or when `domain` has a
+or build dependency between the crates is not one of the seven edges above, or when `domain` has a
 normal or build dependency outside its allowlist. It also fails when `serde_json` resolves with other
 features in the binary (`cargo tree -p server -e features,normal`) than in the workspace's tests
 (`cargo tree --workspace -e features`): a dev-dependency's feature reaches every test build, so a body the
@@ -539,6 +545,51 @@ on. It lives in `tools/`, not `crates/`, because it is not part of the service: 
 are not the service's own in Sentry (`telemetry::SERVICE_CRATES`). Its tests verify what it signs
 through `app_store`, a dev-dependency.
 
+## Google Play
+
+`play_store` holds what is Google's own (spec §8a), in four files. It decides nothing about an account and
+writes nothing.
+
+**`push`: who brings a message.** Google signs no message of Google Play's. Pub/Sub signs in at each delivery with
+a token Google issued to a service account of ours, so `PushVerifier::verify` checks that token whole before it
+reads the body: an `RS256` signature under the key its header names, the issuer, the audience, the service
+account's verified address, and that it has not run out. Then the body: the
+subscription that sent it, a message id the ledger can keep, and the package `works.windmill.app`. What it
+answers is a `Message`: Google's id for it, and a `Subject`, the purchase it names, the purchase and the order
+whose money went back, the console's test, or a kind Windmill does not use. `Message::kept` reads the inbox's
+copy again without its token, which nothing keeps.
+
+**`google_keys`: Google's public keys**, `https://www.googleapis.com/oauth2/v3/certs`, kept for as long as their
+answer may be cached, a day at most. A key it does not hold is asked for at most once in ten seconds, so a
+stranger's tokens cost Google no request each. A key that cannot be asked for refuses nothing: the delivery is `KeysUnreachable`,
+answered 503, and comes again.
+
+**`developer_api`: the Google Play Developer API**, as the `PlayStoreApi` the door takes, so a test may hand it another.
+`DeveloperApi` signs in with a service account's key: it signs a JWT, exchanges it for a bearer at Google's token
+address, and keeps that until a minute before it runs out; a 401 drops it. Three calls:
+
+| Call | For |
+|---|---|
+| `purchases.subscriptionsv2.get` | how a purchase stands |
+| `orders.get` | what an order paid for, at what price, and whether its money went back |
+| `purchases.subscriptions.acknowledge` | the word Google waits for, with the account's id for a plan bought again in Google Play itself |
+
+Every address is Google's own, whatever the key file names. An answer other than a success is one `ApiFailure`, and
+`of_the_api` says whether it is about our access or Google as a whole (no answer, 401, 403, 429, a 5xx) or about the
+one thing asked for. No failure carries Google's text or the address asked for, which holds the token.
+
+**`purchase`: what a reading states.** `Statement::new(purchase, order, at)` maps the two answers onto the domain's
+state, period, price, renewal and offer, by the table of spec §8a, and `Statement::observation` puts it under its
+lineage. What decides access or money and cannot be read is an `Unreadable`, never a guess. `PurchaseToken` is a type
+of its own that prints nothing of the token, and every type that holds one prints without it.
+
+Every code of this crate begins with `play_`, so no line and no Issue takes one of Google's failures for Apple's.
+
+`play_store_test_google` is a Google on a local port, for tests: it signs identity
+tokens, serves its keys, exchanges a service account's JWT for a bearer after checking it, holds the purchases and
+orders a test gives it, takes acknowledgements, refuses what a test tells it to, and counts what it was asked. It
+signs with a key of its own, committed for tests only; no build of the service trusts it.
+
 ## Storage
 
 ### The database
@@ -579,6 +630,7 @@ therefore does not start.
 | `0007_store_hint_attempts.sql` | `store_hints.attempts`, `next_attempt_at` and `abandoned_at` |
 | `0008_left_with_no_one.sql` | `periods.left_with_no_one`, `events.period_left_with_no_one`, and the index of `periods` by `left_with` |
 | `0009_sweep.sql` | `subscriptions_unended_verified` (partial index on non-terminal rows ordered oldest `verified_at` first), `inbox_by_environment_received`, and `history_watermarks` (per-store, per-environment `synced_through` watermark) |
+| `0010_play_store.sql` | `play_store_purchases`, and `inbox.environment` left out for `play_store` alone |
 
 ### Records
 
@@ -592,13 +644,14 @@ redacted (spec §10).
 
 | Table | Holds |
 |---|---|
-| `inbox` | Each notification a store door kept, keyed by `(store, notification_id)`, with its environment and the signed payload as received. `settled_at` and `outcome` are set together, once: `applied`, a refusal's code, the code a door settles a notification with when it states nothing to apply, or `failed`. `attempts` counts the applies that failed for a reason a retry cannot change, and `next_attempt_at` is when the next may run |
+| `inbox` | Each notification a store door kept, keyed by `(store, notification_id)`, with its environment, which Google Play's messages do not state, and the signed payload as received, for Google Play the message. `settled_at` and `outcome` are set together, once: `applied`, a refusal's code, the code a door settles a notification with when it states nothing to apply, or `failed`. `attempts` counts the applies that failed for a reason a retry cannot change, and `next_attempt_at` is when the next may run |
 | `subscriptions` | One row per lineage, unique by `(store, environment, store_subscription_id)`: every field of the domain's `Subscription`, and `verified_at` |
 | `periods` | One row per store transaction of a lineage. Only `refunded_at`, `observed_at` and whom it is left with change after it is written (INV-7): `left_with`, the account that paid for it once a new purchase moved its subscription (R-11), or `left_with_no_one` once the account that held or paid for it was erased (§6.4), never both |
 | `events` | Append-only, keyed by `seq`. Each row keeps its subscription's store, environment and offer kind as the transaction that recorded it left them, and a period event its period as the event states it, so the feed reads no other table's current state |
 | `entitlement_subscriptions` | For each event that names an account, the subscriptions that account's entitlement carries as the transaction left them, each environment's governing one and every other in force: what the event's entitlement folds over. An event keeps at most one ended subscription for each environment, however many its account held, and every one in force, as the feed serves them with it. A copy holding more of the account's subscriptions folds into the same entitlement |
 | `erased_accounts` | The accounts the backend erased (§6.4), each with `erased_at`, when the ledger first recorded it |
 | `store_hints` | The account hints the ledger owes the stores, each with its lineage: written in the transaction that binds a subscription by claim, cleared once the store has taken it, dropped once the subscription is bound to another account, and dropped in the transaction that erases its account (§4, §6.4). `attempts` counts the store's refusals of it, `next_attempt_at` is when it may be written again, and `abandoned_at` is set at the fifth, after which it is never written |
+| `play_store_purchases` | Every purchase of Google Play's the ledger has heard of, by its token: the first purchase of its lineage, which is the subscription's store id; when it began; whether another one replaced it, so one of a lineage is in force; the ended purchase it was bought again after in Google Play itself; and since when Google waits for its acknowledgement, with when to try next. It names no account: an erasure and an operator's transfer change `subscriptions` and leave these rows as they are, so a later message still finds its lineage, bound to nobody after an erasure, and a purchase that is nobody's is owed no acknowledgement |
 | `history_watermarks` | One row per `(store, environment)` keeping `synced_through`, the newest instant through which notification history has been cleanly synced across all pages (§7 step 4) |
 
 ### Writing
@@ -610,10 +663,13 @@ redacted (spec §10).
 | `receive(notification)` | Keeps a verified notification and answers `Receipt::Kept` with a `KeptNotification`. When the inbox holds one by that store's id already it changes nothing and answers `Receipt::Duplicate`, carrying the `KeptNotification` while it is not settled, so the door can apply a redelivery at once (spec §5.1 step 3) |
 | `apply_notification(kept, observed)` | Applies the observation a kept notification states and settles the notification in the same transaction. A notification settled already answers `AlreadySettled`, so the door and every retry of the sweep together apply it once. An apply that fails for a reason a retry cannot change (a value the database refuses, SQLSTATE classes 22, 23 and 42, or a row it cannot read) counts against the notification, which then waits 1, 2, 4 and 8 hours before the next attempt and is settled `failed` at the fifth |
 | `apply(observed)` | Applies the observation of a claim or a pull |
+| `apply_purchase(observed, purchase)`, `apply_purchase_notification(kept, observed, purchase)` | The two for Google Play. The same transaction, under the lineage's lock, records the `PlayStorePurchase` the reading was of: it is the one in force, every other of its lineage is replaced, and those before it that nobody had heard of are kept too. A purchase that runs unacknowledged is noted as waiting for it, one that is acknowledged or has ended no longer |
 | `settle(kept, code)` | Settles a notification that states nothing to apply with the code of what it was; a settled notification keeps its first outcome |
 | `postpone(kept, by_millis)` | Leaves a kept notification unsettled and out of `unsettled` for that long: one that waits on what no retry brings sooner, such as its subscription's status. A redelivery still hands it back |
+| `postpone_while_young(kept, by_millis, at_most_millis)` | The same for one that may wait only so long since the ledger kept it: past that it changes nothing and answers `false`, and the door decides without what it waited for |
 | `unsettled(limit)` | The kept notifications not yet settled and not waiting after a failed attempt or a postponement, the longest kept first: what the sweep applies (§7 step 1) |
 | `store_hints(environment, limit)`, `clear_store_hint(hint)` | The account hints owed to the stores in one environment, the longest owed first: each whose subscription is bound to its account. Clearing one once its store took it; a hint owed since to another account stays |
+| `owed_acknowledgements(limit)`, `record_acknowledgement(owed)`, `postpone_acknowledgement(owed, by_millis)` | The purchases Google Play waits for a word on whose subscription is bound, the longest waiting first; one it took, no longer owed; one it refused, asked again after that long |
 | `forget_stale_store_hints()` | Drops every hint no longer owed, its subscription bound to another account since, and answers how many |
 | `count_store_hint_refusal(hint)` | Counts a refusal by the store a retry cannot change: the hint waits 1, 2, 4 and 8 hours, and the fifth settles it abandoned, which it answers |
 | `erase_account(account)` | The erasure of §6.4, in one transaction: below. It answers an `Erasure`: whether this call recorded the account first, `erased_at`, each lineage it changed with its events' seqs, and how many owed hints it dropped. An erasure repeated changes nothing and answers the first `erased_at` |
@@ -652,7 +708,7 @@ past it. An apply is one transaction, the action of [Domain](#domain):
    `Refusal` writes nothing.
 4. Write the subscription when it differs from the one held, each period written or restated,
    `verified_at` when the state was pulled, and the hint owed to the store when the change binds by
-   claim. A change that moves the binding, as a new purchase does (R-11), drops each hint owed for the
+   claim, which Google Play takes none of. A change that moves the binding, as a new purchase does (R-11), drops each hint owed for the
    subscription to another account. A replay writes no row (INV-4).
 5. Take the events' seqs under the seq lock ([below](#the-seq-lock)), read the subscriptions of each
    account the events name and fold its entitlement, append the events, then copy beside them the
@@ -720,9 +776,10 @@ commits, and such a write changes nothing an entitlement carries (INV-14), so th
 | `lineage(lineage)` | What the ledger holds for one lineage: its subscription, if any, and its periods |
 | `subscription(id)` | The subscription the ledger keeps under its own id, if any, as a refresh names it |
 | `entitlement(account)` | The account's entitlement as the ledger holds it now |
+| `play_store_purchase(token)` | What the ledger holds of the lineage a Google Play token belongs to, a replaced one's too, as a `HeldPurchase`: its first purchase, when it began, the purchase in force, and the account that holds it |
 | `account(account)` | An `AccountRecord`, read in one repeatable-read snapshot: each subscription bound to the account, ordered by id, with its periods by start and every event of it in seq order as a `RecordedEvent` (`seq`, `recorded_at`, the domain's `Event`), whichever account the event was told under; and the entitlement folded over those subscriptions |
-| `due_subscriptions(horizon, verified_before, after, limit)` | Up to `limit` `SweepCandidate`s whose `accessUntil` (INV-2) falls within `horizon` or has passed while their state still grants access, or whose state is `on_hold`, excluding rows verified at or after `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 2) |
-| `stale_subscriptions(verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
+| `due_subscriptions(store, horizon, verified_before, after, limit)` | Up to `limit` `SweepCandidate`s of a store whose `accessUntil` (INV-2) falls within `horizon` or has passed while their state still grants access, whose state is `on_hold`, or whose pause was to end within `horizon`, excluding rows verified at or after `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 2) |
+| `stale_subscriptions(store, verified_before, after, limit)` | Up to `limit` non-terminal (`state not in ('expired', 'revoked')`) `SweepCandidate`s whose `verified_at` is absent or before `verified_before`, ordered `(verified_at asc nulls first, id asc)` with keyset pagination `after` (§7 step 3) |
 | `newest_inbox_received_at(store, environment)` | The newest `inbox.received_at` kept for `(store, environment)`, if any (§7 step 4 fallback) |
 | `history_synced_through(store, environment)` | The persisted `history_watermarks.synced_through` for `(store, environment)`, if any (§7 step 4) |
 | `holds_subscriptions(store, environment)` | Whether any subscription of `(store, environment)` exists, in any state (§7 step 4) |
@@ -756,9 +813,12 @@ repeats it.
 `crates/server` holds six modules, `config`, `internal`, `listeners`, `store_doors`, `sweep` and
 `telemetry`, and the binary `subscriptions`, whose `main.rs` reads the configuration, starts telemetry,
 builds the App Store verifier and, while the in-app purchase key is set, the App Store Server API client,
-opens the ledger, and serves both listeners and runs the sweep until a signal. `store_doors` keeps its
-work through the App Store Server API — the claim, the refresh, the hint writes, and the
-`test-notification` CLI runner — in `store_doors/server_api.rs`.
+opens the ledger, builds Google Play's door while its settings are set, and serves both listeners and runs the
+sweep until a signal. `store_doors` keeps its work through the App Store Server API — the App Store's claim, the
+hint writes, and the `test-notification` CLI runner — in `store_doors/server_api.rs`; Google Play's door in
+`store_doors/play_store.rs`; the refresh, which asks the store its subscription is from, in
+`store_doors/refresh.rs`; and what a claim and a refresh of either store come to, their answers and their lines, in
+`store_doors/write.rs`.
 
 Running `subscriptions test-notification <sandbox|production>` reads only the App Store API key variables
 (`AppStoreApiConfig::from_environment`), without opening the ledger or starting either listener, asks Apple for a
@@ -782,7 +842,7 @@ Two operator CLI subcommands run against the configured database (see [RUNBOOK.m
 
 Read once at start. An empty value counts as unset. A missing required value, a malformed value, an
 address naming a host that does not resolve or a refused combination stops the start with exit code 1 and
-one log line naming the variable, never its value.
+one log line naming the variable, never its value. Google Play's key alone does not: it only shuts that store's door.
 
 | Variable | Required | Meaning |
 |---|---|---|
@@ -800,6 +860,11 @@ one log line naming the variable, never its value.
 | `SUBSCRIPTIONS_APP_STORE_API_KEY_ID` | no | That key's id |
 | `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY` | no | That key's `.p8` file as it is: a P-256 private key in PKCS#8 PEM, `-----BEGIN PRIVATE KEY-----` to `-----END PRIVATE KEY-----`, its line breaks kept or left out. Anything else stops the start with `SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY is malformed` |
 | `SUBSCRIPTIONS_APP_STORE_API_TEST_URL` | no | An `http` or `https` address answering the App Store Server API for both environments, such as an Apple a local run serves itself; refused unless `SENTRY_ENVIRONMENT` is one of the four test deployments. Unset, the client calls Apple's hosts |
+| `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY` | no | The JSON key file of the Google service account that calls the Google Play Developer API, as it is, on one line or more. Anything else leaves Google Play's door shut, as an unset one does, and reports it |
+| `SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE` | no | The audience the push subscription signs its tokens for, as it is written there |
+| `SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT` | no | The address of the service account the push subscription signs in as |
+| `SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION` | no | That push subscription's full name, `projects/<project>/subscriptions/<name>` |
+| `SUBSCRIPTIONS_PLAY_STORE_TEST_URL` | no | An `http` or `https` address answering for all of Google, such as one a local run serves itself; refused unless `SENTRY_ENVIRONMENT` is one of the four test deployments. Unset, the client calls Google's hosts |
 | `SUBSCRIPTIONS_INTERNAL_TOKEN` | no | The bearer secret of the internal doors ([below](#internal-doors)), the one the backend sends: at least 32 characters, none a space or a control character; production's is 64 lowercase hex. Unset, every internal door answers 401; the `starting` line says whether it is set |
 
 The three variables of the key are set together. With any of them unset the App Store Server API is off: the
@@ -807,12 +872,20 @@ claim and the refresh answer 503 `store_api_unavailable`, the hints claims owe s
 starts, warning `<variable> is not set, so the App Store Server API is off` for each one unset beside one that
 is set.
 
+The four variables of Google Play are set together too. With any of them unset its notification door does not
+exist and answers 404, a claim of one of its purchases and a refresh of one of its subscriptions answer 503
+`store_api_unavailable`, and the service starts, warning `<variable> is not set, so Google Play's door is not opened`
+for each one unset beside one that is set. A key file that is none, such as one cut off, does the same: the service
+starts, and `store.open` is reported with the code `play_settings_refused`, its line naming the variable. What Google
+Play lacks never stops the App Store's half.
+
 ### Start
 
 The App Store verifier is built before the ledger opens, and the ledger opens before either listener
 binds, so no door ever answers over an older schema. The `starting` line says whether
 `app_store_test_root` is trusted, whether the App Store Server API is on (`app_store_api`), and whether it
-calls an Apple of a test's own (`app_store_api_test_url`). A ledger
+calls an Apple of a test's own (`app_store_api_test_url`), and the same of Google Play (`play_store`,
+`play_store_test_url`). A ledger
 that does not open stops the start with exit code 1, one line `ledger.open failed` carrying its
 `code` and `sqlstate`, and a Sentry Issue ([Logs and Sentry](#logs-and-sentry)). A ledger that
 opens writes `ledger open` with its `epoch`.
@@ -830,10 +903,12 @@ reaches it, and the backend alone holds its secret.
 |---|---|---|
 | public | `GET /health` | 200 `{"status":"ready"}` while the ledger answers `Ledger::check`, else 503 `{"status":"unavailable"}` |
 | public | `POST /v1/stores/app-store/notifications` | the App Store notification door ([below](#the-app-store-notification-door)) |
+| public | `POST /v1/stores/play-store/notifications` | Google Play's ([below](#the-google-play-doors)); a 404 without its settings |
 | internal | `GET /health` | the same; the image's `HEALTHCHECK` asks it, at the address `SUBSCRIPTIONS_INTERNAL_ADDRESS` names |
 | internal | `GET /internal/v1/feed`, `GET /internal/v1/accounts/{accountId}` | the backend's reads, behind the bearer secret ([below](#internal-doors)) |
 | internal | `DELETE /internal/v1/accounts/{accountId}` | an account's erasure, behind the same secret ([below](#internal-doors)) |
 | internal | `POST /internal/v1/app-store/claims`, `POST /internal/v1/subscriptions/{subscriptionId}/refresh` | the claim and the refresh, behind the same secret ([below](#the-claim-and-refresh-doors)) |
+| internal | `POST /internal/v1/play-store/claims` | the claim of a purchase in Google Play, behind the same secret ([below](#the-google-play-doors)) |
 | internal | `GET /debug/panic` | panics, only while `SUBSCRIPTIONS_PANIC_ROUTE_ENABLED` is `true` |
 
 `listeners::Bounds` holds what a client may take on a listener, `Listener::bounds` each one's:
@@ -860,11 +935,11 @@ takes the doors it serves beside health as a `Router`, which `main.rs` builds: t
 one bearer layer.
 
 SIGTERM or SIGINT stops both listeners from accepting and the sweep after the row it is applying. Each
-open connection then finishes its request within the bounds above, the App Store door waits for the
+open connection then finishes its request within the bounds above, each store's door waits for the
 deliveries it is applying, and the ledger's connections close once nothing holds one, for at most 6 s
 together. Past that bound the service logs `stopped with requests still in flight` with
 `abandoned_deliveries`, and reports `store.notification` `abandoned` when there were any: what they kept
-the next start's sweep applies, and what they had not kept yet Apple sends again; Sentry's last flush takes at most
+the next start's sweep applies, and what they had not kept yet Apple and Pub/Sub send again; Sentry's last flush takes at most
 1 s more and the send in progress at most 2 s, so the process exits 0 inside Docker's 10 s, whether or
 not Sentry answers.
 
@@ -1028,19 +1103,85 @@ transaction, subscription or payload.
 `crates/server/tests/store_doors_server_api.rs` drives both doors through the internal router against an
 Apple served on a local port.
 
+A refresh of a subscription from Google Play is the reading below; the lines and answers are the same. A line of a
+refresh whose id names no subscription carries no `store`.
+
 Known limit: a claim records the periods its pull states, the latest transaction's; older periods are recovered
 only when their notifications fall inside the hourly notification history window (§7 step 4).
 
+### The Google Play doors
+
+`store_doors::PlayStoreDoor` serves `POST /v1/stores/play-store/notifications` and
+`POST /internal/v1/play-store/claims`, answers a refresh of one of its subscriptions, and is what the sweep pulls
+them through. All of them come to one thing, a **reading** (`PlayStoreDoor::read`), since neither a message nor a
+claim says how a purchase stands:
+
+1. The ledger says which purchase of the token's lineage is in force: a late message about a replaced one reads the
+   one that replaced it.
+2. The door's clock is read, then Google is asked for the purchase, then for its latest order.
+3. For a message that money went back, the order it names is read too, which may be of an earlier month.
+4. For a purchase the ledger has not heard of, those it is linked to are followed back, ten at most, to the first the
+   ledger knows or Google tells of, each with the period its order paid for.
+5. For a plan bought again in Google Play itself, the ledger says who holds the ended one.
+
+A reading takes 8 s at most, all its requests together, and one is made at a time: a `turn` is held from the first
+question until the ledger has written the answer down, and around each acknowledgement, so no reading is overtaken by
+a later one, nor by an acknowledgement it did not know of. Every other request to Google waits for it, which at one
+message for each month a person pays is no wait.
+
+**A delivery** runs as a task of its own, as the App Store's does: the bearer and the body proven
+([`push`](#google-play)), the message kept, the answer, then the reading applied in the transaction that settles the
+message.
+
+| Answer | When |
+|---|---|
+| 200, no body | The inbox holds the message, whatever comes of it |
+| 400 `{"error":"refused"}` | The token does not prove our subscription, or the message is not ours; nothing is kept |
+| 503 `{"error":"unavailable"}` | Google's keys could not be read, or the inbox could not keep it |
+
+Pub/Sub sends a message again until it is answered with a success, after 10 s to 10 min, for as long as its subscription
+keeps it. Its lines are the App Store door's, `store.notification` with `store` `play_store`, without a
+`store_environment`. Besides that door's outcomes there are:
+
+| `outcome` | `code` | Level | Reported | What becomes of the message |
+|---|---|---|---|---|
+| `unproven` | `play_keys_unreachable` | `error` | yes, at most once in ten minutes | not kept; it comes again |
+| `store_unavailable` | the `ApiFailure`'s | `error` | yes, the same | waits a minute, for as long as it lasts; no attempt is counted |
+| `awaits_reading` | `play_order_untold`, `play_api_malformed` or an `Unreadable`'s | `error` | yes | asked again each hour for a day, then `unsupported` with the code |
+| `awaits_successor` | | `warn` | no | asked again each hour for a day, then the plan ends as `replaced` |
+| `settled` | `play_test`, `play_unpaid`, `play_given_up`, `play_api_not_found`, `play_api_gone`, `play_api_bad_request` | `info` | no | done: it states nothing to record |
+
+**A claim** is `{accountId, purchaseToken}`. Beside what the App Store's claim answers
+([above](#the-claim-and-refresh-doors)), it refuses with 409 `{"code":"purchase_pending"}` a purchase that waits for
+its payment, and with 400 `invalid_transaction` a token Google does not know, or a purchase given up before it was
+paid.
+
+**An acknowledgement** is owed from the transaction that binds a purchase Google calls unacknowledged, and
+`acknowledge_owed` sends what is owed, in a task of its own right after such a write and each minute by the sweep.
+Each writes one `store.acknowledgement` line: `store`, `store_environment`, `outcome`, `code`, `sqlstate`,
+`owed_for_s`, `overdue` once a day has passed, and `sentry_event_id`.
+
+| `outcome` | Level | Reported |
+|---|---|---|
+| `acknowledged` | `info` | no |
+| `refused` | `warn` | no, until it is overdue |
+| `store_unavailable`, `unrecorded` | `error` | yes, at most once in ten minutes for each code in each environment |
+| any of the three, `overdue` | `error` | yes, as `play_acknowledgement_overdue`, the same |
+
+`crates/server/tests/play_store.rs` drives both doors and the sweep against `play_store_test_google`.
+
 ### The sweep
 
-`sweep::Sweep` is the worker of spec §7: three tasks, each passing once at start and on its own clock thereafter:
+`sweep::Sweep` is the worker of spec §7: four tasks, each passing once at start and on its own clock thereafter:
 
-- `InboxSweep` (step 1) and `StoreHintSweep` (owed store hints), every minute (`sweep::EVERY`).
+- `InboxSweep` (step 1), `StoreHintSweep` (owed store hints) and, with Google Play's door,
+  `AcknowledgementSweep` ([above](#the-google-play-doors)), every minute (`sweep::EVERY`).
 - `HourlySweep` (steps 2, 3 and 4 in strict order), every hour (`sweep::HOURLY`).
 
-`StoreHintSweep` and `HourlySweep` each run as tasks of their own, inheriting the active Sentry Hub: the inbox's
-step reads only the ledger and never waits on a store's API, however slowly it answers or however many rows or hints
-the store fails. At SIGTERM each task stops between rows or pages, and `Sweep::run` returns once all three have.
+Each runs as a task of its own, inheriting the active Sentry Hub, so no step waits on another. The inbox's step
+reads only the ledger for an App Store row; a row of Google Play's is a reading, and once Google takes no question
+in a pass, every other row of Google Play's waits for the next one without asking. At SIGTERM each task stops between
+rows or pages, and `Sweep::run` returns once all have.
 
 `InboxSweep` reads `Ledger::unsettled` 100
 rows at a time and applies each through the door's own step 4 (`AppStoreDoor::apply_kept`), from the
@@ -1050,7 +1191,7 @@ on to the next page while the last one moved any row; one whose every row failed
 tries again. A notification the inbox holds for a store no door of this build serves is postponed an hour.
 
 Each pass writes one `sweep.inbox` line: `rows`, and for each outcome its count (`applied`, `settled`,
-`awaiting`, `duplicate`, `failed`, `refused` for unsupported or unverifiable ones, `without_door`), then
+`awaiting`, `duplicate`, `failed`, `store_unavailable`, `refused` for unsupported or unverifiable ones, `without_door`), then
 `code` and `sqlstate` of the first reported, `duration_ms` and `sentry_event_id`. It is at `error` when
 the pass reports, at `debug` when it met no row and at `info` otherwise. A failure, an unsupported
 notification, an unverifiable copy, an unconfirmed latest transaction and an inbox the pass cannot read
@@ -1102,27 +1243,28 @@ Each hint written writes one `store.hint` line: `operation`, `store`, `store_env
 | `unrecorded` | the `StorageError`'s: the ledger did not record what Apple answered | `error` | yes, the same |
 | `unread` | the `StorageError`'s: the owed hints could not be dropped or read | `error` | yes, at most once in ten minutes for each code |
 
-`HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Without an App Store API key it skips
-cleanly without calling Apple, logging errors or emitting a cron check-in. When the API key is configured, each pass
+`HourlySweep` runs steps 2, 3 and 4 in strict order on each hourly pass. Steps 2 and 3 run once for each store whose
+API the deployment can call, each with lines of its own; step 4 is the App Store's alone. Without either store's key it
+skips cleanly without calling anyone, logging errors or emitting a cron check-in. Otherwise each pass
 is watched by a Sentry Cron Monitor (`subscriptions-hourly-sweep`, 60-minute interval schedule via
 `telemetry::start_monitor_check_in`), emitting `InProgress` on start and `Ok` or `Error` on finish (or `Error` if a
-pass unwinds). Every successful pull through `Ledger::apply` stamps `verified_at = greatest(verified_at, pulled_at)`
+pass unwinds). Every successful pull stamps `verified_at = greatest(verified_at, pulled_at)`
 even when no domain field changed, so unchanged subscriptions are not re-pulled until they become due or stale again.
 API-wide failures (`ApiFailure::of_the_api`) are isolated per environment (`api.storekit.apple.com` vs
 `api.storekit-sandbox.apple.com`), so a failing Sandbox host never aborts Production pulls or history replay, nor
-the reverse; only `StoreApiUnavailable` (no key) or a ledger outage ends the whole pass. A 401 is one environment's
+the reverse; Google Play answers for both environments at one host, so its failure ends its own steps in both; only `StoreApiUnavailable` (no key) or a ledger outage ends the whole pass. A 401 is one environment's
 answer too: Apple refuses an app's production API until the app's first release there, while sandbox takes the same
 key. Steps 2 and 3 pull only subscriptions the ledger holds, so a 401 there is always reported.
 
 - **Step 2 (`sweep.due`).** Reads `Ledger::due_subscriptions` 100 rows at a time (up to 100 pages) with keyset
   pagination on `(verified_at asc nulls first, id asc)` for subscriptions whose `accessUntil` (INV-2, including the
   24-hour production renewal slack for renewing active subscriptions) falls within the next hour or has passed while
-  their state still grants access, or whose state is `on_hold`, excluding rows already verified at or after the pass's
-  start. Pulls each through `AppStoreDoor::pull_for_sweep` and writes one `sweep.due` line (`store`, `checked`,
+  their state still grants access, whose state is `on_hold`, or whose pause was to end by then, excluding rows already
+  verified at or after the pass's start. Pulls each through its store's door (`pull_for_sweep`) and writes one `sweep.due` line (`store`, `checked`,
   `updated`, `unchanged`, `failed`, `code`, `sqlstate`, `duration_ms`, `sentry_event_id`).
 - **Step 3 (`sweep.drift`).** Reads `Ledger::stale_subscriptions` 100 rows at a time (up to 100 pages) with keyset
   pagination for non-terminal (`state not in ('expired', 'revoked')`) subscriptions whose `verified_at` is absent or
-  older than seven days. Pulls each through `AppStoreDoor::pull_for_sweep`. When a pull records one or more events,
+  older than seven days. Pulls each through its store's door. When a pull records one or more events,
   a notification was missed or the ledger drifted: it logs a `warn` line (`operation = "sweep.drift"`, `store`,
   `store_environment`, `outcome = "drift"`, `events`, no identifiers) and reports `drift` to Sentry as a **Warning** under
   static operation `sweep.drift` (throttled per 10 minutes in each store environment). Writes one summary `sweep.drift` line (`store`,
@@ -1164,7 +1306,7 @@ lengths alone. `/health` asks for none, for the image's `HEALTHCHECK`.
 | Route | Answer |
 |---|---|
 | `GET /internal/v1/feed?after=<seq>&limit=<n>` | 200, `Ledger::feed(after, limit)` as `feed.json` shows a page. Both are required, `after` from 0 and `limit` from 1 to 500; any other query is 400 `{"code":"invalid_query"}` |
-| `POST /internal/v1/app-store/claims`, `POST /internal/v1/subscriptions/{subscriptionId}/refresh` | the claim and the refresh ([above](#the-claim-and-refresh-doors)), as `internal-app-store-claim.json` and `internal-subscription-refresh.json` show each answer |
+| `POST /internal/v1/app-store/claims`, `POST /internal/v1/play-store/claims`, `POST /internal/v1/subscriptions/{subscriptionId}/refresh` | the claims and the refresh ([above](#the-claim-and-refresh-doors)), as `internal-app-store-claim.json`, `internal-play-store-claim.json` and `internal-subscription-refresh.json` show each answer |
 | `DELETE /internal/v1/accounts/{accountId}` | `Ledger::erase_account` ([Writing](#writing)), as `internal-account-erasure.json` shows each answer: 204 with no body whether it unbound anything or the account was erased already, 400 `{"code":"invalid_account_id"}` for an id as the read below refuses it, before the ledger is reached, and 503 `{"code":"unavailable"}` when the ledger did not answer, which the backend tries again. It runs as a task of its own, so a backend that leaves cancels neither the erasure nor its line |
 | `GET /internal/v1/accounts/{accountId}` | 200, `Ledger::account` as `account.json` shows it: `{entitlement, subscriptions}`, the entitlement, and each subscription bound to the account with the entitlement's fields of it, then `environment`, `boundAt`, `boundBy`, `periods` as the feed carries a period, and `events`, each `{seq, type, occurredAt, recordedAt, accountId, period}`. An id that is not a UUID in its canonical spelling, lowercase and hyphenated, is 400 `{"code":"invalid_account_id"}`; an account the ledger holds nothing of answers its empty entitlement and `[]` |
 
@@ -1173,7 +1315,7 @@ A read the ledger does not answer is 503 `{"code":"unavailable"}` and an Issue u
 or erases again. The wire shapes are `internal/responses.rs`, each written from the ledger's own types.
 `crates/server/tests/contract.rs` serves every example of `feed.json`, `entitlement.json` and `account.json`
 from the ledger's types, writes every refusal and 200 of `internal-app-store-claim.json`,
-`internal-subscription-refresh.json` and `internal-account-erasure.json` from the doors' own, and compares the
+`internal-play-store-claim.json`, `internal-subscription-refresh.json` and `internal-account-erasure.json` from the doors' own, and compares the
 bodies byte for byte, key order included. It also tells the feed's story through `Ledger::apply`, every
 transaction up to seq 26, then the erasure at seq 27 through its door, twice, and checks every page of it,
 the four account reads of it, the claim's answer, first and retried, and both erasures' answers against the
@@ -1195,10 +1337,10 @@ follower ask every few seconds forever, and anything else at `info`:
 
 A health check the ledger does not answer also writes `ledger did not answer` at `warn`, with
 `operation` `ledger.check`, the failure's `code` and `sqlstate`, inside the request's span.
-The App Store door writes one `store.notification` line per delivery
+A store's door writes one `store.notification` line per delivery
 ([above](#the-app-store-notification-door)), one `store.claim` line per claim and one `store.refresh` line
-per refresh ([above](#the-claim-and-refresh-doors)), and the sweep writes `sweep.inbox`, `store.hint`,
-`sweep.due`, `sweep.drift` and `sweep.history` lines ([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
+per refresh ([above](#the-claim-and-refresh-doors)), Google Play's one `store.acknowledgement` line per acknowledgement ([above](#the-google-play-doors)), and the
+sweep writes `sweep.inbox`, `store.hint`, `sweep.due`, `sweep.drift` and `sweep.history` lines ([The sweep](#the-sweep)). Each read an internal door has the ledger answer writes `feed.read` or
 `account.read`, inside the request's span, with `operation`, `outcome` `ok` and its `entries` or
 `subscriptions`; a feed page without entries writes it at `debug`, any other at `info`. A refused read
 writes its request line alone. Each erasure writes one `account.unbind` line inside the request's span, with
@@ -1277,7 +1419,7 @@ cargo test --locked
 `check-dependencies.sh` needs `jq` and runs from any directory.
 
 The tests that need Postgres, in `crates/storage/tests/` and `crates/server/tests/` (`alerts.rs`, `contract.rs`,
-`internal.rs`, `store_doors.rs`, `store_doors_server_api.rs` and `sweep.rs`), run only where
+`internal.rs`, `play_store.rs`, `store_doors.rs`, `store_doors_server_api.rs` and `sweep.rs`), run only where
 `SUBSCRIPTIONS_TEST_DATABASE_URL` names a database whose role may create databases; each test creates
 an empty one beside it and drops it after. Without the variable they are compiled as ignored, so the
 summary counts them as not run. Against the local Homebrew Postgres:

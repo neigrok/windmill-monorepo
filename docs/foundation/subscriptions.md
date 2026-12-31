@@ -8,7 +8,8 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 **Status:** Being built. The service runs in production with the App Store notification door open on
 its public listener (§5.1), and no App Store Connect setting sends notifications to it yet. Its internal
 claim and refresh doors (§5.2) pull state from the App Store Server API with an in-app purchase key that no
-deployment holds yet, so they answer 503 there. What exists
+deployment holds yet, so they answer 503 there. The Google Play adapter (§8a) is built and stays shut
+until a deployment holds its settings: its public door answers 404 and its claim 503. What exists
 is in
 [`services/subscriptions/ARCHITECTURE.md`](../../services/subscriptions/ARCHITECTURE.md). Windmill One cannot be bought on any surface. The
 accounts service reads its own copy of each account's entitlement (§6.1). The build
@@ -17,9 +18,9 @@ order and its owner gates live in the Windmill One roadmap tree, which the dogfo
 
 **Scope:** One service owns every fact about a paid Windmill One subscription: which store sold it,
 when it started, each period paid for, whether it renews and when the next charge falls, whether it
-is cancelled, paused, in payment trouble, refunded or ended. It serves App Store subscriptions first.
-Its model already carries what Google Play and Paddle need (§3.5), so adding a store adds an adapter
-and no column.
+is cancelled, paused, in payment trouble, refunded or ended. It serves the App Store (§8) and Google
+Play (§8a). Its model already carries what Paddle needs (§3.5), so adding a store adds an adapter and
+no column to a subscription.
 
 **Out of scope:** What Windmill One unlocks stays with each product behind
 `Entitlements::hasWindmillOne`. The AI allowances stay outside it, in the [AI service](ai-service.md);
@@ -205,14 +206,15 @@ instant is named:
 
 | Concept | App Store | Play Store | Paddle |
 |---|---|---|---|
-| Lineage (D-3) | `originalTransactionId` | purchase token, chained by `linkedPurchaseToken` | `sub_…` |
+| Lineage (D-3) | `originalTransactionId` | the first purchase's token; later ones chained by `linkedPurchaseToken` | `sub_…` |
 | Account hint | `appAccountToken` set at purchase | `obfuscatedExternalAccountId` | `custom_data.user_id` |
-| How state arrives | signed notification carrying the latest transaction and renewal info | a Pub/Sub hint, then a read of the subscription | webhook carrying the subscription |
+| How state arrives | signed notification carrying the latest transaction and renewal info | a Pub/Sub message naming a purchase, then a reading of it (§8a) | webhook carrying the subscription |
 | `grace` | billing grace period | grace period | `past_due` |
 | `on_hold` | billing retry without grace | account hold | — |
 | `paused` | — | paused | `paused` |
-| `revoked` | revoked status | revoked, voided purchase | refund or chargeback adjustment |
+| `revoked` | revoked status | ended before its paid period did, its money given back | refund or chargeback adjustment |
 | Cancel pending | `autoRenewStatus = 0` | cancelled, not yet expired | `scheduled_change: cancel` |
+| A purchase to acknowledge | — | within three days, or the money goes back | — |
 
 A cell with a dash is a state that store never reports.
 
@@ -230,9 +232,10 @@ period leaves a running subscription `active` (§8).
   first applied: deliveries of one subscription that overlap are applied in the order they take its
   lock, not the order they arrived, and INV-6 leaves the binding aside. A hint that names an erased
   account (§6.4) counts as no hint.
-- **By claim.** The app posts the store's signed transaction through the backend (§5.3). The service
-  verifies it, pulls the subscription's state from the store's API rather than trust the transaction
-  (§8), and binds an unbound subscription to the caller. A claim for a subscription already
+- **By claim.** The app posts the store's proof of the purchase through the backend (§5.3): the App
+  Store's signed transaction, which the service verifies, or Google Play's purchase token, which only the
+  buyer's device and Google know. The service pulls the subscription's state from the store's API rather
+  than trust the proof (§8, §8a), and binds an unbound subscription to the caller. A claim for a subscription already
   bound to the caller succeeds without change. A claim for one bound to another account, or whose
   account hint names another account that is not erased, is refused with `bound_to_another_account`
   (R-3). A claim for an unbound subscription whose hint names an erased account binds it to the
@@ -242,12 +245,15 @@ period leaves a running subscription `active` (§8).
   that takes the subscription out of `expired` or `revoked` (§3.2) with a hint naming another live
   account moves it to that account, recording `unbound` under the old account and `bound` under the
   new one, at the new purchase's start. A claim or restore that pays nothing never moves it (R-3).
+- A plan bought again in Google Play itself after its end is a new subscription whose hint is the account
+  that holds the ended one, or, when the ledger has never heard of that one, the account the app named at
+  it (§8a).
 - An unbound subscription is recorded in full and entitles no one.
 - Only a purchase its buyer owns binds. A subscription the store reports as shared or assigned to
   the device's Apple account is recorded and entitles no one.
-- When a claim binds a subscription whose hint is absent or names an erased account, the service
-  writes the caller's id to the store as the hint (the App Store's Set App Account Token), so the
-  store's later statements name the account. The binding's transaction records the hint as owed, and the
+- When a claim binds an App Store subscription whose hint is absent or names an erased account, the
+  service writes the caller's id to the store as the hint (Set App Account Token), so the store's later
+  statements name the account. Google Play takes a hint only at the purchase, so none is owed to it. The binding's transaction records the hint as owed, and the
   sweep writes it and clears it once the store took it (§7). A hint is written only while the subscription
   is bound to its account; one whose binding moved, as a new purchase moves it (R-11), is dropped unwritten,
   and the erasure of its account drops it in the erasure's own transaction (§6.4).
@@ -277,8 +283,22 @@ A failure at 1–2 answers 4xx and stores nothing; the answer names no reason, w
 step 3 commits the door answers 200 whatever step 4 does, and answers before step 4 runs: an unsettled
 inbox row is applied by the sweep (§7 step 1) within a minute, so recovery never waits on the store's
 redelivery schedule. Apple redelivers a production notification five times over a week and a
-sandbox notification never. Later stores add `/v1/stores/play-store/notifications` and
-`/v1/stores/paddle/notifications` with the same shape.
+sandbox notification never.
+
+`POST /v1/stores/play-store/notifications` receives Google Play's messages, pushed by Pub/Sub, for both
+environments, in the same steps with these differences:
+
+- Google signs no message. Each delivery carries a token Google signed, and step 2 verifies that instead:
+  its signature under Google's published keys, its issuer, its audience, the service account the push
+  subscription signs in as, and that it is in force; then that the message names that subscription and the
+  app's package. When Google's keys cannot be read the door answers 503 and keeps nothing.
+- The inbox keeps the message under Pub/Sub's id for it, without an environment, which no message states.
+- Step 4 reads the purchase the message names at Google and applies that reading (§8a). When Google takes
+  no question the row waits for the sweep (§7).
+
+Pub/Sub delivers a message again until it is answered with a success, for as long as the subscription keeps
+it, seven days as it is made. The door exists only where all its settings are set; elsewhere the path is a
+404. Paddle later adds `/v1/stores/paddle/notifications` with the same shape.
 
 ### §5.2 Internal: the backend's doors
 
@@ -289,6 +309,7 @@ Reached only on the container network, with a bearer secret the backend holds.
 | `GET /internal/v1/feed?after=<seq>&limit=<n>` | A page of at most `limit` events after `seq`, in `seq` order; `limit` is at most 500. |
 | `GET /internal/v1/accounts/{accountId}` | The entitlement, every bound subscription, their periods and events. |
 | `POST /internal/v1/app-store/claims` | `{accountId, signedTransaction}` → `{seq, entitlement}`, or a refusal (§4). |
+| `POST /internal/v1/play-store/claims` | `{accountId, purchaseToken}` → `{seq, entitlement}`, or a refusal (§4). |
 | `POST /internal/v1/subscriptions/{id}/refresh` | Pull this subscription's state from its store now and apply it → `{seq}`, or a refusal. |
 | `DELETE /internal/v1/accounts/{accountId}` | Record the account as erased and unbind everything it holds (§6.4). |
 
@@ -326,11 +347,12 @@ offerKind, refundedAt}`, `id` being the service's own), and `entitlement`, the a
 `EntitlementResponse` after the transaction that recorded the event, null exactly when the event names
 no account.
 
-The internal claim answers 200 with `{seq, entitlement}`: the caller's `EntitlementResponse` after the
+An internal claim answers 200 with `{seq, entitlement}`: the caller's `EntitlementResponse` after the
 claim, and the `seq` of the claimed subscription's newest event, which is the claim's last event when
 it recorded any; a claim retried after its answer was lost answers the same `seq`. It refuses with
-`{code}`: 409 `bound_to_another_account`, 409 `account_erased`, 400 `invalid_transaction`, and 503 when
-it cannot apply the store's state now: `store_api_unavailable` while the service holds no key for the
+`{code}`: 409 `bound_to_another_account`, 409 `account_erased`, 400 `invalid_transaction`, for a Google
+Play purchase that waits for its payment 409 `purchase_pending`, and 503 when it cannot apply the store's
+state now: `store_api_unavailable` while the service holds no key for the
 store's API, `store_unavailable` when the pull gave no state to apply, `unavailable` when the ledger did
 not answer. A refresh answers 200 with `{seq}`, the subscription's newest event once the pulled state
 applied, 404 `unknown_subscription`, or the same three 503s. The erasure answers 204 with no body
@@ -549,10 +571,18 @@ paid for, one a new purchase moved away from it (R-11) included, stays with no o
 as its refund, names an account, and a binding records again only the periods that follow it (INV-13). A
 new account that claims the subscription (R-9) therefore holds Windmill One at once, and the periods paid
 since the erasure fund its allowance (§6.3); until one does, its AI runs under the free signed-in
-allowance. The periods and events stay, keyed by store ids that name no person: the past events and the
+allowance. The periods and events stay, keyed by store ids that name no person, and so do Google Play's
+purchase tokens, without which a renewal could not be told from a new purchase: the past events and the
 inbox keep the erased account's id as an opaque value, and nothing joins it to a person. The store goes on
 charging until the customer cancels there, so the close flow MUST say so before it proceeds, and name
 where to cancel.
+
+A renewal Google Play tells of after the erasure is recorded under its subscription and binds to no one,
+though Google still names the erased account at every reading. A purchase that was not acknowledged yet
+when its account was erased is no longer owed one, so Google gives its money back; one acknowledged
+before stays paid. An operator's transfer moves the binding alone: the purchases stay with their
+subscription, Google goes on naming the account the app named at the purchase, and no reading moves the
+binding back (§4).
 
 ## §7 The sweep
 
@@ -567,15 +597,21 @@ One worker. Step 1 runs at start and every minute, the others hourly:
    Beside it, on a clock of its own and never holding it up, write each account hint the ledger owes a
    store (§4), the longest owed first. A hint the store refuses waits 1, 2, 4, then 8 hours, and its fifth
    refusal abandons it, which the sweep reports; a failure of the store's API counts against no hint.
+   A row of Google Play's whose purchase cannot be read, or was replaced by one no message has named, waits
+   an hour between attempts for at most a day; one that meets a Google that takes no question waits a
+   minute, counts no attempt and is never settled for it. On a third clock, acknowledge each Google Play
+   purchase that is owed it (§8a).
 2. Pull the store's state for every subscription whose `accessUntil` falls within the next hour or
    has passed while its state still grants access or is `on_hold`.
 3. Pull every subscription not `expired` or `revoked` whose `verifiedAt` is older than seven days. A
    pull that changes the record means a notification was missed: it is logged as `drift` and
    reported.
-4. After downtime, read the store's notification history since the newest inbox row and feed what is
-   missing through §5.1 step 3 onward.
+4. After downtime, read the App Store's notification history since the newest inbox row and feed what is
+   missing through §5.1 step 3 onward. Google Play keeps no history to read: Pub/Sub delivers again what
+   was not taken, and steps 2 and 3 find what it gave up.
 
-A failure of a store's API as a whole, a 401 among them, stops only that environment's work for the pass:
+A failure of a store's API as a whole, a 401 among them, stops only that environment's work for the pass, and
+for Google Play, which answers for both at one address, only Google Play's.
 Apple answers 401 to an app's production API until the app's first release there, while sandbox takes the same
 key. A production 401 met before Apple served any page of the pass, while the ledger holds no production
 subscription, is taken for that answer: logged and not reported.
@@ -625,6 +661,72 @@ subscription, is taken for that answer: logged and not reported.
   period was paid. Revenue is read from Apple's sales reports, not from them.
 - Billing Grace Period is enabled in App Store Connect for production and sandbox. (R-7)
 
+## §8a Google Play adapter
+
+- Products: one subscription, `works.windmill.app.one.monthly`, with one auto-renewing monthly base plan
+  and no prepaid one, in the package `works.windmill.app`. (R-1)
+- **The reading is the only observation.** A message names a purchase and never says how it stands, and
+  neither does a claim. For each the service asks the Google Play Developer API: `purchases.subscriptionsv2.get`
+  for the purchase in force, then `orders.get` for the order that pays for its period, and, for a message
+  that money went back, for the order it names. Google stamps no answer, so the observation's time is ours,
+  taken before the first question, and readings are made one at a time, each written down before the next:
+  a later reading never loses to an earlier one. Messages that are lost, repeated, late or out of order
+  therefore come to the same state.
+- **States.** `E` is the line item's `expiryTime`, and the period is the order's `servicePeriodStartTime` to
+  `servicePeriodEndTime`, called its paid end:
+
+  | Google's `subscriptionState` | State | |
+  |---|---|---|
+  | `ACTIVE` | `active` | until `E` |
+  | `CANCELED` before `E` | `active` | does not renew; the cancel time only when the person cancelled |
+  | `IN_GRACE_PERIOD` | `grace` | payment failed at the paid end; grace ends at `E`, which Google extends day by day |
+  | `ON_HOLD` | `on_hold` | payment failed at the paid end |
+  | `PAUSED` | `paused` | since the paid end, until `autoResumeTime` |
+  | `EXPIRED`, or `CANCELED` past `E`, as one cancelled on hold is | `expired` | at `E`, for what the cancellation context names: the person or us, a payment that never came, a replacement, or nothing |
+  | the same, with money of its order given back and `E` before the paid end | `revoked` | at `E`: `chargeback` when the order says so, else `refunded` |
+  | `PENDING`, `PENDING_PURCHASE_CANCELED` | none | not paid for yet, or given up: nothing is recorded, and a claim is refused with `purchase_pending` or `invalid_transaction` |
+
+  A purchase with `testPurchase` is a sandbox one. A state, a product, an order state or a value that
+  decides access or money and that this build does not know states nothing: the message waits a day, then
+  settles with its code and is reported.
+- **Money.** An order's price, currency and paid stretch are the period's (D-4). An order `REFUNDED` in
+  whole sets its period's refund time; one refunded in part leaves it paid. A refund of an earlier month
+  changes that month alone (§3.5). Revenue is read from Google's reports, not from here.
+- **Lineage.** Google gives a token to each purchase and none to the lineage, so the ledger keeps every token
+  it has heard of in `play_store_purchases`, under the first one, which names the subscription (D-3). A
+  purchase signed up for again before the old one ends, or one that changes a plan, carries
+  `linkedPurchaseToken`: it goes on the same subscription, and the old token is marked replaced, so a late
+  message about it reads the one in force. A chain nobody had heard of is followed back to its first
+  purchase, ten at most. Google ends the old purchase for the new one without naming it: when the old one's
+  message comes first, it waits up to a day for the new one's, and the plan does not end meanwhile.
+- **Bought again after the end** is a new subscription (§3.2 has no way back for this store). Bought in the
+  app, it carries the account the app names. Bought in Google Play itself, no app is open, no claim comes
+  and Google links nothing; it says `outOfAppPurchaseContext` instead, with the ended purchase's token
+  and the account named at it. The hint is then whoever holds the ended subscription, or else the account
+  Google names, by the rules of §4: an erased one counts as no hint, and nothing binds. Google says so only
+  until the purchase is acknowledged, so the ledger keeps the ended token beside the new one, and a later
+  reading without it changes no binding.
+- **INV-15.** A purchase is acknowledged (`purchases.subscriptions.acknowledge`) once it runs and is bound to
+  an account, and never before: Google gives the money of an unacknowledged one back after three days,
+  which is right for a purchase nobody here can use. The binding's transaction records the
+  acknowledgement as owed; the service sends it at once, and the sweep sends what is still owed each minute,
+  so neither a crash nor an outage between the two loses it. A plan bought again in Google Play itself is
+  acknowledged with its account's id, which is how Google takes a hint for it. A refusal waits an hour. One
+  owed for a day is an Issue of its own, two days before the money goes back. A renewal needs none.
+- **A purchase token is a secret**, since a claim takes one as proof: no line, report or debug print holds
+  one. The inbox keeps Google's message as it keeps the App Store's.
+- **Erasure and transfer** move the binding and leave the tokens, which name no account. A renewal of an
+  erased account's plan goes on being recorded, bound to nobody and told to nobody.
+- The console's test message is answered 200, kept, and settled `play_test`: it applies to nothing.
+- The service calls Google as a service account with a key of its own, which holds two rights in the developer
+  account: *View financial data, orders, and cancellation survey responses* and *Manage orders and
+  subscriptions*. A 401 or 403, which it meets once its rights are gone or the app has moved to a developer
+  account that never invited it, settles and counts nothing: every message waits, and every plan keeps the
+  access already recorded until its `accessUntil`.
+- Google states no pause before it begins, so `pauseScheduledFor` stays null.
+- Not built: the voided-purchases list, since a reading finds what it would tell; answers to a chargeback;
+  prices a person must agree to; Google's checkout on the web.
+
 ## §9 Structure
 
 ```text
@@ -636,10 +738,13 @@ services/subscriptions/
     app_store/            signature verification, notification and transaction decoding into
                           observations, the App Store Server API client. Apple publishes no Rust
                           library, so this crate is the whole integration
+    play_store/           the token that proves a push delivery, the message, purchases and orders decoded
+                          into observations, the Google Play Developer API client
     storage/              Postgres: inbox, subscriptions, periods, events, the feed read
     server/               the composition root: both listeners, the sweep, configuration
   tools/
     app_store_test_signer/  signs App Store payloads under a test root; never linked into the service
+    play_store_test_google/  a Google on a local port: its keys, tokens, purchases and orders; never linked into it
   migrations/
   tests/
     vectors/              observation sequences with the subscription, periods and events they
@@ -648,8 +753,8 @@ services/subscriptions/
                           signed payloads recorded from sandbox
 ```
 
-`domain` depends on no other crate. `app_store` and `storage` depend on `domain` and not on each
-other. A later store is one more crate beside `app_store`. The clock, the store's root certificates and
+`domain` depends on no other crate. `app_store`, `play_store` and `storage` depend on `domain` and not on
+each other. A later store is one more crate beside them. The clock, the store's root certificates and
 the store's API are constructor arguments, so tests sign their own payloads under a test root and
 run the whole pipeline with no network.
 
@@ -662,12 +767,15 @@ force, never with every one it has held.
 
 - Every write logs one structured line: operation, store, the store's environment as `store_environment`
   (Sentry reads a line's `environment` as its own deployment's), outcome or refusal code, duration.
-  Operations: `store.notification`, `store.claim`, `store.refresh`, `store.hint`, `account.unbind`,
-  `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`.
+  Operations: `store.notification`, `store.claim`, `store.refresh`, `store.hint`, `store.acknowledgement`,
+  `account.unbind`, `sweep.inbox`, `sweep.due`, `sweep.drift`, `sweep.history`. A code of Google Play's
+  begins with `play_`, so no Issue holds both stores' failures. A line of its message states no store
+  environment, which only the reading knows.
 - The backend's two reads on the internal listener are reads, not writes, and each logs one line with
   its outcome too: `feed.read` for a page of the feed, `account.read` for an account. A read the
   ledger does not answer reports to Sentry under its name; a refused read is its request's line alone.
-- Unexpected failures report to Sentry under those names. The sweep's and `store.hint`'s failures in one
+- Unexpected failures report to Sentry under those names, and under `store.open` settings of Google Play's that the
+  start could not read: its door stays shut, and the App Store's half goes on. The sweep's and `store.hint`'s failures in one
   store environment's work are that environment's own Issues. A signature that does not verify is a logged
   refusal, not an Issue, and so is production's 401 before the app's release (§7). `drift` reports as a
   warning.
@@ -702,7 +810,7 @@ force, never with every one it has held.
 - Each device emits the steps a person takes: the buy control shown, purchase started, purchase
   completed, cancelled or failed, claim accepted or refused, the tries of a refused claim started or
   stopped, restore, and manage opened.
-- Nothing logs or reports a signed payload, a transaction id, an account hint or an email.
+- Nothing logs or reports a signed payload, a transaction id, a purchase token, an account hint or an email.
 
 ## §11 Rulings
 

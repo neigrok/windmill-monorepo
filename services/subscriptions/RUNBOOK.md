@@ -1,13 +1,13 @@
 # Operating the subscription service
 
 The [architecture](ARCHITECTURE.md) describes the crates, storage model and sweep workers. The
-[specification](../../docs/foundation/subscriptions.md) defines every invariant (`INV-1`…`INV-14`)
+[specification](../../docs/foundation/subscriptions.md) defines every invariant (`INV-1`…`INV-15`)
 and wire contract. Host provisioning, image pins, Caddy routing and backups live in the
 [deployment runbook](../../deploy/README.md#the-subscription-service).
 
 All host commands below run from `~/windmill` on the VPS over SSH. Never paste emails, signed
-payloads, store transaction IDs, original transaction IDs, account tokens or bearer secrets into
-tickets, chat or logs.
+payloads, store transaction IDs, original transaction IDs, purchase tokens, account tokens or bearer
+secrets into tickets, chat or logs.
 
 Without SSH, Actions → **Ops · subscriptions** runs on the host what this runbook needs there and
 prints only allowlisted fields, counts and labels (the repository is public):
@@ -69,7 +69,8 @@ prints only allowlisted fields, counts and labels (the repository is public):
 ## Topology & access
 
 - **Public port `8082`**: Caddy forwards `/v1/stores/*` here (`POST /v1/stores/app-store/notifications`
-  is restricted at Caddy to Apple's `17.0.0.0/8`).
+  is restricted at Caddy to Apple's `17.0.0.0/8`; `POST /v1/stores/play-store/notifications` is open to any
+  address, since the service checks who brings a message).
 - **Internal port `8083`**: bound to `subscriptions-internal:8083` on the `internal: true` Docker
   network `internal-doors`, shared with `server` and `roadmap` alone. Never publish `:8083` to the host or route it
   through Caddy. Every `/internal/v1/*` route requires `Authorization: Bearer $SUBSCRIPTIONS_INTERNAL_TOKEN`.
@@ -146,7 +147,7 @@ PGPASSWORD=$(sed -n 's/^SUBSCRIPTIONS_DB_PASSWORD=//p' .env) \
 
 ## 2. Refresh a subscription from the store
 
-Force an immediate status pull from the App Store Server API and apply it to the ledger using the
+Force an immediate pull of the subscription's state from its store and apply it to the ledger using the
 service's `subscriptionId` (UUID from `GET /internal/v1/accounts/{accountId}`):
 
 ```sh
@@ -164,8 +165,8 @@ Interpret the response:
 | `200` | `{"seq": N}` | State pulled, verified, applied and `verified_at` stamped. `seq` is the subscription's newest event (unchanged if store state matched the ledger). Confirm `subscription_feed_cursor.seq >= N` in the backend DB within ~5 s. |
 | `400` | `{"code":"invalid_subscription_id"}` | `SUBSCRIPTION_ID` is not a canonical lowercase hyphenated UUID. |
 | `404` | `{"code":"unknown_subscription"}` | No subscription with that UUID exists in `windmill_subscriptions`. |
-| `503` | `{"code":"store_api_unavailable"}` | `SUBSCRIPTIONS_APP_STORE_API_*` is unset in `.env`, or the subscription's store has no API client. |
-| `503` | `{"code":"store_unavailable"}` | Apple API failed, returned an unverifiable payload or returned a mismatched lineage. Check the `store.refresh` log line's `code` (`api_unauthorized`, `api_rate_limited`, `api_unreachable`, `api_not_found`, etc.). |
+| `503` | `{"code":"store_api_unavailable"}` | The settings of the subscription's store, `SUBSCRIPTIONS_APP_STORE_API_*` or `SUBSCRIPTIONS_PLAY_STORE_*`, are unset in `.env`. |
+| `503` | `{"code":"store_unavailable"}` | The store's API failed, or what it answered could not be applied. Check the `store.refresh` log line's `code` (`api_unauthorized`, `api_rate_limited`, `api_unreachable`, `api_not_found`, etc., and for Google Play the same words after `play_`, as `play_api_forbidden`). |
 | `503` | `{"code":"unavailable"}` | Ledger read or write failed. Check the `store.refresh` log line's `code` and `sqlstate`. |
 
 ---
@@ -244,7 +245,9 @@ What it does in one transaction:
    - Binding an unbound subscription emits `bound` followed by `period_recorded` for each period
      that still follows the binding (`left_with IS NULL AND NOT left_with_no_one`).
 5. Drops any pending `store_hints` owed for the old account and enqueues `target_account_id` in
-   `store_hints` so `StoreHintSweep` updates Apple's `appAccountToken` within a minute.
+   `store_hints` so `StoreHintSweep` updates Apple's `appAccountToken` within a minute. A subscription from
+   Google Play owes none: Google takes a hint only at the purchase and goes on naming the account it was bought
+   under, which moves nothing back (§4 of the specification).
 6. Appends the events under the `seqs` lock with updated entitlement snapshots for both accounts so
    the backend `FeedFollower` moves `account_entitlements` automatically.
 
@@ -363,10 +366,10 @@ transaction IDs, account hints, emails or IPs.
 
 | # | Alert | Source & Sentry signal | Exact operation / slug & code | Trigger threshold & throttle | Safe verification |
 |---|---|---|---|---|---|
-| 1 | **Door failures** | `subscriptions` · Sentry **Issue** (`level:error`) | `operation:store.notification`, `operation:store.claim`, or `operation:store.refresh` (tagged `code`, optional `sqlstate`, fingerprinted `[operation, code]`). Also `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`. A failure of `store.hint`, `sweep.due`, `sweep.drift` or `sweep.history` in one store environment's work is also tagged `store_environment` and fingerprinted `[operation, code, store_environment]`, so production's and sandbox's are separate Issues. | Immediate on ledger error, unsupported/unverifiable notification, `latest_unconfirmed`, or abandoned delivery; pull failures (`api_*`) throttled once per 10 min per Issue. | Local/CI: `cargo test --test alerts door_failures_fire_sentry_errors` (with `SUBSCRIPTIONS_TEST_DATABASE_URL`). Production: Ops · subscriptions → `drill-inbox` writes a sandbox inbox row whose payload is not signed (`drill-<stamp>-unverifiable`); the next 1-minute pass settles it unverifiable and reports a `sweep.inbox` Error, and the drill deletes the row. Do **not** break the production database to test. |
+| 1 | **Door failures** | `subscriptions` · Sentry **Issue** (`level:error`) | `operation:store.notification`, `operation:store.claim`, or `operation:store.refresh` (tagged `code`, optional `sqlstate`, fingerprinted `[operation, code]`). Also `account.unbind`, `feed.read`, `account.read`, `ledger.open`, `store.hint`, `store.acknowledgement`, `store.open`. A failure of `store.hint`, `store.acknowledgement`, `sweep.due`, `sweep.drift` or `sweep.history` in one store environment's work is also tagged `store_environment` and fingerprinted `[operation, code, store_environment]`, so production's and sandbox's are separate Issues. | Immediate on ledger error, unsupported/unverifiable notification, `latest_unconfirmed`, or abandoned delivery; pull failures (`api_*`, `play_api_*`) throttled once per 10 min per Issue. `store.acknowledgement` `play_acknowledgement_overdue` leaves two days to act before Google gives the money back ([§8](#8-open-google-play)). | Local/CI: `cargo test --test alerts door_failures_fire_sentry_errors` (with `SUBSCRIPTIONS_TEST_DATABASE_URL`). Production: Ops · subscriptions → `drill-inbox` writes a sandbox inbox row whose payload is not signed (`drill-<stamp>-unverifiable`); the next 1-minute pass settles it unverifiable and reports a `sweep.inbox` Error, and the drill deletes the row. Do **not** break the production database to test. |
 | 2 | **Refused delivery rate** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:store.notification`, `code:refused_rate` (extras: `refusals`, `window_s`). Individual pre-signature refusals stay log-only (`INFO`) so one stray probe never pages. | `>= 20` refused deliveries within a rolling **5-minute** (`300 s`) window; throttled once per **10 minutes**. Accompanied by `WARN` log `store.notification refused rate`. | Local/CI: `cargo test --test alerts refused_delivery_burst_fires_warning_while_single_refusal_does_not`. Production: Ops · subscriptions → `drill-refused-rate` sends 20 malformed requests to `http://127.0.0.1:8082/v1/stores/app-store/notifications` **from inside the `subscriptions` container** (bypasses Caddy's `17.0.0.0/8` check; stores nothing in the inbox) and checks the `refused_rate` line. |
 | 3 | **Inbox backlog** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.inbox`, `code:backlog` (extras: `unsettled`, `oldest_age_s`). | Checked at the end of each 1-minute `InboxSweep` pass: `unsettled >= 100` rows **or** oldest unsettled (non-failed) row age `>= 15 minutes` (`900 s`); throttled once per **10 minutes**. Accompanied by `WARN` log `sweep.inbox backlog`. | Local/CI: `cargo test --test alerts inbox_backlog_fires_warning_for_stale_and_deep_queues`. Production: `drill-inbox` also writes `drill-<stamp>-backlog`, kept 16 minutes ago and waiting an hour, so the next pass reports the backlog without applying it; the drill deletes both its rows and shows none left. Write no other rows into the production `inbox` by hand. |
-| 4 | **Missed sweep** | `subscriptions` · Sentry **Cron Monitor** | Monitor slug: **`subscriptions-hourly-sweep`**. Schedule: `Interval(60 minutes)`, `checkin_margin: 10 minutes`, `max_runtime: 30 minutes`. Emits `InProgress` → `Ok` (or `Error` on failure/truncation/panic). A production 401 met before Apple served any page of the pass, while the ledger holds no production subscription, is taken for Apple's answer before the app's first release: logged at `INFO` with `code` `api_unauthorized`, not reported, and the pass checks in `Ok`. **Active only while `SUBSCRIPTIONS_APP_STORE_API_*` is set.** | Sentry Cron Monitor alerts on missed check-in (> 70 min since last), `Error` check-in, or runtime > 30 min. | Local/CI: `cargo test --test alerts hourly_sweep_emits_cron_monitor_ok_and_error_check_ins`. Production: `subscriptions-hourly-sweep` shows green hourly `Ok` check-ins in Sentry Crons. Ops · subscriptions → `drill-sweep-monitor` sends one `error` check-in with the service's own DSN, as a failed pass does; the monitor turns failed, and the next pass's `Ok` check-in clears it. A missed check-in takes the sweep silent for 70 minutes and is not drilled. |
+| 4 | **Missed sweep** | `subscriptions` · Sentry **Cron Monitor** | Monitor slug: **`subscriptions-hourly-sweep`**. Schedule: `Interval(60 minutes)`, `checkin_margin: 10 minutes`, `max_runtime: 30 minutes`. Emits `InProgress` → `Ok` (or `Error` on failure/truncation/panic). A production 401 met before Apple served any page of the pass, while the ledger holds no production subscription, is taken for Apple's answer before the app's first release: logged at `INFO` with `code` `api_unauthorized`, not reported, and the pass checks in `Ok`. **Active only while `SUBSCRIPTIONS_APP_STORE_API_*` or `SUBSCRIPTIONS_PLAY_STORE_*` is set.** | Sentry Cron Monitor alerts on missed check-in (> 70 min since last), `Error` check-in, or runtime > 30 min. | Local/CI: `cargo test --test alerts hourly_sweep_emits_cron_monitor_ok_and_error_check_ins`. Production: `subscriptions-hourly-sweep` shows green hourly `Ok` check-ins in Sentry Crons. Ops · subscriptions → `drill-sweep-monitor` sends one `error` check-in with the service's own DSN, as a failed pass does; the monitor turns failed, and the next pass's `Ok` check-in clears it. A missed check-in takes the sweep silent for 70 minutes and is not drilled. |
 | 5 | **Follower lag** | `server` (backend) · Sentry **Issue** | **`operation:accounts.ledger`, `outcome:stalled`**, from the ERROR line of the same fields, whose `fault` is the cause. Related Issues of the accounts service: `accounts.ledger` `rebuilt` (after a restore), `unknown word` and `conflict` (a period recorded again under another account), `accounts.owed subscriptions unbind` (`owed` > 5 min), `accounts.owed ai grant` (`owed` > 5 min / `conflict`). | Fires when `LedgerFollower` makes no progress for **60 s** (`STALLED_AFTER`) while the ledger has newer events or cannot be read; throttled once per **5 minutes**. | The accounts service's wire tests (`windmill_one_test.py`). Production: `subscription_feed_cursor.seq` stands at `windmill_subscriptions`'s `ledger.latest_seq` within 5 s. Ops · subscriptions → `drill-follower-stall` pauses `subscriptions` (its door and sweeps wait too) until `server` logs the stall, at most 3 minutes, then unpauses it and shows the follower reading again. |
 | 6 | **Drift** | `subscriptions` · Sentry **Warning** (`level:warning`) | `operation:sweep.drift`, `code:drift`, `store_environment` of the drifted subscription (fingerprinted `[operation, code, store_environment]`). Accompanied by `WARN` log `sweep.drift` (`outcome="drift"`, `store`, `store_environment`, `events`). | Any non-terminal subscription whose `verified_at` is absent or `> 7 days` old and whose hourly status pull records `>= 1` event (indicating a missed notification); throttled once per **10 minutes**. Pass still finishes cron monitor `Ok` if no technical errors occurred. | Local/CI: `cargo test --test alerts drift_detection_fires_sentry_warning`. Production: Ops · subscriptions → `drill-drift` takes the newest active sandbox subscription that renews and whose period ends more than three hours on. Five minutes before the hourly pass is due (an hour after the newest `sweep.history` line), it moves `next_charge_at` one minute on and clears `verified_at`. The pass's pull records one `updated` entry, reports the Warning and puts the charge back; the drill puts `verified_at` back, and the charge too if no pass came within 10 minutes of its time, retrying for five minutes should the ledger refuse. It prints field names, counts and verdicts only, never an id, and may run for up to 90 minutes. The pull also moves `observed_at` and `cancellation_observed_at` to Apple's newer statement, as every pull does. |
 
@@ -389,6 +392,95 @@ once an hour for each Issue, by email to the Issue's owners or, when it has none
 Sentry's default rule, *Send a notification for high priority issues*, also emails the project's
 recently active members when an Issue is new or escalates at high priority, so an Error of alert 1, 4
 or 5 can arrive twice. The stall's Issue is titled `accounts.ledger stalled`.
+
+## 8. Open Google Play
+
+Google Play's half is built and shut: without its four settings its notification door is a 404, its claims answer
+`503`, and nothing asks Google anything. These steps open it. They need the developer account's owner in the Play
+Console and an editor of a Google Cloud project; no key and no name of an account goes into the repository, whose
+workflow logs are public too.
+
+**In Google Cloud**, in one project:
+
+1. Enable the *Google Play Android Developer API* and the *Cloud Pub/Sub API*.
+2. Make two service accounts, without any role in the project. The **reader** calls the Developer API: make it one
+   JSON key. The **messenger** is who Pub/Sub signs in as: it gets no key. Give Pub/Sub's own service agent
+   (`service-<project number>@gcp-sa-pubsub.iam.gserviceaccount.com`) the role *Service Account Token Creator* on
+   the messenger.
+3. Make a topic, and give `google-play-developer-notifications@system.gserviceaccount.com` the role *Pub/Sub
+   Publisher* on it.
+4. Make a **push** subscription to the topic:
+   - endpoint `https://<DOMAIN_API>/v1/stores/play-store/notifications`;
+   - authentication on, as the messenger, with the same address as its audience;
+   - payload unwrapping **off**: the service reads the message in its wrapper;
+   - **expiration *never***. As it is made, a subscription without a delivery for 31 days is deleted, and with few
+     buyers a month without a message is likely;
+   - message retention 7 days, retry after exponential backoff from 10 to 600 seconds, no dead-letter topic.
+
+**In the Play Console:**
+
+5. Users and permissions → Invite new users: the reader's address, with *View financial data, orders, and
+   cancellation survey responses* and *Manage orders and subscriptions* for the app. The second is what an
+   acknowledgement needs. Google may take a day to let a new user in; until then the service answers nothing but
+   `play_api_unauthorized` or `play_api_forbidden`.
+6. The subscription `works.windmill.app.one.monthly` with one base plan: monthly, auto-renewing, no prepaid one, with a
+   grace period and an account hold.
+
+**In the repository**, Settings → Secrets and variables → Actions, all four as secrets:
+
+7. `SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY`, the reader's JSON key file as it is;
+   `SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE`, the audience of step 4;
+   `SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT`, the messenger's address;
+   `SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION`, the push subscription's full name,
+   `projects/<project>/subscriptions/<name>`. Deploy, and confirm `"play_store":true` in the `starting` line. A
+   value that is missing is named beside it in a warning, and a key file the service cannot read in the error
+   `store.open`; Google Play's door then stays shut, and the App Store's half goes on.
+
+**Then prove the way before anything is sold:**
+
+8. Play Console → Monetize with Play → Monetization setup → Real-time developer notifications: enable them, choose
+   *Subscriptions and voided purchases only*, enter the topic's full name, and leave the topic for license testers
+   unset, since the service listens to one. Save, then **Send test notification**. The service writes one line,
+   `store.notification` with `"store":"play_store"`, `"outcome":"settled"`, `"code":"play_test"`, and changes nothing.
+   No line at all: the topic, its publisher or the endpoint is wrong. `refused` names what did not match:
+   `play_audience`, `play_service_account`, `play_subscription` or `play_package`.
+9. Add `store.open` and `store.acknowledgement` to the Sentry rule *Windmill One · door failures*
+   ([§7](#where-an-alert-lands)).
+
+Selling stays shut after all this: `SUBSCRIPTIONS_PURCHASABLE_STORES` opens it, on its own.
+
+### Google Play fails
+
+| `code` | What it means and what to do |
+|---|---|
+| `play_settings_refused` | The start could not read the key file, so Google Play's door is shut. Set the secret anew with the whole file and deploy, within three days: until then no purchase is acknowledged. Google brings its messages again for seven |
+| `play_api_unauthorized` | Google does not take the key: it was deleted, or its account was. Make a new one, as below |
+| `play_api_forbidden` | The developer account does not let the reader in, or took one of its two rights away. Step 5 |
+| `play_api_rate_limited`, `play_api_server_error`, `play_api_unreachable` | Google's own trouble. Every message waits and is tried again each minute |
+| `play_acknowledgement_overdue` | A purchase has waited a day for the word that keeps its money. The line's `code` says why Google did not take it; a `refused` one is tried again each hour. The money goes back three days after the purchase, and the plan ends |
+| `play_unknown_state`, `play_unknown_product`, `play_unknown_value`, `play_incomplete` | Google says something this build does not read. The message waits a day; a release that reads it within that day loses nothing, and later the hourly pass finds the plan |
+
+While Google lets the service in no more, nobody loses a plan at once: access stands until the end of what was paid for,
+and 24 hours more where the plan renews.
+
+**A new key**: make a second key for the reader, set the secret, deploy, and refresh a Google Play subscription
+([§2](#2-refresh-a-subscription-from-the-store)); then delete the old key in Google Cloud.
+
+### Before the app moves to another developer account
+
+Plans, tokens and orders move with the app, and the service goes on calling Google by the package's name. What does not
+move is who may ask: the old account's invitation is worth nothing for the app once it has moved.
+
+1. **Before the transfer**, invite the reader into the *new* developer account with both rights of step 5.
+2. After it, invite it for the app itself if the console asks for that, look at the topic under Monetization setup in the
+   new account, and send a test notification.
+3. Refresh one Google Play subscription ([§2](#2-refresh-a-subscription-from-the-store)): `200` says the readings go on.
+
+Without step 1 every reading answers `play_api_forbidden`. Someone whose plan renews in that time loses access a day
+after the renewal, though they paid, and has it back with the first reading that succeeds: `sweep.due` makes one
+within the hour.
+
+---
 
 ## Run it on this machine
 

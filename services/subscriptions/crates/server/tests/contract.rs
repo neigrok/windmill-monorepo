@@ -1,6 +1,6 @@
 // The internal doors against the wire's golden fixtures, packages/api-contract/subscriptions: feed.json, entitlement.json,
-// account.json, and the answers of internal-app-store-claim.json, internal-subscription-refresh.json and
-// internal-account-erasure.json. Each body is the fixture's, byte for byte, key order included.
+// account.json, and the answers of internal-app-store-claim.json, internal-play-store-claim.json,
+// internal-subscription-refresh.json and internal-account-erasure.json. Each body is the fixture's, byte for byte, key order included.
 
 use std::env;
 use std::panic::{AssertUnwindSafe, resume_unwind};
@@ -205,6 +205,7 @@ fn every_claim_refresh_and_erasure_answer_is_the_contracts() {
     let mut answered = Vec::new();
     for file in [
         "internal-app-store-claim.json",
+        "internal-play-store-claim.json",
         "internal-subscription-refresh.json",
         "internal-account-erasure.json",
     ] {
@@ -212,10 +213,12 @@ fn every_claim_refresh_and_erasure_answer_is_the_contracts() {
             let body = &example["body"];
             let served = match (file, example["status"].as_u64().unwrap()) {
                 (_, 204) => continue,
-                ("internal-app-store-claim.json", 200) => serde_json::to_string(&ClaimResponse {
-                    seq: body["seq"].as_i64().unwrap(),
-                    entitlement: EntitlementResponse::from(&entitlement(&body["entitlement"])),
-                }),
+                ("internal-app-store-claim.json" | "internal-play-store-claim.json", 200) => {
+                    serde_json::to_string(&ClaimResponse {
+                        seq: body["seq"].as_i64().unwrap(),
+                        entitlement: EntitlementResponse::from(&entitlement(&body["entitlement"])),
+                    })
+                }
                 (_, 200) => serde_json::to_string(&RefreshResponse {
                     seq: body["seq"].as_i64().unwrap(),
                 }),
@@ -227,7 +230,7 @@ fn every_claim_refresh_and_erasure_answer_is_the_contracts() {
         }
     }
 
-    assert_eq!(answered.len(), 15);
+    assert_eq!(answered.len(), 24);
     for (served, contract) in answered {
         assert_eq!(served, contract);
     }

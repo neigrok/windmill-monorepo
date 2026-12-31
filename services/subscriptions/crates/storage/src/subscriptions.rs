@@ -119,26 +119,28 @@ macro_rules! after_sweep_cursor {
     };
 }
 
-// §7 step 2: every subscription whose accessUntil (INV-2) falls within the horizon or has passed while its state still
-// grants access, or is on_hold, excluding rows already verified since this pass began.
+// §7 step 2: every subscription of a store whose accessUntil (INV-2) falls within the horizon or has passed while its state still
+// grants access, or is on_hold, or is paused past the day it said it would go on, excluding rows already verified since
+// this pass began.
 const SELECT_DUE_SUBSCRIPTIONS: &str = concat!(
     "select id, store, environment, store_subscription_id, verified_at from subscriptions \
      where ((state = 'active' and current_period_ends_at <= $2 - \
              (case when environment = 'production' and auto_renew then $1 else 0 end)) \
          or (state = 'grace' and grace_ends_at <= $2) \
-         or state = 'on_hold') \
-     and (verified_at is null or verified_at < $3)",
-    after_sweep_cursor!("$4", "$5"),
-    " order by verified_at asc nulls first, id asc limit $6"
+         or state = 'on_hold' \
+         or (state = 'paused' and resumes_at <= $2)) \
+     and (verified_at is null or verified_at < $3) and store = $4",
+    after_sweep_cursor!("$5", "$6"),
+    " order by verified_at asc nulls first, id asc limit $7"
 );
 
-// §7 step 3: every subscription not expired or revoked whose verifiedAt is older than the threshold (or never pulled).
+// §7 step 3: every subscription of a store not expired or revoked whose verifiedAt is older than the threshold (or never pulled).
 const SELECT_STALE_SUBSCRIPTIONS: &str = concat!(
     "select id, store, environment, store_subscription_id, verified_at from subscriptions \
      where state not in ('expired', 'revoked') \
-     and (verified_at is null or verified_at < $1)",
-    after_sweep_cursor!("$2", "$3"),
-    " order by verified_at asc nulls first, id asc limit $4"
+     and (verified_at is null or verified_at < $1) and store = $2",
+    after_sweep_cursor!("$3", "$4"),
+    " order by verified_at asc nulls first, id asc limit $5"
 );
 
 const SELECT_HOLDS_SUBSCRIPTIONS: &str =
@@ -198,10 +200,11 @@ impl Ledger {
         row.map(Subscription::try_from).transpose()
     }
 
-    // §7 step 2: at most `limit` subscriptions whose accessUntil falls within `horizon` or has passed while its state
-    // still grants access, or is `on_hold`, ordered oldest verified first.
+    // §7 step 2: at most `limit` subscriptions of `store` whose accessUntil falls within `horizon` or has passed while its state
+    // still grants access, or is `on_hold`, or `paused` past its `resumes_at`, ordered oldest verified first.
     pub async fn due_subscriptions(
         &self,
+        store: Store,
         horizon: Instant,
         verified_before: Instant,
         after: Option<&SweepCursor>,
@@ -211,6 +214,7 @@ impl Ledger {
             .bind(RENEWAL_SLACK.as_millis() as i64)
             .bind(horizon.epoch_millis())
             .bind(verified_before.epoch_millis())
+            .bind(store.name())
             .bind(after.map(|cursor| cursor.id))
             .bind(after.and_then(|cursor| cursor.verified_at.map(Instant::epoch_millis)))
             .bind(limit.max(0))
@@ -219,16 +223,18 @@ impl Ledger {
         rows.into_iter().map(SweepCandidate::try_from).collect()
     }
 
-    // §7 step 3: at most `limit` subscriptions not expired or revoked whose verifiedAt is absent or older than
+    // §7 step 3: at most `limit` subscriptions of `store` not expired or revoked whose verifiedAt is absent or older than
     // `verified_before`, ordered oldest verified first.
     pub async fn stale_subscriptions(
         &self,
+        store: Store,
         verified_before: Instant,
         after: Option<&SweepCursor>,
         limit: i64,
     ) -> Result<Vec<SweepCandidate>, StorageError> {
         let rows: Vec<SweepCandidateRow> = sqlx::query_as(SELECT_STALE_SUBSCRIPTIONS)
             .bind(verified_before.epoch_millis())
+            .bind(store.name())
             .bind(after.map(|cursor| cursor.id))
             .bind(after.and_then(|cursor| cursor.verified_at.map(Instant::epoch_millis)))
             .bind(limit.max(0))

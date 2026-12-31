@@ -173,13 +173,18 @@ pub(crate) async fn forget_account(
     Ok(forgotten.rows_affected())
 }
 
-// Owes the subscription's store the account as its hint, in the transaction that binds the subscription to it.
+// Owes the subscription's store the account as its hint, in the transaction that binds the subscription to it. Google Play
+// takes an account's name with a purchase alone (§8a), so nothing is owed there.
 pub(crate) async fn owe(
     connection: &mut PgConnection,
     subscription: &Subscription,
     account_id: &AccountId,
 ) -> Result<(), StorageError> {
     let lineage = &subscription.lineage;
+    match lineage.store {
+        Store::AppStore | Store::Paddle => {}
+        Store::PlayStore => return Ok(()),
+    }
     sqlx::query(OWE)
         .bind(subscription.id.as_str())
         .bind(lineage.store.name())

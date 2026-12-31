@@ -1,7 +1,7 @@
 // The binary as Docker runs it: what it writes to stdout, and how it exits.
 
 use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
+use std::net::{SocketAddr, TcpListener};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::thread;
@@ -12,6 +12,7 @@ use axum::http::StatusCode;
 use axum::routing::{get, post};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use play_store_test_google::{AUDIENCE, PUSH_ACCOUNT, PUSH_SUBSCRIPTION, key_file};
 use ring::rand::SystemRandom;
 use ring::signature::{ECDSA_P256_SHA256_FIXED_SIGNING, EcdsaKeyPair};
 use serde_json::{Value, json};
@@ -22,40 +23,9 @@ fn a_ledger_that_does_not_answer_stops_the_start_before_either_listener_binds() 
         .unwrap()
         .local_addr()
         .unwrap();
-    let mut service = Command::new(env!("CARGO_BIN_EXE_subscriptions"))
-        .env_clear()
-        .env("SUBSCRIPTIONS_PUBLIC_ADDRESS", "127.0.0.1:0")
-        .env("SUBSCRIPTIONS_INTERNAL_ADDRESS", "127.0.0.1:0")
-        .env(
-            "SUBSCRIPTIONS_DATABASE_URL",
-            format!("postgresql://windmill_subscriptions:secret-password@{closed}/ledger"),
-        )
-        .env("SENTRY_ENVIRONMENT", "test")
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let stdout = service.stdout.take().unwrap();
-    let reader = thread::spawn(move || {
-        BufReader::new(stdout)
-            .lines()
-            .map(Result::unwrap)
-            .collect::<Vec<String>>()
-    });
+    let (status, lines) = start_to_its_end(&[], closed);
 
-    let deadline = Instant::now() + Duration::from_secs(20);
-    let status = loop {
-        if let Some(status) = service.try_wait().unwrap() {
-            break status;
-        }
-        if Instant::now() > deadline {
-            service.kill().unwrap();
-            panic!("the service was still running after 20 s");
-        }
-        thread::sleep(Duration::from_millis(50));
-    };
-    let lines = reader.join().unwrap();
-
-    assert_eq!(status.code(), Some(1));
+    assert_eq!(status, Some(1));
     assert!(
         lines.iter().all(|line| !line.contains("secret-password")),
         "{lines:#?}"
@@ -99,46 +69,15 @@ fn a_test_root_that_names_no_certificate_stops_the_start_before_the_ledger_opens
     let missing = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-root.cer");
 
     for test_root in [manifest, missing] {
-        let mut service = Command::new(env!("CARGO_BIN_EXE_subscriptions"))
-            .env_clear()
-            .env("SUBSCRIPTIONS_PUBLIC_ADDRESS", "127.0.0.1:0")
-            .env("SUBSCRIPTIONS_INTERNAL_ADDRESS", "127.0.0.1:0")
-            .env(
-                "SUBSCRIPTIONS_DATABASE_URL",
-                format!("postgresql://windmill_subscriptions:secret-password@{closed}/ledger"),
-            )
-            .env("SENTRY_ENVIRONMENT", "test")
-            .env("SUBSCRIPTIONS_APP_STORE_TEST_ROOT", &test_root)
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let stdout = service.stdout.take().unwrap();
-        let reader = thread::spawn(move || {
-            BufReader::new(stdout)
-                .lines()
-                .map(Result::unwrap)
-                .collect::<Vec<String>>()
-        });
-
-        let deadline = Instant::now() + Duration::from_secs(20);
-        let status = loop {
-            if let Some(status) = service.try_wait().unwrap() {
-                break status;
-            }
-            if Instant::now() > deadline {
-                service.kill().unwrap();
-                panic!("the service was still running after 20 s");
-            }
-            thread::sleep(Duration::from_millis(50));
-        };
-        let lines: Vec<Value> = reader
-            .join()
-            .unwrap()
+        let test_root = test_root.to_str().unwrap();
+        let (status, lines) =
+            start_to_its_end(&[("SUBSCRIPTIONS_APP_STORE_TEST_ROOT", test_root)], closed);
+        let lines: Vec<Value> = lines
             .iter()
             .map(|line| serde_json::from_str(line).unwrap())
             .collect();
 
-        assert_eq!(status.code(), Some(1), "{test_root:?}");
+        assert_eq!(status, Some(1), "{test_root:?}");
         let messages: Vec<&str> = lines
             .iter()
             .map(|line| line["message"].as_str().unwrap())
@@ -164,6 +103,93 @@ fn a_test_root_that_names_no_certificate_stops_the_start_before_the_ledger_opens
             })
         );
     }
+}
+
+#[test]
+fn a_google_play_key_that_was_cut_off_shuts_google_play_s_door_alone() {
+    let closed = TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap();
+    let mut key: Value = serde_json::from_str(&key_file()).unwrap();
+    let whole = key["private_key"].as_str().unwrap().to_owned();
+    key["private_key"] = json!(whole[..whole.len() / 2]);
+    let key = key.to_string();
+
+    let (status, lines) = start_to_its_end(
+        &[
+            ("SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY", &key),
+            ("SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE", AUDIENCE),
+            (
+                "SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT",
+                PUSH_ACCOUNT,
+            ),
+            (
+                "SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION",
+                PUSH_SUBSCRIPTION,
+            ),
+        ],
+        closed,
+    );
+
+    // The start went on to the ledger, which answers nobody here.
+    assert_eq!(status, Some(1));
+    let mut lines: Vec<Value> = lines
+        .iter()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 4, "{lines:#?}");
+    assert_eq!(lines[1]["play_store"], json!(false));
+    assert_eq!(lines[3]["message"], json!("ledger.open failed"));
+    lines[2].as_object_mut().unwrap().remove("timestamp");
+    assert_eq!(
+        lines[2],
+        json!({
+            "level": "ERROR",
+            "message": "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY is malformed, so Google Play's door is not opened",
+            "operation": "store.open",
+            "code": "play_settings_refused",
+            "variable": "SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY",
+        })
+    );
+}
+
+// Starts the service over a ledger that does not answer, waits for it to end by itself, and answers how it ended and
+// what it wrote.
+fn start_to_its_end(variables: &[(&str, &str)], closed: SocketAddr) -> (Option<i32>, Vec<String>) {
+    let mut service = Command::new(env!("CARGO_BIN_EXE_subscriptions"))
+        .env_clear()
+        .env("SUBSCRIPTIONS_PUBLIC_ADDRESS", "127.0.0.1:0")
+        .env("SUBSCRIPTIONS_INTERNAL_ADDRESS", "127.0.0.1:0")
+        .env(
+            "SUBSCRIPTIONS_DATABASE_URL",
+            format!("postgresql://windmill_subscriptions:secret-password@{closed}/ledger"),
+        )
+        .env("SENTRY_ENVIRONMENT", "test")
+        .envs(variables.iter().copied())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = service.stdout.take().unwrap();
+    let reader = thread::spawn(move || {
+        BufReader::new(stdout)
+            .lines()
+            .map(Result::unwrap)
+            .collect::<Vec<String>>()
+    });
+
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let status = loop {
+        if let Some(status) = service.try_wait().unwrap() {
+            break status;
+        }
+        if Instant::now() > deadline {
+            service.kill().unwrap();
+            panic!("the service was still running after 20 s");
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    (status.code(), reader.join().unwrap())
 }
 
 fn p8_key() -> String {

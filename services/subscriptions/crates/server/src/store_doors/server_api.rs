@@ -8,26 +8,19 @@ use app_store::server_api::{
     ApiFailure, AppStoreApi, NotificationHistoryPage, NotificationHistoryRequest, SendAttemptResult,
 };
 use app_store::verification::{self, AccountToken};
-use axum::Json;
 use axum::body::Bytes;
-use axum::extract::rejection::PathRejection;
-use axum::extract::{Path, State};
-use axum::http::StatusCode;
-use axum::response::{IntoResponse, Response};
+use axum::extract::State;
+use axum::response::Response;
 use domain::{Environment, Lineage, Observation, Store};
 use serde::Deserialize;
-use storage::{AccountClaim, Applied, HintRefusal, Observed, StorageError, StoreHint};
+use storage::{AccountClaim, HintRefusal, Observed, StorageError, StoreHint};
 use uuid::Uuid;
 
-use super::AppStoreDoor;
-use crate::internal::responses::{
-    ClaimResponse, EntitlementResponse, RefreshResponse, RefusalResponse,
-};
+use super::write::{PullScope, Recorded, SweepPull, Unanswered, Write};
+use super::{AppStoreDoor, StoreDoors};
 use crate::internal::{canonical_id, detached};
 use crate::telemetry::{self, Throttle};
 
-const CLAIM: &str = "store.claim";
-const REFRESH: &str = "store.refresh";
 const HINT: &str = "store.hint";
 const TEST_NOTIFICATION: &str = "store.test_notification";
 
@@ -39,29 +32,13 @@ struct AppStoreClaimRequest {
     signed_transaction: String,
 }
 
-pub(super) async fn claim(State(door): State<AppStoreDoor>, body: Bytes) -> Response {
+pub(super) async fn claim(State(doors): State<StoreDoors>, body: Bytes) -> Response {
+    let door = doors.app_store;
     detached(async move {
         let started = Instant::now();
         let claim = door.claimed(&body).await;
         claim.log(started.elapsed(), &door.recurring_failures);
         claim.answer()
-    })
-    .await
-}
-
-// `POST /internal/v1/subscriptions/{subscriptionId}/refresh`, the id the service's own, in its canonical spelling.
-pub(super) async fn refresh(
-    State(door): State<AppStoreDoor>,
-    subscription_id: Result<Path<String>, PathRejection>,
-) -> Response {
-    let subscription_id = subscription_id
-        .ok()
-        .and_then(|Path(subscription_id)| canonical_id(&subscription_id));
-    detached(async move {
-        let started = Instant::now();
-        let refresh = door.refreshed(subscription_id).await;
-        refresh.log(started.elapsed(), &door.recurring_failures);
-        refresh.answer()
     })
     .await
 }
@@ -72,20 +49,17 @@ impl AppStoreDoor {
     // answer is the claimed subscription's newest seq and the caller's entitlement (§5.2); a claim retried after its
     // answer was lost changes nothing and answers the same seq.
     async fn claimed(&self, body: &[u8]) -> Write {
-        let came_to = |environment, outcome| Write {
-            operation: CLAIM,
-            environment,
-            outcome,
-        };
+        let refused =
+            |environment, unanswered| Write::claim(Store::AppStore, environment, Err(unanswered));
         let Ok(AppStoreClaimRequest {
             account_id,
             signed_transaction,
         }) = serde_json::from_slice(body)
         else {
-            return came_to(None, Outcome::refused_as_asked("invalid_request"));
+            return refused(None, Unanswered::refused_as_asked("invalid_request"));
         };
         let Some(account_id) = canonical_id(&account_id) else {
-            return came_to(None, Outcome::refused_as_asked("invalid_account_id"));
+            return refused(None, Unanswered::refused_as_asked("invalid_account_id"));
         };
         let verified = self
             .verified(move |verifier| verifier.verify_transaction(&signed_transaction))
@@ -93,9 +67,9 @@ impl AppStoreDoor {
         let transaction = match verified {
             Ok(transaction) => transaction,
             Err(refusal) => {
-                return came_to(
+                return refused(
                     None,
-                    Outcome::invalid_transaction(refusal.code(), refusal.after_signature()),
+                    Unanswered::invalid_transaction(refusal.code(), refusal.after_signature()),
                 );
             }
         };
@@ -103,9 +77,9 @@ impl AppStoreDoor {
         let statement = match decoding::decode_claim(&transaction) {
             Ok(statement) => statement,
             Err(unsupported) => {
-                return came_to(
+                return refused(
                     environment,
-                    Outcome::invalid_transaction(unsupported.code(), true),
+                    Unanswered::invalid_transaction(unsupported.code(), true),
                 );
             }
         };
@@ -114,93 +88,31 @@ impl AppStoreDoor {
             account_id,
             at: self.now(),
         };
-        let (events, newest_seq) =
-            match self.pull_and_apply(&statement.lineage, Some(claimed)).await {
-                Ok(recorded) => recorded,
-                Err(outcome) => return came_to(environment, outcome),
-            };
-        let outcome = match self.ledger.entitlement(account_id).await {
-            Ok(entitlement) => Outcome::Applied {
-                events,
-                answer: Box::new(
-                    Json(ClaimResponse {
-                        seq: newest_seq,
-                        entitlement: EntitlementResponse::from(&entitlement),
-                    })
-                    .into_response(),
-                ),
-            },
-            Err(failure) => Outcome::LedgerFailed {
-                outcome: "entitlement_unread",
-                failure,
-            },
+        let outcome = match self.pull_and_apply(&statement.lineage, Some(claimed)).await {
+            Ok(recorded) => recorded.claimed(&self.ledger, account_id).await,
+            Err(unanswered) => Err(unanswered),
         };
-        came_to(environment, outcome)
-    }
-
-    // A pull of the subscription's state now, applied as any observation is; it binds nothing a hint does not.
-    async fn refreshed(&self, subscription_id: Option<Uuid>) -> Write {
-        let came_to = |environment, outcome| Write {
-            operation: REFRESH,
-            environment,
-            outcome,
-        };
-        let Some(subscription_id) = subscription_id else {
-            return came_to(None, Outcome::refused_as_asked("invalid_subscription_id"));
-        };
-        let subscription = match self.ledger.subscription(subscription_id).await {
-            Ok(Some(subscription)) => subscription,
-            Ok(None) => {
-                return came_to(
-                    None,
-                    Outcome::Refused {
-                        status: StatusCode::NOT_FOUND,
-                        answer: "unknown_subscription",
-                        code: "unknown_subscription",
-                        warned: false,
-                    },
-                );
-            }
-            Err(failure) => {
-                return came_to(
-                    None,
-                    Outcome::LedgerFailed {
-                        outcome: "read_failed",
-                        failure,
-                    },
-                );
-            }
-        };
-        let lineage = subscription.lineage;
-        let environment = Some(lineage.environment);
-        if lineage.store != Store::AppStore {
-            return came_to(environment, Outcome::StoreApiUnavailable);
-        }
-        let outcome = match self.pull_and_apply(&lineage, None).await {
-            Ok((events, newest_seq)) => Outcome::Applied {
-                events,
-                answer: Box::new(Json(RefreshResponse { seq: newest_seq }).into_response()),
-            },
-            Err(outcome) => outcome,
-        };
-        came_to(environment, outcome)
+        Write::claim(Store::AppStore, environment, outcome)
     }
 
     // §3.4 for a pulled state: the lineage's status read from the App Store Server API, verified as a notification's
     // payloads are, decoded, and applied with the claim when a claim door calls. It answers how many events the apply
     // recorded and the subscription's newest seq, or what the outcome is instead.
-    async fn pull_and_apply(
+    pub(super) async fn pull_and_apply(
         &self,
         lineage: &Lineage,
         claim: Option<AccountClaim>,
-    ) -> Result<(usize, i64), Outcome> {
+    ) -> Result<Recorded, Unanswered> {
         let Some(api) = &self.api else {
-            return Err(Outcome::StoreApiUnavailable);
+            return Err(Unanswered::StoreApiUnavailable);
         };
-        let (observation, account_token) = self
-            .pull(api.as_ref(), lineage)
-            .await
-            .map_err(Outcome::PullFailed)?;
+        let (observation, account_token) =
+            self.pull(api.as_ref(), lineage)
+                .await
+                .map_err(|failure| Unanswered::PullFailed {
+                    code: failure.code(),
+                    scope: failure.scope(),
+                })?;
         let observed = Observed {
             observation,
             // §4: an appAccountToken that is not a UUID names no account.
@@ -213,22 +125,7 @@ impl AppStoreDoor {
             .acquire()
             .await
             .expect("the door never closes its semaphores");
-        match self.ledger.apply(observed).await {
-            Ok(Applied::Recorded {
-                seqs, newest_seq, ..
-            }) => Ok((seqs.len(), newest_seq)),
-            Ok(Applied::Refused(refusal)) => Err(Outcome::Refused {
-                status: StatusCode::CONFLICT,
-                answer: refusal.name(),
-                code: refusal.name(),
-                warned: false,
-            }),
-            Ok(Applied::AlreadySettled) => unreachable!("only a kept notification is settled"),
-            Err(failure) => Err(Outcome::LedgerFailed {
-                outcome: "apply_failed",
-                failure,
-            }),
-        }
+        Recorded::new(self.ledger.apply(observed).await)
     }
 
     // Apple's entry for the lineage, believed only as the lineage it asked for: Apple picks the entry by an id it does
@@ -267,19 +164,7 @@ impl AppStoreDoor {
     // §7 steps 2 and 3: pulls a subscription's current state from Apple and applies it without a claim, advancing
     // `verifiedAt` even when nothing changed.
     pub async fn pull_for_sweep(&self, lineage: &Lineage) -> SweepPull {
-        match self.pull_and_apply(lineage, None).await {
-            Ok((events, _)) => SweepPull::Applied { events },
-            Err(Outcome::StoreApiUnavailable) => SweepPull::StoreApiUnavailable,
-            Err(Outcome::PullFailed(failure)) => SweepPull::PullFailed {
-                code: failure.code(),
-                scope: failure.scope(),
-            },
-            Err(Outcome::LedgerFailed { failure, .. }) => SweepPull::LedgerFailed(failure),
-            Err(Outcome::Refused { code, .. }) => SweepPull::Refused(code),
-            Err(Outcome::Applied { .. }) => {
-                unreachable!("pull_and_apply answers Ok when applied")
-            }
-        }
+        SweepPull::new(self.pull_and_apply(lineage, None).await)
     }
 
     // §7 step 4: reads one page of Apple's notification history for `environment`, returning `None` while no API key
@@ -401,184 +286,6 @@ impl PullFailure {
         match self {
             PullFailure::Api(failure) if failure.of_the_api() => PullScope::Environment,
             _ => PullScope::Subscription,
-        }
-    }
-}
-
-// How wide an impact a pull failure has on the rest of a sweep pass.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PullScope {
-    // Only this subscription failed: keep pulling other subscriptions.
-    Subscription,
-    // This environment's API failed as a whole, a 401 among them: skip its remaining rows, keep pulling the other's.
-    Environment,
-}
-
-// What one status pull during the hourly sweep (§7 steps 2 and 3) came to.
-#[derive(Debug, PartialEq)]
-pub enum SweepPull {
-    Applied {
-        events: usize,
-    },
-    StoreApiUnavailable,
-    PullFailed {
-        code: &'static str,
-        scope: PullScope,
-    },
-    LedgerFailed(StorageError),
-    Refused(&'static str),
-}
-
-// What one claim or refresh came to: the one line that logs it, and its answer. The line names no account,
-// transaction or subscription (§10).
-struct Write {
-    operation: &'static str,
-    environment: Option<Environment>,
-    outcome: Outcome,
-}
-
-enum Outcome {
-    // 200, with the events the pulled state recorded, answered as the door's own type writes it.
-    Applied {
-        events: usize,
-        answer: Box<Response>,
-    },
-    // Refused for what was asked: the status and code it answers, the code its line carries, and whether the line is a
-    // warning, as when the backend sent what the contract does not allow or Apple signed what is refused.
-    Refused {
-        status: StatusCode,
-        answer: &'static str,
-        code: &'static str,
-        warned: bool,
-    },
-    // 503: the deployment holds no key for the store's API.
-    StoreApiUnavailable,
-    // 503: the store's API answered no state the door can apply.
-    PullFailed(PullFailure),
-    // 503: the ledger did not answer, before the state was applied or after.
-    LedgerFailed {
-        outcome: &'static str,
-        failure: StorageError,
-    },
-}
-
-impl Outcome {
-    fn refused_as_asked(code: &'static str) -> Outcome {
-        Outcome::Refused {
-            status: StatusCode::BAD_REQUEST,
-            answer: code,
-            code,
-            warned: true,
-        }
-    }
-
-    // §5.2: a transaction the service cannot take answers one code, whatever the reason its line carries.
-    fn invalid_transaction(code: &'static str, signed: bool) -> Outcome {
-        Outcome::Refused {
-            status: StatusCode::BAD_REQUEST,
-            answer: "invalid_transaction",
-            code,
-            warned: signed,
-        }
-    }
-
-    fn label(&self) -> &'static str {
-        match self {
-            Outcome::Applied { .. } => "applied",
-            Outcome::Refused { .. } => "refused",
-            Outcome::StoreApiUnavailable => "store_api_unavailable",
-            Outcome::PullFailed(_) => "pull_failed",
-            Outcome::LedgerFailed { outcome, .. } => outcome,
-        }
-    }
-
-    fn code(&self) -> Option<&'static str> {
-        match self {
-            Outcome::Applied { .. } | Outcome::StoreApiUnavailable => None,
-            Outcome::Refused { code, .. } => Some(code),
-            Outcome::PullFailed(failure) => Some(failure.code()),
-            Outcome::LedgerFailed { failure, .. } => Some(failure.code()),
-        }
-    }
-
-    fn status(&self) -> StatusCode {
-        match self {
-            Outcome::Applied { .. } => StatusCode::OK,
-            Outcome::Refused { status, .. } => *status,
-            Outcome::StoreApiUnavailable
-            | Outcome::PullFailed(_)
-            | Outcome::LedgerFailed { .. } => StatusCode::SERVICE_UNAVAILABLE,
-        }
-    }
-}
-
-impl Write {
-    fn answer(self) -> Response {
-        let status = self.outcome.status();
-        let refused = |code| (status, Json(RefusalResponse { code })).into_response();
-        match self.outcome {
-            Outcome::Applied { answer, .. } => *answer,
-            Outcome::Refused { answer, .. } => refused(answer),
-            Outcome::StoreApiUnavailable => refused("store_api_unavailable"),
-            Outcome::PullFailed(_) => refused("store_unavailable"),
-            Outcome::LedgerFailed { .. } => refused("unavailable"),
-        }
-    }
-
-    // A pull or a ledger that failed is an Issue under the operation and its code, a failing Apple at most once in a
-    // while; a refusal is the line alone.
-    fn log(&self, elapsed: Duration, recurring_failures: &Throttle) {
-        let Write {
-            operation,
-            environment,
-            ref outcome,
-        } = *self;
-        let store = Store::AppStore.name();
-        let store_environment = environment.map(Environment::name);
-        let code = outcome.code();
-        let sqlstate = match outcome {
-            Outcome::LedgerFailed { failure, .. } => failure.sqlstate(),
-            _ => None,
-        };
-        let events = match outcome {
-            Outcome::Applied { events, .. } => Some(*events),
-            _ => None,
-        };
-        let sentry_event_id = match (outcome, code) {
-            (Outcome::PullFailed(_), Some(code)) => {
-                recurring_failures.report(sentry::Level::Error, operation, code, None)
-            }
-            (Outcome::LedgerFailed { .. }, Some(code)) => {
-                telemetry::report(sentry::Level::Error, operation, code, sqlstate)
-            }
-            _ => None,
-        };
-        let answered = outcome.status().as_u16();
-        let duration_ms = (elapsed.as_secs_f64() * 100_000.0).round() / 100.0;
-        // tracing fixes a line's level at the call, so the line is written once, placed below.
-        macro_rules! write_line {
-            ($level:ident) => {
-                tracing::$level!(
-                    operation,
-                    store,
-                    store_environment,
-                    outcome = outcome.label(),
-                    code,
-                    sqlstate,
-                    answered,
-                    events,
-                    duration_ms,
-                    sentry_event_id,
-                    "{operation}"
-                )
-            };
-        }
-        match outcome {
-            Outcome::PullFailed(_) | Outcome::LedgerFailed { .. } => write_line!(error),
-            Outcome::Refused { warned: true, .. } | Outcome::StoreApiUnavailable => {
-                write_line!(warn)
-            }
-            Outcome::Refused { .. } | Outcome::Applied { .. } => write_line!(info),
         }
     }
 }

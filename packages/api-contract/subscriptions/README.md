@@ -9,6 +9,7 @@ The wire shapes of Windmill One's subscription state ([subscriptions.md](../../.
 | `feed.json` | pages of `GET /internal/v1/feed` (§5.2) | the subscription service | the backend's follower |
 | `account.json` | `GET /internal/v1/accounts/{accountId}` (§5.2): the entitlement and each subscription bound to the account, with its periods and events | the subscription service | operators |
 | `internal-app-store-claim.json` | `POST /internal/v1/app-store/claims` (§5.2): the request and each answer | the backend's claim door (request), the service (answers) | the service (request), the backend's claim door (answers) |
+| `internal-play-store-claim.json` | `POST /internal/v1/play-store/claims` (§5.2): the request and each answer | the backend's claim door for Google Play, not built yet (request), the service (answers) | the service (request), that door (answers) |
 | `internal-subscription-refresh.json` | `POST /internal/v1/subscriptions/{subscriptionId}/refresh` (§5.2): the id the path names and each answer | the service (answers) | operators |
 | `internal-account-erasure.json` | `DELETE /internal/v1/accounts/{accountId}` (§5.2, §6.4): the id the path names and each answer | the backend's erasure (request), the service (answers) | the service (request), the backend's erasure (answers) |
 | `subscription.json` | `SubscriptionResponse` of `GET /v1/subscription` (§5.3) | the backend | iOS, web |
@@ -33,7 +34,7 @@ and the spec's rules. Subscriptions CI (`.github/workflows/subscriptions.yml`) r
   `3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61`. A door that takes an id in its path takes only that
   spelling: `GET /internal/v1/accounts/{accountId}` answers 400 `{"code":"invalid_account_id"}` to an
   upper-case, braced, unhyphenated or `urn:uuid:` one. No fixture holds a store transaction id, a
-  signed payload, an account hint or an email.
+  purchase token, a signed payload, an account hint or an email.
 - The `entitlement.json` examples are entitlements the feed carries (`active` is the one at `seq` 3,
   `revoked` at 16, `sandbox_active` at 13, `grace` at 19, `on_hold` at 20, `cancelled_access_continues`
   at 25, `expired` at 26, `never_subscribed` at 27), plus three no page reaches:
@@ -54,12 +55,13 @@ and the spec's rules. Subscriptions CI (`.github/workflows/subscriptions.yml`) r
 - The claim examples belong to the feed's claim: `internal-app-store-claim.json` answers `seq` 7 and
   the entitlement it carries, and `app-store-claim.json` answers the `SubscriptionResponse` that copy
   shows, or, as `recorded_copy_behind` (202), the copy as it stood before the claim with nothing to buy beside it,
-  when the door's wait for the follower runs out (§5.3). `internal-subscription-refresh.json` refreshes the buyer's
+  when the door's wait for the follower runs out (§5.3). `internal-play-store-claim.json` stands outside the feed: a
+  purchase no message had told of, claimed in a ledger that held nothing. `internal-subscription-refresh.json` refreshes the buyer's
   subscription once the feed is told, and answers its newest event's `seq`. `internal-account-erasure.json` erases the
   buyer, the erasure the feed tells at `seq` 27: it answers 204 with no body, and the same when the account was erased
   already.
 - The feed's erasure at 27 is `unbound` under the buyer, whose entitlement then holds nothing; the periods the buyer
   paid for stay in the ledger with no one (§6.4).
 - A refusal is `{code}`, and each file has one example of every refusal its door answers. Every 503 of the
-  internal claim, the refresh and the erasure means the same to a reader, try again later; its code, `unavailable`,
+  internal claims, the refresh and the erasure means the same to a reader, try again later; its code, `unavailable`,
   `store_unavailable` or `store_api_unavailable`, tells an operator why.

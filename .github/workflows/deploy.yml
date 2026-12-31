@@ -63,6 +63,12 @@ jobs:
           SUBSCRIPTIONS_INTERNAL_TOKEN: ${{ secrets.SUBSCRIPTIONS_INTERNAL_TOKEN }}
           # The App Store Server API's in-app purchase key (.p8 PEM); unset ⇒ claims and refreshes answer 503.
           SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY: ${{ secrets.SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY }}
+          # Google Play's: the key of the service account that reads purchases, and who brings its messages, each a
+          # secret because this log is public and the last two name a Google Cloud project. Any unset ⇒ no door.
+          SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY: ${{ secrets.SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY }}
+          SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE: ${{ secrets.SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE }}
+          SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT: ${{ secrets.SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT }}
+          SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION: ${{ secrets.SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION }}
           AI_DB_PASSWORD: ${{ secrets.AI_DB_PASSWORD }}
           AI_PASS_KEYS: ${{ vars.AI_PASS_KEYS || '{}' }}
           AI_PASS_PRIVATE_SEED: ${{ secrets.AI_PASS_PRIVATE_SEED }}
@@ -308,6 +314,15 @@ jobs:
             exit 1
           fi
 
+          # With a key it cannot read the subscription service starts and leaves Google Play's door shut. What is plainly no
+          # service account's key file is refused here, while the last deploy still serves with the key it has.
+          if [ -n "${SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY:-}" ] \
+             && ! jq -e '.client_email and .private_key_id and .private_key' \
+                  <<< "$SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY" > /dev/null 2>&1; then
+            echo "Refusing to render — SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY must be the JSON key file of a Google service account."
+            exit 1
+          fi
+
           # The server refuses to start on a reviewer's address without its code, on a code that is not six digits and on
           # an owner's address, so each is refused here, before anything reaches the host.
           if [ -n "${WINDMILL_REVIEWER_EMAIL:-}${WINDMILL_REVIEWER_CODE:-}" ]; then
@@ -348,12 +363,16 @@ jobs:
                        APPLE_TEAM_ID APPLE_KEY_ID APPLE_TOKEN_SEAL_KEY \
                        WINDMILL_OWNER_EMAILS WINDMILL_REVIEWER_EMAIL WINDMILL_REVIEWER_CODE SUBSCRIPTIONS_PURCHASABLE_STORES \
                        SUBSCRIPTIONS_APP_STORE_API_ISSUER_ID SUBSCRIPTIONS_APP_STORE_API_KEY_ID \
+                       SUBSCRIPTIONS_PLAY_STORE_PUSH_AUDIENCE SUBSCRIPTIONS_PLAY_STORE_PUSH_SERVICE_ACCOUNT \
+                       SUBSCRIPTIONS_PLAY_STORE_PUSH_SUBSCRIPTION \
                        WINDMILL_COOKIE_RETIRED_DOMAINS \
                        WINDMILL_MCP_ALLOWED_ORIGINS; do
               printf '%s=%s\n' "$key" "${!key}"
             done
             # A PEM spans lines, which one .env line cannot hold; the service reads it with its line breaks removed.
             printf 'SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY=%s\n' "$(printf '%s' "${SUBSCRIPTIONS_APP_STORE_API_PRIVATE_KEY:-}" | tr -d '\r\n')"
+            # Google's key file is JSON over several lines, whose own line breaks mean nothing.
+            printf 'SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY=%s\n' "$(printf '%s' "${SUBSCRIPTIONS_PLAY_STORE_SERVICE_ACCOUNT_KEY:-}" | tr -d '\r\n')"
             printf 'APPLE_PRIVATE_KEY=%s\n' "$(printf '%s' "${APPLE_PRIVATE_KEY:-}" | tr -d '\r\n')"
           } >> rendered.env
 

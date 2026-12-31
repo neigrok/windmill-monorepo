@@ -36,6 +36,8 @@ const SETTLE: &str = "update inbox set settled_at = now_millis(), outcome = $3 \
      where store = $1 and notification_id = $2 and settled_at is null";
 const POSTPONE: &str = "update inbox set next_attempt_at = now_millis() + $3 \
      where store = $1 and notification_id = $2 and settled_at is null";
+const POSTPONE_WHILE_YOUNG: &str = "update inbox set next_attempt_at = now_millis() + $3 \
+     where store = $1 and notification_id = $2 and settled_at is null and received_at > now_millis() - $4";
 // The attempt that fails for the n-th time for a reason a retry cannot change waits 2^(n-1) hours before the next,
 // 1, 2, 4 and 8 hours, and the fifth settles the notification `failed`, which the sweep reports.
 const COUNT_FAILED_ATTEMPT: &str = "update inbox set attempts = attempts + 1, \
@@ -44,23 +46,28 @@ const COUNT_FAILED_ATTEMPT: &str = "update inbox set attempts = attempts + 1, \
      outcome = case when attempts + 1 >= 5 then 'failed' end \
      where store = $1 and notification_id = $2 and settled_at is null";
 
-// A store's notification as its door verified it: the store's own id for it, and the signed payload as sent,
+// A store's notification as its door verified it: the store's own id for it, and the payload as sent,
 // which no log line or panic message may carry (spec §10).
 #[derive(Clone, PartialEq, Eq)]
 pub struct Notification {
     pub store: Store,
     pub id: String,
-    pub environment: Environment,
+    // Unknown for a message of Google Play's, which does not say.
+    pub environment: Option<Environment>,
     pub signed_payload: String,
 }
 
 impl fmt::Debug for Notification {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let environment: &dyn fmt::Debug = match &self.environment {
+            Some(environment) => environment,
+            None => &"(unstated)",
+        };
         formatter
             .debug_struct("Notification")
             .field("store", &self.store)
             .field("id", &self.id)
-            .field("environment", &self.environment)
+            .field("environment", environment)
             .field("signed_payload", &"(redacted)")
             .finish()
     }
@@ -104,7 +111,7 @@ impl Ledger {
         let kept = sqlx::query(KEEP)
             .bind(notification.store.name())
             .bind(&notification.id)
-            .bind(notification.environment.name())
+            .bind(notification.environment.map(Environment::name))
             .bind(&notification.signed_payload)
             .execute(&mut *transaction)
             .await?;
@@ -237,6 +244,27 @@ impl Ledger {
         commit(transaction).await
     }
 
+    // The same for one that may wait `at_most_millis` in all since the ledger kept it: false once it has, and then
+    // nothing changed.
+    pub async fn postpone_while_young(
+        &self,
+        kept: &KeptNotification,
+        by_millis: i64,
+        at_most_millis: i64,
+    ) -> Result<bool, StorageError> {
+        let mut transaction = self.begin_write().await?;
+        ledger::hold(&mut transaction, kept.lock()).await?;
+        let postponed = sqlx::query(POSTPONE_WHILE_YOUNG)
+            .bind(kept.0.store.name())
+            .bind(&kept.0.id)
+            .bind(by_millis)
+            .bind(at_most_millis)
+            .execute(&mut *transaction)
+            .await?;
+        commit(transaction).await?;
+        Ok(postponed.rows_affected() == 1)
+    }
+
     pub(crate) async fn count_failed_attempt(
         &self,
         kept: &KeptNotification,
@@ -283,7 +311,7 @@ pub(crate) async fn settle(
 struct NotificationRow {
     store: String,
     notification_id: String,
-    environment: String,
+    environment: Option<String>,
     signed_payload: String,
 }
 
@@ -294,7 +322,10 @@ impl TryFrom<NotificationRow> for KeptNotification {
         Ok(KeptNotification(Notification {
             store: named(Store::from_name, &row.store)?,
             id: row.notification_id,
-            environment: named(Environment::from_name, &row.environment)?,
+            environment: row
+                .environment
+                .map(|environment| named(Environment::from_name, &environment))
+                .transpose()?,
             signed_payload: row.signed_payload,
         }))
     }

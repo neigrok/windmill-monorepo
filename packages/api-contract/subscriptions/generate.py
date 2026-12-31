@@ -20,6 +20,7 @@ OFFER = {"aiAllowance": {"amount": "7.00", "currency": "USD"}}
 MANAGE_URL = {"app_store": "https://apps.apple.com/account/subscriptions"}
 ENDED = {"expired", "revoked"}
 SIGNED_TRANSACTION = "<the JWS representation StoreKit 2 returns for the verified transaction>"
+PURCHASE_TOKEN = "<the purchase token Google Play Billing returns for the purchase>"
 SUBSCRIPTION_FIELDS = ["subscriptionId", "store", "state", "startedAt", "currentPeriod", "accessUntil", "autoRenew",
                        "nextChargeAt", "nextCharge", "nextProductId", "cancelRequestedAt", "paymentFailedAt",
                        "graceEndsAt", "pauseScheduledFor", "pausedAt", "resumesAt", "offerKind", "offerEndsAt",
@@ -31,6 +32,7 @@ BUYER = "3f6c2a1e-9b7d-4e2a-8c51-0d4f7b2e9a61"
 CLAIMANT = "9387ec65-ab17-4b8c-b145-fd0d622966db"
 TESTER = "c806aea4-76c0-4868-acbc-3aa7db2b8dd0"
 CHARGED_TWICE = "60eb0e14-f50c-49d6-a496-56ef6c8d4e8e"
+PLAY_BUYER = "1d83f7a6-0b4e-4c59-9f17-a26c5e8d3b70"
 
 # Subscriptions
 SUB = "a7d40c52-1e8b-4f3a-9c26-5b0e8c3a1f94"
@@ -340,6 +342,8 @@ claim_answer = subscription_response(claimed["entitlement"], CLAIMED + MINUTE)
 # nothing of it yet
 recorded_copy_behind = subscription_response(entitlement(CLAIMANT, []), CLAIMED + MINUTE, claim_recorded=True)
 internal_answer = {"seq": claimed["seq"], "entitlement": claimed["entitlement"]}
+# A claim of a purchase in Google Play no message has told of, the first a ledger records: started, bound, period_recorded
+play_answer = {"seq": 3, "entitlement": entitlement(PLAY_BUYER, [play])}
 refused = lambda status, code: {"status": status, "body": {"code": code}}
 # A refresh of the buyer's subscription once the feed is told: its newest event's seq
 refreshed_seq = max(entry["seq"] for entry in ledger.entries if entry["subscriptionId"] == SUB)
@@ -370,6 +374,17 @@ FILES = {
         {"name": "bound_to_another_account", **refused(409, "bound_to_another_account")},
         {"name": "account_erased", **refused(409, "account_erased")},
         {"name": "transaction_not_verified", **refused(400, "invalid_transaction")},
+        {"name": "ledger_unavailable", **refused(503, "unavailable")},
+        {"name": "store_unavailable", **refused(503, "store_unavailable")},
+        {"name": "store_api_unavailable", **refused(503, "store_api_unavailable")}]},
+    "internal-play-store-claim.json": {"request": {"accountId": PLAY_BUYER, "purchaseToken": PURCHASE_TOKEN},
+                                       "examples": [
+        {"name": "bound_to_caller", "status": 200, "body": play_answer},
+        {"name": "already_bound_to_caller", "status": 200, "body": play_answer},
+        {"name": "purchase_pending", **refused(409, "purchase_pending")},
+        {"name": "bound_to_another_account", **refused(409, "bound_to_another_account")},
+        {"name": "account_erased", **refused(409, "account_erased")},
+        {"name": "purchase_not_found", **refused(400, "invalid_transaction")},
         {"name": "ledger_unavailable", **refused(503, "unavailable")},
         {"name": "store_unavailable", **refused(503, "store_unavailable")},
         {"name": "store_api_unavailable", **refused(503, "store_api_unavailable")}]},

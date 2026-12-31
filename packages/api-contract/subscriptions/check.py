@@ -28,6 +28,9 @@ REFUSALS = {
                              503: {"subscriptions_unavailable"}},
     "internal-app-store-claim.json": {400: {"invalid_transaction"}, 409: {"bound_to_another_account", "account_erased"},
                                       503: UNAVAILABLE},
+    "internal-play-store-claim.json": {400: {"invalid_transaction"},
+                                       409: {"purchase_pending", "bound_to_another_account", "account_erased"},
+                                       503: UNAVAILABLE},
     "internal-subscription-refresh.json": {404: {"unknown_subscription"}, 503: UNAVAILABLE},
     "internal-account-erasure.json": {400: {"invalid_account_id"}, 503: {"unavailable"}},
 }
@@ -59,7 +62,8 @@ MINOR_UNITS = {**dict.fromkeys(["BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF",
 JWS = re.compile(r"^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$")
 
 FILES = ["entitlement.json", "subscription.json", "feed.json", "app-store-claim.json", "internal-app-store-claim.json",
-         "internal-subscription-refresh.json", "internal-account-erasure.json", "account.json"]
+         "internal-play-store-claim.json", "internal-subscription-refresh.json", "internal-account-erasure.json",
+         "account.json"]
 loaded = {name: json.loads((ROOT / name).read_text()) for name in FILES}
 passed, failed = [], []
 
@@ -410,6 +414,20 @@ for example in internal_claim["examples"]:
     check(claimed is not None and claimed["entitlement"] == answer["entitlement"]
           and not any(e["seq"] > claimed["seq"] and e["recordedAt"] == claimed["recordedAt"] for e in entries),
           f"{where}: seq is the claim's last event, whose entitlement it answers (§5.2)")
+play_claim = loaded["internal-play-store-claim.json"]
+check(list(play_claim["request"]) == ["accountId", "purchaseToken"],
+      "internal-play-store-claim: the request is {accountId, purchaseToken}")
+check([x["name"] for x in play_claim["examples"] if x["status"] == 200] == ["bound_to_caller", "already_bound_to_caller"],
+      "internal-play-store-claim: bound, and bound already")
+for example in play_claim["examples"]:
+    if example["status"] != 200:
+        continue
+    where, answer = f"internal-play-store-claim/{example['name']}", example["body"]
+    check(list(answer) == ["seq", "entitlement"], f"{where}: 200 is {{seq, entitlement}}")
+    check_entitlement_response(answer["entitlement"], where)
+    check(answer["entitlement"]["accountId"] == play_claim["request"]["accountId"]
+          and answer["entitlement"]["production"]["governing"]["store"] == "play_store",
+          f"{where}: the caller's entitlement, by the plan claimed")
 refresh = loaded["internal-subscription-refresh.json"]
 check(list(refresh["request"]) == ["subscriptionId"], "internal-subscription-refresh: the path names {subscriptionId}")
 for example in refresh["examples"]:

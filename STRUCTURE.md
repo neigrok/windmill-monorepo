@@ -44,7 +44,8 @@ services/
   ai/                       Rust workspace for AI admission, provider calls and allowance accounting:
                             domain, providers, storage, server; test-only pass signer
   subscriptions/            Rust workspace of the Windmill One subscription service: the crates domain,
-                            app_store, storage and server, and the test-only App Store payload signer
+                            app_store, play_store, storage and server, and two test-only tools, an App Store
+                            payload signer and a Google on a local port
   analytics/                Rust workspace of the analytics service: the crates domain, sources, telegram,
                             storage and service, which builds the binary analytics
   roadmap/                  Rust workspace of roadmap's backend:

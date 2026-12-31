@@ -212,7 +212,7 @@ fn door_and_router(
     let router = Listener::Public.router(
         &config,
         ledger.clone(),
-        store_doors::router(door.clone()),
+        store_doors::router(door.clone(), None),
         Bounds::default(),
     );
     (door, router)
@@ -616,7 +616,7 @@ fn a_notification_kept_but_never_applied_is_applied_when_it_is_delivered_again()
             .receive(Notification {
                 store: Store::AppStore,
                 id: "5b1c3f0e-8d2a-4e6b-9c7f-1a2b3c4d5e6f".to_owned(),
-                environment: Environment::Sandbox,
+                environment: Some(Environment::Sandbox),
                 signed_payload: signed.clone(),
             })
             .await
@@ -1337,7 +1337,7 @@ fn draining_the_door_waits_for_the_delivery_it_is_applying() {
             let router = Listener::Public.router(
                 &config,
                 ledger.clone(),
-                store_doors::router(door.clone()),
+                store_doors::router(door.clone(), None),
                 Bounds::default(),
             );
             // The lineage's lock holds the apply after the answer, for less than the apply's 5 s wait for it.
@@ -1626,7 +1626,7 @@ fn a_redelivery_whose_bytes_differ_applies_the_copy_the_inbox_kept() {
             .receive(Notification {
                 store: Store::AppStore,
                 id: "5b1c3f0e-8d2a-4e6b-9c7f-1a2b3c4d5e6f".to_owned(),
-                environment: Environment::Sandbox,
+                environment: Some(Environment::Sandbox),
                 signed_payload: signed(first, start),
             })
             .await

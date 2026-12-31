@@ -368,13 +368,27 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
             .await
             .unwrap();
 
+        // Due and stale, and of the other store.
+        let mut of_play_store = make(
+            "of-play-store",
+            Environment::Production,
+            State::OnHold {
+                payment_failed_at: Instant::from_epoch_millis(now.epoch_millis() - 10 * day),
+            },
+            now.epoch_millis() - 10 * day,
+            true,
+            None,
+        );
+        of_play_store.observation.lineage.store = Store::PlayStore;
+        ledger.apply(of_play_store).await.unwrap();
+
         // Paginate due_subscriptions 2 rows at a time without modifying rows (simulating failed pulls):
         // keyset cursor must visit every row once in `(verified_at asc nulls first, id asc)` order.
         let mut due_all: Vec<SweepCandidate> = Vec::new();
         let mut cursor: Option<SweepCursor> = None;
         loop {
             let page = ledger
-                .due_subscriptions(horizon, now, cursor.as_ref(), 2)
+                .due_subscriptions(Store::AppStore, horizon, now, cursor.as_ref(), 2)
                 .await
                 .unwrap();
             if page.is_empty() {
@@ -403,7 +417,7 @@ async fn due_and_stale_subscriptions_filter_order_and_paginate_deterministically
         let mut cursor: Option<SweepCursor> = None;
         loop {
             let page = ledger
-                .stale_subscriptions(stale_before, cursor.as_ref(), 2)
+                .stale_subscriptions(Store::AppStore, stale_before, cursor.as_ref(), 2)
                 .await
                 .unwrap();
             if page.is_empty() {
@@ -470,7 +484,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         // Paginate 2 rows at a time: page 1 has 2 NULL rows (cursor.verified_at == None),
         // page 2 crosses NULL -> NULL and NULL -> Some cleanly with no duplicates or skips.
         let page1 = ledger
-            .due_subscriptions(horizon, now, None, 2)
+            .due_subscriptions(Store::AppStore, horizon, now, None, 2)
             .await
             .unwrap();
         assert_eq!(page1.len(), 2);
@@ -478,7 +492,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         assert!(page1[0].id < page1[1].id);
 
         let page2 = ledger
-            .due_subscriptions(horizon, now, Some(&page1[1].cursor()), 2)
+            .due_subscriptions(Store::AppStore, horizon, now, Some(&page1[1].cursor()), 2)
             .await
             .unwrap();
         assert_eq!(page2.len(), 2);
@@ -490,7 +504,7 @@ async fn sweep_keyset_pagination_handles_multiple_null_verified_at_rows_across_p
         );
 
         let page3 = ledger
-            .due_subscriptions(horizon, now, Some(&page2[1].cursor()), 2)
+            .due_subscriptions(Store::AppStore, horizon, now, Some(&page2[1].cursor()), 2)
             .await
             .unwrap();
         assert!(page3.is_empty());

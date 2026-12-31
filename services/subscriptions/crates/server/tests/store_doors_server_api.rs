@@ -327,7 +327,7 @@ fn routers(ledger: &Ledger, door: &AppStoreDoor) -> (Router, Router) {
     let public = Listener::Public.router(
         &config,
         ledger.clone(),
-        store_doors::router(door.clone()),
+        store_doors::router(door.clone(), None),
         Bounds::default(),
     );
     let internal = Listener::Internal.router(
@@ -336,7 +336,7 @@ fn routers(ledger: &Ledger, door: &AppStoreDoor) -> (Router, Router) {
         internal::doors(
             config.internal_token.clone(),
             ledger.clone(),
-            store_doors::internal_router(door.clone()),
+            store_doors::internal_router(door.clone(), None),
         ),
         Bounds::default(),
     );
@@ -884,7 +884,6 @@ fn a_refresh_applies_the_state_apple_states_now_and_binds_by_its_hint_alone() {
                 "level": "INFO",
                 "message": "store.refresh",
                 "operation": "store.refresh",
-                "store": "app_store",
                 "outcome": "refused",
                 "code": "unknown_subscription",
                 "answered": 404,
@@ -894,7 +893,6 @@ fn a_refresh_applies_the_state_apple_states_now_and_binds_by_its_hint_alone() {
                 "level": "WARN",
                 "message": "store.refresh",
                 "operation": "store.refresh",
-                "store": "app_store",
                 "outcome": "refused",
                 "code": "invalid_subscription_id",
                 "answered": 400,
@@ -1765,6 +1763,7 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
             let sweep = Sweep::new(
                 ledger.clone(),
                 door.clone(),
+                None,
                 Duration::from_millis(200),
                 server::sweep::HOURLY,
             );
@@ -1779,7 +1778,7 @@ fn the_inbox_step_applies_what_it_holds_while_apple_stalls_every_hint() {
                 .receive(Notification {
                     store: Store::AppStore,
                     id: Uuid::new_v4().to_string(),
-                    environment: Environment::Sandbox,
+                    environment: Some(Environment::Sandbox),
                     signed_payload: signed(
                         of_lineage(without_hint(story("started.json")), "5000000000000001"),
                         start,
