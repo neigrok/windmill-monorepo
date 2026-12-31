@@ -565,14 +565,7 @@ fn a_long_deletion_takes_a_third_of_the_steps_at_which_a_change_is_said_to_go_ro
         word: Word::Deletes,
         steps: 100,
     };
-    let began = std::time::Instant::now();
     let ended = deletion.run(&mut vec![AccountId::new("John Doe").unwrap()]);
-    let told = format!(
-        "MEASURED a deletion of {} steps beside two accounts: {:?}\n",
-        ended.steps,
-        began.elapsed()
-    );
-    std::io::Write::write_all(&mut std::io::stderr(), told.as_bytes()).unwrap();
 
     assert_eq!(ended.rests, Some(Standstill::Rests));
     let [of_jane, of_jim, _] = kept;
