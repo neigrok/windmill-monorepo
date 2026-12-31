@@ -179,6 +179,9 @@ It stops at whatever would leave a language empty, wrong or naming an iPhone tha
 that the catalog no longer has among them. A change of the iPhone's words does not run Android's checks: the next change
 here says that they have moved on, and `node words.mjs` takes them over.
 
+The app keeps one sentence for each name, whether a module or a library brought it, so a name of ours may be nobody else's.
+`words.mjs` does not see the libraries: `OwnWordsTest` in `app` looks at the words as they are in the app.
+
 ## The probe
 
 A build of its own, `probe`: the release, shrunk and optimised alike, with the feature `probe` of `device_android` and
