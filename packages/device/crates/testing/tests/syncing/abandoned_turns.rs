@@ -6,9 +6,15 @@ use device_app::coach_turn::{CoachTurn, TurnNext};
 use device_app::turn::{End, Lane, Turn};
 use device_gym::coach::records::chat::Chat as GymChat;
 use device_gym::coach::room::conversation::RoomMessage as GymMessage;
+use device_gym::gym::Gym;
+use device_kit::store::DataPlace;
 use device_roadmap::coach::records::chat_drafts::Chat as RoadmapChat;
+use device_roadmap::coach::records::interrupt_stale_turn::ReadRunningAnswers;
 use device_roadmap::coach::room::conversation::RoomMessage as RoadmapMessage;
+use device_roadmap::roadmaps::Roadmaps;
 use sync_core::id::AccountId;
+use sync_replica::clock::ClockReading;
+use sync_replica::instance::presence::Presence;
 
 use crate::pages::Folder;
 use crate::whole_phone::{Services, WholePhone};
@@ -94,7 +100,21 @@ fn an_answer_that_its_phone_left_is_ended_by_another_after_half_an_hour_of_the_s
     let mut deaf = WholePhone::new(&deaf_folder, &services);
     deaf.signs_in("John Doe");
     deaf.comes_to_the_front();
+    assert_eq!(standings(&deaf), ["WorkingElsewhere", "WorkingElsewhere"]);
     assert!(ends_none(&deaf));
+    drop(deaf);
+
+    // So it is with one whose own clock says that years have gone by.
+    let place = DataPlace::new(deaf_folder.path(), deaf_folder.path());
+    let years_later = ClockReading::new(4_000_000_000_000, 0, "first boot");
+    let gym = Gym::new(&place, Presence::new(true)).unwrap();
+    let ends = gym.running_answers(years_later.clone()).unwrap().into_parts().0.unwrap();
+    assert_eq!(ends.shown().len(), 0);
+    let roadmaps = Roadmaps::new(&place, Presence::new(true)).unwrap();
+    let read = ReadRunningAnswers::new(years_later);
+    let ends = roadmaps.store().read(read).unwrap().into_parts().0.unwrap();
+    assert_eq!(ends.shown().len(), 0);
+    drop((gym, roadmaps));
 
     // Whoever does ends it once, for all of the person's phones.
     let folder = Folder::new("a_phone_that_listens");
@@ -109,6 +129,7 @@ fn an_answer_that_its_phone_left_is_ended_by_another_after_half_an_hour_of_the_s
     assert_eq!(standings(&phone), ["Interrupted", "Interrupted"]);
     assert!(ends_none(&phone));
 
+    let mut deaf = WholePhone::new(&deaf_folder, &services);
     deaf.comes_to_the_front();
     assert_eq!(standings(&deaf), ["Interrupted", "Interrupted"]);
 }

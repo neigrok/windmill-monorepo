@@ -73,6 +73,8 @@ import works.windmill.design.theme.Palette
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.Gym
 import works.windmill.gym.GymRoom
+import works.windmill.gym.routines.Equipment
+import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -482,15 +484,25 @@ class CoachTest {
     }
 
     @Test
-    fun `under an answer stand its proposals, how many are gone, and then its routines`() {
+    fun `under an answer stand its proposals, how many are gone, its routines, and then what else it made`() {
         val heavier = proposal("heavier")
-        val made = listOf(Made.OfRoutine(legs), Made.GoneProposal, Made.OfProposal(heavier), Made.GoneProposal)
+        val goal = note("goal", "Big goal")
+        val splitSquat = Movement("split-squat", "Split Squat", Equipment.Dumbbell)
+
+        val kept = listOf(Made.OfNote(goal), Made.OfMovement(splitSquat), Made.OfRoutine(legs))
+        val proposed = listOf(Made.GoneProposal, Made.OfProposal(heavier), Made.GoneProposal)
 
         assertEquals(
-            listOf(GymPart.Proposed(heavier), GymPart.GoneProposals(2), GymPart.Routines(listOf(legs))),
-            GymPart.all(made),
+            listOf(
+                GymPart.Proposed(heavier),
+                GymPart.GoneProposals(2),
+                GymPart.Routines(listOf(legs)),
+                GymPart.SavedNote(goal),
+                GymPart.MadeMovement(splitSquat),
+            ),
+            GymPart.all(kept + proposed),
         )
-        assertEquals(listOf(GymPart.Routines(listOf(legs))), GymPart.all(made.take(1)))
+        assertEquals(listOf(GymPart.Routines(listOf(legs))), GymPart.all(kept.takeLast(1)))
     }
 
     @Test

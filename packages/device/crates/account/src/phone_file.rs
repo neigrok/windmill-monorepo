@@ -544,6 +544,37 @@ mod tests {
         assert_ne!(newer.table.value(b"guard").unwrap().unwrap(), kept);
     }
 
+    // It was asked on the old phone's lock screen, and nobody has answered it for this one.
+    #[test]
+    fn a_question_that_only_the_old_phone_asked_is_asked_anew_on_a_copy() {
+        let folder = Folder::new("asked");
+        let asked = WorkoutNotice::default().asking_in("first-workout");
+        folder.opened().keep_workout_notice(&asked).unwrap();
+        assert_eq!(folder.opened().workout_notice(), Ok(asked));
+
+        fs::remove_file(DataPlace::new(&folder.0, &folder.0).guard("phone")).unwrap();
+        assert_eq!(
+            folder.opened().workout_notice(),
+            Ok(WorkoutNotice::default())
+        );
+    }
+
+    // A process may die before anything else looks whose name is kept, and the app may never be opened again.
+    #[test]
+    fn whoever_leaves_takes_their_name_and_address_out_of_the_file_at_once() {
+        let folder = Folder::new("nameless");
+        let john = AccountId::new("first-account").unwrap();
+        let john = Person::new(john, "John Doe", "john.doe@example.com");
+        folder.opened().keep_person(&john).unwrap();
+        assert_eq!(folder.opened().person(), Ok(Some(john)));
+
+        folder.opened().forget_person().unwrap();
+        assert_eq!(folder.opened().person(), Ok(None));
+        let place = DataPlace::new(&folder.0, &folder.0);
+        let file = fs::read(place.made_store("phone").unwrap()).unwrap();
+        assert!(!String::from_utf8_lossy(&file).contains("John Doe"));
+    }
+
     #[test]
     fn the_app_opens_as_it_was_left_each_time_it_is_opened_anew() {
         let folder = Folder::new("left");

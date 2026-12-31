@@ -277,6 +277,7 @@ turn of Coach's asks anew at each of its writes, and a test winds.
   what was given signed out, or what waits for an account, so none is two at once. The answers outlive every sign-in and
   sign-out; what was mirrored from one account decides nothing for the next. Answers that cannot be read are none, so
   nothing is on and the person is asked. `AiAnswers::ask` is the question a use raises, `AiAsk::chosen` what a choice says.
+  `AiStanding` says whose the answers are with them, so a page that waits for them decides by nothing else.
 - **AiExchange** (`ai_exchange.rs`): what goes between those answers and the account's door, a request at a time: the
   account's are read first, then what waits is written. A door that fails is left alone until the person answers again,
   the account is at rest again or the network is back. A write that the door will not take, whatever comes, is not sent

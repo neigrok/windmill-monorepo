@@ -2,12 +2,12 @@
 
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 import { adb, isEmulator, phone, project, timed, wire } from './cable.mjs';
-import { closeEye, screenAtRest } from './eye.mjs';
+import { closeEye, EYE_APK, screenAtRest } from './eye.mjs';
 
 export { adb, isEmulator, phone, sdk } from './cable.mjs';
 export { announced, parts, screen, screenAtRest } from './eye.mjs';
@@ -152,14 +152,23 @@ async function bringToRest() {
   throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : why}`);
 }
 
-// Builds the app as one of its builds, unless it is taken as it was last built. A release that reports nowhere never starts what
-// writes reports, so it is given an address that does not exist.
+// Builds the app as one of its builds, and the eye that looks at it, unless both are taken as they were last built. A release
+// that reports nowhere never starts what writes reports, so it is given an address that does not exist.
 export function build(name, { abi, built }) {
-  if (built) return;
+  const left = new Map([
+    [`:app:assemble${name[0].toUpperCase()}${name.slice(1)}`, join(outputs, 'apk', name)],
+    [':eye:assembleDebug', EYE_APK],
+  ]);
+  if (built) {
+    const missing = [...left].filter(([, there]) => !existsSync(there));
+    if (missing.length === 0) return;
 
-  const tasks = [`:app:assemble${name[0].toUpperCase()}${name.slice(1)}`, ':eye:assembleDebug'];
+    for (const [task, there] of missing) console.error(`--built takes what was built before, and ${there} is not there: ./gradlew ${task}`);
+    process.exit(1);
+  }
+
   const options = ['-Pwindmill.sentryDsn=https://nonproduction@example.invalid/1', `-Pwindmill.abis=${abi}`];
-  const ended = spawnSync(join(project, 'gradlew'), [...tasks, ...options], { cwd: project, stdio: 'inherit' });
+  const ended = spawnSync(join(project, 'gradlew'), [...left.keys(), ...options], { cwd: project, stdio: 'inherit' });
   if (ended.status !== 0) process.exit(1);
 }
 

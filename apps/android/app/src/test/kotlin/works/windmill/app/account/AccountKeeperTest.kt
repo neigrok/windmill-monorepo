@@ -595,6 +595,17 @@ class AccountKeeperTest {
     }
 
     @Test
+    fun `a start that cannot open the credentials does not call its person signed out`() = played { _, server ->
+        val app = App(server, this)
+        app.starts()
+        app.signsIn("John Doe")
+
+        val next = App(server, this, FailingSeal().apply { isInReach = false })
+        next.starts()
+        assertEquals(listOf<AppEvent>(AppEvent.AuthRestore(RestoreOutcome.SIGNED_IN, isNewPhone = false)), next.told)
+    }
+
+    @Test
     fun `a sign-in that finds no server is told as failed, and the start that ends it finds its person`() = played { _, server ->
         val app = App(server, this)
         app.starts()
