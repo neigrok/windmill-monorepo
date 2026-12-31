@@ -844,7 +844,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     seconds to look at it ([journal-service.md](journal-service.md) §7.2), so the phone stops 70 minutes after the save. A
     service that does not answer is asked less and less often, down to every 4 minutes. With nothing written the phone is
     still. Where Echoes are off the list is still read, since what was found before stays, and nothing new is waited for.
-    Signed out, or before the question is answered, nothing is asked.
+    Signed out, or before the question is answered, nothing is asked. All of that is read from the answers alone, which say
+    whose they are and whether the journal still has its question: those of whoever left decide nothing for whoever comes.
   - **The question about Echoes stands over the journal as it opens**, and nobody writes on the page until it is answered.
     A person may have answered it on another device, so it waits up to 3 seconds for the account's answers; those that come
     later take it away.

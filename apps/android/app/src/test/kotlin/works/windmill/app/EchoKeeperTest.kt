@@ -3,6 +3,7 @@ package works.windmill.app
 import androidx.compose.runtime.snapshots.Snapshot
 import java.io.File
 import java.time.LocalDate
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
@@ -31,7 +32,6 @@ import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.syncing.Driver
 import works.windmill.core.AccountProgress
-import works.windmill.core.AiUse
 import works.windmill.core.ApiOperation
 import works.windmill.core.AppEvent
 import works.windmill.core.EchoStep
@@ -131,7 +131,8 @@ class EchoKeeperTest {
         private val scope = test.backgroundScope
         private val phone = phoneDevice(folder.root)
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
-        private val ai = AiAnswersKeeper(phone, phone.Lane(), service, vault, { }, scope)
+        private val aiLane = phone.Lane()
+        private val ai = AiAnswersKeeper(phone, aiLane, service, vault, { }, scope)
         private val journal: JournalKeeper = JournalKeeper(StoredJournal(phone), scope, { echoes.hearWords(it) }) { 1_000 }
         val echoes: EchoKeeper = EchoKeeper(phone, phone.Lane(), journal, ai, service, vault, told::add, test.testTimeSource)
         val lookingBack = LookingBack(echoes, scope)
@@ -167,17 +168,36 @@ class EchoKeeperTest {
         }
 
         fun signIn(name: String = "John Doe") {
+            takesSeat(name)
+            hearsAnswer()
+        }
+
+        private fun takesSeat(name: String) {
             test.done { account.signIn(OpenedSession(name, Credential(name), name = "", email = "somebody@example.com")) }
             test.until { account.progress == AccountProgress.Rests && account.whose is Whose.Persons }
-            hearsAnswer()
+        }
+
+        // The journal is theirs while the answers are still those of the one before, and nobody looks again until theirs are
+        // read whole.
+        fun signInBeforeTheirAnswers(name: String) {
+            val isJournalTheirs = CountDownLatch(1)
+            scope.launch { aiLane.ask { isJournalTheirs.await() } }
+            takesSeat(name)
+            test.until { journal.noEchoes()?.account() == name }
+            Snapshot.sendApplyNotifications()
+            test.runCurrent()
+
+            isJournalTheirs.countDown()
+            while (ai.isReading) {
+                test.runCurrent()
+                Thread.sleep(1)
+            }
         }
 
         // What the person has said on another device.
         fun hearsAnswer() {
             ai.readAgain()
-
-            var isAsked = service.echoes != "unasked"
-            while (isAsked != (service.echoes == "unasked")) test.done { isAsked = ai.ask(AiUse.OPEN_JOURNAL) != null }
+            test.until { !ai.isReading }
         }
 
         fun signOut() {
@@ -406,6 +426,18 @@ class EchoKeeperTest {
     }
 
     @Test
+    fun `the echoes of whoever signs in next are read, though the answers of the one before stood until theirs had come`() = runTest {
+        val app = App(this).start()
+        app.comesToFront()
+        app.hasAsked(1)
+
+        app.signOut()
+        app.signInBeforeTheirAnswers("Jane Doe")
+        app.hasAsked(2)
+        assertEquals(listOf(readsAll, "Jane Doe GET echoes?to=$tonight"), service.asked)
+    }
+
+    @Test
     fun `what somebody wrote before they signed in is not looked up for whoever comes after them`() = runTest {
         val app = App(this)
         app.look()
@@ -531,6 +563,22 @@ class EchoKeeperTest {
         service.echoes = "on"
         app.hearsAnswer()
         until { app.found == listOf("Task of $may") }
+    }
+
+    @Test
+    fun `the echoes found before are read as soon as the person has said that no others are to be looked for`() = runTest {
+        service.echoes = "unasked"
+        service.found = listOf(may)
+        val app = App(this).start()
+        app.writes("Big task")
+        app.comesToFront()
+        app.isStill()
+
+        service.echoes = "off"
+        app.hearsAnswer()
+        until { app.found == listOf("Task of $may") }
+        app.isStill()
+        assertEquals(listOf(readsAll), service.asked)
     }
 
     @Test

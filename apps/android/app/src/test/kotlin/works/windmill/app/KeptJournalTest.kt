@@ -29,7 +29,10 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.OpenedSession
+import works.windmill.app.account.Whose
 import works.windmill.app.ai.AiAnswersKeeper
+import works.windmill.core.AccountProgress
+import works.windmill.core.LeaveAnswer
 import works.windmill.journal.LookingBack
 import works.windmill.pictures.waitUntilSo
 import works.windmill.system.Credential
@@ -49,7 +52,7 @@ class KeptJournalTest {
 
     // What the person has said about echoes on another device, once it is `told`.
     private class Service : Network {
-        val told = CompletableDeferred<String>()
+        var told = CompletableDeferred<String>()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
             if (request.path != "/v1/me/ai-services") return null
@@ -68,6 +71,7 @@ class KeptJournalTest {
     }
 
     private val john = OpenedSession("John Doe", Credential("one"), name = "John", email = "john@example.com")
+    private val jane = OpenedSession("Jane Doe", Credential("two"), name = "Jane", email = "jane@example.com")
 
     private inner class App(val scope: CoroutineScope) {
         val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
@@ -142,5 +146,25 @@ class KeptJournalTest {
 
         app.service.told.complete("""{"answer":"off","answeredAt":1000}""")
         waitUntilSo { !isAsked() && app.field?.isEnabled == true }
+    }
+    @Test
+    fun `whoever signs in after somebody who left echoes off is asked too, though the page saw nothing of the change`() = played { app ->
+        app.service.told.complete("""{"answer":"off","answeredAt":1000}""")
+        app.scope.launch { app.account.signIn(john) }
+        waitUntilSo { app.field?.isEnabled == true && app.account.progress == AccountProgress.Rests && !app.ai.isReading }
+
+        app.scope.launch { app.account.askToLeave("John Doe") }
+        waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
+        runOnIdle { app.account.answer(LeaveAnswer.KEEP) }
+        waitUntilSo { app.account.whose == Whose.Phones && app.account.progress == AccountProgress.Rests && !app.ai.isReading }
+        waitForIdle()
+
+        app.service.told = CompletableDeferred("""{"answer":"unasked","answeredAt":null}""")
+        mainClock.autoAdvance = false
+        app.scope.launch { app.account.signIn(jane) }
+        waitUntilSo { app.account.whose is Whose.Persons && app.account.progress == AccountProgress.Rests && !app.ai.isReading }
+        mainClock.autoAdvance = true
+        waitUntilSo { isAsked() }
+        assertEquals(false, app.field?.isEnabled)
     }
 }

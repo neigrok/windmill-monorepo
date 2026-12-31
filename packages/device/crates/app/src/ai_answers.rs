@@ -6,6 +6,7 @@ use device_account::phone_file::PhoneFile;
 use device_kit::day::EpochMillis;
 use device_kit::errors::StoreError;
 use device_kit::service_call::CallFault;
+use sync_core::id::AccountId;
 
 use crate::device::Device;
 use crate::report::{CallName, Cause, Report};
@@ -14,6 +15,8 @@ use crate::turn::Turn;
 // The answers as they stand after a call, and what the call let go of.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct AiStanding<Came> {
+    // Whose the answers are, or none while nobody is signed in.
+    pub account: Option<AccountId>,
     pub answers: AiAnswers,
     // The features whose answer waited for somebody who is signed in no more.
     pub dropped: Vec<AiFeature>,
@@ -92,9 +95,9 @@ impl Device {
 
         self.phone.ask(call, |phone| {
             let came = change(&mut exchange, phone)?;
-            let answers = phone.ai_copy()?.answers();
             Ok(AiStanding {
-                answers,
+                account: phone.ai_account()?,
+                answers: phone.ai_copy()?.answers(),
                 dropped: exchange.take_dropped(),
                 refused: exchange.refused_features(phone)?,
                 came,
