@@ -30,6 +30,7 @@ import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasNoClickAction
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
@@ -574,6 +575,7 @@ class CoachTest {
             assertShows("Photo unavailable")
 
             tapSymbol("Photo")
+            waitFor(hasContentDescription("Photo") and hasNoClickAction())
             assertGone("Long question")
 
             // It is as wide as the window, and what is nearer begins the further out of it.
