@@ -1,0 +1,29 @@
+# The gym before and after its acts read their own workout alone: .github/trial-workflow.yml says why trials stand in one line.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  twins:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 5
+      - name: Install the pinned toolchain
+        working-directory: packages/device
+        run: rustup toolchain install
+      - run: tools/trial/twins.sh 2724b4496153c0a737095a74de10730a4b528dc6 "$RUNNER_TEMP/twins"
+        env:
+          RUSTUP_TOOLCHAIN: 1.99.1
+          CARGO_INCREMENTAL: 0
