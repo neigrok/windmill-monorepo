@@ -280,7 +280,7 @@ jobs:
           rust-target: x86_64-linux-android
 
       - name: The release, for the emulator's processor
-        run: ./gradlew :app:assembleRelease -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
+        run: ./gradlew :app:assembleRelease :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=http://probe@127.0.0.1:8971/1
 
       - name: Start the emulator
         timeout-minutes: 10
