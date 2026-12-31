@@ -326,10 +326,10 @@ impl<R: Reads, W: Edits, T: Takes> RoadmapTools<R, W, T> {
             }
             Tool::TakeNode => {
                 let call = TakeNode::new(arguments)?;
-                let taking = self.takes.take_node(caller, call.sent());
-                taking.await.map_err(|failure| CallFailure::take(tool, failure))?;
+                let taking = self.takes.take_node(caller, call.sent(), call.ready());
+                let steps = taking.await.map_err(|failure| CallFailure::take(tool, failure))?;
 
-                Ok(call.answer())
+                Ok(call.answer(&steps))
             }
             Tool::UpdateNodes => {
                 let call = UpdateNodes::new(arguments)?;
@@ -446,12 +446,14 @@ mod tests {
     use domain::plans::create_tree::{NewTree, TreeCreated};
     use domain::reads::reading::TreeRead;
     use domain::reads::summaries::TreeSummaries;
-    use domain::records::{Meta, Step, Tree, Visibility};
+    use domain::records::{Meta, Parent, Step, Tree, Visibility};
     use domain::roadmap::Roadmap;
     use domain::time::RecordStamp;
 
     use actions::create_subtree::SubtreeAnswer;
     use domain::agents::agent::SentAgent;
+    use domain::agents::assignments::{AgentSteps, HeldStep};
+    use domain::agents::standings::HeldStanding;
 
     use service_mcp::endpoint::{Answered, Called, Endpoint, Reply};
     use service_mcp::tools::{AgentName, CredentialKey};
@@ -565,14 +567,25 @@ mod tests {
         }
     }
 
-    // Folder 1 stands, 2 is gone, and whoever asks for another has 50 agents.
+    // A ready agent has a step in folder 1, one that is not has none, 2 is gone, and whoever asks for another has 50 agents.
     struct ThreeFolders;
 
     impl Takes for ThreeFolders {
-        async fn take_node(&self, _caller: &Caller, sent: &SentAgent) -> Result<(), TakeFailure> {
+        async fn take_node(
+            &self,
+            _caller: &Caller,
+            sent: &SentAgent,
+            ready: bool,
+        ) -> Result<AgentSteps, TakeFailure> {
             let folder = sent.served().folder();
             match folder.text().as_str() {
-                "f_0000000000000001" => Ok(()),
+                "f_0000000000000001" if ready => {
+                    let tree = TreeId::new("t_0000000000000001").unwrap();
+                    let place = Parent::new(tree, StepId::new("big-task").unwrap());
+                    let held = HeldStep::new(place, HeldStanding::Workable);
+                    Ok(AgentSteps::new(vec![held]))
+                }
+                "f_0000000000000001" => Ok(AgentSteps::new(vec![])),
                 "f_0000000000000002" => Err(AgentRefusal::FolderGone { folder }.into()),
                 _ => Err(AgentRefusal::Full {
                     most: 50,
@@ -771,13 +784,13 @@ mod tests {
         let runner = caller("A", &["roadmap:read"]);
 
         let mut answers = Vec::new();
-        for number in 1..=3 {
+        for (number, ready) in [(1, true), (1, false), (2, true), (3, true)] {
             let sent = json!({
                 "agent": "laptop",
                 "name": "Big laptop",
                 "folder": format!("f_{number:016}"),
                 "kinds": ["Developer"],
-                "ready": false,
+                "ready": ready,
             });
             let answered = endpoint.call("roadmap_take_node", &sent, &runner).await;
             let outcome = answered.called().unwrap().clone();
@@ -794,6 +807,10 @@ mod tests {
         assert_eq!(
             answers,
             [
+                told(
+                    "ok",
+                    r#"{"holds":[{"nodeId":"big-task","standing":"workable","treeId":"t_0000000000000001"}],"node":{"nodeId":"big-task","treeId":"t_0000000000000001"}}"#
+                ),
                 told("ok", r#"{"holds":[],"node":null}"#),
                 told(
                     "refused",

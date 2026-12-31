@@ -1,9 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::agents::agent::Agent;
+use crate::agents::assignments::Assignment;
 use crate::deeds::ActivityRow;
 use crate::gallery::{Fork, Listing};
 use crate::ids::{AccountId, AgentId, TreeId, TreeSeq};
+use crate::records::Parent;
 use crate::refresh::{ListingRefresh, Staleness};
 
 // Every blind write one transaction makes of the read models' tables, keyed by row so a later write stands.
@@ -56,7 +58,7 @@ impl Batch {
         self.purged.extend(trees.iter().copied());
     }
 
-    // What an erasure takes: the account's listings and agents, and its forks, whose sources then count one fewer.
+    // What an erasure takes: the account's listings, agents, their steps, and forks, whose sources count one fewer.
     pub fn erase(&mut self, owner: AccountId, forks: &[Fork]) {
         for fork in forks {
             self.remove_fork(fork.fork());
@@ -97,6 +99,8 @@ pub struct VersionedBatch {
     forgotten_refreshes: BTreeMap<TreeId, ListingRefresh>,
     agents: BTreeMap<(AccountId, AgentId), Agent>,
     forgotten_agents: BTreeMap<(AccountId, AgentId), Agent>,
+    assignments: BTreeMap<Parent, Assignment>,
+    forgotten_assignments: BTreeMap<Parent, Assignment>,
     batch: Batch,
 }
 
@@ -138,6 +142,23 @@ impl VersionedBatch {
 
     pub fn forgotten_agents(&self) -> &BTreeMap<(AccountId, AgentId), Agent> {
         &self.forgotten_agents
+    }
+
+    // One forgotten and one saved of the same step hand it from an agent to another.
+    pub fn save_assignment(&mut self, assignment: Assignment) {
+        self.assignments.insert(assignment.place().clone(), assignment);
+    }
+
+    pub fn assignments(&self) -> &BTreeMap<Parent, Assignment> {
+        &self.assignments
+    }
+
+    pub fn forget_assignment(&mut self, assignment: Assignment) {
+        self.forgotten_assignments.insert(assignment.place().clone(), assignment);
+    }
+
+    pub fn forgotten_assignments(&self) -> &BTreeMap<Parent, Assignment> {
+        &self.forgotten_assignments
     }
 
     pub fn batch(&self) -> &Batch {

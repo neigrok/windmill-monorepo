@@ -5,11 +5,11 @@ invariants (`INV-n`) and rulings (`R-n`) are numbered so reviews, code and roadm
 
 ## §0 Status and scope
 
-**Status:** The runner is built and works one roadmap (§9). Of the service's part, §10 is built, and of §3 and §4 what
-needs no assignment: a step's standing and the workable steps in order, which nothing asks for yet. Of §5 to §7 an
-agent's request is: it makes the agent or changes it, renews its lease, and is answered no step and no holds. What a
-hold needs is not: `roadmap.assignments`, steps 2 to 4 of §6, and showing the agents (§7). §8 is put off until the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree
-*Agents on the tree* (`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
+**Status:** The runner is built and works one roadmap (§9). The service hands out steps: §3 to §6 and §10 are built, and
+nothing calls `take_node` yet. Two things are missing. An agent whose lease has ended keeps its steps, until the node
+`renew-and-expire-leases` builds the last condition of §4. And the owner cannot see the agents (§7). §8 is put off until
+the owner asks for it. §12 says what was settled, when and by whom. The work is in the tree *Agents on the tree*
+(`t_ddf7bb59673e8e4c`), and each of its nodes lands as one pull request.
 
 **Scope:** An agent serves a folder of roadmaps by itself. It takes the steps of its kinds that are ready, one at a
 time, asks the owner before it guesses, and goes on when it is answered. Many agents run at once. This document
@@ -20,9 +20,9 @@ settles:
 - what the service relies on in the runner beside each agent (§9);
 - what an agent can still do that the owner may not expect (§11).
 
-**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) has the table of the agents (§6.3), the tool
-(§7.2) and how it is tested where the replay does not reach (§7.4). It gains the assignments. [sync-server.md](sync-server.md) gains one value a call carries to the
-projection (§10 here). The node that builds each part updates the document it changes.
+**What it changes elsewhere:** [roadmap-service.md](roadmap-service.md) has the two tables (§6.3), the tool (§7.2) and how
+it is tested where the replay does not reach (§7.4). [sync-server.md](sync-server.md) gains one value a call carries to
+the projection (§10 here). The node that builds each part updates the document it changes.
 
 A *step* is what MCP calls a node.
 
@@ -100,6 +100,8 @@ a hold while the step's standing for that agent is `Workable` or `Locked`, and e
 - that agent's lease runs, or
 - the agent that asks has not run for `Agent::SETTLED` yet, 5 minutes (§9.1).
 
+The part about the lease is not built (§0): today every such assignment is a hold.
+
 `StepStandings::workable` answers the workable ones in one order, and the action takes the first that nobody else holds:
 1. the folder's root roadmaps, the oldest first, then by id. The account model holds no dates, so the action hands over
    those the store reads with the roadmaps (`TreeDates`), as `list_trees` does;
@@ -132,20 +134,24 @@ saved at the one it was loaded at, as `roadmap.refreshes` is.
 | `lease_ends_at` | when it stops counting as running |
 | `version` | moved by every save |
 
-**`roadmap.assignments`**, primary key `(tree, step)`: the `owner` and the `agent` that holds the step, `taken_at` and
-`version`.
+**`roadmap.assignments`**, primary key `(owner, tree, step)`: the `agent` that took the step, `taken_at` and `version`.
+A row never changes. A step that goes from one agent to another has its row deleted, at the version read, and another
+inserted in the same save. The key begins with the owner, so what refuses an insert is always a row the owner's next
+read shows. A foreign key ties each row to its agent's, and deletes it with that.
 
 - **An account has 50 agents at most.** One more takes the place of the one that has been silent longest, if that is a
   day or more, and that one's assignments go with it. Otherwise it is refused. So nobody has to clean up, and ids that a
   faulty client makes up do not pile up. The insert of a new agent counts the account's rows under its lock, and is
   refused for a version where 50 stand: two that ask for the last place at once cannot both take it.
 - **Purges.** A purged roadmap's assignments go with it (`scopes_purged`). An erased account's agents and assignments
-  go with it (`account_erased`).
+  go with it (`account_erased`). A purge locks its rows in the key's order, as a take deletes its own.
 - **Every save an action makes goes through the account's own write** (`Store::write`), which holds the account's lock
   until it commits and refuses an erased account. The listing worker's `Store::maintain` does neither, so it is not
   the precedent here. Every admission of the owner's holds the same lock. So a take, a takeover and an edit never
   overlap, and rows saved in different orders cannot deadlock. The engine's purges run in transactions of their own, so
-  a take that meets one may be refused for a version, and runs again, or lose a deadlock, and answers `busy` (§6).
+  a take that meets one may be refused for a version, and runs again. A replaced agent's rows and an erased account's go in
+  no set order, so a purge at that moment may end in a deadlock, which one of the two loses: a take then answers `busy`
+  (§6), an erasure is called again, and a purge is tried again by the next sweep.
 
 ## §6 `take_node`
 
@@ -157,7 +163,7 @@ The runner calls `roadmap_take_node` with:
 | `name` | what the owner reads. The runner makes it of its checkout's folder and the kind, `windmill · Developer`, and cuts it to 60 characters |
 | `folder` | the id of the folder the owner chose in the runner's menu |
 | `kinds` | the names of the kinds chosen there |
-| `ready` | whether the agent is ready for a new step. Asked for and checked already, and used once steps are handed out |
+| `ready` | whether the agent is ready for a new step |
 
 It is one action, `TakeNode`, that reads and decides in a snapshot and saves in one transaction at its end:
 
@@ -166,8 +172,8 @@ It is one action, `TakeNode`, that reads and decides in a snapshot and saves in 
    minutes ago or more, it runs since now.
 2. Read the owner's roadmaps, agents and assignments.
 3. If a step it holds is `Workable`, answer it: the first taken, where there are several.
-4. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, or take over the one there.
-   Where it took one, delete its assignments whose step is neither `Workable` nor `Locked`.
+4. Otherwise, if the agent is ready, take the first ready step (§4): insert its assignment, and delete the one of another
+   agent's that stands there. Where it took one, delete its assignments whose step is neither `Workable` nor `Locked`.
 5. Save all of it in one batch, at the versions read.
 
 **An agent that is not ready is given nothing new.** It may be at work, waiting for a permission or talking to a person.
@@ -177,9 +183,9 @@ Its runner still asks, which renews the lease.
 for nothing (§4). So where the owner renames a kind or moves a roadmap, and undoes it a minute later, the step is still
 with the agent that is at work on it, unless another has taken it meanwhile.
 
-**Two agents never get one step.** The primary key lets one insert win, and a takeover is a save of the version read.
-**A takeover also saves the agent it takes from**, unchanged, at its version. Renewing a lease saves that same row. So
-when an agent comes back at the moment its step is taken over, one of the two saves is refused and reads again.
+**Two agents never get one step.** The primary key lets one insert win, and a takeover deletes the row it read, at its
+version. **A takeover also saves the agent it takes from**, unchanged, at its version. Renewing a lease saves that same
+row. So when an agent comes back at the moment its step is taken over, one of the two saves is refused and reads again.
 Without this, both would believe they hold the step. Every change of a hold moves the holder's row in this way, which
 also covers an assignment that was deleted and inserted again between a read and its save.
 
@@ -226,12 +232,11 @@ the tool: a person's, and the wrapped agent's own. An agent that called it would
 sends a call on by the first word of the tool's name, so an unlisted tool is reached at `/mcp` like any other. This
 keeps an agent from finding it. It does not forbid it (§11).
 
-**Cost:** today a read of the owner's folders and agents, and one save. Once steps are handed out, one read of the whole
-account for each request, as `list_trees` makes, and one save. Ten agents that ask every
-30 seconds make 20 a minute. All runners and agents of the owner's share what the service allows one account and all
-accounts: 4 requests in hand for each account, and 2 tool calls at once in the whole service (roadmap-service.md §7.3).
-So runners MUST spread their requests, and MUST take `503` and `busy` as "ask again next time". None of this has been
-measured.
+**Cost:** one read of the whole account for each request, as `list_trees` makes, and one save. Of agents that take a step
+at the same instant one wins, and each of the others reads the account again. Ten agents that ask every 30 seconds make
+20 requests a minute. All runners and agents of the owner's share what the service allows one account and all accounts:
+4 requests in hand for each account, and 2 tool calls at once in the whole service (roadmap-service.md §7.3). So runners
+MUST spread their requests, and MUST take `503` and `busy` as "ask again next time". None of this has been measured.
 
 ## §7 Who the agents are
 

@@ -1041,9 +1041,28 @@ impl Tool {
                 }),
                 json!(["applied", "rows"]),
             ),
-            // No step is handed out yet, so an answer names none and holds none.
             Tool::TakeNode => (
-                json!({"node": {"type": "null"}, "holds": {"type": "array"}}),
+                json!({
+                    "node": {
+                        "type": ["object", "null"],
+                        "properties": {"treeId": text, "nodeId": text},
+                        "required": ["treeId", "nodeId"],
+                        "additionalProperties": false,
+                    },
+                    "holds": {
+                        "type": "array",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "treeId": text,
+                                "nodeId": text,
+                                "standing": {"type": "string", "enum": ["workable", "locked"]},
+                            },
+                            "required": ["treeId", "nodeId", "standing"],
+                            "additionalProperties": false,
+                        },
+                    },
+                }),
                 json!(["node", "holds"]),
             ),
             Tool::AddKind | Tool::RemoveKind => (
@@ -1299,6 +1318,8 @@ mod tests {
     use std::collections::BTreeMap;
 
     use domain::account::Account;
+    use domain::agents::assignments::{AgentSteps, HeldStep};
+    use domain::agents::standings::HeldStanding;
     use domain::ids::{AccountId, Entropy, FracKey, IdSeed, KindId, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree;
     use domain::plans::create_tree::{self, TreeCreated};
@@ -1591,7 +1612,15 @@ mod tests {
                             "kinds": ["Developer"],
                             "ready": true,
                         });
-                        TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap().answer()
+                        let held = |step: &str, standing: HeldStanding| {
+                            let tree = TreeId::new("t_0000000000000001").unwrap();
+                            HeldStep::new(Parent::new(tree, StepId::new(step).unwrap()), standing)
+                        };
+                        let steps = AgentSteps::new(vec![
+                            held("Small task", HeldStanding::Locked),
+                            held("Big task", HeldStanding::Workable),
+                        ]);
+                        TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap().answer(&steps)
                     }
                     Tool::UpdateNodes => {
                         let sent = json!({

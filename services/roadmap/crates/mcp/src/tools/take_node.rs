@@ -1,6 +1,9 @@
 use domain::agents::agent::{SentAgent, ServedKinds};
+use domain::agents::assignments::AgentSteps;
+use domain::agents::standings::HeldStanding;
 use domain::errors::ServedKindsError;
 use domain::ids::{AgentId, FolderId};
+use domain::records::Parent;
 use domain::values::{AgentLabel, KindLabel};
 use serde_json::{Value, json};
 use service_mcp::arguments::{ArgumentRefusal, Arguments};
@@ -8,9 +11,10 @@ use service_mcp::arguments::{ArgumentRefusal, Arguments};
 use crate::arguments::{Refusal, SentText};
 use crate::tools::list_trees::ListTrees;
 
-// `take_node`: an agent asks for a step, as its runner sends it. None is handed out yet, whatever `ready` says.
+// `take_node`: an agent asks for a step, as its runner sends it, and says whether it is ready for a new one.
 pub struct TakeNode {
     sent: SentAgent,
+    ready: bool,
 }
 
 impl TakeNode {
@@ -44,10 +48,11 @@ impl TakeNode {
             },
         })?;
 
-        arguments.required_bool("ready")?;
+        let ready = arguments.required_bool("ready")?;
 
         Ok(TakeNode {
             sent: SentAgent::new(id, name, served),
+            ready,
         })
     }
 
@@ -55,13 +60,36 @@ impl TakeNode {
         &self.sent
     }
 
-    pub fn answer(&self) -> Value {
-        json!({"node": null, "holds": []})
+    pub fn ready(&self) -> bool {
+        self.ready
+    }
+
+    // Ids alone: the runner reads the step itself.
+    pub fn answer(&self, steps: &AgentSteps) -> Value {
+        let node = |place: &Parent| json!({"treeId": place.tree().text(), "nodeId": place.step().as_str()});
+
+        let holds: Vec<Value> = steps
+            .holds()
+            .iter()
+            .map(|held| {
+                let mut hold = node(held.place());
+                hold["standing"] = match held.standing() {
+                    HeldStanding::Workable => json!("workable"),
+                    HeldStanding::Locked => json!("locked"),
+                };
+                hold
+            })
+            .collect();
+
+        json!({"node": steps.next().map(node), "holds": holds})
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use domain::agents::assignments::HeldStep;
+    use domain::ids::{StepId, TreeId};
+
     use super::*;
 
     // What a runner sends, with the arguments of `changes` in place of its own.
@@ -81,8 +109,8 @@ mod tests {
     }
 
     #[test]
-    fn a_request_is_read_whole_and_answered_with_no_step_and_no_holds() {
-        let sent = sent(json!({}));
+    fn a_request_is_read_whole() {
+        let sent = sent(json!({"ready": false}));
 
         let call = TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap();
 
@@ -94,7 +122,41 @@ mod tests {
             served,
         );
         assert_eq!(call.sent(), &laptop);
-        assert_eq!(call.answer(), json!({"node": null, "holds": []}));
+        assert!(!call.ready());
+    }
+
+    #[test]
+    fn an_agent_is_told_the_first_step_it_can_work_and_all_it_holds_or_that_there_is_none() {
+        let held = |step: &str, standing: HeldStanding| {
+            let tree = TreeId::new("t_0000000000000001").unwrap();
+            HeldStep::new(Parent::new(tree, StepId::new(step).unwrap()), standing)
+        };
+        let sent = sent(json!({}));
+        let call = TakeNode::new(&Arguments::new(&sent).unwrap()).unwrap();
+
+        let answers = [
+            vec![
+                held("small-task", HeldStanding::Locked),
+                held("big-task", HeldStanding::Workable),
+                held("last-task", HeldStanding::Workable),
+            ],
+            vec![held("small-task", HeldStanding::Locked)],
+            vec![],
+        ]
+        .map(|holds| call.answer(&AgentSteps::new(holds)));
+
+        let tree = "t_0000000000000001";
+        let small = json!({"treeId": tree, "nodeId": "small-task", "standing": "locked"});
+        let big = json!({"treeId": tree, "nodeId": "big-task", "standing": "workable"});
+        let last = json!({"treeId": tree, "nodeId": "last-task", "standing": "workable"});
+        assert_eq!(
+            answers,
+            [
+                json!({"node": {"treeId": tree, "nodeId": "big-task"}, "holds": [small, big, last]}),
+                json!({"node": null, "holds": [small]}),
+                json!({"node": null, "holds": []}),
+            ]
+        );
     }
 
     #[test]

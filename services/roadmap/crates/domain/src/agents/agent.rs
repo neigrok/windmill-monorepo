@@ -1,6 +1,5 @@
 use std::collections::BTreeMap;
 
-use crate::batch::{Batch, VersionedBatch};
 use crate::errors::{AgentRefusal, ServedKindsError, TextError};
 use crate::folders::Folders;
 use crate::ids::{AccountId, AgentId, FolderId, Version};
@@ -178,6 +177,31 @@ impl Agent {
     }
 }
 
+// What a request makes of an account's agents: the one that asks, made or renewed, and those whose places it takes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AskedAgent {
+    agent: Agent,
+    replaced: Vec<Agent>,
+}
+
+impl AskedAgent {
+    pub fn new(agent: Agent, replaced: Vec<Agent>) -> AskedAgent {
+        AskedAgent { agent, replaced }
+    }
+
+    pub fn agent(&self) -> &Agent {
+        &self.agent
+    }
+
+    pub fn replaced(&self) -> &[Agent] {
+        &self.replaced
+    }
+
+    pub fn replaces(&self, id: &AgentId) -> bool {
+        self.replaced.iter().any(|agent| agent.id() == id)
+    }
+}
+
 // The agents of one account: `MOST`, where one more takes the place of the longest silent once that is a day.
 pub struct AccountAgents {
     owner: AccountId,
@@ -195,40 +219,44 @@ impl AccountAgents {
         }
     }
 
+    pub fn find(&self, id: &AgentId) -> Option<&Agent> {
+        self.agents.get(id)
+    }
+
     // A request makes its agent or changes it, and renews its lease.
     pub fn ask(
         &self,
         folders: &Folders,
         sent: SentAgent,
         now: EpochMillis,
-    ) -> Result<VersionedBatch, AgentRefusal> {
+    ) -> Result<AskedAgent, AgentRefusal> {
         let folder = sent.served().folder();
         if folders.read_as(folder).is_none() {
             return Err(AgentRefusal::FolderGone { folder });
         }
 
-        let mut batch = VersionedBatch::new(Batch::new());
         if let Some(agent) = self.agents.get(sent.id()) {
-            batch.save_agent(agent.clone().renew(sent, now));
-            return Ok(batch);
+            let renewed = agent.clone().renew(sent, now);
+            return Ok(AskedAgent::new(renewed, Vec::new()));
         }
 
+        let mut replaced = Vec::new();
         let mut longest_silent: Vec<&Agent> = self.agents.values().collect();
         longest_silent.sort_by_key(|agent| agent.lease_ends_at());
         let over = (self.agents.len() + 1).saturating_sub(AccountAgents::MOST);
-        for replaced in longest_silent.into_iter().take(over) {
-            let silent = replaced.silent_millis(now);
+        for agent in longest_silent.into_iter().take(over) {
+            let silent = agent.silent_millis(now);
             if silent < AccountAgents::KEPT_MILLIS {
                 return Err(AgentRefusal::Full {
                     most: AccountAgents::MOST,
                     wait_millis: AccountAgents::KEPT_MILLIS - silent,
                 });
             }
-            batch.forget_agent(replaced.clone());
+            replaced.push(agent.clone());
         }
-        batch.save_agent(Agent::new(self.owner.clone(), sent, now));
 
-        Ok(batch)
+        let made = Agent::new(self.owner.clone(), sent, now);
+        Ok(AskedAgent::new(made, replaced))
     }
 }
 
@@ -294,8 +322,11 @@ mod tests {
             .collect()
     }
 
-    fn ids(agents: &BTreeMap<(AccountId, AgentId), Agent>) -> Vec<&str> {
-        agents.keys().map(|(_, id)| id.as_str()).collect()
+    // Who asked, and whose places it took.
+    fn ids(asked: &AskedAgent) -> (&str, Vec<&str>) {
+        let replaced = asked.replaced().iter().map(|agent| agent.id().as_str());
+
+        (asked.agent().id().as_str(), replaced.collect())
     }
 
     #[test]
@@ -341,18 +372,16 @@ mod tests {
         let laptop = AccountAgents::new(john(), vec![held]);
         let changed = laptop.ask(&folders(), second.clone(), at(90_000)).unwrap();
 
-        let mut inserted = VersionedBatch::new(Batch::new());
-        inserted.save_agent(Agent::new(john(), first, at(5_000)));
-        let mut updated = VersionedBatch::new(Batch::new());
-        updated.save_agent(Agent::stored(
+        let new = Agent::new(john(), first, at(5_000));
+        let renewed = Agent::stored(
             john(),
             second,
             at(1_000),
             at(90_000 + 15 * 60_000),
             Version::new(7),
-        ));
-        assert_eq!(made, inserted);
-        assert_eq!(changed, updated);
+        );
+        assert_eq!(made, AskedAgent::new(new, vec![]));
+        assert_eq!(changed, AskedAgent::new(renewed, vec![]));
     }
 
     #[test]
@@ -408,10 +437,8 @@ mod tests {
             wait_millis,
         };
         assert_eq!(early, [refused(hours(23)), refused(1)]);
-        assert_eq!(ids(on_time.forgotten_agents()), ["a-00"]);
-        assert_eq!(ids(on_time.agents()), ["newcomer"]);
-        assert_eq!(ids(known.forgotten_agents()), [""; 0]);
-        assert_eq!(ids(known.agents()), ["a-07"]);
+        assert_eq!(ids(&on_time), ("newcomer", vec!["a-00"]));
+        assert_eq!(ids(&known), ("a-07", vec![]));
     }
 
     #[test]
@@ -425,8 +452,7 @@ mod tests {
 
         let asked = full.ask(&folders(), newcomer, at(hours(25) - 60_000)).unwrap();
 
-        assert_eq!(ids(asked.forgotten_agents()), ["z-silent"]);
-        assert_eq!(ids(asked.agents()), ["newcomer"]);
+        assert_eq!(ids(&asked), ("newcomer", vec!["z-silent"]));
     }
 
     #[test]
@@ -436,8 +462,7 @@ mod tests {
 
         let asked = past.ask(&folders(), newcomer, at(hours(90))).unwrap();
 
-        assert_eq!(ids(asked.forgotten_agents()), ["a-00", "a-01", "a-02"]);
-        assert_eq!(ids(asked.agents()), ["newcomer"]);
+        assert_eq!(ids(&asked), ("newcomer", vec!["a-00", "a-01", "a-02"]));
     }
 
     #[test]
@@ -447,7 +472,6 @@ mod tests {
 
         let asked = agents.ask(&folders(), newcomer, at(hours(90))).unwrap();
 
-        assert_eq!(ids(asked.forgotten_agents()), [""; 0]);
-        assert_eq!(ids(asked.agents()), ["newcomer"]);
+        assert_eq!(ids(&asked), ("newcomer", vec![]));
     }
 }

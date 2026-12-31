@@ -10,6 +10,7 @@ use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
 use crate::agents::PgAgents;
+use crate::assignments::PgAssignments;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
@@ -21,6 +22,7 @@ pub struct PgBatchWriter {
     listings: PgListings,
     refreshes: PgRefreshes,
     agents: PgAgents,
+    assignments: PgAssignments,
 }
 
 impl PgBatchWriter {
@@ -30,6 +32,7 @@ impl PgBatchWriter {
         listings: PgListings,
         refreshes: PgRefreshes,
         agents: PgAgents,
+        assignments: PgAssignments,
     ) -> PgBatchWriter {
         PgBatchWriter {
             activity,
@@ -37,6 +40,7 @@ impl PgBatchWriter {
             listings,
             refreshes,
             agents,
+            assignments,
         }
     }
 
@@ -48,6 +52,7 @@ impl PgBatchWriter {
             PgListings::new(),
             PgRefreshes::new(),
             PgAgents::new(),
+            PgAssignments::new(),
         )
     }
 
@@ -89,6 +94,7 @@ impl PgBatchWriter {
             self.forks.remove(connection, &purged).await?;
             self.listings.remove(connection, &purged).await?;
             self.refreshes.purge(connection, &purged).await?;
+            self.assignments.purge(connection, &purged).await?;
         }
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
@@ -132,6 +138,26 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
             let stood = self.agents.save(connection, agent).await.map_err(BatchError::Fault)?;
             if !stood {
                 let conflict = OptimisticLockingError::new(VersionedRow::Agent, agent.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+
+        // A step that goes from one agent to another is forgotten before it is taken.
+        for (place, assignment) in saved.forgotten_assignments() {
+            let stood =
+                self.assignments.delete(connection, assignment).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Assignment(place.tree());
+                let conflict = OptimisticLockingError::new(row, assignment.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+        for (place, assignment) in saved.assignments() {
+            let stood =
+                self.assignments.insert(connection, assignment).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Assignment(place.tree());
+                let conflict = OptimisticLockingError::new(row, assignment.version());
                 return Err(BatchError::Conflict(conflict));
             }
         }

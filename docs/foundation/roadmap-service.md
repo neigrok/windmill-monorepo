@@ -374,11 +374,12 @@ and a fork's death does not carry its meta.
     depends on who asks: `mine`, `forked`, and `sourceTitle`, which names a source only while that
     source is an alive public root with a title (`domain::Source`).
 
-- **`roadmap.agents`** (roadmap-agents.md §5): the agents that ask an account for steps. No admission writes it and it is
-  no projection: `take_node` alone does, in the account's own write, each row at the version it was loaded at.
+- **`roadmap.agents`** and **`roadmap.assignments`** (roadmap-agents.md §5): the agents that ask an account for steps, and
+  which of them took which step. No admission writes them and they are no projections: `take_node` alone does, in the
+  account's own write, each row at the version it was loaded at.
 
-`scopes_purged` and `account_erased` delete what each projection keyed by that scope or account, and an erased account's
-agents with it.
+`scopes_purged` and `account_erased` delete what each projection keyed by that scope or account. A purged roadmap's
+assignments go with it, and an erased account's agents and assignments with the account.
 
 ## §7 MCP (`mcp`)
 
@@ -412,7 +413,7 @@ origins, the version its header names, the limit on an address, and where a toke
 
 One more answers a call and is not listed: `take_node`, which an agent's runner asks for a step with
 (roadmap-agents.md §6). It needs the read grant, and is annotated as a read since it changes no roadmap. What it saves is
-the agent's own row.
+the agent and the step it took, in tables of the service's own.
 
 A read of one tree decides from reads keyed by its id alone, its scope's head and its meta, whether its caller
 reads on: a tree closed to him answers `no such tree` as one nobody holds does, after the same two statements,
@@ -519,10 +520,10 @@ The replay runs on the memory store. Every tool's action is written against the 
 the product's own tables, and the engine's conformance corpora hold the memory store and PostgreSQL to the same answers;
 so it needs no database, and every plain `cargo test` runs it.
 
-`take_node` is the exception to both: it reads and writes `roadmap.agents`, and the replay, which goes by `tools/list`,
+`take_node` is the exception to both: it reads and writes the agents' two tables, and the replay, which goes by `tools/list`,
 does not see it. C++ never had it, so there is no answer of its to hold it to. It is tested by its parts instead: what a
 request decides in the domain's unit tests, its arguments and sentences in `mcp`'s, the action on PostgreSQL in
-`crates/actions/tests/postgres/take_node.rs`, and one call over the service's own `/mcp` in `tests/api/internal/mcp.rs`,
+`crates/actions/tests/postgres/take_node.rs`, and a few calls over the service's own `/mcp` in `tests/api/internal/mcp.rs`,
 which also pins that the list leaves it out. A tool that is not listed and has no such tests is not caught by the
 replay, so a unit test of the catalogue names every unlisted one.
 

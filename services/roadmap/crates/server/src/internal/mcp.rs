@@ -13,6 +13,7 @@ use mcp::roadmap_tools::RoadmapTools;
 use service_shell::clock::OsEntropy;
 use service_shell::errors::StartError;
 use storage::agents::PgAgents;
+use storage::assignments::PgAssignments;
 use storage::batch::PgBatchWriter;
 use sync_postgres::store::PgStore;
 
@@ -23,7 +24,7 @@ use crate::service::RoadmapHost;
 pub type ServedTools = RoadmapTools<
     StoreReads<PgStore>,
     StoreEdits<PgStore, ServedCalls>,
-    TakeNode<PgStore, PgAgents, PgBatchWriter>,
+    TakeNode<PgStore, PgAgents, PgAssignments, PgBatchWriter>,
 >;
 
 pub fn served_tools(
@@ -71,6 +72,7 @@ pub fn served_tools(
         store,
         Arc::clone(codec),
         PgAgents::new(),
+        PgAssignments::new(),
         PgBatchWriter::tables(),
         Arc::clone(host.clock()),
     );
@@ -96,6 +98,7 @@ mod tests {
     use domain::account::Account;
     use domain::addresses::AppOrigin;
     use domain::agents::agent::SentAgent;
+    use domain::agents::assignments::AgentSteps;
     use domain::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use domain::plans::create_subtree::NewSubtree;
     use domain::plans::create_tree::{NewTree, TreeCreated};
@@ -202,7 +205,12 @@ mod tests {
 
     // No connection is free for an agent that asks for a step.
     impl Takes for NoTrees {
-        async fn take_node(&self, _caller: &Caller, _sent: &SentAgent) -> Result<(), TakeFailure> {
+        async fn take_node(
+            &self,
+            _caller: &Caller,
+            _sent: &SentAgent,
+            _ready: bool,
+        ) -> Result<AgentSteps, TakeFailure> {
             let pool = AdapterReport::new("postgres", "no connection is free");
             Err(StoreFault::Transient(TransientCause::Pool(pool)).into())
         }

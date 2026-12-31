@@ -8,6 +8,7 @@ version = "0.0.0"
 dependencies = [
  "binding",
  "domain",
+ "futures-util",
  "sqlx",
  "storage",
  "sync_conformance",

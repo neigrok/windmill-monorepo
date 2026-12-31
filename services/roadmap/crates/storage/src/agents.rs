@@ -88,7 +88,7 @@ impl PgAgents {
         Ok(saved.rows_affected() == 1)
     }
 
-    // The agent's row deleted, if the store still holds it at the version it was loaded at; false where it does not.
+    // The agent deleted with what it took, if the store still holds it at the version it was loaded at; else false.
     pub async fn delete(
         &self,
         connection: &mut PgConnection,
@@ -106,6 +106,7 @@ impl PgAgents {
         Ok(deleted.rows_affected() == 1)
     }
 
+    // The accounts' agents deleted, and with them what they took.
     pub async fn erase(
         &self,
         connection: &mut PgConnection,
