@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Your account is changing</string>
     <string name="add_photo">Add photo</string>
+    <string name="allowance_held">Your earlier AI requests hold the rest of your AI allowance until their cost is confirmed, at most 10 minutes after each began.</string>
     <string name="allowance_lacks_room">Your AI allowance has no room for this request.</string>
+    <string name="allowance_too_small">This request needs more AI capacity than your remaining allowance.</string>
     <string name="allowance_used">You have used all of your AI allowance.</string>
     <string name="allowance_used_sign_in">You have used all of your AI allowance. Sign in to continue.</string>
     <string name="allowance_used_until">You have used all of your AI allowance. It renews on %1$s.</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach is still answering in Gym. Send this once it’s done.</string>
     <string name="coach_answers_in_roadmap">Coach is still answering in Roadmap. Send this once it’s done.</string>
-    <string name="coach_capacity_used">Coach’s AI allowance is unavailable right now.</string>
     <string name="coach_comes_back_on">%1$s It comes back on %2$s.</string>
     <string name="coach_did_not_answer">Coach didn’t answer. Try again in a moment.</string>
     <string name="coach_is_thinking">Coach is thinking</string>
@@ -64,6 +65,8 @@
     <string name="question_is_kept">Your question is kept here.</string>
     <string name="question_not_kept">Your draft couldn’t be saved. Try again.</string>
     <string name="question_not_read">Your draft couldn’t be read.</string>
+    <string name="question_places_taken">Your earlier AI requests hold every slot you have. Each frees when its cost is confirmed, at most 10 minutes after it began.</string>
+    <string name="reconnecting">Reconnecting…</string>
     <string name="reject">Reject</string>
     <string name="remove_photo">Remove photo</string>
     <string name="report_answer">Report answer</string>
@@ -71,6 +74,8 @@
     <string name="review">Review</string>
     <string name="select_text">Select text</string>
     <string name="send_to_coach">Ask Coach</string>
+    <string name="shared_day_used">Coach’s shared free AI capacity is unavailable for today. Signing in does not bypass this limit.</string>
+    <string name="shared_month_used">Coach’s shared free AI capacity is unavailable for this month. Signing in does not bypass this limit.</string>
     <string name="stop_response">Stop response</string>
     <string name="stopped">Stopped</string>
     <plurals name="suggested_changes">

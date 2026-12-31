@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">আপনার অ্যাকাউন্ট বদলাচ্ছে</string>
     <string name="add_photo">ছবি যোগ করুন</string>
+    <string name="allowance_held">আপনার আগের AI অনুরোধগুলোর খরচ নিশ্চিত না হওয়া পর্যন্ত বাকি AI বরাদ্দ সেগুলোতে আটকে থাকে — প্রতিটি শুরু হওয়ার সর্বোচ্চ 10 মিনিট পর্যন্ত।</string>
     <string name="allowance_lacks_room">আপনার AI বরাদ্দে এই অনুরোধের জায়গা নেই।</string>
+    <string name="allowance_too_small">এই অনুরোধে আপনার বাকি বরাদ্দের চেয়ে বেশি AI সক্ষমতা লাগবে।</string>
     <string name="allowance_used">আপনার AI বরাদ্দের পুরোটাই ব্যবহার হয়ে গেছে।</string>
     <string name="allowance_used_sign_in">আপনার AI বরাদ্দের পুরোটাই ব্যবহার হয়ে গেছে। চালিয়ে যেতে সাইন ইন করুন।</string>
     <string name="allowance_used_until">আপনার AI বরাদ্দের পুরোটাই ব্যবহার হয়ে গেছে। %1$s তারিখে এটি নবায়ন হবে।</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach এখনো জিমে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
     <string name="coach_answers_in_roadmap">Coach এখনো রোডম্যাপে উত্তর দিচ্ছে। শেষ হলে এটা পাঠান।</string>
-    <string name="coach_capacity_used">Coach-এর AI বরাদ্দ এখন পাওয়া যাচ্ছে না।</string>
     <string name="coach_comes_back_on">%1$s %2$s তারিখে আবার চালু হবে।</string>
     <string name="coach_did_not_answer">Coach উত্তর দেয়নি। একটু পরে আবার চেষ্টা করুন।</string>
     <string name="coach_is_thinking">Coach ভাবছে</string>
@@ -64,6 +65,8 @@
     <string name="question_is_kept">আপনার প্রশ্নটি এখানে রাখা আছে।</string>
     <string name="question_not_kept">আপনার খসড়া সেভ করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="question_not_read">আপনার খসড়া পড়া যায়নি।</string>
+    <string name="question_places_taken">আপনার আগের AI অনুরোধগুলো আপনার সব স্লট আটকে রেখেছে। প্রতিটির খরচ নিশ্চিত হলেই সেটি মুক্ত হয় — শুরু হওয়ার সর্বোচ্চ 10 মিনিটের মধ্যে।</string>
+    <string name="reconnecting">আবার যুক্ত হচ্ছে…</string>
     <string name="reject">নাকচ করুন</string>
     <string name="remove_photo">ছবি সরান</string>
     <string name="report_answer">উত্তরটা রিপোর্ট করুন</string>
@@ -71,6 +74,8 @@
     <string name="review">দেখুন</string>
     <string name="select_text">লেখা বাছাই করুন</string>
     <string name="send_to_coach">Coach-কে জিজ্ঞেস করুন</string>
+    <string name="shared_day_used">সবার জন্য ভাগ করা Coach-এর বিনামূল্যের AI সক্ষমতা আজ আর নেই। সাইন ইন করলেও এই সীমা পেরোনো যায় না।</string>
+    <string name="shared_month_used">সবার জন্য ভাগ করা Coach-এর বিনামূল্যের AI সক্ষমতা এই মাসে আর নেই। সাইন ইন করলেও এই সীমা পেরোনো যায় না।</string>
     <string name="stop_response">উত্তর থামান</string>
     <string name="stopped">থামানো হয়েছে</string>
     <plurals name="suggested_changes">

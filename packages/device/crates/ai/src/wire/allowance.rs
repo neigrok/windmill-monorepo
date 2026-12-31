@@ -3,11 +3,22 @@ use sync_core::json::Json;
 use crate::refusals::CallRefusal;
 use crate::wire::shapes::{Amount, is_class, whole_object};
 
+// What holds a question back that an allowance has no room for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Shortfall {
+    // Nothing is left.
+    Spent,
+    // Earlier calls hold the rest until what they cost is known.
+    Held,
+    // Something is left, and the question needs more.
+    TooLarge,
+}
+
 // What the service says is left to whoever asked, beside an answer or a refusal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Allowance {
     refusal: Option<CallRefusal>,
-    is_used_up: bool,
+    shortfall: Shortfall,
     returns_at: Option<u64>,
     writes_down_speech: bool,
     is_windmill_ones: bool,
@@ -24,9 +35,9 @@ impl Allowance {
         self.refusal
     }
 
-    // Whether nothing is left and nothing is held by a call under way. Where that is not so, a question refused for want of it was too large.
-    pub fn is_used_up(&self) -> bool {
-        self.is_used_up
+    // Why a question was refused, where it was refused for want of it.
+    pub fn shortfall(&self) -> Shortfall {
+        self.shortfall
     }
 
     // When what the refusal names is there again, in milliseconds of UTC.
@@ -105,6 +116,11 @@ impl Allowance {
         };
         moment("resetsAt")?;
         let returns_at = moment("budgetResetsAt")?;
+        let shortfall = match (remaining.is_nothing(), reserved.is_nothing()) {
+            (true, true) => Shortfall::Spent,
+            (true, false) => Shortfall::Held,
+            (false, _) => Shortfall::TooLarge,
+        };
 
         let capabilities =
             whole_object(allowance.get("capabilities")?, &["text", "transcription"])?;
@@ -118,7 +134,7 @@ impl Allowance {
         };
         (is_known && are_served).then_some(Allowance {
             refusal,
-            is_used_up: remaining.is_nothing() && reserved.is_nothing(),
+            shortfall,
             returns_at,
             writes_down_speech,
             is_windmill_ones: tier == "one",
@@ -130,7 +146,7 @@ impl Allowance {
 
 #[cfg(test)]
 mod tests {
-    use sync_core::json::Object;
+    use sync_core::json::{Object, ObjectBuilder};
 
     use super::*;
 
@@ -147,27 +163,45 @@ mod tests {
             .map(|(name, allowance)| {
                 let allowance = Allowance::parse(allowance).unwrap();
                 let refusal = allowance.refusal().map_or("ok", CallRefusal::code);
-                let is_used_up = allowance.is_used_up();
+                let shortfall = allowance.shortfall();
                 let returns_at = allowance.returns_at();
                 let speech = allowance.writes_down_speech();
-                format!("{name}: {refusal}, {is_used_up}, {returns_at:?}, {speech}")
+                format!("{name}: {refusal}, {shortfall:?}, {returns_at:?}, {speech}")
             })
             .collect();
 
         assert_eq!(
             told,
             [
-                "anonymous: ok, false, None, false",
-                "concurrency_exhausted: concurrency_exhausted, false, None, false",
-                "free: ok, false, None, false",
-                "free_day_exhausted: free_day_exhausted, false, Some(1800057600000), false",
-                "free_month_exhausted: free_month_exhausted, false, Some(1801440000000), false",
-                "one_owner: ok, false, None, true",
-                "one_subscription: ok, false, None, true",
-                "one_without_grant: ok, false, None, false",
-                "subject_exhausted: subject_exhausted, true, Some(1801440000000), false",
+                "anonymous: ok, TooLarge, None, false",
+                "concurrency_exhausted: concurrency_exhausted, TooLarge, None, false",
+                "free: ok, TooLarge, None, false",
+                "free_day_exhausted: free_day_exhausted, TooLarge, Some(1800057600000), false",
+                "free_month_exhausted: free_month_exhausted, TooLarge, Some(1801440000000), false",
+                "one_owner: ok, TooLarge, None, true",
+                "one_subscription: ok, TooLarge, None, true",
+                "one_without_grant: ok, TooLarge, None, false",
+                "subject_exhausted: subject_exhausted, Spent, Some(1801440000000), false",
             ]
         );
+    }
+
+    #[test]
+    fn an_allowance_without_room_says_what_holds_the_question_back() {
+        let wire = wire();
+        let exhausted = wire.get("allowances").unwrap().get("subject_exhausted").unwrap();
+        let shortfall = |remaining: &str, reserved: &str| {
+            let members = exhausted.as_object().unwrap().members().iter();
+            let same = members.fold(ObjectBuilder::new(), |same, (name, value)| {
+                same.json(name, value.clone())
+            });
+            let changed = same.str("remaining", remaining).str("reserved", reserved);
+            Allowance::parse(&changed.object()).unwrap().shortfall()
+        };
+
+        assert_eq!(shortfall("0", "0"), Shortfall::Spent);
+        assert_eq!(shortfall("0", "0.1"), Shortfall::Held);
+        assert_eq!(shortfall("0.1", "0.1"), Shortfall::TooLarge);
     }
 
     #[test]

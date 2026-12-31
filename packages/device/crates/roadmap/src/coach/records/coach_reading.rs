@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use device_coach::picture::{PictureBytes, PictureRow};
 use product_roadmap::coach::{CoachMessage, CoachThread, CoachWriteFate};
-use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, ThreadId, TreeId};
+use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, StepId, ThreadId, TreeId};
 use product_roadmap::records::Life;
 use product_roadmap::time::EpochMillis;
 use sync_core::id::RecordId;
@@ -235,6 +235,25 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         let row = self.row(&chat.row_key())?;
 
         Ok(row.as_ref().map(ChatDrafts::new).unwrap_or_default())
+    }
+
+    // The deleted steps whose words the field of a chat takes over, which is that of the chat about their roadmap alone.
+    pub fn left_steps(
+        &mut self,
+        chat: &Chat,
+        drafts: &ChatDrafts,
+    ) -> Result<Vec<StepId>, ReadingError> {
+        let (Some(tree), None) = (chat.tree(), chat.step()) else {
+            return Ok(Vec::new());
+        };
+
+        let mut left = Vec::new();
+        for step in drafts.steps() {
+            if self.reading.step(tree, &step)?.is_deleted() {
+                left.push(step);
+            }
+        }
+        Ok(left)
     }
 
     // Every roadmap, or all of them at once, that something was typed about, by the row that keeps it.

@@ -80,7 +80,15 @@ class BroughtWordsTest {
                     "big talk"
                 },
             )
-            val words = CoachWords("Ask", R.string.coach_did_not_answer, R.string.coach_did_not_answer, R.string.coach_did_not_answer, 0, 0)
+            val words = CoachWords(
+                hint = "Ask",
+                notRead = R.string.coach_did_not_answer,
+                notAllHere = R.string.coach_did_not_answer,
+                needsSignIn = R.string.coach_did_not_answer,
+                needsConnection = R.string.coach_did_not_answer,
+                stillReadable = R.string.coach_did_not_answer,
+                readTwiceCountsOnce = R.string.coach_did_not_answer,
+            )
             setContent {
                 WindmillTheme(Palette.Gym) {
                     val photos = rememberPhotoSources(work::toQuestion)

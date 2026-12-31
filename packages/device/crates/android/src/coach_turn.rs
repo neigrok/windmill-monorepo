@@ -36,6 +36,11 @@ impl CoachTurn {
         self.0.text_writes()
     }
 
+    // Whether its answer broke off on the way and is asked for again.
+    pub fn is_reconnecting(&self) -> bool {
+        self.0.is_reconnecting()
+    }
+
     // In how many milliseconds `show_text` is to be called. Asked after each call, and none where no words wait.
     pub fn shows_in_millis(&self) -> Option<u64> {
         self.0.shows_in()
@@ -207,11 +212,23 @@ impl TurnRefusalOut {
             }
         };
 
+        Some(TurnRefusalOut::told(why, allowance))
+    }
+
+    // What a question asked now would be refused with. None where it could be answered.
+    pub(crate) fn ahead(allowance: Allowance) -> Option<TurnRefusalOut> {
+        let why = Access::ahead(&allowance)?;
+
+        Some(TurnRefusalOut::told(why.into(), Some(allowance)))
+    }
+
+    fn told(why: CoachAccessOut, allowance: Option<Allowance>) -> TurnRefusalOut {
         let returns_at = allowance.and_then(|allowance| allowance.returns_at());
-        Some(TurnRefusalOut {
+
+        TurnRefusalOut {
             why,
             returns_at_ms: returns_at.and_then(|at| i64::try_from(at).ok()),
-        })
+        }
     }
 }
 
@@ -220,9 +237,17 @@ impl TurnRefusalOut {
 #[uniffi(name = "CoachAccess")]
 pub enum CoachAccessOut {
     AllowanceUsed,
-    // Something is left, and this question needs more, or nobody said how much is left.
+    // Earlier questions hold the rest of it until what they cost is known.
+    AllowanceHeld,
+    // Something is left, and this question needs more.
+    AllowanceTooSmall,
+    // Nobody said how much is left.
     AllowanceLacksRoom,
-    CapacityUsed,
+    // What everybody without Windmill One shares is used up, for the day or for the month.
+    DayUsed,
+    MonthUsed,
+    // As many of the person's questions are under way as may be.
+    PlacesTaken,
     Busy,
     SignIn,
     Update,
@@ -239,10 +264,20 @@ impl CoachAccessOut {
             return CoachAccessOut::LogArriving;
         }
 
-        match Access::new(code, allowance) {
+        Access::new(code, allowance).into()
+    }
+}
+
+impl From<Access> for CoachAccessOut {
+    fn from(access: Access) -> CoachAccessOut {
+        match access {
             Access::AllowanceUsed => CoachAccessOut::AllowanceUsed,
+            Access::AllowanceHeld => CoachAccessOut::AllowanceHeld,
+            Access::AllowanceTooSmall => CoachAccessOut::AllowanceTooSmall,
             Access::AllowanceLacksRoom => CoachAccessOut::AllowanceLacksRoom,
-            Access::CapacityUsed => CoachAccessOut::CapacityUsed,
+            Access::DayUsed => CoachAccessOut::DayUsed,
+            Access::MonthUsed => CoachAccessOut::MonthUsed,
+            Access::PlacesTaken => CoachAccessOut::PlacesTaken,
             Access::Busy => CoachAccessOut::Busy,
             Access::SignIn => CoachAccessOut::SignIn,
             Access::Update => CoachAccessOut::Update,
@@ -369,7 +404,7 @@ mod tests {
             told,
             [
                 Some((CoachAccessOut::AllowanceUsed, Some(1_801_440_000_000))),
-                Some((CoachAccessOut::AllowanceLacksRoom, None)),
+                Some((CoachAccessOut::AllowanceTooSmall, None)),
                 Some((CoachAccessOut::LogArriving, None)),
                 Some((CoachAccessOut::Offline, None)),
                 None,

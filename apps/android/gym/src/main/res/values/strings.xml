@@ -44,6 +44,7 @@
     <string name="closed_after_four_hours">Closed after four hours without a set</string>
     <string name="coach_builds">%1$s — a program from a screenshot or your own words.</string>
     <string name="coach_hello">Hi, I’m Coach. I can help you with:</string>
+    <string name="coach_needs_connection">Coach needs a connection.</string>
     <string name="coach_needs_sign_in">Coach needs your workout log. Please sign in.</string>
     <string name="coach_plans">%1$s — tell me your goals, and I will plan for them.</string>
     <string name="coach_remembers">%1$s — I save important facts, like an old injury.</string>

@@ -32,6 +32,9 @@ class PlayedAiService : Network, StreamingNetwork {
     var passRefused: PassRefused? = null
     var beforePass: suspend () -> Unit = { }
 
+    // What is left, or nothing where the service does not say.
+    var allowance: ServiceAnswer? = null
+
     // What the gym's service says of the link to a workout, and how it was asked.
     var link: ServiceAnswer? = null
     var beforeLink: suspend () -> Unit = { }
@@ -55,6 +58,7 @@ class PlayedAiService : Network, StreamingNetwork {
                 else -> answer(refused.status, """{"error":"No.","code":"${refused.code}"}""")
             }
         }
+        "/v1/allowance" -> allowance
         "/v1/me/ai-services" -> answer(200, """{"coach":$UNASKED,"talk":$UNASKED,"echoes":$UNASKED}""")
         else -> link.takeIf { request.path.endsWith("/share") }?.also {
             linksAsked += "${request.method} ${request.path} for ${request.credential?.token}"
@@ -113,5 +117,14 @@ fun events(isLeftOpen: Boolean = false, later: List<Deferred<String>> = emptyLis
     Said(200, "text/event-stream", isLeftOpen, later, body)
 
 fun refusal(status: Int, code: String) = Said(status, "application/json") { """{"code":"$code","allowance":null}""" }
+
+// Of a phone that nobody has signed in on, in dollars: this much is used, and this much held by what is under way.
+fun allowance(used: String, held: String = "0", remaining: String = "0"): ServiceAnswer {
+    val counted = """"tier":"anonymous","period":"lifetime","limit":"0.25","used":"$used","reserved":"$held","remaining":"$remaining""""
+    val capabilities = """{"text":{"large":"medium","medium":"medium","small":"small"},"transcription":false}"""
+    val code = if (remaining == "0") "subject_exhausted" else "ok"
+
+    return ServiceAnswer(200, """{$counted,"resetsAt":null,"budgetResetsAt":null,"code":"$code","capabilities":$capabilities}""".toByteArray())
+}
 
 fun whole(isLeftOpen: Boolean = false) = events(isLeftOpen) { started(it) + text(2, "Done") + ended(3) }

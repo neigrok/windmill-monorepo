@@ -44,6 +44,7 @@
     <string name="closed_after_four_hours">Закрыта после четырёх часов без подходов</string>
     <string name="coach_builds">%1$s — программа по скриншоту или твоему описанию.</string>
     <string name="coach_hello">Привет, я Coach. Чем могу помочь:</string>
+    <string name="coach_needs_connection">Для Coach нужна связь.</string>
     <string name="coach_needs_sign_in">Coach нужен твой журнал тренировок. Войди, пожалуйста.</string>
     <string name="coach_plans">%1$s — расскажи о своих целях, и я спланирую тренировки под них.</string>
     <string name="coach_remembers">%1$s — я сохраняю важное, например старую травму.</string>

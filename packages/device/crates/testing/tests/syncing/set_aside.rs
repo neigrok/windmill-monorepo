@@ -2,6 +2,7 @@ use device_app::roadmap::TypedStep;
 use device_app::turn::{Answer, End, Lane};
 use device_kit::acts::Held;
 use device_kit::syncing::orders::Heard;
+use device_roadmap::coach::records::chat_drafts::Chat;
 use device_roadmap::errors::Refusal;
 use device_roadmap::list::RoadmapList;
 use device_roadmap::open::OpenRoadmap;
@@ -166,6 +167,62 @@ fn what_was_typed_on_a_step_deleted_elsewhere_is_kept_until_it_is_discarded() {
     let open = second.first_roadmap();
     let page = open.shown().page(&step(&open, "Big task")).unwrap();
     assert_eq!(page.draft(), &note("Kept."));
+}
+
+// John deletes one step on each of his phones. What he has typed to Coach about them goes on where he can still send it.
+#[test]
+fn what_was_typed_to_coach_about_a_deleted_step_goes_on_in_the_chat_about_its_roadmap() {
+    let services = Services::new();
+    let first_folder = Folder::new("asked_about_first");
+    let second_folder = Folder::new("asked_about_second");
+    let mut first = WholePhone::signed_in(&first_folder, &services);
+    let mut second = WholePhone::signed_in(&second_folder, &services);
+    first.comes_to_the_front();
+    first.plants_roadmap("# Original roadmap\n\n- Big task\n- Small task\n- Last task\n");
+    second.comes_to_the_front();
+
+    let open = second.first_roadmap();
+    let chat = |label: Option<&str>| {
+        Chat::new(
+            Some(open.shown().tree()),
+            label.map(|label| step(&open, label)),
+        )
+    };
+    let field = |phone: &WholePhone<'_>, label: Option<&str>| {
+        phone.device.roadmap_question(chat(label)).0.unwrap()
+    };
+    let typed = |phone: &WholePhone<'_>, label: Option<&str>| {
+        let field = field(phone, label);
+        field.shown().typed().map(|typed| typed.draft().text().to_owned())
+    };
+    let asks = [
+        (None, "What is first?"),
+        (Some("Big task"), "How big is it?"),
+        (Some("Small task"), "How small is it?"),
+        (Some("Last task"), "Is it the last?"),
+    ];
+    for (label, words) in asks {
+        let field = field(&second, label);
+        let kept = second.device.keep_roadmap_question(&field, words.to_owned(), None);
+        did(&mut second, kept);
+    }
+
+    let there = first.first_roadmap();
+    let deleted = first.device.delete_steps(&there, vec![step(&there, "Small task")]);
+    deletes(&mut first, deleted);
+    assert_eq!(typed(&second, None).as_deref(), Some("What is first?"));
+    second.comes_to_the_front();
+    let both = "What is first? How small is it?";
+    assert_eq!(typed(&second, None).as_deref(), Some(both));
+    assert_eq!(typed(&second, Some("Small task")), None);
+
+    let deleted = second.device.delete_steps(&open, vec![step(&open, "Last task")]);
+    did(&mut second, deleted);
+    let all = "What is first? How small is it? Is it the last?";
+    assert_eq!(typed(&second, None).as_deref(), Some(all));
+    assert_eq!(typed(&second, None).as_deref(), Some(all));
+    let about_a_step = typed(&second, Some("Big task"));
+    assert_eq!(about_a_step.as_deref(), Some("How big is it?"));
 }
 
 // John has a step's page and the form of a new step open as his other phone deletes the roadmap. The last word of the page and all of the form come after that.

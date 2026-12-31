@@ -6,6 +6,8 @@ import androidx.compose.ui.text.TextRange
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -158,7 +160,7 @@ class TypedQuestionTest {
     }
 
     @Test
-    fun `a question that comes back is read into an empty field, and never over what is typed there`() = runTest {
+    fun `what comes to a field by itself is read into it, and never over words that are not kept yet`() = runTest {
         val question = TypedQuestion(backgroundScope) { field }
         backgroundScope.launch { question.keepAsTyped() }
         type(question, "Big goal")
@@ -166,12 +168,38 @@ class TypedQuestionTest {
         runCurrent()
 
         field.text = "Big goal"
-        question.readWhereEmpty()
+        question.readWhereKept()
         assertEquals("Big goal", question.words.text.toString())
 
-        field.text = "Small goal"
-        question.readWhereEmpty()
-        assertEquals("Big goal", question.words.text.toString())
+        field.text = "Big goal Small goal"
+        question.readWhereKept()
+        assertEquals("Big goal Small goal", question.words.text.toString())
+
+        field.writes = false
+        type(question, "Next goal")
+        question.readWhereKept()
+        assertEquals("Next goal", question.words.text.toString())
+    }
+
+    @Test
+    fun `what comes to a field while its person types goes on after their words, with its photo`() = runTest {
+        val slowly = Mutex()
+        val question = TypedQuestion(backgroundScope) { slowly.withLock { field } }
+        backgroundScope.launch { question.keepAsTyped() }
+        runCurrent()
+        type(question, "Big")
+
+        slowly.lock()
+        val reading = launch { question.readWhereKept() }
+        runCurrent()
+        type(question, "Big goal")
+        field.text = "Big Small goal"
+        field.picture = KeptPicture("small", bytes = null)
+        slowly.unlock()
+        reading.join()
+
+        assertEquals("Big goal Small goal" to "small", question.words.text.toString() to question.photo.asked?.id)
+        assertEquals("Big goal Small goal + Kept small", field.writings.last())
     }
 
     // The gym's file takes nothing under the phone's name once it is an account's.

@@ -19,6 +19,7 @@ import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import java.time.Instant
+import java.time.LocalDate
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
@@ -102,6 +103,8 @@ class CoachPicturesTest {
     private val said = moment("2030-06-15T10:00:10")
     private val asked = question("q1", "How do I plan my week?", "2030-06-15T10:00:00", "big-photo")
     private val planned = answer("a1", plan, "2030-06-15T10:00:10", read = ReadLine.Workouts(count = 12, weeks = 4))
+    private val held = CoachRefusal(CoachRefusal.Why.AllowanceHeld)
+    private val usedToday = CoachRefusal(CoachRefusal.Why.DayUsed, LocalDate.parse("2030-06-16"))
     private val again = question("q2", "And after that?", "2030-06-15T10:10:00")
 
     private val steps = listOf(
@@ -186,6 +189,10 @@ class CoachPicturesTest {
         field("typed-long-text-200", largeText, typed = FieldFake("Big goal, small steps. ".repeat(12)), layers = 1),
         field("allowance", day, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.AllowanceUsed), onSignIn = {}), layers = 1),
         field("offline", day, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.Offline)), typed = FieldFake("What should Tuesday look like?"), layers = 1),
+        field("held", night, CoachCalls(onSend = { _, _ -> null }, refusal = held, onSignIn = {}), layers = 1),
+        field("held-bengali", bengali, CoachCalls(onSend = { _, _ -> null }, refusal = held, onSignIn = {}), layers = 1),
+        field("shared-german-text-200", germanLargeText, CoachCalls(onSend = { _, _ -> null }, refusal = usedToday), layers = 1),
+        field("needs-connection", day, CoachCalls(isOffline = true, onSend = { _, _ -> null }), layers = 1),
         field("update-text-200", largeText, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.Update), onUpdate = {}), typed = FieldFake("What should Tuesday look like?"), layers = 1),
         field("sign-in-german", german, CoachCalls(onSend = { _, _ -> null }, refusal = CoachRefusal(CoachRefusal.Why.SignIn), onSignIn = {}), typed = FieldFake("Was mache ich am Dienstag?"), layers = 1),
         field("account-changes", night, CoachCalls(CoachStands.AccountChanges, onSend = { _, _ -> null }), typed = FieldFake("What should Tuesday look like?"), layers = 1),

@@ -38,6 +38,8 @@ data class Proposal(
     val standing: ProposalStanding,
     // What the account made of an Apply that it did not follow, until something is said to it anew.
     val notApplied: NotApplied?,
+    // It was decided here, and the account has yet to say what it makes of that.
+    val isUnanswered: Boolean,
     // The movement that was logged since, where that is what left it behind.
     val loggedSince: String?,
     val summary: String,

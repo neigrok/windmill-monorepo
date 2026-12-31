@@ -41,6 +41,7 @@ import works.windmill.gym.coach.ProposalId
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.Proposals
 import works.windmill.gym.coach.Verdict
+import works.windmill.gym.log.notOnAccountYet
 import works.windmill.gym.routines.QuietLine
 import works.windmill.gym.routines.counted
 import works.windmill.gym.workout.NotRead
@@ -128,7 +129,7 @@ private fun WholeProposal(proposal: Proposal, reader: ProposalReader, modifier: 
                 Head(Subject.Outdated, stringResource(OfCoach.string.out_of_date), reason)
             }
             is ProposalStanding.Decided -> when (standing.verdict) {
-                Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), line = null) }
+                Verdict.Apply -> Card { Head(Subject.Applied, proposal.applied(), notOnAccountYet.takeIf { proposal.isUnanswered }) }
                 Verdict.Dismiss -> QuietProposalLine(proposal.rejected())
             }
         }

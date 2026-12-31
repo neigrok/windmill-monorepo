@@ -358,7 +358,7 @@ class WindmillApplicationTest {
         waitUntilSo { answer != null }
 
         fun report(words: String, person: Person? = null, of: String? = answer): ReportTrouble? {
-            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onUpdate = {})
+            val seat = CoachSeat(person, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
             val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(of), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
@@ -402,7 +402,7 @@ class WindmillApplicationTest {
         assertEquals("Big task", field?.words?.text?.toString())
 
         // As where the account has changed before the turn has said how it ended.
-        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onUpdate = {})
+        val nextSeat = CoachSeat(person = null, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
         assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
 
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }
