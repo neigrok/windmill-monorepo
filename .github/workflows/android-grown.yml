@@ -23,14 +23,12 @@ concurrency:
 
 permissions:
   contents: read
-  actions: read
 
 env:
   CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   services:
-    if: false
     runs-on: ubuntu-24.04
     timeout-minutes: 50
     steps:
@@ -64,7 +62,7 @@ jobs:
           if-no-files-found: error
 
   apps:
-    if: false
+    needs: services
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
@@ -130,6 +128,7 @@ jobs:
           if-no-files-found: error
 
   drive:
+    needs: apps
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -137,14 +136,10 @@ jobs:
 
       - uses: actions/download-artifact@v4
         with:
-          run-id: 52874178083
-          github-token: ${{ github.token }}
           name: services
           path: programs
       - uses: actions/download-artifact@v4
         with:
-          run-id: 52874178083
-          github-token: ${{ github.token }}
           name: apps
           path: apps-built
 
