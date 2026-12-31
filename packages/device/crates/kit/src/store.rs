@@ -278,10 +278,10 @@ impl<F: ReadingFunction + Clone> Reads for Repeatable<F, F::Answer> {
 
 impl<F: WritingFunction + Clone> Writes for Repeatable<F, F::Answer> {
     fn write(&mut self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
-        let (answer, gesture) = self.function.clone().run(desk)?.into_parts();
+        let (answer, drafted) = self.function.clone().run(desk)?.parted();
 
         self.answer = Some(answer);
-        Ok(Drafted::new((), gesture.map(|gesture| *gesture)))
+        Ok(drafted)
     }
 }
 

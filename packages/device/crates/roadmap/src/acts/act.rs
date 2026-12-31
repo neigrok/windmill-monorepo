@@ -38,6 +38,22 @@ impl<M> Decision<M> {
     }
 }
 
+impl Decision<()> {
+    // What an act writes, whatever it made. It stands here once for all acts, and in `Acting::run` it stood in the library once for each.
+    fn drafted(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        let Some((scope, draft)) = self.written else {
+            return Ok(Drafted::new((), None));
+        };
+        let draft = match self.note {
+            Some(note) => draft.with_device_row(&MadeNote::key(note.tree()), note.into_row()?),
+            None => draft,
+        };
+
+        let gesture = draft.gesture(desk.store().registry(), &scope.reference()?)?;
+        Ok(Drafted::new((), Some(gesture)))
+    }
+}
+
 // Something a person does to a roadmap: it reads what it needs of the store, and decides in the same turn.
 pub trait RoadmapAct: Clone {
     type Made;
@@ -98,14 +114,11 @@ impl<A: RoadmapAct> WritingFunction for Acting<A> {
         };
 
         let (made, written, note) = decision.into_parts();
-        let Some((scope, draft)) = written else {
-            return Ok(Drafted::new(Ok(made), None));
+        let writes = Decision {
+            made: (),
+            written,
+            note,
         };
-        let draft = match note {
-            Some(note) => draft.with_device_row(&MadeNote::key(note.tree()), note.into_row()?),
-            None => draft,
-        };
-        let gesture = draft.gesture(desk.store().registry(), &scope.reference()?)?;
-        Ok(Drafted::new(Ok(made), Some(gesture)))
+        Ok(writes.drafted(desk)?.with_answer(Ok(made)))
     }
 }
