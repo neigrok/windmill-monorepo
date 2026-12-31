@@ -1,4 +1,3 @@
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 
 use rusqlite::{OptionalExtension, Transaction, params};
@@ -25,6 +24,38 @@ impl FileTurn {
     }
 }
 
+// What a selection meets in a file, in its walk's order: each body by its number there and its key, and where the walk goes over search keys the one it is met at.
+struct Walk {
+    met: Vec<(i64, Key)>,
+    met_at: Vec<SearchKey>,
+}
+
+impl Walk {
+    // The selection's answer, from the bodies that were read for every walk, each under its number.
+    fn answer(
+        self,
+        selection: &Selection,
+        read: &BTreeMap<i64, Body>,
+    ) -> Result<Answered, FileFault> {
+        let bodies = self.met.iter().map(|(id, _)| match read.get(id) {
+            Some(body) => body.clone(),
+            None => unreachable!("every body a walk met is read"),
+        });
+
+        let answered = match selection.key_set() {
+            KeySet::Keys(_) | KeySet::KeyRange { .. } => {
+                Answered::new(selection.clone(), bodies.collect())
+            }
+            KeySet::SearchRange { .. } => {
+                let met = self.met_at.into_iter().zip(bodies);
+                let met = met.map(|(search_key, body)| Met::new(search_key, body));
+                Answered::met(selection.clone(), met.collect())
+            }
+        };
+        answered.map_err(FileFault::Answer)
+    }
+}
+
 // The store port over one transaction of a file: bodies by the bytes of their keys, each with its search keys beside it, and nothing of what a key means.
 pub struct StorePort<'t> {
     transaction: Transaction<'t>,
@@ -35,18 +66,19 @@ impl<'t> StorePort<'t> {
         Self { transaction }
     }
 
-    // Every selection one evaluation lacked, each with what it finds. A record that walks over search keys meet more than once is read once for all of them, and every meeting shares its body: a gesture that creates a thousand steps is met at each, by one range of their type or by a range for each name.
+    // Every selection one evaluation lacked, each with what it finds. Each body is read once for all the walks that meet it, and they share it: a gesture that creates a thousand steps is met at each, by one range of their type or by a range for each name.
     pub fn load_all(&self, selections: &[Selection]) -> Result<Vec<Answered>, FileFault> {
-        let mut met_bodies = BTreeMap::new();
-        selections.iter().map(|selection| self.load(selection, &mut met_bodies)).collect()
+        let walks = selections.iter().map(|selection| self.walk(selection));
+        let walks = walks.collect::<Result<Vec<Walk>, FileFault>>()?;
+
+        let bodies = self.bodies(&walks)?;
+
+        let answers = selections.iter().zip(walks);
+        answers.map(|(selection, walk)| walk.answer(selection, &bodies)).collect()
     }
 
-    // What a selection finds: a range in its walk's order and no further than its limit, and keys named whole. The bodies walks met before stand by their numbers in the file.
-    fn load(
-        &self,
-        selection: &Selection,
-        met_bodies: &mut BTreeMap<i64, Body>,
-    ) -> Result<Answered, FileFault> {
+    // The bodies a selection meets: a range's in its walk's order and no further than its limit, and those of keys named whole. It reads no value: one past the limit may be of many pages.
+    fn walk(&self, selection: &Selection) -> Result<Walk, FileFault> {
         let way = match selection.direction() {
             Direction::Ascending => "ASC",
             Direction::Descending => "DESC",
@@ -54,75 +86,69 @@ impl<'t> StorePort<'t> {
         // SQLite reads a negative limit as none, which one past its greatest number is too.
         let limit = selection.limit().and_then(|limit| i64::try_from(limit).ok()).unwrap_or(-1);
 
+        let mut met = Vec::new();
+        let mut met_at = Vec::new();
         match selection.key_set() {
             KeySet::Keys(keys) => {
-                let found = "SELECT value FROM body WHERE place = ?1";
+                let found = "SELECT id FROM body WHERE place = ?1";
                 let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
-
-                let mut bodies = Vec::new();
                 for key in keys {
-                    let value = found.query_row([key.bytes()], |row| row.get(0)).optional();
-                    let value: Option<Vec<u8>> = value.map_err(FileFault::new)?;
-                    bodies.extend(value.map(|value| Body::stored(key.clone(), &value)));
+                    let id = found.query_row([key.bytes()], |row| row.get(0)).optional();
+                    let id: Option<i64> = id.map_err(FileFault::new)?;
+                    met.extend(id.map(|id| (id, key.clone())));
                 }
-
-                Answered::new(selection.clone(), bodies).map_err(FileFault::Answer)
             }
             KeySet::KeyRange { table, range } => {
                 let walk = format!(
-                    "SELECT place, value FROM body WHERE place >= ?1 AND place < ?2 \
+                    "SELECT id, place FROM body WHERE place >= ?1 AND place < ?2 \
                      ORDER BY place {way} LIMIT ?3"
                 );
                 let mut walk = self.transaction.prepare_cached(&walk).map_err(FileFault::new)?;
                 let bounds = params![range.lower(*table), range.upper(*table), limit];
-                let rows = walk.query_map(bounds, |row| Ok((row.get(0)?, row.get(1)?)));
-                let rows = rows.and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>);
-                let rows: Vec<(Vec<u8>, Vec<u8>)> = rows.map_err(FileFault::new)?;
-
-                let mut bodies = Vec::new();
-                for (place, value) in rows {
-                    let key = Key::read(&place).map_err(FileFault::Key)?;
-                    bodies.push(Body::stored(key, &value));
+                let mut rows = walk.query(bounds).map_err(FileFault::new)?;
+                while let Some(row) = rows.next().map_err(FileFault::new)? {
+                    let id = row.get(0).map_err(FileFault::new)?;
+                    let place: Vec<u8> = row.get(1).map_err(FileFault::new)?;
+                    met.push((id, Key::read(&place).map_err(FileFault::Key)?));
                 }
-
-                Answered::new(selection.clone(), bodies).map_err(FileFault::Answer)
             }
             KeySet::SearchRange { table, range } => {
-                // The walk sorts places and names no value: SQLite would carry each value through its sort, those past the limit too.
                 let walk = format!(
-                    "SELECT search.place, body.place, body.id \
+                    "SELECT body.id, body.place, search.place \
                      FROM search JOIN body ON body.id = search.body \
                      WHERE search.place >= ?1 AND search.place < ?2 \
                      ORDER BY search.place {way}, body.place {way} LIMIT ?3"
                 );
                 let mut walk = self.transaction.prepare_cached(&walk).map_err(FileFault::new)?;
                 let bounds = params![range.lower(*table), range.upper(*table), limit];
-                let entries =
-                    walk.query_map(bounds, |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
-                let entries = entries.and_then(Iterator::collect::<rusqlite::Result<Vec<_>>>);
-                let entries: Vec<(Vec<u8>, Vec<u8>, i64)> = entries.map_err(FileFault::new)?;
-
-                let found = "SELECT value FROM body WHERE id = ?1";
-                let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
-                let mut met = Vec::new();
-                for (met_at, place, id) in entries {
-                    let body = match met_bodies.entry(id) {
-                        Entry::Occupied(read) => read.get().clone(),
-                        Entry::Vacant(unread) => {
-                            let value: Vec<u8> =
-                                found.query_row([id], |row| row.get(0)).map_err(FileFault::new)?;
-                            let key = Key::read(&place).map_err(FileFault::Key)?;
-                            unread.insert(Body::stored(key, &value)).clone()
-                        }
-                    };
-
-                    let search_key = SearchKey::read(*table, &met_at).map_err(FileFault::Key)?;
-                    met.push(Met::new(search_key, body));
+                let mut rows = walk.query(bounds).map_err(FileFault::new)?;
+                while let Some(row) = rows.next().map_err(FileFault::new)? {
+                    let id = row.get(0).map_err(FileFault::new)?;
+                    let place: Vec<u8> = row.get(1).map_err(FileFault::new)?;
+                    let found_at: Vec<u8> = row.get(2).map_err(FileFault::new)?;
+                    met.push((id, Key::read(&place).map_err(FileFault::Key)?));
+                    met_at.push(SearchKey::read(*table, &found_at).map_err(FileFault::Key)?);
                 }
-
-                Answered::met(selection.clone(), met).map_err(FileFault::Answer)
             }
         }
+
+        Ok(Walk { met, met_at })
+    }
+
+    // Every body some walks met, once, in the order of their numbers: so the file holds them, and no page is read again for each body on it, whatever order the walks went in.
+    fn bodies(&self, walks: &[Walk]) -> Result<BTreeMap<i64, Body>, FileFault> {
+        let met = walks.iter().flat_map(|walk| &walk.met);
+        let met: BTreeMap<i64, &Key> = met.map(|(id, key)| (*id, key)).collect();
+
+        let found = "SELECT value FROM body WHERE id = ?1";
+        let mut found = self.transaction.prepare_cached(found).map_err(FileFault::new)?;
+        let mut bodies = BTreeMap::new();
+        for (id, key) in met {
+            let value: Vec<u8> = found.query_row([id], |row| row.get(0)).map_err(FileFault::new)?;
+            bodies.insert(id, Body::stored(key.clone(), &value));
+        }
+
+        Ok(bodies)
     }
 
     // The last turn that wrote what this transaction sees; none did in a file that holds no count yet.
@@ -228,10 +254,9 @@ impl<'t> StorePort<'t> {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeMap;
     use std::fs;
     use std::iter;
-    use std::path::PathBuf;
+    use std::path::{Path, PathBuf};
     use std::slice;
 
     use rusqlite::Connection;
@@ -317,12 +342,12 @@ mod tests {
         let pool: Vec<StoredRecord> = pool.into_values().collect();
 
         // A range every key or search key it begins with lies in: whole, past the next part, or up to it.
-        let range = |draws: &mut Draws, parts: &[KeyPart]| {
+        let range = |draws: &mut Draws, parts: &[KeyPart<'_>]| {
             let begun = usize::try_from(draws.below(parts.len() as u64 + 1)).unwrap();
-            let within = Range::new(parts[..begun].to_vec());
-            match (draws.below(3), parts.get(begun)) {
-                (1, Some(next)) => within.with_after(vec![next.clone()]),
-                (2, Some(next)) => within.with_through(vec![next.clone()]),
+            let within = Range::new(&parts[..begun]);
+            match (draws.below(3), parts.get(begun..=begun)) {
+                (1, Some(next)) => within.with_after(next),
+                (2, Some(next)) => within.with_through(next),
                 (0..=2, _) => within,
                 (_, _) => unreachable!("three ways are drawn"),
             }
@@ -338,9 +363,9 @@ mod tests {
                 }
                 (1, Some(search_key)) => KeySet::SearchRange {
                     table,
-                    range: range(draws, search_key.parts()),
+                    range: range(draws, &search_key.parts()),
                 },
-                (_, _) => KeySet::key_range(table, range(draws, key.parts())),
+                (_, _) => KeySet::key_range(table, range(draws, &key.parts())),
             }
         };
 
@@ -368,7 +393,7 @@ mod tests {
 
                 // Every table whole by its keys and by its search keys, so nothing is left that memory does not hold, and then selections as they are drawn.
                 let whole = Table::ALL.into_iter().flat_map(|table| {
-                    let range = Range::new(Vec::new());
+                    let range = Range::new(&[]);
                     [KeySet::table(table), KeySet::SearchRange { table, range }]
                 });
                 let mut selections: Vec<Selection> = whole.map(Selection::new).collect();
@@ -529,6 +554,142 @@ mod tests {
         let met: Vec<&Body> = answered.iter().flat_map(Answered::bodies).collect();
         let held: BTreeSet<*const u8> = met.iter().map(|body| body.bytes().as_ptr()).collect();
         assert_eq!((met.len(), held.len()), (2000, 1));
+    }
+
+    #[test]
+    fn a_walk_goes_its_own_way_through_a_file_that_holds_its_bodies_in_another_order() {
+        let folder = ScratchFolder::new("other_order").unwrap();
+        let registry = load_probe_registry().unwrap();
+        let handle = Handle::new(&ReplicaId::new("rp_00000000000000000000000000000001").unwrap());
+        let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
+        let card = |number: usize, title: &str| {
+            let card = format!(
+                r#"{{"t":"card","id":"card{number}","seq":1,"rc":1000,"ru":1000,"born":"1000:0:r_aaaaaaaaaaaa",
+                    "life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                    "f":{{"title":["{title}","1000:0:r_aaaaaaaaaaaa"],"ord":["a{}","1000:0:r_aaaaaaaaaaaa"]}}}}"#,
+                number / 3
+            );
+            let card = Json::parse(card.as_bytes()).unwrap();
+            ConfirmedRow::new(row_set.clone(), &registry, &card).unwrap().stored().remove(0)
+        };
+        let cards = [1, 2, 3, 4, 5].map(|number| card(number, &format!("Card {number}")));
+
+        // One file is written in the order of the keys. The other backwards, with one card changed since and one deleted and put again.
+        let in_order = folder.new_store();
+        let backwards = folder.new_store();
+        let put = |record: &StoredRecord| StoreWrite::Put(record.clone());
+        let deleted = KeySet::keys([cards[2].body().key().clone()].into());
+        let written_backwards = [
+            put(&cards[4]),
+            put(&cards[3]),
+            put(&cards[2]),
+            put(&card(2, "First draft")),
+            put(&cards[0]),
+            StoreWrite::Delete(deleted),
+            put(&cards[1]),
+            put(&cards[2]),
+        ];
+        for (path, writes) in [
+            (&in_order, cards.each_ref().map(put).to_vec()),
+            (&backwards, written_backwards.to_vec()),
+        ] {
+            let mut writer = StoreFile::new(path).open_writer().unwrap();
+            let port = StorePort::new(writer.transaction().unwrap());
+            port.apply(&writes).unwrap();
+            port.commit().unwrap();
+        }
+
+        let held = |path: &Path| {
+            let connection = Connection::open(path).unwrap();
+            let places = "SELECT place FROM body WHERE length(place) > 1 ORDER BY id";
+            let mut places = connection.prepare(places).unwrap();
+            let places = places.query_map([], |row| row.get::<_, Vec<u8>>(0)).unwrap();
+            let keys = places.map(|place| Key::read(&place.unwrap()).unwrap());
+            keys.map(|key| key.text(4, "a record's id").unwrap().into_owned())
+                .collect::<Vec<String>>()
+        };
+        assert_eq!(
+            [held(&in_order), held(&backwards)],
+            [
+                [
+                    r#""card1""#,
+                    r#""card2""#,
+                    r#""card3""#,
+                    r#""card4""#,
+                    r#""card5""#
+                ],
+                [
+                    r#""card5""#,
+                    r#""card4""#,
+                    r#""card2""#,
+                    r#""card1""#,
+                    r#""card3""#
+                ],
+            ]
+        );
+
+        // By their keys, by the list of their places, where two share one, and by name.
+        let list = SearchKey::list(&row_set, "card", "ord");
+        let by_key = KeySet::row_set(&row_set);
+        let by_place = KeySet::list(Table::ConfirmedRow, list, None);
+        let named = cards.iter().step_by(2).map(|card| card.body().key().clone());
+        let selections = [
+            Selection::new(by_key.clone()),
+            Selection::first(by_key.clone(), 2, Direction::Descending),
+            Selection::new(by_place.clone()),
+            Selection::first(by_place.clone(), 2, Direction::Descending),
+            Selection::new(KeySet::keys(named.collect())),
+        ];
+        let answers = |path: &Path| {
+            let mut reader = StoreFile::new(path).open_reader().unwrap();
+            let port = StorePort::new(reader.transaction().unwrap());
+            port.load_all(&selections).map_err(|fault| fault.to_string())
+        };
+        let answered = answers(&in_order).unwrap();
+        let numbers = answered.iter().map(|answered| {
+            let numbers = answered
+                .bodies()
+                .iter()
+                .map(|body| cards.iter().position(|card| card.body() == body).unwrap() + 1);
+            numbers.collect::<Vec<usize>>()
+        });
+        assert_eq!(
+            numbers.collect::<Vec<Vec<usize>>>(),
+            [
+                vec![1, 2, 3, 4, 5],
+                vec![5, 4],
+                vec![1, 2, 3, 4, 5],
+                vec![5, 4],
+                vec![1, 3, 5]
+            ]
+        );
+        assert_eq!(answers(&backwards).unwrap(), answered);
+
+        // The second card's key is cut short, and the fourth's goes on past its end: each walk names the one it meets first.
+        let second = cards[1].body().key().bytes();
+        let fourth = cards[3].body().key().bytes();
+        for path in [&in_order, &backwards] {
+            let connection = Connection::open(path).unwrap();
+            let damage = "UPDATE body SET place = ?2 WHERE place = ?1";
+            let cut = params![second, second[..second.len() - 1].to_vec()];
+            let longer = params![fourth, [fourth, b"?"].concat()];
+            assert_eq!(connection.execute(damage, cut), Ok(1));
+            assert_eq!(connection.execute(damage, longer), Ok(1));
+        }
+        let faults = |path: &Path| {
+            let mut reader = StoreFile::new(path).open_reader().unwrap();
+            let port = StorePort::new(reader.transaction().unwrap());
+            [&by_key, &by_place].map(|key_set| {
+                [Direction::Ascending, Direction::Descending].map(|direction| {
+                    let selection = Selection::first(key_set.clone(), 5, direction);
+                    port.load_all(&[selection]).unwrap_err().to_string()
+                })
+            })
+        };
+        let cut = "the file holds what is no key: the bytes are no key from byte 65";
+        let longer = "the file holds what is no key: the bytes are no key from byte 74";
+        assert_eq!(faults(&in_order), [[cut, longer], [cut, longer]]);
+        assert_eq!(faults(&backwards), [[cut, longer], [cut, longer]]);
     }
 
     // The file holds two cards and a body of many pages, from the build before SQLite lost its JSON, its dates and three parts more.

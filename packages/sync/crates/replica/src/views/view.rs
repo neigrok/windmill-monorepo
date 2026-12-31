@@ -1,15 +1,17 @@
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use sync_core::declarations::fields::FieldDecl;
 use sync_core::declarations::registry::Registry;
 use sync_core::declarations::types::TypeDecl;
+use sync_core::delta::Delta;
 use sync_core::id::{RecordId, ScopeRef, TypeId};
 use sync_core::jcs::{Canonical, ObjectWriter};
 use sync_core::join::Joined;
 use sync_core::json::{Json, ObjectBuilder};
 use sync_core::order_key::ListMember;
-use sync_core::record::{Lattices, Part, Record, Text};
+use sync_core::record::{Part, Record, Text};
 use sync_core::seq::Seq;
 use sync_core::versions::SlotVersion;
 
@@ -147,10 +149,10 @@ impl ViewPart {
     }
 }
 
-// What a view holds of one record: a record its type reads, or a row of a type the registry does not declare, as it came.
+// What a view holds of one record: a record its type reads, shared with the row it came from until something is joined, or a row of a type the registry does not declare, as it came.
 #[derive(Clone, Debug, PartialEq)]
 enum Drawn {
-    Read(Box<Record>),
+    Read(Arc<Record>),
     Unread(Json),
 }
 
@@ -165,7 +167,7 @@ impl ViewRecord {
     // A confirmed row as a view starts from it.
     pub fn new(row: &ConfirmedRow) -> Self {
         let drawn = match row.kept() {
-            Kept::Read(row) => Drawn::Read(Box::new(row.record().clone())),
+            Kept::Read(row) => Drawn::Read(Arc::clone(row.shared_record())),
             Kept::Unread { row, .. } => Drawn::Unread(row.clone()),
         };
 
@@ -175,11 +177,18 @@ impl ViewRecord {
         }
     }
 
-    // A record no confirmed row holds, which what is pending alone draws.
-    pub fn unconfirmed(name: &RecordName, type_decl: &Arc<TypeDecl>) -> Self {
+    // A record no confirmed row holds, as the first pending delta of its name draws it.
+    pub fn unconfirmed(
+        type_decl: &Arc<TypeDecl>,
+        delta: &RecordDelta,
+        accepted: &[SlotVersion],
+    ) -> Self {
+        let declared = delta.declared(type_decl, accepted);
+        let record = Record::new(declared.lattices().clone());
+
         Self {
-            name: name.clone(),
-            drawn: Drawn::Read(Box::new(Record::new(Lattices::new(type_decl)))),
+            name: delta.name().clone(),
+            drawn: Drawn::Read(Arc::new(Self::with_pending(record, &declared, delta))),
         }
     }
 
@@ -215,10 +224,10 @@ impl ViewRecord {
     }
 
     // The record with a pending delta of its name joined in: the join of what its type declares, the delta's texts in place of those it held, and a command's serials over its own.
-    pub fn joined(self, delta: &RecordDelta, accepted: &[SlotVersion]) -> Self {
+    pub fn join(&mut self, delta: &RecordDelta, accepted: &[SlotVersion]) {
         // A row kept as it came joins nothing: no delta is read under a type the registry does not declare.
-        let Drawn::Read(before) = &self.drawn else {
-            return self;
+        let Drawn::Read(before) = &mut self.drawn else {
+            return;
         };
         let type_decl = before.type_decl();
 
@@ -226,26 +235,28 @@ impl ViewRecord {
         let Ok(joined) = Joined::new(before, &declared) else {
             unreachable!("a delta read under a record's own type joins that record");
         };
-        let mut after = joined.after();
+        *before = Arc::new(Self::with_pending(joined.after(), &declared, delta));
+    }
+
+    // The record with a delta's texts and serials, which join with nothing.
+    fn with_pending(record: Record, declared: &Delta, delta: &RecordDelta) -> Record {
+        let mut record = record;
 
         // A pending text has no rev of its own yet: it stands under the rev of the head it replaces, which no view tells.
         for (field, write) in declared.texts() {
-            let rev = after.text(field).map_or(Seq::ZERO, Text::rev);
+            let rev = record.text(field).map_or(Seq::ZERO, Text::rev);
             let text = Text::new(write.text(), rev, false);
-            after.put_text(field, text).ok();
+            record.put_text(field, text).ok();
         }
 
+        let type_decl = Arc::clone(record.type_decl());
         for (name, serial) in delta.serials() {
-            let Some(field) = type_decl.field(name) else {
-                continue;
-            };
-            after.put_serial(field, serial).ok();
+            if let Some(field) = type_decl.field(name) {
+                record.put_serial(field, serial).ok();
+            }
         }
 
-        Self {
-            drawn: Drawn::Read(Box::new(after)),
-            ..self
-        }
+        record
     }
 
     // The corpus's form of a view's record: its name and its parts as a row carries them, each text plain, and nothing of its place.
@@ -396,9 +407,12 @@ impl View {
                 continue;
             }
 
-            let before = records.remove(name);
-            let before = before.unwrap_or_else(|| ViewRecord::unconfirmed(name, type_decl));
-            records.insert(name.clone(), before.joined(delta, accepted));
+            match records.entry(name.clone()) {
+                Entry::Occupied(record) => record.into_mut().join(delta, accepted),
+                Entry::Vacant(place) => {
+                    place.insert(ViewRecord::unconfirmed(type_decl, delta, accepted));
+                }
+            }
         }
 
         Self {
@@ -461,13 +475,14 @@ impl View {
     // The record a delta names as the view would hold it with that delta joined in, as the intent of a gesture writes it.
     pub fn joined(&self, type_decl: &Arc<TypeDecl>, delta: &RecordDelta) -> ViewRecord {
         let name = delta.name();
-        let held = self.records.binary_search_by(|record| record.name.cmp(name)).ok();
-        let before = match held {
-            Some(at) => self.records[at].clone(),
-            None => ViewRecord::unconfirmed(name, type_decl),
-        };
-
-        before.joined(delta, &[])
+        match self.records.binary_search_by(|record| record.name.cmp(name)) {
+            Ok(at) => {
+                let mut record = self.records[at].clone();
+                record.join(delta, &[]);
+                record
+            }
+            Err(_) => ViewRecord::unconfirmed(type_decl, delta, &[]),
+        }
     }
 
     // The corpus's form: every record, and the name of each one the view shows.

@@ -22,16 +22,13 @@ private const val MARKDOWN = "text/markdown"
 // Asks the phone where a file of the roadmap is to go, and writes it there. Android may end the app while the person looks
 // for a place, so the file is made once they have found it.
 @Composable
-internal fun roadmapExport(roadmap: OpenRoadmap, work: RoadmapWork, onPlaced: () -> Unit): () -> Unit {
+internal fun roadmapExport(roadmap: OpenRoadmap, work: RoadmapWork): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val shownName = roadmapTitle(roadmap.title)
 
     val places = rememberLauncherForActivityResult(CreateDocument(MARKDOWN)) { place ->
-        if (place != null) {
-            work.export(roadmap, shownName) { text -> writeFile(context, place, text) }
-            onPlaced()
-        }
+        if (place != null) work.export(roadmap, shownName) { text -> writeFile(context, place, text) }
     }
 
     return {

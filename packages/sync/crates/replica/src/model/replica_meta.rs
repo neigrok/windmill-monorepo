@@ -229,7 +229,7 @@ impl ReplicaMeta {
     ];
 
     pub fn key(handle: &Handle) -> Key {
-        Key::new(Table::ReplicaMeta, vec![KeyPart::text(handle.as_str())])
+        Key::new(Table::ReplicaMeta, &[KeyPart::text(handle.as_str())])
     }
 
     // A replica's record under its handle, from the law's form of it, which is its body.

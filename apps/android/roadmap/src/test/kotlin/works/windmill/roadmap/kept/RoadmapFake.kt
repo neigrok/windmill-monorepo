@@ -120,6 +120,17 @@ class RoadmapFake(
 
     override val shared = Shared()
 
+    // The roadmaps that were left on their Graph.
+    val onGraph = mutableSetOf<String>()
+
+    override val views = object : LeftViews {
+        override fun isGraph(roadmap: String) = roadmap in onGraph
+
+        override fun leave(roadmap: String, isGraph: Boolean) {
+            if (isGraph) onGraph += roadmap else onGraph -= roadmap
+        }
+    }
+
     override suspend fun newRoadmapId() = "roadmap ${++made}"
 
     override suspend fun newStepId(roadmap: String) = "step ${++made}"
@@ -351,7 +362,8 @@ class RoadmapFake(
 
         change { roadmaps ->
             val begun = steps ?: listOf(FakeStep("${roadmap.id}, 0", roadmap.title))
-            listOf(FakeRoadmap(roadmap.id, roadmap.title, begun, folder = roadmap.folder)) + roadmaps
+            val title = roadmap.title.ifBlank { roadmap.plan?.title }
+            listOf(FakeRoadmap(roadmap.id, title, begun, folder = roadmap.folder)) + roadmaps
         }
         readList()
     }

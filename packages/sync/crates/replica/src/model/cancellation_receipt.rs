@@ -207,7 +207,7 @@ impl CancellationReceipt {
 
     pub fn key(handle: &Handle, inverse_act_id: &GestureId) -> Key {
         let parts = [handle.as_str(), inverse_act_id.as_str()].map(KeyPart::text);
-        Key::new(Self::TABLE, parts.to_vec())
+        Key::new(Self::TABLE, &parts)
     }
 
     // A receipt of a replica from the law's form of it, which is its body. A newer build's own members are passed over.

@@ -109,7 +109,7 @@ impl Adoption {
                 Err(error) => {
                     let row = Unread::kept(body, error)?;
                     let product = row.key().text(1, "a product").map_err(BodyError::from)?;
-                    if !discards(product) {
+                    if !discards(&product) {
                         unread.push(row.moved_to(to));
                     }
                 }

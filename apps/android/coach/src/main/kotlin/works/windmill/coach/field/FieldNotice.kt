@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -117,7 +119,7 @@ internal fun NoticeCard(notice: FieldNotice) {
         colours.surfaceContainerLow,
         colours.onSurface,
     ) {
-        Column(Modifier.padding(Space.side), Arrangement.spacedBy(Space.close), Alignment.End) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(Space.side), Arrangement.spacedBy(Space.close), Alignment.End) {
             Text(notice.words, Modifier.fillMaxWidth(), style = MaterialTheme.typography.bodyMedium)
 
             notice.help?.let { Button(it.words, it.act, size = ButtonSize.Small) }

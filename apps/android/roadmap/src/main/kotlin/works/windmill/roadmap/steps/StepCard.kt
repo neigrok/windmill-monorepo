@@ -1,10 +1,13 @@
 package works.windmill.roadmap.steps
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.text.input.KeyboardActionHandler
@@ -17,6 +20,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
@@ -135,6 +139,23 @@ internal fun LazyListScope.stepCard(
                 CardItem.NewLine -> LineRow(writing, place)
             }
         }
+    }
+
+    // Everybody who has the link reads the rest of the step.
+    if (page.link != null) item("only you") { OnlyYou() }
+}
+
+@Composable
+private fun OnlyYou() {
+    val quiet = MaterialTheme.colorScheme.onSurfaceVariant
+
+    Row(
+        Modifier.padding(horizontal = Space.side, vertical = Space.close),
+        Arrangement.spacedBy(Space.close),
+        Alignment.CenterVertically,
+    ) {
+        Icon(painterResource(Design.drawable.lock_filled), contentDescription = null, Modifier.size(16.dp), quiet)
+        Text(stringResource(R.string.only_you), color = quiet, style = MaterialTheme.typography.bodyMedium)
     }
 }
 

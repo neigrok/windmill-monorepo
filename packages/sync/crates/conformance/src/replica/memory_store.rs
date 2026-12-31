@@ -4,7 +4,7 @@ use sync_replica::errors::AnswerError;
 use sync_replica::store::batch::StoreWrite;
 use sync_replica::store::body::Body;
 use sync_replica::store::entity::StoredRecord;
-use sync_replica::store::key::{Key, Range, SearchKey, Table};
+use sync_replica::store::key::{Key, KeyPart, Range, SearchKey, Table};
 use sync_replica::store::selection::{Direction, KeySet, Selection};
 use sync_replica::store::slice::{Answered, Met};
 
@@ -27,6 +27,18 @@ impl MemoryStore {
         }
     }
 
+    // Whether a range holds a key or a search key, by their parts and by no byte: a store of bytes is held to this one.
+    fn holds(range: &Range, parts: &[KeyPart<'_>]) -> bool {
+        let Some(rest) = parts.strip_prefix(&range.within()[..]) else {
+            return false;
+        };
+        let leading = |bound: &[KeyPart<'_>]| rest[..rest.len().min(bound.len())].to_vec();
+
+        let past_after = range.after().is_none_or(|after| leading(&after) > after);
+        let up_to_through = range.through().is_none_or(|through| leading(&through) <= through);
+        past_after && up_to_through
+    }
+
     // Each entry of the index a range of search keys holds as the store stands: a record at each search key it holds there, upwards by search key and under one search key by the record's own key.
     pub fn met(&self, table: Table, range: &Range) -> Vec<(&SearchKey, &StoredRecord)> {
         let held = self.records.values().filter(|record| record.body().key().table() == table);
@@ -35,7 +47,7 @@ impl MemoryStore {
         });
 
         let mut met: Vec<(&SearchKey, &StoredRecord)> =
-            entries.filter(|(search_key, _)| range.holds(search_key.parts())).collect();
+            entries.filter(|(search_key, _)| Self::holds(range, &search_key.parts())).collect();
         met.sort_by_key(|(search_key, record)| (*search_key, record.body().key()));
         met
     }
@@ -49,7 +61,8 @@ impl MemoryStore {
             }
             KeySet::KeyRange { table, range } => {
                 let held = self.records.keys();
-                held.filter(|key| key.table() == *table && range.holds(key.parts())).collect()
+                held.filter(|key| key.table() == *table && Self::holds(range, &key.parts()))
+                    .collect()
             }
             KeySet::SearchRange { table, range } => {
                 let met = self.met(*table, range).into_iter();

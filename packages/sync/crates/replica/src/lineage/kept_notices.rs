@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use sync_core::declarations::registry::Registry;
 use sync_core::json::Json;
 
@@ -43,7 +45,7 @@ impl KeptNotices {
     }
 
     // The ids of those nobody dismissed. One that does not decode may still say that it was, by a newer build that read it.
-    pub fn undismissed(&self) -> Vec<&str> {
+    pub fn undismissed(&self) -> Vec<Cow<'_, str>> {
         let says_dismissed = |notice: &Unread| {
             let body = notice.text().and_then(|text| Json::parse(text.as_str().as_bytes()).ok());
             let told = body.as_ref().and_then(|body| body.get("notice"));
@@ -53,7 +55,7 @@ impl KeptNotices {
         let told = self.told.iter().filter(|notice| !notice.is_dismissed()).map(Notice::id);
         let unread = self.unread.iter().filter(|notice| !says_dismissed(notice));
         let unread = unread.filter_map(Unread::named);
-        told.chain(unread).collect()
+        told.map(Cow::Borrowed).chain(unread).collect()
     }
 
     // Each among another replica's, in the order they were written, from a position that follows that replica's last. Bytes that do not decode are moved as they are.

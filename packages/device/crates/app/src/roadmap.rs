@@ -183,6 +183,21 @@ impl Device {
         self.phone.ask(call, |phone| phone.keep_last_roadmap(&tree.text())).1
     }
 
+    // Those that were left on their Graph, where each opens again. Where the phone cannot say, all of them open on their Board.
+    pub fn roadmaps_on_graph(&self) -> (Vec<TreeId>, Turn) {
+        let call = CallName::new("phone.roadmaps_on_graph");
+        let (kept, turn) = self.phone.ask(call, PhoneFile::roadmaps_on_graph);
+        let trees = kept.unwrap_or_default().iter().filter_map(|id| TreeId::new(id).ok()).collect();
+
+        (trees, turn)
+    }
+
+    pub fn keep_roadmap_on_graph(&self, tree: TreeId, is_on_graph: bool) -> Turn {
+        let call = CallName::new("phone.keep_roadmap_on_graph");
+        let id = tree.text();
+        self.phone.ask(call, |phone| phone.keep_roadmap_on_graph(&id, is_on_graph)).1
+    }
+
     pub fn open_roadmap(&self, tree: TreeId) -> (Option<Observed<Asked>>, Turn) {
         let finished = self.finish_roadmaps();
         let (asked, turn) = self.roadmap.read(CallName::new("roadmap.board"), |roadmaps| {
@@ -951,7 +966,7 @@ mod tests {
     }
 
     #[test]
-    fn the_roadmap_that_was_open_last_is_the_first_to_be_shown_again() {
+    fn the_roadmap_that_was_open_last_is_shown_first_and_each_as_it_was_left() {
         let phone = Phone::new("last_open");
         assert_eq!(
             phone.device.first_roadmap(&phone.list()),
@@ -963,6 +978,18 @@ mod tests {
             assert_eq!(phone.device.keep_last_roadmap(tree), Turn::default());
             assert_eq!(phone.device.first_roadmap(&phone.list()).0, Some(tree));
         }
+
+        for tree in trees {
+            assert_eq!(
+                phone.device.keep_roadmap_on_graph(tree, true),
+                Turn::default()
+            );
+        }
+        phone.device.keep_roadmap_on_graph(trees[0], false);
+        assert_eq!(
+            phone.device.roadmaps_on_graph(),
+            (vec![trees[1]], Turn::default())
+        );
     }
 
     #[test]

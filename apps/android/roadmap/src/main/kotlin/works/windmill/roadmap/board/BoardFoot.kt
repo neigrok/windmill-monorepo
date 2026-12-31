@@ -36,7 +36,6 @@ import works.windmill.design.acts.Hold
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.acts.SearchField
-import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.WideAct
 import works.windmill.design.over.Menu
@@ -165,7 +164,6 @@ private fun KindChip(kind: Kind, onRemove: () -> Unit) {
 @Composable
 fun ChoiceFoot(chosen: Chosen, kinds: List<Kind>, isBusy: Boolean, onRecolour: (Hue) -> Unit, onDelete: () -> Unit) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
-    val touch = rememberTouch()
     val can = if (chosen.count > 0 && !isBusy) ButtonState.Enabled else ButtonState.Disabled
 
     val recolour = stringResource(R.string.recolor)
@@ -190,7 +188,6 @@ fun ChoiceFoot(chosen: Chosen, kinds: List<Kind>, isBusy: Boolean, onRecolour: (
                     )
                     KindsMenu(isMenuOpen, chosen, kinds, onDismiss = { isMenuOpen = false }) { hue ->
                         isMenuOpen = false
-                        touch.done()
                         onRecolour(hue)
                     }
                 }

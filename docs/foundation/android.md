@@ -262,10 +262,10 @@ readers, and says what changed.
 
 - **D-10 One SQLite file for each product**, `roadmap.db`, `journal.db` and `gym.db`, as engine.md §2.4 has one registry
   and one store for each. A fourth, `phone.db`, holds what belongs to the phone and to no product: whether the
-  introduction was seen, whether the first echoes were shown, the appearance, the last room, the signed-out answers about
-  AI, a sign-out that was answered and has not ended, a deletion likewise, events not yet sent, a purchase not yet handed
-  over, and the name and the address of whoever is signed in. It is a plain keyed table that `sync_replica_sqlite` opens
-  and `account` owns.
+  introduction was seen, whether the first echoes were shown, the appearance, the last room, the roadmap that was open
+  last and those that were left on their Graph, the signed-out answers about AI, a sign-out that was answered and has not
+  ended, a deletion likewise, events not yet sent, a purchase not yet handed over, and the name and the address of whoever
+  is signed in. It is a plain keyed table that `sync_replica_sqlite` opens and `account` owns.
 - **Each lies in a folder of its own**, `stores/<name>`, with all that SQLite keeps beside it. A file that is *broken* is
   set aside by its person's word: only where another try has said so, and never for a full disk, a busy file or a newer
   app's. The store is closed, its guard is removed, and one rename takes the folder to `set_aside/<name>-<n>`, which no
@@ -458,8 +458,9 @@ What Android does, and what the design makes of it:
   Back, which would then find no menu and take the page. The stack, and what a page keeps for itself, go into the state
   that Android holds for an app it has ended, so a person comes back to the same page with the same ones beneath. An
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
-  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
-  stands until that is read, so the first page is the right one and as light as it should be.
+  out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance, the last room, the roadmap
+  that was open there, and whether each was left on its Graph or on its Board. The splash stands until the first three are
+  read, so the first page is the right one and as light as it should be.
 - **A room stands as it was left.** Whoever goes from Gym or Roadmap to another room, or is led there from outside, is
   asked nothing, for nothing is lost: they find the page, the place in it and the half-typed word again, at the first
   look. `RoomsAsLeft` in `app` holds of these two rooms what Android holds for an app it has ended, and beside it what
@@ -839,6 +840,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
     its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
+  - **A workout that is hidden in the app keeps its notification and its tile.** *Hide workout* clears the app's own
+    page, and a set is still logged from outside.
 - **D-19 Links.** The app opens a shared roadmap's page, `/t/t_…`, and the way back from Apple, `/signin/apple`. A
   person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
@@ -1721,9 +1724,10 @@ tap for everybody.
 **The microphone hears a person and nobody else.** `PhoneMicrophone` records as for speech recognition, without what the system
 adds for calls and videos, 24,000 samples a second. While it is open other apps are silent (`AUDIOFOCUS_GAIN_TRANSIENT_EXCLUSIVE`)
 and none of them hears along (`setPrivacySensitive`). A call or an alarm that takes the sound ends the take, and so does an app
-that takes the microphone. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not heard by another
-microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their person heard by
-the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
+that takes the microphone. A call that rings without a sound, as on a phone set to silent, breaks nothing, since nobody has
+spoken to anybody else yet; its answer does. Whoever puts earbuds on goes on by those; whoever loses what they spoke into is not
+heard by another microphone. Earbuds that Android does not give after all, as where they are taken off at the press, leave their
+person heard by the phone. Between two looks it holds no thread, so it closes as soon as nobody listens any more.
 
 **Off is told from taken at the first sound.** Android opens a microphone that is off for every app, or that a call holds, and gives
 silence. It says of each recording whether it is silenced, before a tenth of a second is over: so that is a microphone that did

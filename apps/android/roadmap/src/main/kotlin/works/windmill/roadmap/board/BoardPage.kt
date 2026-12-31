@@ -220,9 +220,11 @@ private fun BoardBar(
 ) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val hasSteps = roadmap.counts.total > 0
+    val done = progress(roadmap.counts)
+    val line = if (room.sharing.isOffline) stringResource(R.string.progress_and_offline, done) else done
 
     Box {
-        TopBar(roadmapTitle(roadmap.title), line = progress(roadmap.counts), onTitle = { isMenuOpen = true }, lead = lead) {
+        TopBar(roadmapTitle(roadmap.title), line = line, onTitle = { isMenuOpen = true }, lead = lead) {
             OtherView(isGraph, hasSteps, acts::showBoard, onGraph = { pages.showGraph() })
         }
 
@@ -276,7 +278,7 @@ internal fun OtherView(isGraph: Boolean, hasSteps: Boolean, onBoard: () -> Unit,
     if (isGraph && hasSteps) {
         IconButton(Design.drawable.format_list_bulleted, stringResource(R.string.show_board), onBoard)
     } else {
-        IconButton(Design.drawable.graph_3, stringResource(R.string.graph), onGraph, enabled = hasSteps)
+        IconButton(Design.drawable.graph_3, stringResource(R.string.show_graph), onGraph, enabled = hasSteps)
     }
 }
 
@@ -398,7 +400,7 @@ internal fun NothingFound(finding: Finding, onNew: ((String) -> Unit)?) {
     val words = finding.words.trim()
 
     if (words.isEmpty()) {
-        StatePage(Design.drawable.search, stringResource(R.string.no_steps_yet))
+        StatePage(Design.drawable.search, stringResource(R.string.no_steps_of_kind))
         return
     }
     StatePage(Design.drawable.search, stringResource(R.string.no_steps_match, words)) {

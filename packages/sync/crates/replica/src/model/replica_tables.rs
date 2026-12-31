@@ -21,6 +21,7 @@ use crate::model::unread::Unread;
 use crate::store::body::Body;
 use crate::store::entity::{Entity, Stored};
 use crate::store::key::{Handle, Key, KeyPart, RowSet, Table};
+use crate::store::selection::KeySet;
 
 // One replica's tables, as a store holds them: each record by itself, the rows of every row set together.
 #[derive(Clone, Debug)]
@@ -296,9 +297,8 @@ impl ReplicaTables {
         // An entry's two bodies are read together, and every other body by itself.
         bodies.sort_by(|a, b| a.key().cmp(b.key()));
         let read_together = |a: &Body, b: &Body| {
-            let entries = [a, b].map(|body| body.key().parts().get(..2));
             let of_the_outbox = [a, b].iter().all(|body| body.key().table() == Table::OutboxEntry);
-            of_the_outbox && entries[0].is_some() && entries[0] == entries[1]
+            of_the_outbox && a.key().shared_parts(b.key()) >= 2
         };
 
         for bodies in bodies.chunk_by(read_together) {
@@ -384,10 +384,9 @@ impl ReplicaTables {
                 return kept.table().name();
             }
 
-            let scope = key.parts().get(1);
+            let scope = key.scope(1).ok();
             let mut cursors = self.cursors.iter();
-            let cursor =
-                cursors.find(|cursor| scope == Some(&KeyPart::text(&cursor.scope().to_string())));
+            let cursor = cursors.find(|cursor| scope.as_ref() == Some(cursor.scope()));
             cursor.map_or(Table::ConfirmedRow.name(), |cursor| cursor.rows_table(key))
         });
         named.collect()
@@ -444,14 +443,15 @@ impl ReplicaTables {
         }
 
         // The row sets a cursor's record names as a boot's staging; a row of any other set is one of its scope's confirmed rows.
-        let mut staging: Vec<(String, Vec<KeyPart>, Digest)> = Vec::new();
+        let mut staging: Vec<(String, KeySet, Digest)> = Vec::new();
         for cursor in &self.cursors {
             if let (Some(set), Some(tally)) = (cursor.staging_set(), cursor.staging()) {
-                staging.push((cursor.scope().to_string(), set.parts(), tally.digest()));
+                let scope = cursor.scope().to_string();
+                staging.push((scope, KeySet::row_set(&set), tally.digest()));
             }
         }
         staging.sort_by(|(a, ..), (b, ..)| a.cmp(b));
-        let is_staged = |key: &Key| staging.iter().any(|(_, set, _)| key.parts().starts_with(set));
+        let is_staged = |key: &Key| staging.iter().any(|(_, set, _)| set.holds(key));
 
         // What is still to be deleted of a set no view reads is no part of the device.
         let rows = self.confirmed.iter().map(|row| {
@@ -569,7 +569,7 @@ impl ReplicaTables {
                 let mut staged_set = part.object(scope);
                 staged_set.str("digest", &digest.to_string());
                 let mut list = staged_set.array("rows");
-                let rows = staged.iter().filter(|(key, _)| key.parts().starts_with(set));
+                let rows = staged.iter().filter(|(key, _)| set.holds(key));
                 rows.for_each(|(_, row)| list.canonical(row));
             }
         }

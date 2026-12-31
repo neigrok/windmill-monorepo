@@ -7,6 +7,7 @@ import kotlinx.serialization.Serializable
 interface RoadmapStore {
     val limits: Limits
     val shared: SharedRoadmaps
+    val views: LeftViews
 
     // Ids for what is still to be made, or none where the store cannot say. What is made twice under one id is made once,
     // and answered alike, so a tap can be repeated after an answer was lost.
@@ -81,6 +82,13 @@ interface RoadmapStore {
 
     // Adds a plan that was read into this roadmap, and answers with its steps, the first one first.
     suspend fun add(plan: Plan, roadmap: String): Ended<List<String>>
+}
+
+// Whether a person left each roadmap on its Graph or on its Board, where it opens again. It outlives the app.
+interface LeftViews {
+    fun isGraph(roadmap: String): Boolean
+
+    fun leave(roadmap: String, isGraph: Boolean)
 }
 
 // How many characters each may have.

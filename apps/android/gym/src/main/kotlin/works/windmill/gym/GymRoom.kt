@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ShortNavigationBarDefaults
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -57,6 +56,7 @@ import works.windmill.design.bars.TabBar
 import works.windmill.design.bars.TabRail
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
+import works.windmill.design.pages.PageFrame
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.theme.ColumnWidth
@@ -582,12 +582,8 @@ private fun Tabs(
                 onBack = { onChoose(GymTab.Routines) },
                 modifier = Modifier.weight(1f).consumeWindowInsets(besideTabs.union(overFoot)),
             ) { tab ->
-                Scaffold(
-                    modifier = Modifier
-                        .wrapContentWidth()
-                        .widthIn(max = ColumnWidth)
-                        .then(if (tab == GymTab.Coach) Modifier.consumeWindowInsets(WindowInsets(bottom = footHeight)).imePadding() else Modifier),
-                    topBar = {
+                PageFrame(
+                    bar = {
                         TopBar(stringResource(tab.title), lead = if (wide) null else menu) {
                             if (tab == GymTab.Routines && onNew != null) {
                                 IconButton(Design.drawable.add, stringResource(R.string.new_routine), onNew)
@@ -595,9 +591,13 @@ private fun Tabs(
                             if (tab == GymTab.Coach) coachActs()
                         }
                     },
-                    bottomBar = { foot(tab) },
-                    snackbarHost = snackbar,
-                    floatingActionButton = { button(tab) },
+                    modifier = Modifier
+                        .wrapContentWidth()
+                        .widthIn(max = ColumnWidth)
+                        .then(if (tab == GymTab.Coach) Modifier.consumeWindowInsets(WindowInsets(bottom = footHeight)).imePadding() else Modifier),
+                    foot = { foot(tab) },
+                    snackbar = snackbar,
+                    button = { button(tab) },
                 ) { inside -> Box(Modifier.padding(inside)) { content(tab) } }
             }
 

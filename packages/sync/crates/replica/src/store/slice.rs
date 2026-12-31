@@ -52,14 +52,19 @@ pub struct Answered {
 impl Answered {
     // What a store found for keys named or a range of keys, each record once. A record the selection could not have found makes it no answer: a key it does not hold, a key out of its walk's order, a key a second time, or one past its limit.
     pub fn new(selection: Selection, bodies: Vec<Body>) -> Result<Self, AnswerError> {
-        let mut found = BTreeSet::new();
+        // Keys named come back in any order, so each is told by its name from one that came before. A range's order tells that by itself.
+        let mut named = BTreeSet::new();
         let mut met_before: Option<&Key> = None;
         let stray = bodies.iter().enumerate().position(|(position, body)| {
             let key = body.key();
             let past_its_limit = selection.limit().is_some_and(|limit| position >= limit);
             let held = selection.key_set().holds(key);
             let in_its_walk = met_before.replace(key).is_none_or(|met| selection.walks(met, key));
-            past_its_limit || !held || !in_its_walk || !found.insert(key)
+            let again = match selection.key_set() {
+                KeySet::Keys(_) => !named.insert(key),
+                KeySet::KeyRange { .. } | KeySet::SearchRange { .. } => false,
+            };
+            past_its_limit || !held || !in_its_walk || again
         });
 
         match stray {
@@ -128,7 +133,7 @@ impl Answered {
         match self.selection.key_set() {
             KeySet::Keys(keys) => keys.contains(key),
             KeySet::KeyRange { table, range } => {
-                if *table != key.table() || !range.holds(key.parts()) {
+                if *table != key.table() || !range.holds(key) {
                     return false;
                 }
                 match (&self.reach, self.selection.direction()) {
@@ -140,6 +145,19 @@ impl Answered {
             }
             KeySet::SearchRange { .. } => false,
         }
+    }
+
+    // The body a walk over a range of keys found under one, by the order it met them in; none under any other selection.
+    fn walked(&self, key: &Key) -> Option<&Body> {
+        let KeySet::KeyRange { .. } = self.selection.key_set() else {
+            return None;
+        };
+
+        let found = self.bodies.binary_search_by(|body| match self.selection.direction() {
+            Direction::Ascending => body.key().cmp(key),
+            Direction::Descending => key.cmp(body.key()),
+        });
+        self.bodies.get(found.ok()?)
     }
 
     // The bodies of a selection of the same key set walked the same way, where this answer reached as far as it asks.
@@ -221,10 +239,11 @@ impl Answered {
     }
 }
 
-// What one transaction loaded: each selection asked, with its answer, and where each body it found stands among them. The rest says where to look, so that a key or a selection is asked of the answers that can tell and not of every answer.
+// What one transaction loaded: each selection asked, with its answer. The rest says where to look, so that a key or a selection is asked of the answers that can tell and not of every answer.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Slice {
     answered: Vec<Answered>,
+    // Where each body stands that was asked by its name or met at a search key. A range of keys finds its own by their order.
     found: BTreeMap<Key, (usize, usize)>,
     // The keys asked by name that no answer had found by then. A body found since is looked for first.
     absent: BTreeSet<Key>,
@@ -243,21 +262,24 @@ impl Slice {
     pub fn with(mut self, answered: Vec<Answered>) -> Self {
         for answered in answered {
             let answer = self.answered.len();
-            for (position, body) in answered.bodies().iter().enumerate() {
-                self.found.entry(body.key().clone()).or_insert((answer, position));
-            }
-
             let key_set = answered.selection.key_set();
             self.asked.entry(key_set.clone()).or_default().push(answer);
             match key_set {
-                KeySet::Keys(keys) => {
-                    let unfound = keys.iter().filter(|key| !self.found.contains_key(*key));
-                    self.absent.extend(unfound.cloned());
+                KeySet::Keys(_) | KeySet::SearchRange { .. } => {
+                    for (position, body) in answered.bodies().iter().enumerate() {
+                        self.found.entry(body.key().clone()).or_insert((answer, position));
+                    }
                 }
                 KeySet::KeyRange { table, .. } => {
                     self.ranged.entry(*table).or_default().push(answer);
                 }
-                KeySet::SearchRange { .. } => {}
+            }
+
+            if let KeySet::Keys(keys) = key_set {
+                let unfound = keys
+                    .iter()
+                    .filter(|key| !self.found.contains_key(*key) && self.walked(key).is_none());
+                self.absent.extend(unfound.cloned().collect::<Vec<Key>>());
             }
             self.answered.push(answered);
         }
@@ -299,8 +321,20 @@ impl Slice {
 
     // The body the store held under a key when the slice was loaded, where an answer found it.
     pub fn body(&self, key: &Key) -> Option<&Body> {
-        let (answer, position) = self.found.get(key)?;
+        let Some((answer, position)) = self.found.get(key) else {
+            return self.walked(key);
+        };
         self.answered.get(*answer)?.bodies().get(*position)
+    }
+
+    fn walked(&self, key: &Key) -> Option<&Body> {
+        self.ranges(key.table()).find_map(|answered| answered.walked(key))
+    }
+
+    // The answers of a range of a table's keys.
+    fn ranges(&self, table: Table) -> impl Iterator<Item = &Answered> {
+        let ranges = self.ranged.get(&table).into_iter().flatten();
+        ranges.filter_map(|answer| self.answered.get(*answer))
     }
 }
 
@@ -339,9 +373,8 @@ impl<'s> SliceReader<'s> {
             return Found::Body(body);
         }
 
-        let ranged = slice.ranged.get(&key.table()).into_iter().flatten();
-        let mut walked = ranged.filter_map(|answer| slice.answered.get(*answer));
-        if slice.absent.contains(key) || walked.any(|answered| answered.knows(key)) {
+        let mut ranges = slice.ranges(key.table());
+        if slice.absent.contains(key) || ranges.any(|answered| answered.knows(key)) {
             return Found::Absent;
         }
 
@@ -436,13 +469,14 @@ mod tests {
     use sync_core::order_key::OrderKey;
 
     use super::*;
+    use crate::model::confirmed_row::ConfirmedRow;
     use crate::store::entity::StoredRecord;
     use crate::store::key::{Handle, KeyPart, Range, RowSet, Table};
 
     fn device_row(name: &str) -> Body {
         let key = Key::new(
             Table::DeviceRow,
-            ["replica", "probe", name].map(KeyPart::text).to_vec(),
+            &["replica", "probe", name].map(KeyPart::text),
         );
         Body::new(key, Canonical::new(&Json::String(name.into())))
     }
@@ -459,17 +493,17 @@ mod tests {
         let of_another_product = Body::new(
             Key::new(
                 Table::DeviceRow,
-                ["replica", "other", "apple"].map(KeyPart::text).to_vec(),
+                &["replica", "other", "apple"].map(KeyPart::text),
             ),
             Canonical::new(&Json::String("apple".into())),
         );
         let of_another_table = Body::new(
-            Key::new(Table::Notice, vec![KeyPart::text("replica")]),
+            Key::new(Table::Notice, &[KeyPart::text("replica")]),
             Canonical::new(&Json::String("notice".into())),
         );
 
         let named = KeySet::keys(BTreeSet::from([apple.key().clone()]));
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let gesture = SearchKey::gesture(&GestureId::new("g_0001"));
         let of_gesture = KeySet::search_range(Table::DeviceRow, gesture);
@@ -520,7 +554,7 @@ mod tests {
     fn a_range_of_keys_answered_out_of_its_walks_order_is_no_answer_of_it() {
         let [apple, banana, cherry, damson] =
             ["apple", "banana", "cherry", "damson"].map(device_row);
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
         let last_two = Selection::first(probe_rows.clone(), 2, Direction::Descending);
@@ -578,7 +612,7 @@ mod tests {
     fn a_limited_range_of_keys_knows_up_to_its_last_body_and_nothing_past_it() {
         let apple = device_row("apple");
         let cherry = device_row("cherry");
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
         let first_two = Selection::first(probe_rows, 2, Direction::Ascending);
@@ -594,7 +628,7 @@ mod tests {
     fn a_limited_range_walked_downwards_knows_from_its_top_down_and_answers_no_walk_upwards() {
         let cherry = device_row("cherry");
         let damson = device_row("damson");
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
 
         let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
@@ -611,7 +645,7 @@ mod tests {
 
     #[test]
     fn an_answer_with_a_limit_of_nothing_knows_no_key_and_covers_no_longer_walk() {
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let whole = Selection::new(probe_rows.clone());
         let first_none = Selection::first(probe_rows.clone(), 0, Direction::Ascending);
@@ -629,10 +663,10 @@ mod tests {
     #[test]
     fn a_range_of_keys_that_ended_before_its_limit_knows_every_key_it_holds() {
         let apple = device_row("apple");
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let other_product = Key::new(
             Table::DeviceRow,
-            ["replica", "other", "apple"].map(KeyPart::text).to_vec(),
+            &["replica", "other", "apple"].map(KeyPart::text),
         );
 
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
@@ -651,7 +685,7 @@ mod tests {
         let writing = |local_id: &str| {
             let parts = [handle.as_str(), local_id, "writing"].map(KeyPart::text);
             Body::new(
-                Key::new(Table::OutboxEntry, parts.to_vec()),
+                Key::new(Table::OutboxEntry, &parts),
                 Canonical::new(&Json::String(local_id.into())),
             )
         };
@@ -736,7 +770,7 @@ mod tests {
     fn writes_staged_over_a_walk_move_its_rows_and_never_its_reach() {
         let [apple, banana, cherry, damson, elder] =
             ["apple", "banana", "cherry", "damson", "elder"].map(device_row);
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let first_one = Selection::first(probe_rows.clone(), 1, Direction::Ascending);
         let first_two = Selection::first(probe_rows.clone(), 2, Direction::Ascending);
@@ -812,14 +846,7 @@ mod tests {
         let row_set = RowSet::new(handle, ScopeRef::new("self/probe").unwrap(), 0);
         let id = |id: &str| RecordId::new(&Json::String(id.into())).unwrap();
         let small_note = Body::new(
-            Key::new(
-                Table::ConfirmedRow,
-                [
-                    row_set.parts(),
-                    vec![KeyPart::text("note"), KeyPart::id(&id("noteAAAA0001"))],
-                ]
-                .concat(),
-            ),
+            ConfirmedRow::key(&row_set, "note", &id("noteAAAA0001")),
             Canonical::new(&Json::String("Small note".into())),
         );
         let big_task = id("cardAAAA0001");
@@ -931,7 +958,7 @@ mod tests {
         let second_key = device_row("second").key().clone();
         let probe_rows = Selection::new(KeySet::key_range(
             Table::DeviceRow,
-            Range::new(["replica", "probe"].map(KeyPart::text).to_vec()),
+            Range::new(&["replica", "probe"].map(KeyPart::text)),
         ));
 
         reader.find(&first_key);
@@ -980,12 +1007,12 @@ mod tests {
     fn among_many_answers_each_key_and_selection_is_told_by_the_answer_that_can_tell() {
         let apple = device_row("apple");
         let banana = device_row("banana");
-        let under_probe = Range::new(["replica", "probe"].map(KeyPart::text).to_vec());
+        let under_probe = Range::new(&["replica", "probe"].map(KeyPart::text));
         let probe_rows = KeySet::key_range(Table::DeviceRow, under_probe);
         let first_one = Selection::first(probe_rows.clone(), 1, Direction::Ascending);
         let whole = Selection::new(probe_rows);
 
-        let notice = Key::new(Table::Notice, vec![KeyPart::text("replica")]);
+        let notice = Key::new(Table::Notice, &[KeyPart::text("replica")]);
         let named = Selection::new(KeySet::keys(BTreeSet::from([notice.clone()])));
         let acts = Selection::new(KeySet::table(Table::ReversibleAct));
 
@@ -1001,7 +1028,7 @@ mod tests {
         assert_eq!(reader.find(device_row("cherry").key()), Found::Absent);
         assert_eq!(reader.find(&notice), Found::Absent);
 
-        let act = Key::new(Table::ReversibleAct, vec![KeyPart::text("replica")]);
+        let act = Key::new(Table::ReversibleAct, &[KeyPart::text("replica")]);
         assert_eq!(reader.find(&act), Found::Lacking);
         assert_eq!(reader.select(&acts), None);
         assert_eq!(reader.select(&acts), None);
@@ -1015,7 +1042,7 @@ mod tests {
         let stored = device_row("stored");
         let probe_rows = Selection::new(KeySet::key_range(
             Table::DeviceRow,
-            Range::new(["replica", "probe"].map(KeyPart::text).to_vec()),
+            Range::new(&["replica", "probe"].map(KeyPart::text)),
         ));
         let notices = Selection::new(KeySet::table(Table::Notice));
         let acts = Selection::new(KeySet::table(Table::ReversibleAct));

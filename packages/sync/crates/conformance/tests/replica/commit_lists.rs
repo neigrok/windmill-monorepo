@@ -694,7 +694,7 @@ fn a_commit_far_under_its_cap_reads_no_entry_that_is_queued() {
         standings.extend(
             halves
                 .filter(|key| key.parts().last() == Some(&KeyPart::text("standing")))
-                .map(|key| key.text(1, "a local id").unwrap().to_owned()),
+                .map(|key| key.text(1, "a local id").unwrap().into_owned()),
         );
         loaded = read.with(answered);
     }

@@ -80,7 +80,7 @@ class Picture(
     val wholeScreen: Boolean = true,
     val layers: Int = 0,
     val loaded: SemanticsMatcher? = null,
-    val lead: ComposeUiTest.() -> Unit = {},
+    val lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {},
     val content: @Composable () -> Unit,
 ) {
     val file = File("pictures/$folder/$name.png")
@@ -133,15 +133,20 @@ fun unwholeTexts(lead: AndroidComposeUiTest<ComponentActivity>.() -> Unit = {}, 
     return UnwholeTexts(broken, cut)
 }
 
-// The keyboard takes its part of the window, and the first line of the field stays between it and the page's title.
+// The field is tapped, and the keyboard takes its part of the window.
 @OptIn(ExperimentalTestApi::class)
-fun AndroidComposeUiTest<ComponentActivity>.assertFieldInSightOverKeyboard(height: Int) {
-    val window = activity!!.window.decorView
+fun AndroidComposeUiTest<ComponentActivity>.raiseKeyboard(height: Int) {
     val keyboard = WindowInsets.Builder().setInsets(WindowInsets.Type.ime(), Insets.of(0, 0, 0, height)).build()
 
     onNode(hasSetTextAction()).performClick()
-    runOnUiThread { window.dispatchApplyWindowInsets(keyboard) }
+    runOnUiThread { activity!!.window.decorView.dispatchApplyWindowInsets(keyboard) }
     waitForIdle()
+}
+
+// The first line of the field stays between the keyboard and the page's title.
+@OptIn(ExperimentalTestApi::class)
+fun AndroidComposeUiTest<ComponentActivity>.assertFieldInSightOverKeyboard(height: Int) {
+    raiseKeyboard(height)
 
     val title = onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).fetchSemanticsNodes().minBy { it.boundsInRoot.top }
     val field = onNode(hasSetTextAction() and isFocused()).fetchSemanticsNode()
@@ -149,7 +154,7 @@ fun AndroidComposeUiTest<ComponentActivity>.assertFieldInSightOverKeyboard(heigh
     assertEquals(field.positionInRoot.y, inSight.top)
     assertTrue(inSight.top >= title.boundsInRoot.bottom)
     assertTrue(inSight.height >= 56)
-    assertTrue(inSight.bottom <= window.height - height)
+    assertTrue(inSight.bottom <= activity!!.window.decorView.height - height)
 }
 
 private val TextLayoutResult.isCut get() = isLineEllipsized(lineCount - 1)
