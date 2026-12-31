@@ -14,7 +14,6 @@ import works.windmill.roadmap.Roadmap
 import works.windmill.roadmap.RoadmapPages
 import works.windmill.roadmap.StepList
 import works.windmill.roadmap.coach.CoachDoor
-import works.windmill.roadmap.kept.NewStep
 import works.windmill.roadmap.kept.OpenRoadmap
 import works.windmill.roadmap.kept.OpenedRoadmap
 import works.windmill.roadmap.kept.Refusal
@@ -71,6 +70,8 @@ class OwnStepActs(
     private val scope: CoroutineScope,
     private val touch: Touch,
     private val patience: AccessibilityManager?,
+    // The step that the foot tells of now.
+    private val told: String?,
 ) : StepActs {
     override val door get() = coach
 
@@ -82,15 +83,8 @@ class OwnStepActs(
     }
 
     fun complete(step: String) {
-        if (work.complete(roadmap.id, step, stands)) touch.done()
+        if (work.complete(roadmap.id, step, stands = patience.atLeast(STANDS))) touch.done()
     }
-
-    // A person who needs longer to act on what passes has told Android so.
-    private val stands: Duration
-        get() {
-            val usual = STANDS.inWholeMilliseconds
-            return (patience?.calculateRecommendedTimeoutMillis(usual, containsControls = true) ?: usual).milliseconds
-        }
 
     fun takeBack(step: String) {
         if (work.takeBack(roadmap.id, step)) touch.done()
@@ -112,8 +106,8 @@ class OwnStepActs(
         }
 
         scope.launch {
-            val id = work.minted { newStepId(roadmap.id) } ?: return@launch
-            pages.startStep(StepDraft(NewStep(id, roadmap.id, title, requires = listOfNotNull(after))))
+            val begun = work.begun { beginStep(roadmap.id, title, after) } ?: return@launch
+            pages.startStep(StepDraft(begun))
         }
     }
 
@@ -141,7 +135,7 @@ class OwnStepActs(
 
     override fun mark(step: String) = work.mark(step)
 
-    override fun isLit(step: String) = step in work.lit
+    override fun isLit(step: String) = step in work.lit || step == told
 
     @Composable
     override fun menu(row: StepRow, state: StepState) = rowMenu(row, state, this)
@@ -154,8 +148,12 @@ class OwnStepActs(
     fun askToDelete(step: String) = work.askAboutStep(roadmap.id, step)
 }
 
+// A person who needs longer to act on what passes has told Android so.
+internal fun AccessibilityManager?.atLeast(usual: Duration): Duration =
+    this?.calculateRecommendedTimeoutMillis(usual.inWholeMilliseconds, containsControls = true)?.milliseconds ?: usual
+
 @Composable
-fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, room: Roadmap) = OwnStepActs(
+fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, room: Roadmap, told: String? = null) = OwnStepActs(
     roadmap,
     pages,
     room.work,
@@ -163,4 +161,5 @@ fun stepActs(roadmap: OpenRoadmap, pages: RoadmapPages, room: Roadmap) = OwnStep
     rememberCoroutineScope(),
     rememberTouch(),
     LocalAccessibilityManager.current,
+    told,
 )

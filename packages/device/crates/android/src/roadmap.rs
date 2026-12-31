@@ -2,7 +2,6 @@ use std::sync::Arc;
 
 use device_app::entry::Entry;
 use device_app::report::CallName;
-use device_app::roadmap::TypedStep;
 use device_app::turn::{Answer, End, Turn};
 use device_kit::acts::Held;
 use device_kit::watch::{Observed, Watch};
@@ -19,6 +18,7 @@ use device_roadmap::open::{Asked, LegendRow, NewStepLanding, OpenRoadmap};
 use device_roadmap::opened_roadmap::OpenedRoadmap;
 use device_roadmap::read_plan::{LandingStep, PastedSteps, PlanCounts, ReadPlan};
 use device_roadmap::step::new_step::NewStep;
+use device_roadmap::step::typed_step::TypedStep;
 use product_roadmap::account::{Counts, OpeningStatus};
 use product_roadmap::errors::{Capacity, LinksError, TextError};
 use product_roadmap::folders::SentFolderName;
@@ -174,13 +174,6 @@ impl Device {
         })
     }
 
-    // The same for a step.
-    pub fn mint_step_id(&self, roadmap: Arc<HeldRoadmap>) -> RoadmapAnswerOut {
-        RoadmapAnswerOut::or_mistaken("roadmap.mint_step_id", || {
-            Some(self.0.mint_step_id(roadmap.held()))
-        })
-    }
-
     // Of a plan that was read, under the name typed or its own, in a folder or in none.
     pub fn create_roadmap(
         &self,
@@ -212,7 +205,7 @@ impl Device {
         })
     }
 
-    pub fn create_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIn) -> RoadmapAnswerOut {
+    pub fn create_step(&self, roadmap: Arc<HeldRoadmap>, step: TypedStepIo) -> RoadmapAnswerOut {
         RoadmapAnswerOut::or_mistaken("roadmap.create_step", || {
             Some(self.0.create_step(roadmap.held(), step.typed()?))
         })
@@ -1250,26 +1243,37 @@ impl From<&Openers> for OpenersOut {
 // A step as a person left its form.
 #[derive(uniffi::Record)]
 #[uniffi(name = "TypedStep")]
-pub struct TypedStepIn {
-    pub step: NewStepIn,
+pub struct TypedStepIo {
+    pub step: NewStepIo,
     pub name: String,
     pub description: String,
+    // What is written in the list of its links and is none of them yet.
+    pub line: String,
 }
 
-impl TypedStepIn {
+impl TypedStepIo {
     pub(crate) fn typed(self) -> Option<TypedStep> {
-        Some(TypedStep::new(
-            self.step.chosen()?,
-            self.name,
-            self.description,
-        ))
+        let typed = TypedStep::new(self.step.chosen()?, self.name, self.description);
+
+        Some(typed.with_line(self.line))
+    }
+}
+
+impl From<&TypedStep> for TypedStepIo {
+    fn from(typed: &TypedStep) -> Self {
+        TypedStepIo {
+            step: NewStepIo::from(typed.step()),
+            name: typed.name().to_owned(),
+            description: typed.description().to_owned(),
+            line: typed.line().to_owned(),
+        }
     }
 }
 
 // A step that is still to be made, with what was chosen of its places so far.
 #[derive(uniffi::Record)]
 #[uniffi(name = "NewStep")]
-pub struct NewStepIn {
+pub struct NewStepIo {
     // One that was minted for it.
     pub id: String,
     // None where the person chose no kind.
@@ -1278,10 +1282,10 @@ pub struct NewStepIn {
     pub opens: Vec<String>,
     // The roadmap it opens.
     pub roadmap: Option<String>,
-    pub links: Vec<NewLinkIn>,
+    pub links: Vec<NewLinkIo>,
 }
 
-impl NewStepIn {
+impl NewStepIo {
     pub(crate) fn chosen(self) -> Option<NewStep> {
         let roadmap = self.roadmap.map(|roadmap| TreeId::new(&roadmap)).transpose().ok()?;
         let links = self.links.into_iter().map(|link| Link::new(link.url, link.title));
@@ -1296,9 +1300,28 @@ impl NewStepIn {
     }
 }
 
+impl From<&NewStep> for NewStepIo {
+    fn from(step: &NewStep) -> Self {
+        let ids = |steps: &[StepId]| steps.iter().map(|step| step.as_str().to_owned()).collect();
+        let links = step.links().iter().map(|link| NewLinkIo {
+            url: link.url().to_owned(),
+            title: link.label().to_owned(),
+        });
+
+        NewStepIo {
+            id: step.id().as_str().to_owned(),
+            hue: Some(RoadmapHue::from(step.hue())),
+            requires: ids(step.requires()),
+            opens: ids(step.opens()),
+            roadmap: step.roadmap().map(|roadmap| roadmap.text()),
+            links: links.collect(),
+        }
+    }
+}
+
 #[derive(uniffi::Record)]
 #[uniffi(name = "NewLink")]
-pub struct NewLinkIn {
+pub struct NewLinkIo {
     pub url: String,
     pub title: String,
 }

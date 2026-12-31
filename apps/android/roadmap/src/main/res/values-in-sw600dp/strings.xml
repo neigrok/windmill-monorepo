@@ -2,4 +2,5 @@
 <resources>
     <string name="roadmap_coach_needs_sign_in">Perangkat ini terhubung ke sebuah akun. Masuk untuk bertanya ke Coach.</string>
     <string name="roadmap_arriving">Roadmap kamu masih dimuat di perangkat ini. Terapkan lagi sebentar lagi.</string>
+    <string name="made_here">Dibuat di perangkat ini pada %1$s. %2$s</string>
 </resources>

@@ -30,6 +30,19 @@ impl<M> Decision<M> {
     }
 }
 
+impl Decision<()> {
+    // What an act writes, whatever it made known. It stands here once for all acts, and in `Acting::run` it stood in the library once for each.
+    fn drafted(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
+        if self.draft.is_empty() {
+            return Ok(Drafted::new((), None));
+        }
+
+        let gym = GymScope::new()?;
+        let gesture = self.draft.gesture(desk.store().registry(), gym.scope())?;
+        Ok(Drafted::new((), Some(gesture)))
+    }
+}
+
 // Something done to Coach's own records: it reads what it needs of the store, and decides in the same turn. A rule that refuses it is a part of what it makes known.
 pub trait CoachAct: Clone {
     type Made;
@@ -59,12 +72,8 @@ impl<A: CoachAct> WritingFunction for Acting<A> {
                 return Ok(Drafted::new(Err(Undrafted::Unreadable(unreadable)), None));
             }
         };
-        if draft.is_empty() {
-            return Ok(Drafted::new(Ok(made), None));
-        }
 
-        let gym = GymScope::new()?;
-        let gesture = draft.gesture(desk.store().registry(), gym.scope())?;
-        Ok(Drafted::new(Ok(made), Some(gesture)))
+        let writes = Decision::new((), draft);
+        Ok(writes.drafted(desk)?.with_answer(Ok(made)))
     }
 }
