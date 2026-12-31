@@ -1385,8 +1385,9 @@ above the products, and is not this document's.
 - **What a screen draws is kept, and what moved is read.** `LentStore::drawn` answers what a `ViewQuery` of what is
   drawn would, and the engine keeps the last four such views. A decision's change names every record that may be drawn
   otherwise after it (§3.4, `scopes`), which the proof holds each step of the corpus to, and a record is drawn from its own row
-  and the entries that touch it alone. So a view that hears of each turn reads those records by name, puts them in
-  place, and is what a reading of the whole answers. What tells one state of the store from another is the store's own:
+  and the entries that touch it alone. So a view that hears of each turn lets go of those records at once, reads them by
+  name when it is asked for, and is what a reading of the whole answers. Words that somebody erased leave the view in the
+  turn that erases them, whether or not anybody asks again. What tells one state of the store from another is the store's own:
   the file counts the turns that wrote to it, in the transaction of each, and a reading takes the count in the state it
   sees. A view stands at one count and is handed to a reading of that count alone. So a reading that began before a
   turn, a turn of another process, one that was not heard of and one that never committed can each cost a whole

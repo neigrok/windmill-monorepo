@@ -79,6 +79,7 @@ mod tests {
     use sync_replica::decisions::commit::Commit;
     use sync_replica::decisions::holds::release_due::ReleaseDue;
     use sync_replica::decisions::holds::undo::Undo;
+    use sync_replica::decisions::lifecycle::sign_out::{SignOut, SignOutChoice};
     use sync_replica::decisions::seed_device::SeedDevice;
     use sync_replica::gestures::gesture::Gesture;
     use sync_replica::instance::actor::EngineActor;
@@ -230,6 +231,39 @@ mod tests {
     fn whole_scope(turn: &Turn<'_>, kept_views: &KeptViews) -> Arc<View> {
         let whole = ScopePart::Whole(ScopeRef::new("self/probe").unwrap());
         LentStore::new(turn, kept_views, unopened()).drawn(whole).unwrap()
+    }
+
+    // It waits for no later reading, which may never come.
+    #[test]
+    fn what_is_erased_leaves_the_kept_views_with_its_turn_and_all_of_it_with_its_person() {
+        let folder = ScratchFolder::new("kept_views_erased").unwrap();
+        let mut phone = Phone::new(&folder);
+        let kept_words = |phone: &Phone| {
+            let kept = format!("{:?}", phone.kept_views.views());
+            ["Private words", "Small task"].map(|words| kept.contains(words))
+        };
+
+        let [erased, left] = [run(0), run(1)];
+        let made = format!(
+            r#"[{{"op":"create","t":"run","id":"{erased}","f":{{"startedAt":1000,"label":"Private words"}}}},{{"op":"create","t":"run","id":"{left}","f":{{"startedAt":1000,"label":"Small task"}}}}]"#
+        );
+        let made = phone.commit(&made, false);
+        phone.decide(made, true).unwrap();
+        whole_scope(
+            &phone.reader.turn(&phone.replica).unwrap(),
+            &phone.kept_views,
+        );
+        assert_eq!(kept_words(&phone), [true, true]);
+
+        let erasing =
+            format!(r#"[{{"op":"update","t":"run","id":"{erased}","f":{{"label":null}}}}]"#);
+        let erasing = phone.commit(&erasing, false);
+        phone.decide(erasing, true).unwrap();
+        assert_eq!(kept_words(&phone), [false, true]);
+
+        let leaving = SignOut::new(Some(SignOutChoice::Keep), None);
+        phone.decide(Request::SignOut(leaving), true).unwrap();
+        assert!(phone.kept_views.views().is_empty());
     }
 
     // Gestures held and not, holds undone and run out, turns of another process, turns that end without their commit, a new start, and readings that began before a turn and ask after it.

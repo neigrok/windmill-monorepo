@@ -424,13 +424,18 @@ impl View {
         &self.records
     }
 
-    // The view with the records of these names as a later reading of them alone holds them: one it holds no more is gone, and every other stands as it was. A view stands in the order of its names, which each lookup by a name relies on, so both are walked once and nothing is sorted.
-    pub fn with_read(self, names: &BTreeSet<RecordName>, read: Self) -> Self {
-        let others = self.records.into_iter().filter(|record| !names.contains(&record.name));
+    // The view with no record of these names, and every other as it was.
+    pub fn without(mut self, names: &BTreeSet<RecordName>) -> Self {
+        self.records.retain(|record| !names.contains(&record.name));
+        self
+    }
+
+    // The view with the records of a later reading, of which it holds none itself. A view stands in the order of its names, which each lookup by a name relies on, so both are walked once and nothing is sorted.
+    pub fn with_read(self, read: Self) -> Self {
         let mut read = read.records.into_iter().peekable();
 
         let mut records = Vec::new();
-        for other in others {
+        for other in self.records {
             while let Some(record) = read.next_if(|record| record.name < other.name) {
                 records.push(record);
             }
@@ -697,7 +702,7 @@ mod tests {
                 }
             }
 
-            let read_anew = view(held).with_read(&moved, view(read));
+            let read_anew = view(held).without(&moved).with_read(view(read));
             assert_eq!(read_anew, view(whole), "case {case}");
         }
     }
