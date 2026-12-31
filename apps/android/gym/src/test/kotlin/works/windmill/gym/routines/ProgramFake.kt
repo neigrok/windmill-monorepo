@@ -13,7 +13,15 @@ class ProgramFake(
     private val lastTrained: Map<String, LastTrained> = emptyMap(),
     private val trainings: Map<String, List<Training>> = emptyMap(),
     private val lastSets: Map<String, LastSet> = emptyMap(),
+    isLogRead: Boolean = true,
 ) : ProgramStore {
+    // The first of a gym tells of its log only when a routine was trained last.
+    var isLogRead = isLogRead
+        set(value) {
+            field = value
+            program = Shown(program.routines, program.movements)
+        }
+
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
     val chinUp = Movement("chin-up", "Chin-up", Equipment.Bodyweight, formerNames = listOf("Pull-up underhand"))
@@ -69,14 +77,19 @@ class ProgramFake(
 
     private inner class Shown(override val routines: List<Routine>, override val movements: List<Movement>) : Program {
         override val isWhole = this@ProgramFake.isWhole
+        override val logReach = when {
+            !isLogRead -> LogReach.NotReadYet
+            isWhole -> LogReach.Whole
+            else -> LogReach.NotWhole
+        }
         override val today: LocalDate = LocalDate.of(2026, 10, 23)
-        override val foremost = this@ProgramFake.foremost.mapNotNull(::movement)
+        override val foremost = if (isLogRead) this@ProgramFake.foremost.mapNotNull(::movement) else emptyList()
 
         override fun lastTrained(routine: String) = this@ProgramFake.lastTrained[routine] ?: LastTrained.NotKnown
 
-        override fun trainings(routine: String) = this@ProgramFake.trainings[routine].orEmpty()
+        override fun trainings(routine: String) = if (isLogRead) this@ProgramFake.trainings[routine].orEmpty() else emptyList()
 
-        override fun lastSet(movement: String) = lastSets[movement]
+        override fun lastSet(movement: String) = if (isLogRead) lastSets[movement] else null
 
         override fun movement(id: String) = movements.find { it.id == id }
 

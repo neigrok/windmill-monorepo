@@ -137,6 +137,9 @@ class PicturesTest {
                 repeat(10) { moveBy(Offset(0f, 5f)) }
             }
         },
+        Picture("editor", "log-not-read-yet", Phone(360, 724, language = "de", textScale = 2f), lead = { editLegs() }) {
+            Room(routines.map { it.copy(lines = it.lines.take(1)) }, isLogRead = false)
+        },
         editor("name-missing", day) { type("") },
         Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
         Picture("editor", "name-asked", night, lead = { newRoutine(); addSquat(); act(hasText("Save"), SemanticsActions.OnClick) }) {
@@ -149,6 +152,7 @@ class PicturesTest {
         picker("text-200", largeText),
         picker("matches", day) { type("Press up") },
         picker("older-name", day) { type("underhand") },
+        picker("log-not-read-yet", day, isLogRead = false),
 
         form("night", night, squat),
         form("day", day, squat),
@@ -185,7 +189,7 @@ class PicturesTest {
     private fun editor(name: String, phone: Phone, layers: Int = 0, lead: ComposeUiTest.() -> Unit = {}) =
         Picture("editor", name, phone, layers = layers, lead = { editLegs(); lead() }) { Room(routines) }
 
-    private fun picker(name: String, phone: Phone, lead: ComposeUiTest.() -> Unit = {}) = Picture(
+    private fun picker(name: String, phone: Phone, isLogRead: Boolean = true, lead: ComposeUiTest.() -> Unit = {}) = Picture(
         "picker",
         name,
         phone,
@@ -194,7 +198,7 @@ class PicturesTest {
             act(hasAddMovement, SemanticsActions.OnClick)
             lead()
         },
-    ) { Room(routines.map { it.copy(lines = it.lines.take(3)) }) }
+    ) { Room(routines.map { it.copy(lines = it.lines.take(3)) }, isLogRead = isLogRead) }
 
     private fun form(
         name: String,
@@ -255,10 +259,17 @@ class PicturesTest {
     }
 
     @Composable
-    private fun Room(routines: List<Routine>, refused: RefusedChange? = null) {
+    private fun Room(routines: List<Routine>, refused: RefusedChange? = null, isLogRead: Boolean = true) {
         val scope = rememberCoroutineScope()
         val store = remember {
-            ProgramFake(routines, listOf("back-squat", "chin-up"), lastTrained = lastTrained, trainings = mapOf("legs" to trainings), lastSets = lastSets)
+            ProgramFake(
+                routines,
+                foremost = listOf("back-squat", "chin-up"),
+                lastTrained = lastTrained,
+                trainings = mapOf("legs" to trainings),
+                lastSets = lastSets,
+                isLogRead = isLogRead,
+            )
         }
         val work = remember { ProgramWork(store, scope) }
 
