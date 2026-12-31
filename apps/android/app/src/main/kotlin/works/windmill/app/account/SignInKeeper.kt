@@ -18,6 +18,7 @@ import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
 import works.windmill.app.coversPage
 import works.windmill.app.isOfSignIn
+import works.windmill.app.person
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
 import works.windmill.core.AppEvent
@@ -152,8 +153,9 @@ class SignInKeeper(
         apple?.hearNetwork()
     }
 
+    // Whoever is signed in and paused is asked in again, whatever they were at.
     fun offer(offered: SignInOffer, onTurn: (OfferTurn) -> Unit = {}) {
-        offer = offered
+        offer = if (account.person == null) offered else SignInOffer.Again
         offeredOn = standing
         this.onTurn = onTurn
         isOffering = true
