@@ -1036,6 +1036,11 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
+  has an x86_64 one, and on arm64 only gdb has read the library's smaller tables (§11.5). So `node drive/probe.mjs --abi
+  arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on purpose in a call from
+  Kotlin, and wants the whole way there by name, from Kotlin's bridge to the line. If a name is missing, the three flags
+  are taken back.
 - **A new phone** is played by the emulator's drive (`drive/new-phone.mjs`) through the transport that Android has for
   trials: straight from phone to phone, through an encrypted cloud copy and through one that is not. That of Android 11
   can only play the last, where nothing goes, so its list is proven for the other two by reading it alone. That nothing
@@ -1171,27 +1176,30 @@ by the fewest cycles of 4 to 16 runs, the second by the middle one, and all of i
   1.08 to 1.12, until they no longer wrote when each record was written as text only to compare it. Now they take 0.87
   to 0.92.
 
-**The tables that a panic unwinds by hold only what a call needs,** since 2026-12-31. Every function has a line in them, which
-says how its frame lies in memory. A panic that passes through reads it, and so does Android where it writes down a crash. They
-were 1.39 MB of the 8.01. Three flags beside the two for Rust's own library, in `apps/android/core/build.gradle.kts`, make them
-smaller, each measured on top of the one before. A compiler that does not know one of them stops the build.
+**The tables that a panic unwinds by hold only what a call needs,** since 2026-12-31. Every function has a line in them,
+which says how its frame lies in memory. A panic that passes through reads it, and so does Android where it writes down
+a crash. They were 1.39 MB of the 8.01. Three flags beside the two for Rust's own library, in
+`apps/android/core/build.gradle.kts`, make them smaller, each measured on top of the one before. A compiler that does
+not know one of them stops the build.
 
 | Flag | What it does | Less, bytes |
 |---|---|---|
 | `-Zuse-sync-unwind=yes` | Says how a frame lies as it stands at a call, and not after each step by which a function lets go of its frame. Promised by nobody, as the other two of `-Z` | 180,608 |
 | `-Cllvm-args=-outliner-benefit-threshold=32` | LLVM lifts a piece of code that stands in several functions out into one of its own, where a crate is built at `z`. It did so for a gain of four bytes, and never counted that each piece takes 28 in the tables. Now a piece has to save 32. 1,503 of 5,467 are left, so there are fewer jumps too | 78,592 |
-| `-fno-asynchronous-unwind-tables -funwind-tables` | The first, for SQLite, which is C | 31,616 |
+| `-fno-asynchronous-unwind-tables -funwind-tables` | The first, for SQLite, which is C. Each of its 1,606 functions keeps its line, so a panic could pass through it too. None does today: SQLite calls nothing of ours back but in tests | 31,616 |
 
-- **What it costs** is in a crash of native code, and never in a panic, which passes through calls alone. In the few steps in which a
-  function takes its frame or lets go of it, a crash there would be read with one frame wrong. In the arm64 library less than 4 %
-  of the instructions are such steps, and none of them is where a call comes back: the 15,408 functions of 17,871 that both builds
-  lay out alike were compared, instruction by instruction.
-  A stack that runs over crashes there. Its callers are found all the same, by the register that points to a frame.
-- **To do without it,** take the flag out of `smallTables` or `smallTablesOfSqlite` and raise the budget by what the table says.
+- **What it costs** is in a crash of native code, and never in a panic, which passes through calls alone. In the few
+  steps in which a function takes its frame or lets go of it, a crash there is read without the caller of that function,
+  and the callers above it stand. In the arm64 library less than 4 % of the instructions are such steps, and none of
+  them is where a call comes back: the 15,408 functions of 17,871 that both builds lay out alike were compared,
+  instruction by instruction. A stack that runs over crashes in such a step.
+- **To do without it,** take the flag out of `smallTables` or `smallTablesOfSqlite` and raise the budget by what the
+  table says.
 
-With the small sort alone, on 2026-12-30, the library was 6,361,592 bytes, and 6,688,432 with Coach in the gym (step 27). On 2026-12-29 it was 7.0
-MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of the code SQLite was 0.7 MB,
-sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so much:
+With the small sort alone, on 2026-12-30, the library was 6,361,592 bytes, and 6,688,432 with Coach in the gym (step
+27). On 2026-12-29 it was 7.0 MB: 5.3 MB of code, 1.1 MB of the tables a panic unwinds by, and 0.5 MB of constants. Of
+the code SQLite was 0.7 MB, sorting 0.7 MB, the sync client 0.8 MB and the ordered maps 0.4 MB. What is added costs so
+much:
 
 - a call on `Device` 4 KB on average, for its export, its way through the door and its turn in the store with the most
   of what it decides. A call on a smaller object, as on a door of the account, takes 0.3 to 1.2 KB. The restore key (§7.2) has
