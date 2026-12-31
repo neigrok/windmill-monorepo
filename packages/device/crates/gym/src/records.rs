@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use device_coach::asked::SentPicture;
@@ -30,6 +30,7 @@ use sync_core::record::Record;
 use sync_replica::errors::FrameFault;
 use sync_replica::model::references::RecordName;
 use sync_replica::queries::arguments::{ScopePart, ScopeType};
+use sync_replica::queries::referring::ReferringQuery;
 use sync_replica::queries::undo_offers::UndoOffersQuery;
 use sync_replica::queries::view::ViewQuery;
 use sync_replica::views::view::{View, ViewKind};
@@ -96,33 +97,81 @@ impl GymScope {
         type_name: &'static str,
         read: fn(&str, &StoredRecord<'_>) -> Result<T, Unreadable>,
     ) -> Result<Vec<T>, ReadError> {
-        let of_type = ScopeType::new(store.registry(), self.scope.clone(), type_name)?;
-        let view = store.read(&ViewQuery::new(ScopePart::OneType(of_type), kind))?;
+        Ok(self.of_types(store, kind, &[type_name])?.records(type_name, read)?)
+    }
 
-        Ok(GymView(Arc::new(view)).records(type_name, read)?)
+    fn of_types(
+        &self,
+        store: &mut LentStore<'_, '_>,
+        kind: ViewKind,
+        type_names: &[&'static str],
+    ) -> Result<GymView, ReadError> {
+        let mut views = BTreeMap::new();
+        for type_name in type_names {
+            let of_type = ScopeType::new(store.registry(), self.scope.clone(), type_name)?;
+            let view = store.read(&ViewQuery::new(ScopePart::OneType(of_type), kind))?;
+            views.insert(*type_name, Arc::new(view));
+        }
+
+        Ok(GymView::Types(views))
     }
 }
 
-// Every record of the gym's that one reading showed.
+// What one reading of the gym showed: every record of it, or those of some types alone. It is asked only of what it read, so no type that was left out is ever told as one without a record.
 #[derive(Clone, Debug)]
-pub struct GymView(Arc<View>);
+pub enum GymView {
+    Whole(Arc<View>),
+    Types(BTreeMap<&'static str, Arc<View>>),
+}
 
 impl GymView {
     pub fn new(view: Arc<View>) -> GymView {
-        GymView(view)
+        GymView::Whole(view)
     }
 
     pub fn drawn(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
         let gym = GymScope::new()?;
 
-        Ok(GymView(store.drawn(ScopePart::Whole(gym.scope))?))
+        Ok(GymView::Whole(store.drawn(ScopePart::Whole(gym.scope))?))
+    }
+
+    // Some types alone, as they are drawn.
+    pub fn drawn_types(
+        store: &mut LentStore<'_, '_>,
+        type_names: &[&'static str],
+    ) -> Result<GymView, ReadError> {
+        GymScope::new()?.of_types(store, ViewKind::Drawn, type_names)
+    }
+
+    // The sets of one workout, as they are drawn, found by the workout they name.
+    pub fn drawn_sets(
+        store: &mut LentStore<'_, '_>,
+        workout: &WorkoutId,
+    ) -> Result<Vec<NotedSet>, ReadError> {
+        let gym = GymScope::new()?;
+        let sets = ScopeType::new(store.registry(), gym.scope, GymScope::SET)?;
+        let workout = RecordId::named(workout.as_str());
+        let of_workout = ReferringQuery::new(sets, "sessionId", workout, ViewKind::Drawn)?;
+        let view = GymView::new(Arc::new(store.read(&of_workout)?));
+
+        Ok(view.records(GymScope::SET, StoredRecord::noted_set)?)
     }
 
     pub fn stored(store: &mut LentStore<'_, '_>) -> Result<GymView, ReadError> {
         let gym = GymScope::new()?;
         let stored = ViewQuery::new(ScopePart::Whole(gym.scope), ViewKind::Stored);
 
-        Ok(GymView(Arc::new(store.read(&stored)?)))
+        Ok(GymView::new(Arc::new(store.read(&stored)?)))
+    }
+
+    fn of_type(&self, type_name: &str) -> &View {
+        match self {
+            GymView::Whole(view) => view,
+            GymView::Types(views) => match views.get(type_name) {
+                Some(view) => view,
+                None => unreachable!("a view is asked only of the types it read"),
+            },
+        }
     }
 
     // What stands under an id: one that was deleted is dead for good, and never one nobody had.
@@ -134,7 +183,7 @@ impl GymView {
     ) -> Result<Named<T>, Unreadable> {
         let name = RecordName::new(type_name, RecordId::named(id));
 
-        match self.0.record(&name) {
+        match self.of_type(type_name).record(&name) {
             Some(record) if record.is_visible() => {
                 read(id, &StoredRecord::new(type_name, record)).map(Named::Alive)
             }
@@ -144,12 +193,12 @@ impl GymView {
     }
 
     pub fn record(&self, type_name: &str, id: &str) -> Option<&Record> {
-        self.0.record(&RecordName::new(type_name, RecordId::named(id)))
+        self.of_type(type_name).record(&RecordName::new(type_name, RecordId::named(id)))
     }
 
     // The names of every record of one type, one that is gone among them.
     pub fn names(&self, type_name: &str) -> BTreeSet<RecordName> {
-        let names = self.0.records().iter().map(|record| record.name());
+        let names = self.of_type(type_name).records().iter().map(|record| record.name());
         let names = names.filter(|name| name.type_name() == type_name);
 
         names.cloned().collect()
@@ -157,15 +206,16 @@ impl GymView {
 
     // How many of one type it shows.
     pub fn count(&self, type_name: &str) -> usize {
-        let shown = self.0.records().iter().filter(|shown| shown.is_visible());
+        let shown = self.of_type(type_name).records().iter().filter(|shown| shown.is_visible());
 
         shown.filter(|shown| shown.name().type_name() == type_name).count()
     }
 
     pub fn shows_any(&self, type_names: &[&str]) -> bool {
-        let mut shown = self.0.records().iter().filter(|shown| shown.is_visible());
-
-        shown.any(|shown| type_names.contains(&shown.name().type_name()))
+        type_names.iter().any(|type_name| {
+            let mut shown = self.of_type(type_name).records().iter();
+            shown.any(|shown| shown.is_visible() && shown.name().type_name() == *type_name)
+        })
     }
 
     // Those of one type, each read by its id.
@@ -174,7 +224,7 @@ impl GymView {
         type_name: &'static str,
         read: fn(&str, &StoredRecord<'_>) -> Result<T, Unreadable>,
     ) -> Result<Vec<T>, Unreadable> {
-        let shown = self.0.records().iter().filter(|shown| shown.is_visible());
+        let shown = self.of_type(type_name).records().iter().filter(|shown| shown.is_visible());
         let of_type = shown.filter(|shown| shown.name().type_name() == type_name);
 
         let values = of_type.map(|shown| {

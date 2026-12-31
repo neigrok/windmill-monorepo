@@ -33,7 +33,7 @@ class GymCoachKeeper(private val store: GymCoachStore, private val newest: Newes
             is GymEnd.Refused, GymEnd.NotWritten -> false
             GymEnd.NotKnown -> store.conversations()?.let { it.place(conversation) == null } == true
         }
-        newest.readAgain()
+        newest.read()
 
         return isGone
     }
@@ -97,13 +97,13 @@ class GymCoachKeeper(private val store: GymCoachStore, private val newest: Newes
             GymEnd.NotWritten -> Ended.NotWritten
             GymEnd.NotKnown -> if (isDone()) Ended.Done else Ended.NotWritten
         }
-        newest.readAgain()
+        newest.read()
 
         return outcome
     }
 
     override suspend fun readAgain() {
-        newest.readAgain()
+        newest.read()
     }
 
     private inner class ReadTalks : GymTalks {

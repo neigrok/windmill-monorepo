@@ -3,7 +3,7 @@ use device_gym::catalogue::Catalogue;
 use device_gym::errors::{Refused, Unreadable};
 use device_gym::gym::Gym;
 use device_gym::movement_edit::{MovementEdit, NewMovement};
-use device_gym::picture::GymPicture;
+use device_gym::picture::{GymPicture, Reading};
 use device_gym::routine_save::{RoutineSave, StagedMovement};
 use device_gym::routines::Program;
 use device_kit::acts::{Acted, Held};
@@ -178,12 +178,21 @@ impl TypedRoutine {
 impl Device {
     // The gym as it stands, or none where it could not be read.
     pub fn gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
-        let (gym, turn) = self.read_gym();
+        self.picture(Reading::Whole)
+    }
+
+    // The same at once, for whoever has seen nothing of it yet. Where the log is not read in it, that is read next.
+    pub fn first_gym_picture(&self) -> (Option<Held<GymPicture>>, Turn) {
+        self.picture(Reading::First)
+    }
+
+    fn picture(&self, reading: Reading) -> (Option<Held<GymPicture>>, Turn) {
+        let (gym, turn) = self.read_gym(reading);
         let Some(gym) = gym else {
             return (None, turn);
         };
 
-        let (gym, sent) = self.with_not_taken_sent(gym);
+        let (gym, sent) = self.with_not_taken_sent(gym, reading);
         let turn = turn.followed_by(sent);
         let Some(gym) = gym else {
             return (None, turn);
@@ -194,7 +203,11 @@ impl Device {
     }
 
     // What goes again by itself goes as it is first seen here, before a person is told of it: one after the other, each in a write that lets go of its refusal. Only a start that was refused goes so, and it goes as an import, so one that is refused again waits for the person.
-    fn with_not_taken_sent(&self, gym: Held<GymPicture>) -> (Option<Held<GymPicture>>, Turn) {
+    fn with_not_taken_sent(
+        &self,
+        gym: Held<GymPicture>,
+        reading: Reading,
+    ) -> (Option<Held<GymPicture>>, Turn) {
         let going = gym.shown().not_taken().count_going_by_themselves();
         if going == 0 {
             return (Some(gym), Turn::default());
@@ -203,7 +216,7 @@ impl Device {
         let sent = (0..going).fold(Turn::default(), |turn, _| {
             turn.followed_by(self.send_not_taken(&gym).turn().clone())
         });
-        let (gym, read) = self.read_gym();
+        let (gym, read) = self.read_gym(reading);
         (gym, sent.followed_by(read))
     }
 
@@ -224,10 +237,12 @@ impl Device {
     }
 
     // Where the workout or the log alone could not be read, that is told beside the rest.
-    fn read_gym(&self) -> (Option<Held<GymPicture>>, Turn) {
+    fn read_gym(&self, reading: Reading) -> (Option<Held<GymPicture>>, Turn) {
         let call = CallName::new("gym.picture");
         let now = EpochMillis::new(self.clock.now().wall());
-        let (gym, turn) = self.gym.read(call, |gym| Ok(gym.picture(now)?.into_parts().0.ok()));
+        let (gym, turn) = self.gym.read(call, |gym| {
+            Ok(gym.picture(now, reading)?.into_parts().0.ok())
+        });
 
         match gym.as_ref().is_none_or(|gym| gym.shown().is_readable()) {
             true => (gym, turn),

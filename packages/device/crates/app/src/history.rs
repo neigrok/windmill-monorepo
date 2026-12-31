@@ -11,9 +11,9 @@ use crate::report::CallName;
 use crate::turn::{Answer, End, Turn};
 
 impl Device {
-    // The log of the gym as it was read, by the calendar of the zone the phone is in. None where the log could not be read, which was told as the gym was, or where nobody can say what day it is.
+    // The log of the gym as it was read, by the calendar of the zone the phone is in. None where the log could not be read, which was told as the gym was, where that has not read it yet, or where nobody can say what day it is.
     pub fn history(&self, gym: &Held<GymPicture>, zone: &str) -> (Option<History>, Turn) {
-        let Ok(logbook) = gym.shown().logbook() else {
+        let Some(logbook) = gym.shown().logbook() else {
             return (None, Turn::default());
         };
 

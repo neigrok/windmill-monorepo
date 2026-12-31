@@ -6,6 +6,7 @@ mod bringing_back;
 mod closing;
 mod closing_kills;
 mod coach_shares;
+mod first_picture;
 mod following;
 mod forgetting;
 mod half_made_step;

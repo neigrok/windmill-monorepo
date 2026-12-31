@@ -99,12 +99,23 @@ fun MovementPicker(
             }
 
             val choice = @Composable { movement: Movement, place: RowPlace ->
-                MovementChoice(movement, movement.formerNameHolding(words), program.lastSet(movement.id), numbers, isInRoutine(movement), place) {
+                // Beside one that has its last set, one without it is read as never lifted.
+                val lastSet = when (program.logReach) {
+                    LogReach.NotReadYet, LogReach.NotWhole -> null
+                    LogReach.Whole -> program.lastSet(movement.id)
+                }
+                MovementChoice(movement, movement.formerNameHolding(words), lastSet, numbers, isInRoutine(movement), place) {
                     onPick(movement)
                 }
             }
-            movements(R.string.the_six, foremost, choice)
-            movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, choice)
+            when (program.logReach) {
+                // The foremost come above the others and each with its last set, so all of them come at once.
+                LogReach.NotReadYet -> Unit
+                LogReach.NotWhole, LogReach.Whole -> {
+                    movements(R.string.the_six, foremost, choice)
+                    movements(if (words.isEmpty()) R.string.all_movements else R.string.matches, found, choice)
+                }
+            }
 
             if (found.isEmpty() && foremost.isEmpty() && program.isWhole) {
                 item("none") { QuietLine(stringResource(R.string.no_movement_by_that_name)) }

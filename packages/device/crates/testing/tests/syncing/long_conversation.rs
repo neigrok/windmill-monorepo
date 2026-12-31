@@ -10,6 +10,7 @@ use device_gym::coach::records::keep_chat_draft::KeepChatDraft;
 use device_gym::coach::records::open_turn::{OpenTurn, OpenedRecords};
 use device_gym::coach::records::show_text::ShowText;
 use device_gym::gym::Gym;
+use device_gym::picture::Reading;
 use device_kit::acts::Outcome;
 use device_kit::store::DataPlace;
 use product_gym::coach::MessageState;
@@ -293,7 +294,7 @@ fn the_time_a_long_conversation_takes_beside_a_year_of_the_gym_is_told() {
             });
             told("and drawn", || room.draws(&thread));
             told("the gym beside it", || {
-                room.gym.picture(EpochMillis::new(room.now)).unwrap()
+                room.gym.picture(EpochMillis::new(room.now), Reading::Whole).unwrap()
             });
         }
         told("the history", || {
