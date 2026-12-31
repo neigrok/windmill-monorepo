@@ -77,8 +77,14 @@ export class Walk {
     phone(`input text '${words.replaceAll(' ', '%s')}'`);
   }
 
-  // From the first page of an app that has kept nothing to its rooms, with the account of this address.
+  // From the first page of an app that has kept nothing to its rooms, with the account of this address, which holds nothing.
   async signIn(email, code) {
+    await this.enterAccount(email, code);
+    say(await this.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
+  }
+
+  // The same as far as the code. An account that holds something leads into a room by itself once it is here.
+  async enterAccount(email, code) {
     await openApp();
     await this.tap('Skip');
     await this.shows('Where to start?');
@@ -94,7 +100,6 @@ export class Walk {
     await this.makesRoomForKeyboard(['Back', '6-digit code']);
     await this.keepPicture('code');
     await this.type(code);
-    say(await this.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
   }
 
   // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive

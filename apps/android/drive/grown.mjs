@@ -137,8 +137,10 @@ async function becomesWhole(who) {
 const inBar = ({ y }) => y < Number(phone('wm size').match(/\d+x(\d+)/)[1]) * 0.15;
 
 // The symbol of the room at hand has its name, and opens the menu of all of them.
+const roomAtHand = (waitMs) => within(waitMs, () => screen().find((part) => ROOMS.includes(part.said) && inBar(part)));
+
 async function enter(room) {
-  const symbol = await within(40_000, () => screen().find((part) => ROOMS.includes(part.said) && inBar(part)));
+  const symbol = await roomAtHand(40_000);
   if (symbol === null) throw new Error(`no room has its symbol on the screen, only: ${screen().map(({ said }) => said).join(', ')}`);
   phone(`input tap ${symbol.x} ${symbol.y}`);
   await walk.shows('You');
@@ -193,9 +195,13 @@ async function signInBefore() {
   console.log('\nThe version before');
   phone(`pm uninstall ${APP} || true`);
   await install(asked.older);
-  await walk.signIn(email, code);
-  await walk.tap('Gym');
-  await walk.isGone('Where to start?');
+  await walk.enterAccount(email, code);
+
+  // Nobody chooses a room here: the one that was written to last opens once all of it has come.
+  const began = Date.now();
+  if (await walk.shows('Bringing it back')) await walk.keepPicture('coming-back');
+  const room = await roomAtHand(WHOLE_MS);
+  say(room !== null, `a person signs in, and is led into ${room?.said ?? 'no room'} after ${Math.round((Date.now() - began) / 1000)} s`);
   await becomesWhole('the version before');
   await walk.keepPicture('whole');
 }
