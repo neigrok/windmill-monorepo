@@ -5,8 +5,9 @@
 //   node drive/talk.mjs --abi x86_64 [--built]
 //
 // This machine plays the account's service, the journal's and the AI service at the other end of the cable. An emulator hears
-// silence, which is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it and
-// kills the app as the system's own user, so it goes on no phone that somebody carries. It clears what the app has kept.
+// silence, which is sound enough to be counted, and the service says what was said. The drive calls the phone, locks it,
+// and as the system's own user silences its ring and kills the app, so it goes on no phone that somebody carries. It clears what
+// the app has kept.
 // Pictures of the whole way lie in build/drive afterwards.
 
 import { once } from 'node:events';
@@ -152,19 +153,23 @@ async function callComesTo(state) {
   if (!hasCome) throw new Error(`Android calls the call ${callIs()}, and not ${state}, with ${windowInFront()}`);
 }
 
-// A ring that is heard takes the sound from the app and ends the take. One that makes no sound breaks nothing: nobody has spoken
-// to anybody else yet, and the app is not told of it. An emulator rings either way.
+// Android 11 drops a volume that the shell sets, and says nothing of it. The system's own user may set one.
+const ringVolume = () => Number(/^- STREAM_RING\b[^]*?streamVolume:(\d+)/m.exec(phone('dumpsys audio'))?.[1]);
+const setRingVolume = (level) => phone(`su 0 cmd media_session volume --stream 2 --set ${level}`);
+
+// A ring that is heard takes the sound from the app and ends the take by itself, so the phone is set to silent first. It breaks
+// nothing then: nobody has spoken to anybody else yet, and the app is not told of it. The answer has to end the take.
 async function answerCall(line) {
+  setRingVolume(0);
+  if (ringVolume() !== 0) throw new Error(`the phone is to ring without a sound, and its ring stays at ${ringVolume()}`);
+
   call('call');
   await callComesTo('RINGING');
-  const { sounds } = heard.lines[line];
-  const isBroken = (await within(3_000, () => heard.lines[line].isEnded || heard.lines[line].isClosed)) !== null;
-  if (isBroken) {
-    console.log(`         the ring ends the take, with ${windowInFront()}`);
-  } else {
-    const goesOn = heard.lines[line].sounds > sounds && windowInFront().includes(APP);
-    say(goesOn, 'the phone rings without a sound, and the take goes on');
-  }
+  const { sounds: before } = heard.lines[line];
+  await sleep(3_000);
+  const { sounds, isEnded, isClosed } = heard.lines[line];
+  const isListening = !isEnded && !isClosed && sounds > before && windowInFront().includes(APP);
+  say(isListening, `Talk still listens while a silent phone rings: ${before} sounds, then ${sounds}`);
 
   phone('input keyevent KEYCODE_CALL');
   await callComesTo('ACTIVE');
@@ -214,6 +219,7 @@ if (!isEmulator()) {
 await once(services, 'message');
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
+const loudness = ringVolume();
 
 try {
   await walk.run(async () => {
@@ -232,6 +238,7 @@ try {
   }, () => heard.told);
 } finally {
   if (callIs() !== 'none') call('cancel');
+  setRingVolume(loudness);
   phone(`am force-stop ${APP}`);
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
   await services.terminate();
