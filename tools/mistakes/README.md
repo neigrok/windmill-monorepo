@@ -32,7 +32,7 @@ and says which mistake no test has seen. It plants on GitHub's machines alone.
 | It says | which means |
 |---|---|
 | caught | a test named for it failed |
-| caught by a test that was not named | the named ones let it pass, and the suites did not |
+| caught by a test that was not named | the named ones let it pass, and the suites did not. Look at the test it names: one that is unsteady looks just like one that caught it |
 | lived | every test passed: one is missing, or the mistake changes nothing and belongs under `harmless` |
 | hung | the tests ran three times as long as they usually do, two minutes at least, and were ended. No test has said a word |
 | did not build, not there | the list is wrong, or the code has moved on |

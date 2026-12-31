@@ -2,6 +2,8 @@ import contextlib
 import io
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,8 +28,16 @@ for name, line in holds.items():
 sys.exit(101 if failed else 0)
 """
 GRADLEW = """#!/usr/bin/env python3
-import pathlib, sys
+import os, pathlib, signal, subprocess, sys, time
+if "--stop" in sys.argv:
+    os.kill(int(pathlib.Path("daemon.pid").read_text()), signal.SIGKILL)
+    sys.exit()
 source = pathlib.Path("journal/src/main/Page.kt").read_text()
+if "wait forever" in source:
+    for name, main_class in {"daemon": "GradleDaemon", "worker": "GradleWorkerMain"}.items():
+        command = [sys.executable, "-c", "import time; time.sleep(60)", main_class, str(pathlib.Path("journal/build/tmp").resolve())]
+        pathlib.Path(f"{name}.pid").write_text(str(subprocess.Popen(command, start_new_session=True).pid))
+    time.sleep(60)
 if "no code" in source:
     sys.exit("e: Page.kt:1 Expecting an expression")
 holds = {"a page opens": "opens", "a page closes": "closes"}
@@ -43,6 +53,11 @@ sys.exit(0 if all(cases.values()) else 1)
 RUST, KOTLIN = "device/src/page.rs", "apps/android/journal/src/main/Page.kt"
 PAGE = Cargo("-p page", "device")
 JOURNAL = Gradle(":journal:testDebugUnitTest")
+
+
+def is_running(pid: str) -> bool:
+    state = subprocess.run(["ps", "-o", "stat=", "-p", pid], capture_output=True, text=True).stdout
+    return state.strip() != "" and "Z" not in state
 
 
 class PlantedMistakes(unittest.TestCase):
@@ -108,6 +123,22 @@ class PlantedMistakes(unittest.TestCase):
             ],
         )
         self.assertEqual((Path(RUST).read_text(), Path(KOTLIN).read_text()), (rust, kotlin))
+
+    def test_what_a_hung_gradle_leaves_behind_is_ended_and_no_worker_of_another_folder(self):
+        sleeps = [sys.executable, "-c", "import time; time.sleep(60)", "GradleWorkerMain"]
+        stranger = subprocess.Popen([*sleeps, "/another/apps/android/journal/build/tmp"])
+        self.addCleanup(stranger.wait)
+        self.addCleanup(stranger.kill)
+        opens = JOURNAL.only("PageTest.a page opens")
+
+        rows = self.found([
+            Mistake("a journal waited for", ((KOTLIN, "opens", "wait forever"),), opens),
+            Mistake("a journal that stays shut", ((KOTLIN, "opens", "shut"),), opens),
+        ])
+
+        self.assertEqual([row.verdict for row in rows], [Verdict.HUNG, Verdict.CAUGHT])
+        left = [Path("apps/android", f"{name}.pid").read_text() for name in ("daemon", "worker")]
+        self.assertEqual([is_running(pid) for pid in (*left, str(stranger.pid))], [False, False, True])
 
     def test_nothing_is_tried_over_tests_that_are_red_as_they_are(self):
         Path(RUST).write_text("limit 9\nfirst 1\nkeep yes\ncolour red\n")

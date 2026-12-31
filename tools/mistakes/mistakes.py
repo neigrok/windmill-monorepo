@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import re
@@ -66,6 +67,10 @@ class Tests(ABC):
     @abstractmethod
     def read(self, said: str, code: int, seconds: float) -> Outcome: ...
 
+    # Ends what goes on after the command was killed.
+    @abstractmethod
+    def end_the_rest(self) -> None: ...
+
     @abstractmethod
     def is_in(self, name: str, source: str) -> bool: ...
 
@@ -99,6 +104,7 @@ class Tests(ABC):
                 is_hung = True
                 os.killpg(process.pid, signal.SIGKILL)
                 process.wait()
+                self.end_the_rest()
             output.seek(0)
             said = output.read()
 
@@ -126,6 +132,10 @@ class Cargo(Tests):
             said=said,
             is_built="error: could not compile" not in said,
         )
+
+    # Its test programs are of the command's own group.
+    def end_the_rest(self) -> None:
+        pass
 
     # The last part of a path names a test or its module: talk::desk::, or talk::desk::tests::a_press_…
     def is_in(self, name: str, source: str) -> bool:
@@ -169,6 +179,17 @@ class Gradle(Tests):
             said=said,
             is_built=code == 0 or bool(cases),
         )
+
+    # The daemon has a session of its own, and a test worker in an endless loop outlives even the daemon.
+    def end_the_rest(self) -> None:
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            subprocess.run(["./gradlew", "--stop"], cwd=self.folder, stdout=subprocess.DEVNULL, timeout=60)
+
+        listed = subprocess.run(["ps", "-axww", "-o", "pid=,command="], capture_output=True, text=True, check=True).stdout
+        for pid, command in (line.split(maxsplit=1) for line in listed.splitlines()):
+            if "GradleWorkerMain" in command and f"{self.module().resolve()}/build/" in command:
+                with contextlib.suppress(ProcessLookupError):
+                    os.kill(int(pid), signal.SIGKILL)
 
     def is_in(self, name: str, source: str) -> bool:
         of_class, _, test = name.partition(".")
