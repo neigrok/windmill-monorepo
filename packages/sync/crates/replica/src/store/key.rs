@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::ffi::CStr;
 use std::fmt;
 use std::sync::Arc;
 
@@ -187,6 +188,28 @@ pub enum PartKind {
     Text,
 }
 
+impl PartKind {
+    // What stands there, as a refusal says it.
+    fn names(self) -> &'static str {
+        match self {
+            Self::Handle => "a replica's handle",
+            Self::Scope => "a scope",
+            Self::Number => "a whole number",
+            Self::Text => "a text",
+        }
+    }
+
+    fn holds(self, part: &KeyPart<'_>) -> bool {
+        match (self, part) {
+            (Self::Handle, KeyPart::Text(text)) => ReplicaId::new(text).is_ok(),
+            (Self::Scope, KeyPart::Text(text)) => ScopeRef::new(text).is_ok(),
+            (Self::Number, KeyPart::Number(_)) | (Self::Text, KeyPart::Text(_)) => true,
+            (Self::Handle | Self::Scope | Self::Text, KeyPart::Number(_))
+            | (Self::Number, KeyPart::Text(_)) => false,
+        }
+    }
+}
+
 // One part of a key. A number orders before any text, and a text by its UTF-8 bytes, in every store.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum KeyPart<'k> {
@@ -236,51 +259,72 @@ impl<'k> KeyPart<'k> {
         }
     }
 
+    // How many bytes it is written as, but for the zero bytes that its text holds.
+    fn length(&self) -> usize {
+        match self {
+            Self::Number(_) => 1 + size_of::<u64>(),
+            Self::Text(text) => text.len() + 2,
+        }
+    }
+
     // Parts one after another, after the bytes that stand before them.
-    fn write_all(mut bytes: Vec<u8>, parts: &[KeyPart<'_>]) -> Vec<u8> {
+    fn write_all(before: &[u8], parts: &[KeyPart<'_>]) -> Vec<u8> {
+        let length: usize = parts.iter().map(KeyPart::length).sum();
+        let mut bytes = Vec::with_capacity(before.len() + length);
+
+        bytes.extend_from_slice(before);
         parts.iter().for_each(|part| part.write(&mut bytes));
         bytes
+    }
+
+    // The place after the part written at a place: a text runs to the first zero byte that the byte after it does not make part of the text.
+    fn end(bytes: &[u8], at: usize) -> Option<usize> {
+        match *bytes.get(at)? {
+            Self::NUMBER => Some(at + 1 + size_of::<u64>()).filter(|end| *end <= bytes.len()),
+            Self::TEXT => {
+                let mut from = at + 1;
+                loop {
+                    let held = CStr::from_bytes_until_nul(bytes.get(from..)?).ok()?;
+                    let zero = from + held.count_bytes();
+                    if bytes.get(zero + 1) != Some(&Self::PAST) {
+                        return Some(zero + 1);
+                    }
+                    from = zero + 2;
+                }
+            }
+            _ => None,
+        }
     }
 
     // The part written at a place of some bytes, and the place after it.
     fn read(bytes: &'k [u8], at: usize) -> Result<(Self, usize), KeyBytesError> {
         let not_a_part = KeyBytesError::new(at);
-        let (kind, rest) = bytes.get(at..).and_then(<[u8]>::split_first).ok_or(not_a_part)?;
+        let end = Self::end(bytes, at).ok_or(not_a_part)?;
 
-        if *kind == Self::NUMBER {
-            let eight = rest.first_chunk::<8>().ok_or(not_a_part)?;
-            let number = u64::from_be_bytes(*eight);
-            return Ok((Self::Number(number), at + 1 + eight.len()));
+        if let Some((&Self::NUMBER, number)) = bytes[at..end].split_first() {
+            let number = number.iter().fold(0, |number, byte| number << 8 | u64::from(*byte));
+            return Ok((Self::Number(number), end));
         }
 
-        if *kind != Self::TEXT {
-            return Err(not_a_part);
+        // Its text is borrowed where it holds no zero byte.
+        let held = &bytes[at + 1..end - 1];
+        if !held.contains(&0) {
+            let text = str::from_utf8(held).map_err(|_| not_a_part)?;
+            return Ok((Self::Text(Cow::Borrowed(text)), end));
         }
 
-        // The text runs to the first zero byte that the byte after it does not make part of the text, and is borrowed where it holds none.
-        let mut text = Cow::Borrowed(&rest[..0]);
-        let mut read = 0;
-        loop {
-            let zero = rest[read..].iter().position(|byte| *byte == 0);
-            let zero = read + zero.ok_or(not_a_part)?;
-            match read {
-                0 => text = Cow::Borrowed(&rest[..zero]),
-                _ => text.to_mut().extend_from_slice(&rest[read..zero]),
+        let mut text = Vec::with_capacity(held.len());
+        for (place, piece) in held.split(|byte| *byte == 0).enumerate() {
+            match place {
+                0 => text.extend_from_slice(piece),
+                _ => {
+                    text.push(0);
+                    text.extend_from_slice(&piece[1..]);
+                }
             }
-
-            if rest.get(zero + 1) != Some(&Self::PAST) {
-                read = zero;
-                break;
-            }
-            text.to_mut().push(0);
-            read = zero + 2;
         }
-
-        let text = match text {
-            Cow::Borrowed(text) => str::from_utf8(text).ok().map(Cow::Borrowed),
-            Cow::Owned(text) => String::from_utf8(text).ok().map(Cow::Owned),
-        };
-        Ok((Self::Text(text.ok_or(not_a_part)?), at + 1 + read + 1))
+        let text = String::from_utf8(text).map_err(|_| not_a_part)?;
+        Ok((Self::Text(Cow::Owned(text)), end))
     }
 
     // Every part from a place to the last byte.
@@ -329,7 +373,7 @@ impl fmt::Debug for Key {
 impl Key {
     pub fn new(table: Table, parts: &[KeyPart<'_>]) -> Self {
         Self {
-            bytes: KeyPart::write_all(vec![table.number()], parts).into(),
+            bytes: KeyPart::write_all(&[table.number()], parts).into(),
             table,
         }
     }
@@ -361,7 +405,7 @@ impl Key {
     fn part(&self, part: usize) -> Option<KeyPart<'_>> {
         let mut at = 1;
         for _ in 0..part {
-            (_, at) = KeyPart::read(&self.bytes, at).ok()?;
+            at = KeyPart::end(&self.bytes, at)?;
         }
 
         KeyPart::read(&self.bytes, at).ok().map(|(part, _)| part)
@@ -374,19 +418,16 @@ impl Key {
 
     // Held against its table: each part what the table's keys hold in its place, and no part after the last. No body is read under a key that fails here.
     pub fn judge(&self) -> Result<(), KeyError> {
+        let parts = self.parts();
         let kinds = self.table.key_parts();
         for (part, kind) in kinds.iter().enumerate() {
-            let held = match kind {
-                PartKind::Handle => self.handle().map(|_| ()),
-                PartKind::Scope => self.scope(part).map(|_| ()),
-                PartKind::Number => self.number(part, "a whole number").map(|_| ()),
-                PartKind::Text => self.text(part, "a text").map(|_| ()),
-            };
-            held?;
+            if !parts.get(part).is_some_and(|held| kind.holds(held)) {
+                return Err(KeyError::new(self.table, part, kind.names()));
+            }
         }
 
         let past_the_last = kinds.len();
-        if self.part(past_the_last).is_some() {
+        if parts.len() > past_the_last {
             return Err(KeyError::new(
                 self.table,
                 past_the_last,
@@ -426,15 +467,16 @@ impl Key {
 
     // The handle every key of a replica's body begins with.
     pub fn handle(&self) -> Result<Handle, KeyError> {
-        let text = self.text(0, "a replica's handle")?;
+        let text = self.text(0, PartKind::Handle.names())?;
         let created_as = ReplicaId::new(&text)
-            .map_err(|_| KeyError::new(self.table, 0, "a replica's handle"))?;
+            .map_err(|_| KeyError::new(self.table, 0, PartKind::Handle.names()))?;
         Ok(Handle::new(&created_as))
     }
 
     pub fn scope(&self, part: usize) -> Result<ScopeRef, KeyError> {
-        let text = self.text(part, "a scope")?;
-        ScopeRef::new(&text).map_err(|_| KeyError::new(self.table, part, "a scope"))
+        let names = PartKind::Scope.names();
+        let text = self.text(part, names)?;
+        ScopeRef::new(&text).map_err(|_| KeyError::new(self.table, part, names))
     }
 }
 
@@ -490,8 +532,8 @@ impl fmt::Debug for SearchKey {
 
 impl SearchKey {
     fn new(kind: &str, parts: &[KeyPart<'_>]) -> Self {
-        let kind = KeyPart::write_all(Vec::new(), &[KeyPart::text(kind)]);
-        Self(KeyPart::write_all(kind, parts))
+        let kind = KeyPart::write_all(&[], &[KeyPart::text(kind)]);
+        Self(KeyPart::write_all(&kind, parts))
     }
 
     pub fn then(mut self, part: KeyPart<'_>) -> Self {
@@ -643,7 +685,7 @@ impl fmt::Debug for Range {
 
 impl Range {
     pub fn new(within: &[KeyPart<'_>]) -> Self {
-        Self::beginning(KeyPart::write_all(Vec::new(), within))
+        Self::beginning(KeyPart::write_all(&[], within))
     }
 
     // Every search key that begins with another.
@@ -662,14 +704,14 @@ impl Range {
     // Past `after`, the least bytes order past every key it begins.
     pub fn with_after(mut self, after: &[KeyPart<'_>]) -> Self {
         self.lower.truncate(self.within);
-        self.lower = KeyPart::write_all(self.lower, after);
+        self.lower = KeyPart::write_all(&self.lower, after);
         self.lower.push(KeyPart::PAST);
         self
     }
 
     pub fn with_through(mut self, through: &[KeyPart<'_>]) -> Self {
         self.upper.truncate(self.within);
-        self.upper = KeyPart::write_all(self.upper, through);
+        self.upper = KeyPart::write_all(&self.upper, through);
         self.upper.push(KeyPart::PAST);
         self
     }
