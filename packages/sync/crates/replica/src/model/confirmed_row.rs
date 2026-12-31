@@ -177,6 +177,14 @@ impl Entity for ConfirmedRow {
         let generation = key.number(2, "a row set's generation")?;
         let row_set = RowSet::new(key.handle()?, key.scope(1)?, generation);
 
+        // Almost every row is as its writer left it, and is read without a tree of its text. Any other is read by one, or refused by it.
+        let type_decl = registry.type_decl(key.text(3, "a type's name")?);
+        let row = type_decl.and_then(|type_decl| Row::read(type_decl, body.bytes()));
+        if let Some(row) = row {
+            let kept = Kept::Read(row);
+            return Ok(Self { row_set, kept });
+        }
+
         Self::new(row_set, registry, &body.json()?)
     }
 }

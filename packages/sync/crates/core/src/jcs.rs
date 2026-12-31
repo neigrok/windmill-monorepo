@@ -28,6 +28,14 @@ impl Canonical {
         Self(text)
     }
 
+    // The canonical text of a string.
+    pub fn string(text: &str) -> Self {
+        let mut string = String::with_capacity(text.len() + 2);
+        Self::write_str(text, &mut string);
+
+        Self(string)
+    }
+
     pub fn parse(bytes: &[u8]) -> Result<Self, CanonicalError> {
         let value = Json::parse(bytes).map_err(CanonicalError::NotJson)?;
         let canonical = Self::new(&value);

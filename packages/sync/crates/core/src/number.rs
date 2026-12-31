@@ -47,6 +47,13 @@ impl Number {
     }
 
     pub fn parse(literal: &str) -> Result<Self, LiteralError> {
+        // Most are whole and safe, and hold what their digits say.
+        if let Ok(count) = plain_decimal(literal)
+            && count <= Self::MAX_SAFE_COUNT
+        {
+            return Ok(Self::count(count));
+        }
+
         let bytes = literal.as_bytes();
         let digit_count = |at: usize| {
             let rest = bytes.get(at..).unwrap_or_default();
