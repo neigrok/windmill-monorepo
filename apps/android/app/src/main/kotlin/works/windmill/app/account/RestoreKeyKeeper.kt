@@ -10,6 +10,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.select
 import works.windmill.app.PhoneDevice
 import works.windmill.app.ServiceCalls
 import works.windmill.core.ApiFailure
@@ -44,6 +45,9 @@ class RestoreKeyKeeper(
 
     // Whoever looks meanwhile is heard once what goes on is over.
     private val looks = Channel<Unit>(Channel.CONFLATED)
+
+    // Heard only where the last call found no service. It may come back before that call has failed.
+    private val networkBack = Channel<Unit>(Channel.CONFLATED)
     private var isUnreached = false
 
     // The key from the last phone was asked for, and has let nobody in yet.
@@ -59,9 +63,16 @@ class RestoreKeyKeeper(
 
     init {
         scope.launch {
-            for (look in looks) {
+            looks.receive()
+            while (true) {
+                networkBack.tryReceive()
                 goOn()
                 endHope()
+
+                select {
+                    looks.onReceive { }
+                    if (isUnreached) networkBack.onReceive { }
+                }
             }
         }
         scope.launch {
@@ -76,7 +87,7 @@ class RestoreKeyKeeper(
     }
 
     fun hearNetworkBack() {
-        if (isUnreached) look()
+        networkBack.trySend(Unit)
     }
 
     // As the app comes to the front. Google's services on a phone that is minutes old may be able to now.

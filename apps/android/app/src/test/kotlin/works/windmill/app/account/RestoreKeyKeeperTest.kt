@@ -135,9 +135,18 @@ class RestoreKeyKeeperTest {
         var hasDoors = true
         var isAnyoneLetIn = false
 
+        // Until when a key is on its way, whether it arrives or not.
+        var arrives: CompletableDeferred<Unit>? = null
+        var isOnItsWay = false
+
         val opens: List<String> get() = keys.values.toList()
 
         override suspend fun send(request: ServiceRequest): ServiceAnswer? {
+            if (request.path == "/v1/me/restore-key") {
+                isOnItsWay = true
+                arrives?.await()
+                isOnItsWay = false
+            }
             if (!isThere) return null
             if (!request.path.startsWith("/v1/")) return services.send(request)
             if (request.path == "/v1/auth/logout") {
@@ -598,6 +607,66 @@ class RestoreKeyKeeperTest {
         server.hasDoors = true
         next.key.look()
         until { server.opens == listOf("key 5") }
+    }
+
+    @Test
+    fun `a network that comes back while a key is on its way has it made again once that has failed, and only once`() = played { server ->
+        server.isThere = false
+        server.arrives = CompletableDeferred()
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { server.isOnItsWay }
+
+        app.key.hearNetworkBack()
+        delay(300)
+        assertEquals(listOf("make"), google.asked)
+
+        server.arrives?.complete(Unit)
+        until { google.asked.size == 2 }
+        delay(300)
+        assertEquals(listOf("make", "make"), google.asked)
+
+        // A phone may tell of two networks at once.
+        app.key.hearNetworkBack()
+        app.key.hearNetworkBack()
+        until { google.asked.size == 3 }
+        delay(300)
+        assertEquals(listOf("make", "make", "make"), google.asked)
+
+        server.isThere = true
+        app.key.hearNetworkBack()
+        app.keepsKey()
+        assertEquals(listOf("key 4"), server.opens)
+    }
+
+    @Test
+    fun `a network that comes back while a key is on its way asks for no other one where the service answers`() = played { server ->
+        server.hasDoors = false
+        server.arrives = CompletableDeferred()
+        val google = PlayedGoogle()
+        val app = App(server, this, google)
+        app.starts()
+        app.signsIn()
+        until { server.isOnItsWay }
+
+        app.key.hearNetworkBack()
+        server.arrives?.complete(Unit)
+        until { app.told.lastOrNull() is AppEvent.ApiRequestFailed }
+        delay(300)
+        assertEquals(listOf("make"), google.asked)
+
+        server.hasDoors = true
+        server.arrives = CompletableDeferred()
+        app.key.look()
+        until { server.isOnItsWay }
+        app.key.hearNetworkBack()
+        server.arrives?.complete(Unit)
+        app.keepsKey()
+        delay(300)
+        assertEquals(listOf("make", "make"), google.asked)
+        assertEquals(listOf("key 2"), server.opens)
     }
 
     @Test
