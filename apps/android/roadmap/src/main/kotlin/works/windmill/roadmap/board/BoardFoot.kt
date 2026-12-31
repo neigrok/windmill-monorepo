@@ -26,8 +26,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -38,6 +36,7 @@ import works.windmill.design.acts.Hold
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
 import works.windmill.design.acts.SearchField
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.Foot
 import works.windmill.design.bars.WideAct
 import works.windmill.design.over.Menu
@@ -166,7 +165,7 @@ private fun KindChip(kind: Kind, onRemove: () -> Unit) {
 @Composable
 fun ChoiceFoot(chosen: Chosen, kinds: List<Kind>, isBusy: Boolean, onRecolour: (Hue) -> Unit, onDelete: () -> Unit) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val can = if (chosen.count > 0 && !isBusy) ButtonState.Enabled else ButtonState.Disabled
 
     val recolour = stringResource(R.string.recolor)
@@ -191,7 +190,7 @@ fun ChoiceFoot(chosen: Chosen, kinds: List<Kind>, isBusy: Boolean, onRecolour: (
                     )
                     KindsMenu(isMenuOpen, chosen, kinds, onDismiss = { isMenuOpen = false }) { hue ->
                         isMenuOpen = false
-                        haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                        touch.done()
                         onRecolour(hue)
                     }
                 }

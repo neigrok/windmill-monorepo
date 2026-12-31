@@ -21,8 +21,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -30,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import java.time.ZoneId
 import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
 import works.windmill.design.over.Dialog
 import works.windmill.design.pages.whileOpen
@@ -427,7 +426,7 @@ internal fun UnderWayBar(workouts: Workouts, onOpen: () -> Unit, modifier: Modif
 internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onStarted: () -> Unit) {
     val pages = place.pages
     val answer = place.work.answer
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val refusal = when (val outcome = answer?.outcome) {
         is Outcome.Refused -> refusalWords(outcome.why, answer.act, place)
         Outcome.NotWritten -> notWrittenWords(answer.act)
@@ -450,7 +449,7 @@ internal fun WorkoutAnswers(place: WorkoutPlace, snacks: SnackbarHostState, onSt
 
         when (val outcome = answer.outcome) {
             is Outcome.Made -> {
-                if (answer.act.isFelt) haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                if (answer.act.isFelt) touch.done()
                 pages.closeAfter(answer.act, outcome.workout, place.workouts.open)
                 if (answer.act is Act.Start) onStarted()
             }

@@ -469,6 +469,9 @@ What Android does, and what the design makes of it:
   later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back. Where Back would
   ask first, the gesture shows nothing beneath, since a preview promises a way out. A stock bottom sheet runs its
   preview by itself [S42], so one that asks, waits or steps down (RM-053, JO-16) is told so.
+- **What a hand feels** has five words, `Touch` in `design/acts`: done, refused, one step further, due, and what rises
+  over the page. One act is felt once, where its answer is taken, and Android's own setting for touches holds. Talk has
+  six of its own.
 - **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
   made smaller by hand never lose a word or a place.
 - **Everything has a name for TalkBack**, every gesture has a twin in a menu, and every screen is drawn at 200 % text.

@@ -51,7 +51,7 @@ impl Governor {
     ) -> Result<Option<Records>, BodyError> {
         let named = ViewPart::Named(BTreeSet::from([self.name.clone()]));
         let source = ViewSource::read(reader, registry, handle, &self.product_scope, &named)?;
-        let writings = named.writings(handle, &self.product_scope);
+        let writings = named.writings(registry, handle, &self.product_scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
 
         let read = source.zip(queue);
