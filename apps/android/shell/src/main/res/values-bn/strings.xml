@@ -169,6 +169,8 @@
     <string name="keep_your_log_words">এটি শুধু এই ফোনেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
     <string name="keep_your_pages">আপনার পাতাগুলো রাখুন</string>
     <string name="keep_your_pages_words">এগুলো শুধু এই ফোনেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
+    <string name="keep_your_routines">আপনার রুটিন রাখুন</string>
+    <string name="keep_your_routines_words">আপনার রুটিনগুলো শুধু এই ফোনেই আছে। ব্যাকআপ রাখতে আর ওয়েবে খুলতে সাইন ইন করুন।</string>
     <string name="kept_changes">একই অ্যাকাউন্টে সাইন ইন করলে আপনার রাখা পরিবর্তনগুলো ফিরে আসবে।</string>
     <string name="known_pages">জার্নালের পাতা</string>
     <string name="known_roadmaps">রোডম্যাপ</string>
@@ -250,7 +252,9 @@
     <string name="sign_out">সাইন আউট করুন</string>
     <string name="sign_out_question">সাইন আউট করবেন?</string>
     <string name="signed_in_as">সাইন ইন করা আছে: %1$s</string>
+    <string name="signed_in_with_apple">Apple দিয়ে সাইন ইন করা</string>
     <string name="signed_in_with_email">ইমেইল দিয়ে সাইন ইন করা</string>
+    <string name="signed_in_with_google">Google দিয়ে সাইন ইন করা</string>
     <string name="signing_in">সাইন ইন হচ্ছে…</string>
     <string name="six_digit_code">6 অঙ্কের কোড</string>
     <string name="skip">এড়িয়ে যান</string>

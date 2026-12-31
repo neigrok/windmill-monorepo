@@ -6,14 +6,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.lifecycleScope
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.Person
@@ -65,6 +70,8 @@ import works.windmill.shell.YouPage
 @Composable
 fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
     val account = signIn.account
+    val haptics = LocalHapticFeedback.current
+    val scope = rememberCoroutineScope()
 
     val page = pages.all.last()
     LaunchedEffect(page) { signIn.standOn(page) }
@@ -76,6 +83,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
             Reached.End -> {
                 pages.leaveSignIn()
                 if (account.standsBeforeItsEnd != null) pages.open(Page.You)
+                scope.launch { if (account.takesIn()) haptics.performHapticFeedback(HapticFeedbackType.Confirm) }
             }
             null -> return@LaunchedEffect
         }
@@ -90,7 +98,7 @@ fun KeptSignIn(signIn: SignInKeeper, pages: Pages) {
         SignInOffer.BlockPerson,
         SignInOffer.Again,
         -> AccountScreen.ROOM_SIGN_IN
-        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.PickUp -> AccountScreen.KEEP
+        SignInOffer.KeepPages, SignInOffer.KeepLog, SignInOffer.KeepRoutines, SignInOffer.PickUp -> AccountScreen.KEEP
     }
     if (signIn.isOffering) Viewed(signIn, offered)
     SignInSheet(
@@ -437,7 +445,7 @@ fun KeptAccount(signIn: SignInKeeper, pages: Pages, methods: SignInMethodsKeeper
             signIn.choose(AccountScreen.YOU, AccountAction.SIGN_OUT)
             isLeaving = true
         },
-        onDelete.takeIf { !person.isPaused },
+        onDelete,
         onBack = pages::back,
     )
 
@@ -496,6 +504,13 @@ internal fun List<UnsentCount>.inAll(): Int = sumOf { it.changes + it.refused + 
 
 internal val AccountKeeper.person: Person?
     get() = (whose as? Whose.Persons)?.person
+
+// Whether whoever went through a door comes in, be it after a question about their work or once the service answers.
+private suspend fun AccountKeeper.takesIn(): Boolean {
+    snapshotFlow { !isJoining || person?.isPaused == false }.first { it }
+
+    return person?.isPaused == false
+}
 
 // Why the sign-in that somebody began is not whole, and none where nobody began one.
 private val AccountKeeper.standsBeforeItsEnd: SignInStand?

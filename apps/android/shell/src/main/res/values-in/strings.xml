@@ -159,6 +159,8 @@
     <string name="keep_your_log_words">Ini hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
     <string name="keep_your_pages">Simpan halamanmu</string>
     <string name="keep_your_pages_words">Semuanya hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
+    <string name="keep_your_routines">Simpan rutinitasmu</string>
+    <string name="keep_your_routines_words">Rutinitasmu hanya ada di ponsel ini. Masuk untuk mencadangkannya dan membukanya di web.</string>
     <string name="kept_changes">Perubahan yang kamu simpan akan kembali saat kamu masuk ke akun yang sama.</string>
     <string name="known_pages">halaman jurnal</string>
     <string name="known_roadmaps">roadmap</string>
@@ -239,7 +241,9 @@
     <string name="sign_out">Keluar</string>
     <string name="sign_out_question">Keluar?</string>
     <string name="signed_in_as">Masuk sebagai %1$s</string>
+    <string name="signed_in_with_apple">MASUK DENGAN APPLE</string>
     <string name="signed_in_with_email">MASUK DENGAN EMAIL</string>
+    <string name="signed_in_with_google">MASUK DENGAN GOOGLE</string>
     <string name="signing_in">Sedang masuk…</string>
     <string name="six_digit_code">Kode 6 digit</string>
     <string name="skip">Lewati</string>

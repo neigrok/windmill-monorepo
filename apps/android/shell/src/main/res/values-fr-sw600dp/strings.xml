@@ -14,6 +14,7 @@
     <string name="keep_working_here">Continuer à travailler sur cet appareil</string>
     <string name="keep_your_log_words">Il n’existe que sur cet appareil. Connecte-toi pour le sauvegarder et l’ouvrir sur le web.</string>
     <string name="keep_your_pages_words">Elles n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
+    <string name="keep_your_routines_words">Tes routines n’existent que sur cet appareil. Connecte-toi pour les sauvegarder et les ouvrir sur le web.</string>
     <string name="only_on_this_phone">Uniquement sur cet appareil</string>
     <string name="pick_up_words">Tes pages et ton carnet reviennent sur cet appareil.</string>
     <string name="set_aside_at_deletion">Il reste aussi sur cet appareil un fichier abîmé, mis de côté. Il est supprimé aussi, et il peut contenir du travail que quelqu’un d’autre n’a pas encore envoyé d’ici.</string>

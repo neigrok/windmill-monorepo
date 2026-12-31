@@ -179,6 +179,8 @@
     <string name="keep_your_log_words">Fica só neste celular. Entre na conta para fazer backup e abrir na web.</string>
     <string name="keep_your_pages">Guarde suas páginas</string>
     <string name="keep_your_pages_words">Ficam só neste celular. Entre na conta para fazer backup e abrir na web.</string>
+    <string name="keep_your_routines">Guarde suas rotinas</string>
+    <string name="keep_your_routines_words">Suas rotinas ficam só neste celular. Entre na conta para fazer backup e abrir na web.</string>
     <string name="kept_changes">As alterações que você manteve voltam quando você entrar na mesma conta.</string>
     <string name="known_pages">páginas do diário</string>
     <string name="known_roadmaps">roteiros</string>
@@ -261,7 +263,9 @@
     <string name="sign_out">Sair</string>
     <string name="sign_out_question">Sair da conta?</string>
     <string name="signed_in_as">Entrou como %1$s</string>
+    <string name="signed_in_with_apple">LOGIN COM A APPLE</string>
     <string name="signed_in_with_email">LOGIN COM E-MAIL</string>
+    <string name="signed_in_with_google">LOGIN COM O GOOGLE</string>
     <string name="signing_in">Entrando…</string>
     <string name="six_digit_code">Código de 6 dígitos</string>
     <string name="skip">Pular</string>

@@ -189,6 +189,8 @@
     <string name="keep_your_log_words">Это хранится только на этом телефоне. Войди, чтобы сохранить копию и открывать её в браузере.</string>
     <string name="keep_your_pages">Сохрани страницы</string>
     <string name="keep_your_pages_words">Они хранятся только на этом телефоне. Войди, чтобы сохранить копию и открывать их в браузере.</string>
+    <string name="keep_your_routines">Сохрани комплексы</string>
+    <string name="keep_your_routines_words">Твои комплексы хранятся только на этом телефоне. Войди, чтобы сохранить копию и открывать их в браузере.</string>
     <string name="kept_changes">Сохранённые изменения вернутся, когда ты войдёшь в тот же аккаунт.</string>
     <string name="known_pages">страницы дневника</string>
     <string name="known_roadmaps">карты</string>
@@ -272,7 +274,9 @@
     <string name="sign_out">Выйти</string>
     <string name="sign_out_question">Выйти?</string>
     <string name="signed_in_as">Вход выполнен: %1$s</string>
+    <string name="signed_in_with_apple">ВХОД ЧЕРЕЗ APPLE</string>
     <string name="signed_in_with_email">ВХОД ПО ПОЧТЕ</string>
+    <string name="signed_in_with_google">ВХОД ЧЕРЕЗ GOOGLE</string>
     <string name="signing_in">Входим…</string>
     <string name="six_digit_code">Код из 6 цифр</string>
     <string name="skip">Пропустить</string>

@@ -127,6 +127,9 @@ class PicturesTest {
         notSaved("text-200", Phone(412, 839, textScale = 2f)),
         notSaved("full", Phone(412, 839), Saved.Full),
 
+        notRead("night", Phone(412, 839, night = true)),
+        notRead("german-text-200", Phone(412, 839, language = "de", textScale = 2f)),
+
         notBackedUp("night", Phone(412, 839, night = true)),
         notBackedUp("day", Phone(412, 839)),
         notBackedUp("german", Phone(360, 724, language = "de")),
@@ -221,6 +224,9 @@ class PicturesTest {
 
     private fun notBackedUp(name: String, phone: Phone) =
         Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(tonight.day)) }
+
+    private fun notRead(name: String, phone: Phone) =
+        Picture("not-read", name, phone) { AtRest(tonight, nights, onReadAgain = {}) }
 
     private fun earlierNotBackedUp(name: String, phone: Phone) =
         Picture("not-backed-up", name, phone) { AtRest(tonight, nights, refusedDays = setOf(nights.last().day)) }
@@ -338,6 +344,7 @@ class PicturesTest {
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
         service: Echoes = PlayedEchoes(),
+        onReadAgain: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val writing = remember {
@@ -347,7 +354,7 @@ class PicturesTest {
             }
         }
 
-        Page(writing, earlier, refusedDays, onKeep, service)
+        Page(writing, earlier, refusedDays, onKeep, service, onReadAgain)
     }
 
     @Composable
@@ -357,6 +364,7 @@ class PicturesTest {
         refusedDays: Set<LocalDate> = emptySet(),
         onKeep: (() -> Unit)? = null,
         service: Echoes = PlayedEchoes(),
+        onReadAgain: (() -> Unit)? = null,
     ) {
         val scope = rememberCoroutineScope()
         val deletion = remember { Deletion(NoPages(), scope) }
@@ -365,7 +373,7 @@ class PicturesTest {
         val window = checkNotNull(LocalActivity.current).window
 
         WindmillTheme(Palette.Journal) {
-            JournalPage(writing, deletion, Given(earlier), lookingBack, window, refusedDays, onKeep, talk = talk) {
+            JournalPage(writing, deletion, Given(earlier), lookingBack, window, refusedDays, onKeep, talk = talk, onReadAgain = onReadAgain) {
                 IconButton(R.drawable.book_2, "Journal", {})
             }
         }

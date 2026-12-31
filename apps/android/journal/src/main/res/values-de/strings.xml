@@ -11,6 +11,7 @@
     <string name="echoes_open">Geöffnet</string>
     <string name="from_your_journal">Aus deinem Tagebuch</string>
     <string name="from_your_voice_note">aus deiner Sprachnotiz</string>
+    <string name="journal_not_read">Das Tagebuch ließ sich nicht lesen. Dein aktueller Text bleibt hier; versuch es noch einmal.</string>
     <string name="just_start_typing">Schreib einfach los</string>
     <string name="just_start_typing_on_two_lines">Schreib einfach\nlos</string>
     <string name="microphone_gone">Das Mikrofon wurde getrennt, daher wurde Talk beendet.</string>
@@ -64,6 +65,7 @@
     <string name="talk_ten_minutes">Talk stoppt nach zehn Minuten. Tippe auf „Talk“, um weiterzumachen.</string>
     <string name="talk_writes">Schreibt, was du sagst, auf die heutige Seite.</string>
     <string name="time_left">noch %1$s</string>
+    <string name="todays_page">Seite von heute</string>
     <string name="tonight">Heute Abend</string>
     <string name="too_long_for_a_page">Das ist zu lang für eine Seite, deshalb wurde nichts hinzugefügt.</string>
     <string name="update">Aktualisieren</string>

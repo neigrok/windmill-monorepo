@@ -189,6 +189,24 @@ class JournalKeeperTest {
     }
 
     @Test
+    fun `a journal that could not be read again stands as it was and is behind until it is read`() = runTest {
+        store.pages[store.today] = "Big task"
+        val keeper = keeper()
+        assertFalse(keeper.isBehind)
+
+        store.opens = false
+        store.pages[store.today] = "Big task, done"
+        keeper.readAgain()
+        assertEquals(true to false, keeper.isBehind to keeper.isShut)
+        assertEquals("Big task", keeper.open?.writing?.words)
+
+        store.opens = true
+        look(keeper)
+        assertFalse(keeper.isBehind)
+        assertEquals("Big task, done", keeper.open?.writing?.words)
+    }
+
+    @Test
     fun `a write whose end is not known is taken for what the journal shows`() = runTest {
         val writing = checkNotNull(keeper().open).writing
         store.end = WriteEnd.NotKnown

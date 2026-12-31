@@ -11,6 +11,7 @@
     <string name="echoes_open">Terbuka</string>
     <string name="from_your_journal">Dari jurnalmu</string>
     <string name="from_your_voice_note">dari catatan suaramu</string>
+    <string name="journal_not_read">Jurnal tidak bisa dibaca. Tulisanmu saat ini tetap disimpan di sini; coba lagi.</string>
     <string name="just_start_typing">Langsung mulai mengetik</string>
     <string name="just_start_typing_on_two_lines">Langsung\nmulai mengetik</string>
     <string name="microphone_gone">Mikrofon terputus, jadi Talk berhenti.</string>
@@ -62,6 +63,7 @@
     <string name="talk_ten_minutes">Talk berhenti setelah sepuluh menit. Ketuk Talk untuk melanjutkan.</string>
     <string name="talk_writes">Menuliskan apa yang kamu ucapkan di halaman hari ini.</string>
     <string name="time_left">sisa %1$s</string>
+    <string name="todays_page">Halaman hari ini</string>
     <string name="tonight">Malam ini</string>
     <string name="too_long_for_a_page">Ini terlalu panjang untuk satu halaman, jadi tidak ada yang ditambahkan.</string>
     <string name="update">Perbarui</string>

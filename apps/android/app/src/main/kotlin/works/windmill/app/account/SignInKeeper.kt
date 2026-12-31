@@ -417,7 +417,7 @@ private val AppleWalkEnd.isRunOut: Boolean
 val SignInOffer.wish: AppleWish
     get() = when (this) {
         SignInOffer.KeepPages -> AppleWish.KEEP_PAGES
-        SignInOffer.KeepLog -> AppleWish.KEEP_LOG
+        SignInOffer.KeepLog, SignInOffer.KeepRoutines -> AppleWish.KEEP_LOG
         SignInOffer.PickUp -> AppleWish.PICK_UP
         SignInOffer.Talk -> AppleWish.TALK
         SignInOffer.ShareRoadmap -> AppleWish.SHARE_ROADMAP

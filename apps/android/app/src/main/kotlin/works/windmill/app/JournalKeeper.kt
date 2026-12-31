@@ -69,9 +69,12 @@ class JournalKeeper(
     var open by mutableStateOf<Open?>(null)
         private set
 
-    // It could not be read, and nothing of it is there to show.
-    var isShut by mutableStateOf(false)
-        private set
+    // The last read of it came to nothing.
+    private var isUnread by mutableStateOf(false)
+
+    // Nothing of it is there to show, or what stands on the screen may be older than the store.
+    val isShut get() = isUnread && open == null
+    val isBehind get() = isUnread && open != null
 
     val offersKeep get() = moment?.offersKeep == true
 
@@ -127,7 +130,7 @@ class JournalKeeper(
     // Today's page stands to be written on once it returns, unless another is still being written.
     suspend fun comeToToday() {
         val today = store.today()
-        isShut = !read() && open == null
+        read()
         val tonight = moment?.tonight(today) ?: return
 
         val open = open
@@ -157,7 +160,10 @@ class JournalKeeper(
     }
 
     private suspend fun read(): Boolean {
-        val read = store.read() ?: return false
+        val read = store.read()
+        isUnread = read == null
+        if (read == null) return false
+
         val before = moment
         moment = read
 

@@ -317,12 +317,12 @@ class DeletionTest {
             app.signIn.lowerOffer()
             pages.back()
         }
-        waitFor(hasText("Sign out"))
-        assertEquals(0, count(hasText("Delete account")))
+        tap("Delete account")
+        waitFor(hasText("Delete your account?"))
     }
 
     @Test
-    fun `whoever's session ends on the page signs in again before they delete the account`() = played { app, _ ->
+    fun `whoever's session ends on the page signs in again before they delete the account`() = played { app, pages ->
         app.writes("Big task")
         app.server.plan = { session -> plan("paddle", renews = true).takeIf { session?.token == "another session" } }
         openPage()
@@ -336,6 +336,10 @@ class DeletionTest {
         assertEquals(0, count(isDialog()))
         assertEquals(emptyList<Method>(), app.server.asked)
         waitFor(hasText("Couldn’t load your plan. Any subscription keeps charging until you cancel."))
+
+        runOnIdle { pages.back() }
+        tap("Delete account")
+        waitFor(hasText("Sign in again to delete your account."))
 
         app.isTaken = true
         app.scope.launch { app.account.signIn(OpenedSession("John Doe", Credential("another session"), name = "John", email = "john@example.com")) }

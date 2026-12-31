@@ -39,6 +39,7 @@ import works.windmill.core.Provider
 import works.windmill.core.PurchaseEnd
 import works.windmill.core.SeenPlan
 import works.windmill.core.Shop
+import works.windmill.core.SignInDoor
 import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -225,7 +226,7 @@ class PicturesTest {
 
     private fun bringingBack(name: String, phone: Phone) = Picture("bringing-back", name, phone) {
         val rooms = listOf(RoomBack(Room.Journal, landed = 142, total = 142, isWhole = true), RoomBack(Room.Gym, landed = 31, total = 38, isWhole = false))
-        Shell { BringingBack(opening = Room.Gym, rooms) }
+        Shell { BringingBack(opening = Room.Gym, rooms, door = SignInDoor.EMAIL) }
     }
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
@@ -233,7 +234,7 @@ class PicturesTest {
         fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
             Picture("sign-out-$folder", name, phone, layers = layers) { Shell(content) }
         fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) =
-            shown(name) { AccountPage(ways, leaving, {}, onDelete = if (ways == null) null else ({}), onBack = {}) }
+            shown(name) { AccountPage(ways, leaving, {}, onDelete = {}, onBack = {}) }
         val john = SignInWays("john@example.com")
         val everyWay = SignInWays("john@example.com", google = "john@example.org", apple = AppleMethod("john@example.net", isHidden = true))
         val withoutGoogle = SignInWays("john@example.com", refusal = MethodRefusal.GoogleFailed, onAddGoogle = {})

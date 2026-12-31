@@ -42,13 +42,14 @@ fun FollowArrival(signIn: SignInKeeper, pages: Pages, enter: (Room) -> Unit) {
 
 // Android may have ended the app on this page. What came is here all the same, and its person chooses a room.
 @Composable
-fun KeptArrival(arrivals: ArrivalKeeper, pages: Pages) {
+fun KeptArrival(signIn: SignInKeeper, pages: Pages) {
+    val arrivals = signIn.arrivals
     LaunchedEffect(Unit) { if (arrivals.arrival == null) pages.replaceAll(Page.WhereToStart) }
 
     // While the room comes in over it, it shows what it showed last.
     val last = remember { arrayOfNulls<Arrival>(1) }
     arrivals.arrival?.let { last[0] = it }
-    last[0]?.let { BringingBack(it.step.room.room, it.rooms) }
+    last[0]?.let { BringingBack(it.step.room.room, it.rooms, signIn.account.signInDoor) }
 }
 
 private val Arrival.rooms: List<RoomBack>

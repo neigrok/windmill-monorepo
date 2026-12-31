@@ -25,6 +25,11 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     var firstOpen by mutableStateOf(if (tonight.isFirstOpen) FirstOpen.NoteStands else FirstOpen.Over)
         private set
 
+    // Whether nobody had written in this journal, and whether somebody has here since.
+    private var isFirst = tonight.isFirstOpen
+    var hasKeptFirst by mutableStateOf(false)
+        private set
+
     // A note may also come later, and then it finds a page that a finger may be on its way to.
     val openedWithNote = tonight.isFirstOpen
 
@@ -70,7 +75,10 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
         if (!isUntouched || words.isNotEmpty()) return
 
         if (tonight.offersHint) offersHint = true
-        if (tonight.isFirstOpen) firstOpen = FirstOpen.NoteStands
+        if (tonight.isFirstOpen) {
+            isFirst = true
+            firstOpen = FirstOpen.NoteStands
+        }
     }
 
     // The person has come to write, which lifts the note, and has gone again.
@@ -154,6 +162,7 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
             is Saved.Made -> {
                 over = sent.words
                 trouble = null
+                if (isFirst && sent.words.isNotBlank()) hasKeptFirst = true
                 // Whatever waited for this day was read before the save, and lacks it.
                 if (waiting == null || waiting?.day == sent.day) waiting = DayPage(sent.day, saved.words)
             }
@@ -198,8 +207,9 @@ class Writing(tonight: Tonight, private val pages: Pages, private val scope: Cor
     // The note of a journal that nobody has written in, and the room it keeps until the first writing ends.
     enum class FirstOpen { NoteStands, Written, Over }
 
-    // `NotBackedUp`: they are kept here and the account did not take them, which the journal knows and no save tells.
-    enum class Trouble { PageFull, NotWritten, NotBackedUp }
+    // Two that the journal knows and no save tells. `NotRead`: another device may have written since, and the page does not
+    // show it. `NotBackedUp`: the words are kept here, and the account did not take them.
+    enum class Trouble { PageFull, NotWritten, NotRead, NotBackedUp }
 
     private companion object {
         val PAUSE = 600.milliseconds

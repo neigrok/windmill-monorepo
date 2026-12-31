@@ -108,10 +108,11 @@ fun Windmill(
                             },
                         )
                         Page.WhereToStart -> WhereToStart(onRoom = ::enter, onSignIn = signIn?.wayBack)
-                        Page.BringingBack -> signIn?.let { KeptArrival(it.arrivals, pages) }
+                        Page.BringingBack -> signIn?.let { KeptArrival(it, pages) }
                         is Page.InRoom -> InRoom(
                             page.room,
                             account,
+                            isUpdateNeeded = signIn?.update?.isNeeded == true,
                             onRoom = ::enter,
                             onYou = { pages.open(Page.You) },
                             journal,
@@ -238,6 +239,7 @@ private fun AndroidWears(appearance: Appearance) {
 private fun InRoom(
     room: Room,
     account: AccountKeeper?,
+    isUpdateNeeded: Boolean,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -247,7 +249,9 @@ private fun InRoom(
     var menuOpen by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(menuOpen) { if (menuOpen) account?.look() }
 
-    val isPaused = (account?.whose as? Whose.Persons)?.person?.isPaused == true
+    // A newer app holds up whoever is signed in, and whoever is on their way in.
+    val isHeldUp = isUpdateNeeded && account != null && (account.person != null || account.isJoining)
+    val isPaused = account?.person?.isPaused == true || isHeldUp
     val menu = @Composable {
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }

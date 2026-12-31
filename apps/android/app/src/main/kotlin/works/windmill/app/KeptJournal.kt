@@ -67,6 +67,7 @@ fun KeptJournal(
                 asksToWrite = asksToWrite && isAskKnown,
                 onAsked,
                 talk,
+                onReadAgain = { journal.look() }.takeIf { journal.isBehind },
                 menu,
             )
             if (aiAnswers != null) KeptJournalAsk(aiAnswers, ask, onAnswered = { ask = null })

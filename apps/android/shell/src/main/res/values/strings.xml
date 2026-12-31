@@ -172,6 +172,8 @@
     <string name="keep_your_log_words">It lives only on this phone. Sign in to back it up and open it on the web.</string>
     <string name="keep_your_pages">Keep your pages</string>
     <string name="keep_your_pages_words">They live only on this phone. Sign in to back them up and open them on the web.</string>
+    <string name="keep_your_routines">Keep your routines</string>
+    <string name="keep_your_routines_words">Your routines live only on this phone. Sign in to back them up and open them on the web.</string>
     <string name="kept_changes">Changes you kept will return when you sign in to the same account.</string>
     <string name="known_pages">journal pages</string>
     <string name="known_roadmaps">roadmaps</string>
@@ -254,7 +256,9 @@
     <string name="sign_out">Sign out</string>
     <string name="sign_out_question">Sign out?</string>
     <string name="signed_in_as">Signed in as %1$s</string>
+    <string name="signed_in_with_apple">SIGNED IN WITH APPLE</string>
     <string name="signed_in_with_email">SIGNED IN WITH EMAIL</string>
+    <string name="signed_in_with_google">SIGNED IN WITH GOOGLE</string>
     <string name="signing_in">Signing in…</string>
     <string name="six_digit_code">6-digit code</string>
     <string name="skip">Skip</string>
