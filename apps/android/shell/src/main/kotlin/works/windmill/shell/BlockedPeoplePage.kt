@@ -13,10 +13,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.LifecycleStartEffect
 import java.time.LocalDate
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
@@ -92,7 +92,11 @@ private fun People(blocked: BlockedPeople.Known, dates: Dates, inside: PaddingVa
     val lastInSight = scroll.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
     val wantsMore = people.size < blocked.count && lastInSight + READS_AHEAD >= people.size
 
-    LaunchedEffect(wantsMore, people.size) { if (wantsMore) blocked.onMore() }
+    // Those who did not come are asked for once more as somebody comes back.
+    LifecycleStartEffect(wantsMore, people.size) {
+        if (wantsMore) blocked.onMore()
+        onStopOrDispose { }
+    }
 
     LazyColumn(
         Modifier.fillMaxSize().padding(inside),

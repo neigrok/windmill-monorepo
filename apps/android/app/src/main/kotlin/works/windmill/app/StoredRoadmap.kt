@@ -613,12 +613,14 @@ internal fun shownAwaits(awaits: StoredAwaits): Awaits = when (awaits) {
 
 internal fun shownCounts(held: RoadmapCounts) = Counts(held.done.toInt(), held.total.toInt())
 
+internal fun shownDayName(name: ActivityDayName) = when (name) {
+    ActivityDayName.TODAY -> DayName.Today
+    ActivityDayName.YESTERDAY -> DayName.Yesterday
+    ActivityDayName.EARLIER -> DayName.Earlier
+}
+
 private fun shownDay(held: StoredDay) = ActivityDay(
-    name = when (held.name) {
-        ActivityDayName.TODAY -> DayName.Today
-        ActivityDayName.YESTERDAY -> DayName.Yesterday
-        ActivityDayName.EARLIER -> DayName.Earlier
-    },
+    name = shownDayName(held.name),
     rows = held.rows.map { it.map(::shownMoment) },
 )
 
