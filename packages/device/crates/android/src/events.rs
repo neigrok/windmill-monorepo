@@ -109,6 +109,10 @@ pub enum AppEvent {
         door: SignInDoor,
         outcome: SignInOutcome,
     },
+    // The accounts service keeps the key of this phone, which opens the account on its person's next one.
+    RestoreKeyKept {
+        is_in_cloud: bool,
+    },
     // What became of what was made signed out in one room.
     RoomAdoptionAnswered {
         room: LaneIo,
@@ -219,6 +223,8 @@ pub enum SignInDoor {
     Email,
     Google,
     Apple,
+    // The key from the last phone, which asks its person nothing.
+    RestoreKey,
 }
 
 #[derive(uniffi::Enum)]
@@ -228,6 +234,8 @@ pub enum SignInOutcome {
     Linked,
     Failed,
     Cancelled,
+    // The key from the last phone may be here, and could not say so in its time.
+    NotYet,
 }
 
 // What became of the page on which an account is deleted.
@@ -374,6 +382,10 @@ impl From<AppEvent> for Event {
                     "auth_signed_in",
                     vec![method, label("outcome", outcome.word())],
                 )
+            }
+            AppEvent::RestoreKeyKept { is_in_cloud } => {
+                let backup = if is_in_cloud { "cloud" } else { "none" };
+                Event::new("restore_key_kept", vec![label("backup", backup)])
             }
             AppEvent::RoomAdoptionAnswered { room, is_added } => {
                 let room = match room {
@@ -529,6 +541,7 @@ impl SignInDoor {
             SignInDoor::Email => "email",
             SignInDoor::Google => "google",
             SignInDoor::Apple => "apple",
+            SignInDoor::RestoreKey => "restore_key",
         }
     }
 }
@@ -540,6 +553,7 @@ impl SignInOutcome {
             SignInOutcome::Linked => "linked",
             SignInOutcome::Failed => "failed",
             SignInOutcome::Cancelled => "cancelled",
+            SignInOutcome::NotYet => "not_yet",
         }
     }
 }
@@ -612,9 +626,11 @@ impl ApiOperation {
             ApiOperation::SendGoogleStatement => ("POST", "/v1/auth", "auth_google"),
             ApiOperation::SendAppleReturn => ("POST", "/v1/auth", "auth_apple"),
             ApiOperation::CreateAppleAccount => ("POST", "/v1/auth", "auth_apple_create"),
-            ApiOperation::KeepRestoreKey => ("PUT", "/v1/me", "auth_restore_key"),
-            ApiOperation::RequestRestoreChallenge => ("POST", "/v1/auth", "auth_restore_challenge"),
-            ApiOperation::SendRestoreSignature => ("POST", "/v1/auth", "auth_restore"),
+            ApiOperation::KeepRestoreKey => ("PUT", "/v1/me", "auth_restore_key_keep"),
+            ApiOperation::RequestRestoreChallenge => {
+                ("POST", "/v1/auth", "auth_restore_key_challenge")
+            }
+            ApiOperation::SendRestoreSignature => ("POST", "/v1/auth", "auth_restore_key"),
             ApiOperation::ReadEchoes => ("GET", "/journal/v1", "journal_echoes"),
             ApiOperation::MarkEchoes => ("POST", "/journal/v1", "journal_echoes"),
             ApiOperation::Report => ("POST", "/v1/feedback", "feedback"),
@@ -741,6 +757,44 @@ mod tests {
 
         assert_eq!(told(true), said("new"));
         assert_eq!(told(false), said("same"));
+    }
+
+    #[test]
+    fn a_restore_key_is_told_as_it_is_kept_as_it_answers_and_as_its_door_fails() {
+        let label = |name: &'static str, value: &'static str| (name, EventValue::Label(value));
+
+        let kept = |is_in_cloud: bool| Event::from(AppEvent::RestoreKeyKept { is_in_cloud });
+        let said =
+            |backup: &'static str| Event::new("restore_key_kept", vec![label("backup", backup)]);
+        assert_eq!(kept(true), said("cloud"));
+        assert_eq!(kept(false), said("none"));
+
+        let asked = |outcome: SignInOutcome| {
+            let door = SignInDoor::RestoreKey;
+            Event::from(AppEvent::AuthSignedIn { door, outcome })
+        };
+        let said = |outcome: &'static str| {
+            let said = vec![label("method", "restore_key"), label("outcome", outcome)];
+            Event::new("auth_signed_in", said)
+        };
+        assert_eq!(asked(SignInOutcome::Ok), said("ok"));
+        assert_eq!(asked(SignInOutcome::NotYet), said("not_yet"));
+
+        let failed = Event::from(AppEvent::ApiRequestFailed {
+            operation: ApiOperation::SendRestoreSignature,
+            failure: ApiFailure::Http,
+            status: Some(401),
+            duration_millis: 10,
+        });
+        let said = vec![
+            label("method", "POST"),
+            label("route", "/v1/auth"),
+            label("operation", "auth_restore_key"),
+            label("failure_kind", "http"),
+            ("duration_ms", EventValue::Number(10)),
+            ("status", EventValue::Number(401)),
+        ];
+        assert_eq!(failed, Event::new("api_request_failed", said));
     }
 
     #[test]

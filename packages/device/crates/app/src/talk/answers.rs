@@ -196,13 +196,21 @@ mod tests {
 
     use super::*;
 
-    fn told(name: &str) -> AllowanceAnswer {
+    fn body(name: &str) -> String {
         let wire = include_str!("../../../../../api-contract/ai/wire/fixtures.json");
         let wire = Json::parse(wire.as_bytes()).unwrap();
         let allowance = wire.get("allowances").unwrap().get(name).unwrap();
-        let body = Canonical::new(allowance).into_string();
 
+        Canonical::new(allowance).into_string()
+    }
+
+    fn told(body: &str) -> AllowanceAnswer {
         AllowanceAnswer::Told(WholeAnswer::new(200, body.as_bytes()).allowance().unwrap())
+    }
+
+    // Windmill One pays for speech, and nothing of it is left.
+    fn used_up() -> AllowanceAnswer {
+        told(&body("one_owner").replace(r#""code":"ok""#, r#""code":"subject_exhausted""#))
     }
 
     fn row(plan: PlanAnswer, allowance: AllowanceAnswer) -> String {
@@ -274,7 +282,7 @@ mod tests {
         let rows = |allowance: AllowanceAnswer| plans.map(|plan| row(plan, allowance));
 
         assert_eq!(
-            rows(told("one_owner")),
+            rows(told(&body("one_owner"))),
             [
                 "may talk, let in",
                 "noWindmillOne, none",
@@ -285,7 +293,18 @@ mod tests {
             ]
         );
         assert_eq!(
-            rows(told("one_without_grant")),
+            rows(used_up()),
+            [
+                "allowanceUsed, subject_exhausted",
+                "noWindmillOne, none",
+                "allowanceUsed, subject_exhausted",
+                "allowanceUsed, subject_exhausted",
+                "signedOut, none",
+                "offline, none",
+            ]
+        );
+        assert_eq!(
+            rows(told(&body("one_without_grant"))),
             [
                 "notFunded, none",
                 "noWindmillOne, none",
@@ -362,7 +381,7 @@ mod tests {
     fn a_phone_without_a_connection_and_a_talk_that_is_off_are_told_before_and_after_the_plan() {
         let answers = CheckAnswers {
             plan: PlanAnswer::WindmillOne,
-            allowance: told("one_owner"),
+            allowance: told(&body("one_owner")),
         };
 
         let offline = CheckRefusal::new(TalkRefusal::Offline);
@@ -370,5 +389,13 @@ mod tests {
         let turned_off = CheckRefusal::new(TalkRefusal::NotTurnedOn);
         assert_eq!(answers.refusal(true, false), Some(turned_off));
         assert_eq!(answers.refusal(true, true), None);
+
+        // Nobody is asked to turn on what they could not use.
+        let spent = CheckAnswers {
+            allowance: used_up(),
+            ..answers
+        };
+        let why = spent.refusal(true, false).map(|refusal| refusal.why);
+        assert_eq!(why, Some(TalkRefusal::AllowanceUsed { returns_at: None }));
     }
 }

@@ -37,11 +37,13 @@ private fun Aim?.spoken(numbers: Numbers): String {
     return "$spokenLoad, ${repsWords(reps)}"
 }
 
+// With what its page tells `beside` the lift, and with its note after everything.
 @Composable
-internal fun LoggedSet.spoken(numbers: Numbers): String {
+internal fun LoggedSet.spoken(numbers: Numbers, beside: String? = null): String {
     val logged = pluralStringResource(R.plurals.set_logged, lift.reps, "$number", numbers.load(lift.loadKg), "${lift.reps}")
+    val onlyHere = if (isSent) null else stringResource(Design.string.only_here)
 
-    return if (isSent) logged else "$logged, ${stringResource(Design.string.only_here)}"
+    return listOfNotNull(logged, onlyHere, beside, note.ifEmpty { null }).joinToString(", ")
 }
 
 @Composable

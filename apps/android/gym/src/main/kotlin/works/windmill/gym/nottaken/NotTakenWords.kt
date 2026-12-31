@@ -41,7 +41,7 @@ internal fun WhyNotTaken.words(countOfSets: Int): String = when (this) {
     WhyNotTaken.ThereAlready -> stringResource(R.string.already_added_once)
     WhyNotTaken.Waits -> stringResource(R.string.not_on_log_yet)
     WhyNotTaken.LoadUnderZero -> stringResource(R.string.load_not_under_zero)
-    WhyNotTaken.Other -> stringResource(R.string.refused_by_the_log)
+    is WhyNotTaken.Other -> stringResource(R.string.refused_by_the_log)
 }
 
 @Composable

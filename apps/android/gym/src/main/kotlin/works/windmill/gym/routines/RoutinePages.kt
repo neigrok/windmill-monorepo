@@ -87,6 +87,12 @@ class RoutinePages(kept: OpenPages = OpenPages()) {
         open = OpenPages(routine = open.routine)
     }
 
+    // What was saved is in sight, a new routine too.
+    fun closeSaved() {
+        val saved = open.draft ?: return
+        open = OpenPages(routine = saved.id)
+    }
+
     // Down to the list, for something that is asked for from outside the app. Words that are typed stay.
     fun closePages() {
         if (!open.holdsWords) closeAll()

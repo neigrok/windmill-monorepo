@@ -22,6 +22,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
@@ -41,6 +42,7 @@ import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.gym.R
 import works.windmill.gym.routines.ActRow
+import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.ScrollWhileDragging
 import works.windmill.gym.routines.counted
 import works.windmill.gym.routines.dragged
@@ -63,6 +65,7 @@ internal class ListActs(
 internal fun WorkoutList(
     isOpen: Boolean,
     movements: List<WorkoutMovement>,
+    inFront: String?,
     isBusy: Boolean,
     acts: ListActs,
     notice: WorkoutNotice?,
@@ -96,6 +99,7 @@ internal fun WorkoutList(
             Box(Modifier.then(if (isHeld) Modifier else Modifier.animateItem()).dragged(dragging, movement.id)) {
                 WalkedMovement(
                     movement,
+                    isInFront = movement.id == inFront,
                     if (isHeld) RowPlace.Lifted else RowPlace.Bare,
                     MovementRowActs(
                         onOpen = { acts.onOpen(movement) },
@@ -114,16 +118,21 @@ internal fun WorkoutList(
     snackbar()
 
     movements.find { it.id == asked }?.let { movement ->
-        Dialog(
-            title = stringResource(R.string.remove_question, movement.movement.name),
-            yes = Answer(stringResource(R.string.remove_movement), destroys = true) {
-                asked = null
-                acts.onRemove(movement)
-            },
-            onNo = { asked = null },
-            no = stringResource(Design.string.cancel),
-        )
+        RemoveQuestion(movement.movement, onNo = { asked = null }) {
+            asked = null
+            acts.onRemove(movement)
+        }
     }
+}
+
+@Composable
+internal fun RemoveQuestion(movement: Movement, onNo: () -> Unit, onYes: () -> Unit) {
+    Dialog(
+        title = stringResource(R.string.remove_question, movement.name),
+        yes = Answer(stringResource(R.string.remove_movement), destroys = true, act = onYes),
+        onNo = onNo,
+        no = stringResource(Design.string.cancel),
+    )
 }
 
 // Without a way up or down the row stands first or last, and one that stays cannot be removed.
@@ -138,7 +147,7 @@ private class MovementRowActs(
 private class NamedAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
 
 @Composable
-private fun WalkedMovement(movement: WorkoutMovement, place: RowPlace, acts: MovementRowActs, handle: Modifier) {
+private fun WalkedMovement(movement: WorkoutMovement, isInFront: Boolean, place: RowPlace, acts: MovementRowActs, handle: Modifier) {
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     val logged = movement.logged.size
     val planned = movement.plannedSets
@@ -159,6 +168,7 @@ private fun WalkedMovement(movement: WorkoutMovement, place: RowPlace, acts: Mov
             RowWords(movement.movement.name, meta = tally),
             Modifier.semantics {
                 contentDescription = "${movement.movement.name}, $spokenTally"
+                selected = isInFront
                 customActions = choices.map { choice ->
                     CustomAccessibilityAction(choice.words) {
                         choice.act()
