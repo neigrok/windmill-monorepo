@@ -104,17 +104,20 @@ class CredentialManagerKeysTest {
         }
     }
 
+    // Android takes no request that does not say whose the key is to be.
+    private val wished = """{"challenge":"own-words","user":{"id":"Sm9obiBEb2U"}}"""
+
     private fun played(test: suspend () -> Unit) = runBlocking { withTimeout(30.seconds) { test() } }
 
     @Test
     fun `a key is asked for as it is wished, and kept in the cloud too`() = played {
         manager.making.add(null)
-        val made = keys.make("""{"challenge":"own-words"}""")
+        val made = keys.make(wished)
         assertEquals("""{"id":"first-key"}""" to true, made?.answer to made?.isInCloud)
 
         assertEquals("""{"id":"first-key"}""", keys.sign("""{"challenge":"first-words"}"""))
         assertEquals(true, keys.forget())
-        val asked = listOf("""make {"challenge":"own-words"} in the cloud true""", """sign {"challenge":"first-words"}""", "TYPE_CLEAR_RESTORE_CREDENTIAL")
+        val asked = listOf("make $wished in the cloud true", """sign {"challenge":"first-words"}""", "TYPE_CLEAR_RESTORE_CREDENTIAL")
         assertEquals(asked, manager.asked)
         assertEquals(emptyList<KeyFault>(), faults)
     }
@@ -122,23 +125,23 @@ class CredentialManagerKeysTest {
     @Test
     fun `a key that has no backup or no lock to be kept by goes from phone to phone alone`() = played {
         manager.making += listOf(E2eeUnavailableException("no lock"), null)
-        val made = keys.make("{}")
+        val made = keys.make(wished)
 
         assertEquals("""{"id":"first-key"}""" to false, made?.answer to made?.isInCloud)
-        assertEquals(listOf("make {} in the cloud true", "make {} in the cloud false"), manager.asked)
+        assertEquals(listOf("make $wished in the cloud true", "make $wished in the cloud false"), manager.asked)
         assertEquals(emptyList<KeyFault>(), faults)
     }
 
     @Test
     fun `no other failure asks for a key twice, and only what Google's services could not do is a fault`() = played {
         manager.making += listOf(CreateCredentialUnknownException(), CreateCredentialProviderConfigurationException())
-        assertEquals(null, keys.make("{}"))
-        assertEquals(null, keys.make("{}"))
-        assertEquals(List(2) { "make {} in the cloud true" }, manager.asked)
+        assertEquals(null, keys.make(wished))
+        assertEquals(null, keys.make(wished))
+        assertEquals(List(2) { "make $wished in the cloud true" }, manager.asked)
         assertEquals(listOf(KeyFault.NotMade), faults)
 
         manager.making += listOf(E2eeUnavailableException("no lock"), CreateCredentialUnknownException())
-        assertEquals(null, keys.make("{}"))
+        assertEquals(null, keys.make(wished))
         assertEquals(4, manager.asked.size)
         assertEquals(listOf(KeyFault.NotMade, KeyFault.NotMade), faults)
     }

@@ -6,8 +6,8 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.runEmptyComposeUiTest
 import java.io.File
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,11 +44,13 @@ import works.windmill.app.person
 import works.windmill.app.phoneDevice
 import works.windmill.app.remembersNothing
 import works.windmill.app.shows
+import works.windmill.app.syncing.Driver
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.app.tap
 import works.windmill.core.AccountProgress
 import works.windmill.core.AppEvent
+import works.windmill.core.Heard
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.SignInDoor
 import works.windmill.core.SignInOutcome
@@ -179,6 +181,7 @@ class RestoreKeyKeeperTest {
             { },
             scope,
         )
+        val driver = Driver(phone, server, vault::holding, { }, scope)
         val key: RestoreKeyKeeper = RestoreKeyKeeper(phone, google, vault, ServiceCalls(server, told::add), told::add, signIn::signInByKey, scope, longestHope)
 
         val isSignedIn: Boolean get() = account.person?.isPaused == false
@@ -193,6 +196,9 @@ class RestoreKeyKeeperTest {
             account.answer(LeaveAnswer.DISCARD)
             asks.await()
         }
+
+        // The phone's file says so too by then.
+        suspend fun keepsKey() = until { told.lastOrNull() is AppEvent.RestoreKeyKept }
 
         suspend fun sessions() = vault.sessions()?.map(Session::account)
 
@@ -248,7 +254,7 @@ class RestoreKeyKeeperTest {
         val old = App(server, this, google)
         old.starts()
         old.signsIn()
-        until { server.opens.isNotEmpty() }
+        old.keepsKey()
 
         val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
         val new = App(server, this, carried, newPhone())
@@ -269,13 +275,16 @@ class RestoreKeyKeeperTest {
         val old = App(server, this, google)
         old.starts()
         old.signsIn()
-        until { server.opens.isNotEmpty() }
+        old.keepsKey()
 
         server.session = "a second session"
         val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
-        val new = App(server, this, carried, newPhone())
+        val new = App(server, this, carried, newPhone(), longestHope = 300.milliseconds)
         new.starts()
         until { carried.asked == listOf("sign") }
+
+        // The key has its time and no more.
+        until { !new.key.mayOpen }
         new.signsIn()
         assertTrue(new.isSignedIn)
         assertEquals(listOf("sign"), carried.asked)
@@ -291,7 +300,7 @@ class RestoreKeyKeeperTest {
     // The page stands at once with what the copy brought.
     @Test
     @OptIn(ExperimentalTestApi::class)
-    fun `nobody is told to sign in again while the key from the last phone may let them in, and the key has its time and no more`() {
+    fun `nobody is told to sign in again while the key from the last phone may let them in`() {
         ServicesOnLoopback(emptyList()).use { services ->
             val server = Server(services.origin)
             val google = PlayedGoogle()
@@ -299,25 +308,35 @@ class RestoreKeyKeeperTest {
                 val old = App(server, this, google)
                 old.starts()
                 old.signsIn()
-                until { server.opens.isNotEmpty() }
+                old.keepsKey()
                 newPhone()
             }
 
             runEmptyComposeUiTest {
                 val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
                 val carried = PlayedGoogle(google.key).apply { ends = CompletableDeferred() }
-                val app = App(server, scope, carried, copied, longestHope = 10.seconds)
+                val app = App(server, scope, carried, copied)
                 scope.launch { app.starts() }
+                app.driver.start()
+                app.driver.hear(Heard.InFront)
                 val activity = Robolectric.buildActivity(ComponentActivity::class.java).setup()
                 activity.get().setContent {
                     Windmill(Pages(Page.InRoom(Room.Journal)), remembersNothing(), { menu -> menu() }, { }, { }, signIn = app.signIn, restoreKey = app.key)
                 }
-                waitUntilSo { app.account.person?.isPaused == true && carried.asked == listOf("sign") }
+                waitUntilSo { carried.asked == listOf("sign") }
+
+                // A store finds that it has no session as it first asks its service for something.
                 tap("Journal")
+                waitUntilSo {
+                    scope.launch { app.account.look() }
+                    app.account.person?.isPaused == true
+                }
+                waitForIdle()
                 assertEquals(listOf(true, false), listOf(shows("You"), shows("Syncing paused")))
 
+                carried.key = null
+                carried.ends?.complete(Unit)
                 waitUntilSo { shows("Syncing paused") }
-                assertEquals(listOf("sign"), carried.asked)
                 scope.cancel()
                 activity.close()
             }
@@ -330,7 +349,7 @@ class RestoreKeyKeeperTest {
         val app = App(server, this, google)
         app.starts()
         app.signsIn()
-        until { server.opens.isNotEmpty() }
+        app.keepsKey()
 
         google.ends = CompletableDeferred()
         app.signsOut(this)
@@ -386,7 +405,7 @@ class RestoreKeyKeeperTest {
         val app = App(server, this, google)
         app.starts()
         app.signsIn()
-        until { server.opens == listOf("key 1") }
+        app.keepsKey()
 
         val next = App(server, this, google)
         next.starts()
