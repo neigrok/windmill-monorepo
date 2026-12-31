@@ -28,7 +28,7 @@ import works.windmill.roadmap.lists.RoadmapDraft
 import works.windmill.roadmap.steps.PastedText
 import works.windmill.roadmap.steps.StepDraft
 
-private const val LONGEST_KEPT = 100_000
+private const val LONGEST_KEPT = 20_000
 
 // The groups that have a page of their own over the Board.
 enum class BoardGroup { Locked, Done }

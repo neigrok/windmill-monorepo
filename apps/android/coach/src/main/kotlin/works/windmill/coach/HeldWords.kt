@@ -9,12 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuItem
 
@@ -32,7 +31,7 @@ internal fun HeldWords(
     words: @Composable () -> Unit,
 ) {
     var isHeld by remember { mutableStateOf(false) }
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
 
     fun hold(holds: Boolean) {
         isHeld = holds
@@ -44,7 +43,7 @@ internal fun HeldWords(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onLongPress = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        touch.rises()
                         hold(true)
                     },
                 )

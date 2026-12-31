@@ -407,10 +407,16 @@ What Android does, and what the design makes of it:
 - **What a person typed and did not save outlives the process.** A form's words are kept in the activity's saved state
   while they are small. A form that can hold much (a step's text, a chat's draft, a pasted plan, a photo) keeps them
   as the product's own device row, as `stepDrafts` and `chatDrafts` already are in roadmap's registry. The stack of
-  screens is saved state too, by ids and never by values. What was typed of a step still to be made goes to *Set aside* once
-  its roadmap is deleted elsewhere, but not where Android had ended the app meanwhile: nobody can say any more whose it is.
-  One line is not kept yet: a link that is being typed or renamed in the *Links* of a step that stands goes with the step
-  once that is deleted elsewhere. The iPhone keeps it.
+  screens is saved state too, by ids and never by values. All of it is at most 256 KB, a quarter of what Android takes
+  from an app at a time, for Android ends an app that hands over more than it takes. Past that nothing is handed over,
+  and an app that was ended meanwhile begins in the last room, without those words. A routine of eight movements that
+  is being changed takes 11 KB, a usual new step 2 KB, one with 16,000 letters twice 32 KB, since its field keeps them
+  too. Only what is full to its limits goes past: 32 links as long as links may be in a new step are 150 KB more, and
+  fifty movements of twenty sets 200 KB. A plan of more than 20,000 letters stays with the room's work, and goes with
+  the process. What was typed of a step still to be made goes to *Set aside* once its roadmap is deleted elsewhere,
+  but not where Android had ended the app meanwhile: nobody can say any more whose it is. One line is not kept yet: a
+  link that is being typed or renamed in the *Links* of a step that stands goes with the step once that is deleted
+  elsewhere. The iPhone keeps it.
 - **What opens the app from outside acts once**: a link, the notification, the tile, a shortcut. An activity made anew
   is given the same intent again [S41], so one already followed is marked in the saved state. One that names another
   account, or a workout no longer open, opens the app and does no more.
@@ -441,6 +447,9 @@ What Android does, and what the design makes of it:
   outlives the activity, so turning the phone reads nothing again; what a screen keeps for itself is only what is not
   yet an act: an open menu, typed words, the place in a list. No framework for injection: `app` builds the parts by
   hand in one file.
+  What happens is no value: an answer, a refusal or an end is an object of its own, never compared by what it says, for one
+  that comes back the same would look as if nothing had happened. A time that is meant for a person runs only while the
+  page stands in front of them.
 - **Back, and an app that Android has ended.** `app` holds one stack of pages, with a room at its foot, or the way in
   before one is chosen, and one part of `design` draws every stack: the system's Back takes the last page away, and its
   gesture shows the page beneath while the finger is still down. In the gym the log and Coach stand on the routines, so
@@ -451,6 +460,13 @@ What Android does, and what the design makes of it:
   update may no longer know a page it finds there; then the app opens as if nothing were kept. What must outlive a swipe
   out of the list of apps lies in `phone.db`: that the introduction was seen, the appearance and the last room. The splash
   stands until that is read, so the first page is the right one and as light as it should be.
+- **A room stands as it was left.** Whoever goes from Gym or Roadmap to another room, or is led there from outside, is
+  asked nothing, for nothing is lost: they find the page, the place in it and the half-typed word again, at the first
+  look. `RoomsAsLeft` in `app` holds of these two rooms what Android holds for an app it has ended, and beside it what
+  their pages had read, so nothing has to load before it is seen. What was deleted meanwhile closes as it does after such
+  an end, and a sign-out takes along what is held of every room. The journal is not held: it saves each word by itself
+  and opens at tonight, as on the iPhone. A page keeps what it read for itself with `retain`, and what a person did or
+  typed there with `rememberSaveable`.
 - **Light, dark, or as the phone is.** A person's choice is told to the outermost theme, and every theme within follows
   it. Android is told too, for what it draws itself: the clock and the buttons over a page and, from Android 12 on, the
   splash of the next start. A change of it, or the phone's own at dusk, starts no page anew. The ground of the page goes
@@ -466,6 +482,9 @@ What Android does, and what the design makes of it:
   later get by default [S1]. Everything that opens is on one stack, so there is one answer to Back. Where Back would
   ask first, the gesture shows nothing beneath, since a preview promises a way out. A stock bottom sheet runs its
   preview by itself [S42], so one that asks, waits or steps down (RM-053, JO-16) is told so.
+- **What a hand feels** has five words, `Touch` in `design/acts`: done, refused, one step further, due, and what rises
+  over the page. One act is felt once, where its answer is taken, and Android's own setting for touches holds. Talk has
+  six of its own.
 - **Large windows** show one column of a readable width in the first version. Rotation, a folded phone and a window
   made smaller by hand never lose a word or a place.
 - **Everything has a name for TalkBack**, every gesture has a twin in a menu, and every screen is drawn at 200 % text.

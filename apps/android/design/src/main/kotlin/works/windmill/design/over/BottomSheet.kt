@@ -53,7 +53,8 @@ fun BottomSheet(
         confirmValueChange = { it != SheetValue.Hidden || !open || (!waits && may()) },
     )
 
-    LaunchedEffect(isOpen) { if (!isOpen) state.hide() }
+    // Material raises a sheet as it comes, but not one that is opened again while it goes down.
+    LaunchedEffect(isOpen) { if (!isOpen) state.hide() else if (state.hasExpandedState) state.show() }
     if (!isOpen && !state.isVisible) return
 
     ModalBottomSheet(
@@ -73,11 +74,11 @@ fun BottomSheet(
 }
 
 // Round where it rises into the page, and square where it stands on the window's edge.
-internal val sheetShape
+val sheetShape
     @Composable @ReadOnlyComposable get() = MaterialTheme.shapes.large.copy(bottomStart = CornerSize(0.dp), bottomEnd = CornerSize(0.dp))
 
 @Composable
-internal fun Handle() {
+fun Handle() {
     Box(
         Modifier
             .padding(top = Space.line, bottom = Space.hair)

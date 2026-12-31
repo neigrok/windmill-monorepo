@@ -858,7 +858,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     out a delta of another, whose confirmed row was not read. `ViewSource::read` is the reading from a slice, in
     three levels: the replicas' metas, which name the active replica; the scope's cursor and the queue's writings
     for the scope; the rows of the cursor's row set and each writing's standing. For one type the rows are one
-    range of keys, `KeySet::typed_rows`, which ends with the type's name whole. A store of no active replica
+    range of keys, `KeySet::typed_rows`, which ends with the type's name whole, and in a product's scope the
+    writings are those that touch the type; one tree of many is asked for its own. A store of no active replica
     views nothing. `canonical` is the corpus's form: every record, each text plain and nothing of its place, and
     the name of each one the view shows. `named_records` holds `NamedRecords`, what the `records` query answers
     and a host in Rust reads by its type: the two views of the names asked, folded from one source, beside its

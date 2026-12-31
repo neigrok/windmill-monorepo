@@ -126,7 +126,7 @@ impl TypedQuery for RecordIdQuery {
             let spent = reader.find(&SpentId::key(handle, scope, type_name, &id));
             let named = ViewPart::Named(BTreeSet::from([RecordName::new(type_name, id.clone())]));
             let source = ViewSource::read(reader, registry, handle, scope, &named)?;
-            let writings = named.writings(handle, scope);
+            let writings = named.writings(registry, handle, scope);
             let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
             let (Some(source), Some(queue), false) = (source, queue, spent == Found::Lacking)
             else {

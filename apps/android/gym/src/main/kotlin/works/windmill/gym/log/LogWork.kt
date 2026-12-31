@@ -68,5 +68,6 @@ class LogWork(val store: LogStore, private val scope: CoroutineScope) {
         if (answer == taken) answer = null
     }
 
-    data class Answer(val act: LogAct, val end: LogEnd)
+    // Two that say the same are two, and each is heard, so this is no data class.
+    class Answer(val act: LogAct, val end: LogEnd)
 }
