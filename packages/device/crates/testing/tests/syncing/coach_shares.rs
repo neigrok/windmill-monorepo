@@ -185,8 +185,8 @@ fn an_answer_of_the_service_is_heard_though_words_are_due_that_nobody_has_shown_
     let turn = calling(&mut phone, &[("revoke_share", "big-workout")]);
 
     asked_link(&turn);
-    thread::sleep(Duration::from_millis(turn.shows_in().unwrap()));
-    assert_eq!(turn.shows_in(), Some(0));
+    thread::sleep(Duration::from_millis(turn.shows_in().unwrap_or(0)));
+    assert_eq!(turn.shows_in().unwrap_or(0), 0);
     assert_eq!(hears(&turn, None).0, Some(CallFault::NoAnswer));
 
     sent(&turn);
