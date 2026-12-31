@@ -1,0 +1,25 @@
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - run: python3 .github/filters.py
+      - run: CHECK=1 python3 .github/mistakes.py
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: aarch64-linux-android
+      - run: python3 .github/mistakes.py
