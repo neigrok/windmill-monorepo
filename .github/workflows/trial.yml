@@ -1,0 +1,60 @@
+# Three things taken out of the Android app, each looked for by one drive in a way of its own: words that come, a bar that goes,
+# and what TalkBack is told. Each drive has to say so at that one step, and to find everything else.
+#
+# The start of every trial, from .github/trial-workflow.yml: one line for all, four jobs at most.
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+env:
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+jobs:
+  missing:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/android
+    steps:
+      - uses: actions/checkout@v5
+      - run: git apply .github/trial/three-missing.patch
+        working-directory: .
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: x86_64-linux-android
+      - run: ./gradlew :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64
+      - run: ./drive/start-emulator.sh 'system-images;android-37.2;google_apis_ps16k;x86_64' 180
+      - name: Each drive misses its own, and that alone
+        timeout-minutes: 30
+        run: |
+          broken=0
+          misses() {
+            node "drive/$1.mjs" --built --abi x86_64 | tee "$1.log" || true
+            local said
+            said="$(sed -n 's/^  FAIL  *//p' "$1.log")"
+            case "$said" in
+              *$'\n'* | "") echo "WRONG $1: ${said:-nothing}"; broken=1 ;;
+              "$2"*) echo "RIGHT $1: $said" ;;
+              *) echo "WRONG $1: $said"; broken=1 ;;
+            esac
+          }
+          misses roadmap 'a step that is ticked off can be taken back at once'
+          misses journal 'and leaves as one reads on'
+          misses coach 'TalkBack is given the answer once, and whole'
+          exit $broken
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: what-the-emulator-showed
+          path: apps/android/build/drive

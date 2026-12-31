@@ -1,0 +1,38 @@
+diff --git a/apps/android/coach/src/main/kotlin/works/windmill/coach/TalkPage.kt b/apps/android/coach/src/main/kotlin/works/windmill/coach/TalkPage.kt
+index 6f3283e2e0..88c112790d 100644
+--- a/apps/android/coach/src/main/kotlin/works/windmill/coach/TalkPage.kt
++++ b/apps/android/coach/src/main/kotlin/works/windmill/coach/TalkPage.kt
+@@ -163,7 +163,6 @@ private fun SaysItsEnd(answer: Message.Answer<*>, items: List<TalkItem<*>>) {
+ 
+         awaited.value = null
+         val written = items.filterIsInstance<TalkItem.Written>().filter { it.answer.id == answer.id }.map { it.block.words }
+-        view.announceForAccessibility((written + listOfNotNull(ending)).joinToString("\n"))
+     }
+ }
+ 
+diff --git a/apps/android/journal/src/main/kotlin/works/windmill/journal/JournalPage.kt b/apps/android/journal/src/main/kotlin/works/windmill/journal/JournalPage.kt
+index 23c24e1a85..33478d916c 100644
+--- a/apps/android/journal/src/main/kotlin/works/windmill/journal/JournalPage.kt
++++ b/apps/android/journal/src/main/kotlin/works/windmill/journal/JournalPage.kt
+@@ -283,7 +283,7 @@ fun JournalPage(
+             TopBar(
+                 modifier = Modifier
+                     .onSizeChanged { slidingBar.height = it.height.toFloat() }
+-                    .graphicsLayer { translationY = -barAway().coerceAtMost(size.height) },
++                    .graphicsLayer { translationY = 0f },
+                 lead = { AnimatedVisibility(!isSpoken, enter = fadeIn(), exit = fadeOut()) { menu() } },
+             )
+         },
+diff --git a/apps/android/roadmap/src/main/res/values/strings.xml b/apps/android/roadmap/src/main/res/values/strings.xml
+index f207b72372..97a1bcbe3b 100644
+--- a/apps/android/roadmap/src/main/res/values/strings.xml
++++ b/apps/android/roadmap/src/main/res/values/strings.xml
+@@ -239,7 +239,7 @@
+     <string name="pasted_plan">Pasted plan</string>
+     <string name="plum">Plum</string>
+     <string name="recolor">Recolor</string>
+-    <string name="reset">Reset</string>
++    <string name="reset">Take back</string>
+     <string name="roadmap_at_its_limit">This roadmap is at its limit.</string>
+     <string name="roadmap_changed_elsewhere">This roadmap changed elsewhere.</string>
+     <string name="roadmap_details">Roadmap details</string>
