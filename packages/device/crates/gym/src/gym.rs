@@ -26,7 +26,7 @@ use crate::errors::{Refused, Unreadable};
 use crate::history::unsent::{ReadUnsent, ReadUnsentSets, UnsentSets, UnsentWorkouts};
 use crate::notes::{Notes, ReadNotes};
 use crate::own_rows::GymRows;
-use crate::picture::{GymPicture, ReadGym};
+use crate::picture::{GymPicture, ReadGym, Reading};
 use crate::proposals::board::{ProposalBoard, ReadProposals};
 use crate::records::GymScope;
 use crate::seeds::SeedList;
@@ -59,8 +59,9 @@ impl Gym {
     pub fn picture(
         &self,
         now: EpochMillis,
+        reading: Reading,
     ) -> Result<Observed<Result<Held<GymPicture>, Unreadable>>, StoreError> {
-        self.store.read(ReadGym::new(&self.seeds, now))
+        self.store.read(ReadGym::new(&self.seeds, now, reading))
     }
 
     // The workouts that something keeps on this phone. While nothing does, no record is read for it.
@@ -389,7 +390,7 @@ mod tests {
         }
 
         fn held(&self) -> Held<GymPicture> {
-            let read = self.gym.picture(EpochMillis::new(self.now)).unwrap();
+            let read = self.gym.picture(EpochMillis::new(self.now), Reading::Whole).unwrap();
             read.into_parts().0.unwrap()
         }
 
@@ -478,7 +479,7 @@ mod tests {
         assert_eq!(phone.act(delete.clone()), Outcome::Done(()));
         assert_eq!(phone.routine_names(), ["Big day", "Other day"]);
 
-        let shown = phone.gym.picture(EpochMillis::new(phone.now)).unwrap();
+        let shown = phone.gym.picture(EpochMillis::new(phone.now), Reading::Whole).unwrap();
         let again = phone.gym.act(phone.plan(), delete).unwrap();
         assert_eq!(again.outcome(), Outcome::Done(()));
         assert!(!phone.gym.store().outdates(shown.watch()));
