@@ -437,3 +437,84 @@ async fn an_agent_that_turns_back_to_its_step_as_another_takes_it_never_shares_i
     })
     .await;
 }
+
+// Tablet takes `step-02` a minute before the dead laptop's lease ends, and nine others ask at the minute it does.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_dead_agent_s_step_goes_to_one_of_nine_as_its_lease_ends_and_it_starts_again_on_another()
+{
+    with_postgres("take_node_dead", async |stores, tables, options| {
+        let _seeded = engine(stores, &two_accounts()).await;
+        let runners = Runners::new(options);
+        let developer = ["Developer"];
+        let others: Vec<String> = (0..9).map(|number| format!("a-{number}")).collect();
+
+        let laptops = runners.take("laptop", &developer).await;
+        for minute in 9..=14 {
+            for id in others.iter().map(String::as_str).chain(["tablet"]) {
+                assert_eq!(runners.ask("A", id, 1, &developer, minute).await, "ok");
+            }
+        }
+        let before_it_ends = runners.take("tablet", &developer).await;
+
+        runners.clock.set(EpochMs::new(15 * 60_000).unwrap());
+        let requests = others.iter().map(|id| runners.take(id, &developer)).collect();
+        let mut as_it_ends = runners.at_once(tables, requests).await;
+        as_it_ends.sort();
+        let laptops_next = runners.take("laptop", &developer).await;
+
+        assert_eq!([laptops.as_str(), &before_it_ends], ["step-01", "step-02"]);
+        assert_eq!(
+            as_it_ends,
+            [
+                "step-01", "step-03", "step-04", "step-05", "step-06", "step-07", "step-08",
+                "step-09", "step-10",
+            ]
+        );
+        assert_eq!(laptops_next, "step-11");
+        assert_eq!(stored_assignments(tables).await.len(), 11);
+    })
+    .await;
+}
+
+// The first to ask again has finished its step meanwhile, so it looks for another while every lease has ended.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn ten_agents_that_were_silent_together_for_an_hour_each_keep_their_step() {
+    with_postgres("take_node_slept", async |stores, _, options| {
+        let seeded = engine(stores, &two_accounts()).await;
+        let runners = Runners::new(options);
+        let ids: Vec<String> = (0..10).map(|number| format!("a-{number}")).collect();
+        let take_all = async || {
+            let mut steps = Vec::new();
+            for id in &ids {
+                steps.push(runners.take(id, &["Developer"]).await);
+            }
+            steps
+        };
+
+        for minute in 0..=6 {
+            for id in &ids {
+                assert_eq!(runners.ask("A", id, 1, &["Developer"], minute).await, "ok");
+            }
+        }
+        let taken = take_all().await;
+        let done = r#"{"scope": "self/overlay/t_0000000000000001", "d": [{"t": "progress", "id": "step-01",
+            "f": {"mark": [{"status": "complete", "outOfOrder": false}, "2000:0:r_aaaaaaaaaaaa"]}}]}"#;
+        admit_as(&seeded, "A", &json(done)).await;
+        runners.clock.set(EpochMs::new(66 * 60_000).unwrap());
+        let awake = take_all().await;
+
+        let mut kept = taken.clone();
+        kept[0] = "step-11".to_owned();
+        assert_eq!(
+            taken,
+            [
+                "step-01", "step-02", "step-03", "step-04", "step-05", "step-06", "step-07",
+                "step-08", "step-09", "step-10",
+            ]
+        );
+        assert_eq!(awake, kept);
+    })
+    .await;
+}
