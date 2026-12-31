@@ -1159,8 +1159,8 @@ Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against
 confirm them.
 
 - **The first reading of the gym as the app starts.** Whoever is signed in sees the first of it, and its log is read right
-  after: a seventh to an eighth of the work. Beside three years of 300 workouts, each of 20 sets, that is some 0.08 s, and
-  0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
+  after: a seventh to an eighth of the work. Beside three years, with 300 workouts of 20 sets in each, that is some
+  0.08 s, and 0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
   took 9, 19, 75 and 175 ms, and a phone is reckoned at eight times that, not measured.
   Where the open workout has a movement that none of the newest thirty had, as one lifted for the first time, the whole is
   read at once and takes a fifth longer than it did. Somebody signed out waits for the whole still: of their gym nothing
