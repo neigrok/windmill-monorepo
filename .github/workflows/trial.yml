@@ -1,0 +1,57 @@
+name: Trial
+
+on:
+  push:
+    branches: ['try/**']
+
+concurrency:
+  group: trials
+  queue: max
+
+permissions:
+  contents: read
+
+jobs:
+  trial:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: ['31', '36', weight]
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/android-tools
+        with:
+          rust-target: ${{ matrix.part == 'weight' && 'aarch64-linux-android' || 'x86_64-linux-android' }}
+
+      - name: What the switch brings into the app
+        if: matrix.part == 'weight'
+        run: ./.github/key-weight.sh
+
+      - name: The probe without a key and with one
+        if: matrix.part != 'weight'
+        working-directory: apps/android
+        run: |
+          for key in false true; do
+            timeout 1500 ./gradlew -q :app:assembleProbe :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=https://nonproduction@example.invalid/1 -Pwindmill.restoreKey=$key
+            cp app/build/outputs/apk/probe/app-probe.apk "/tmp/key-$key.apk"
+          done
+          ls -l /tmp/key-*.apk
+
+      - name: Start the emulator
+        if: matrix.part != 'weight'
+        working-directory: apps/android
+        timeout-minutes: 12
+        run: |
+          sed -i 's/dataPartition.size=4G/dataPartition.size=6G/' drive/start-emulator.sh
+          ./drive/start-emulator.sh 'system-images;android-${{ matrix.part }};google_apis_playstore;x86_64' 240
+
+      - name: Starts, turn about
+        if: matrix.part != 'weight'
+        working-directory: apps/android
+        timeout-minutes: 40
+        run: node drive/key-start.mjs /tmp/key-false.apk /tmp/key-true.apk
