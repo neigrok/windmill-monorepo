@@ -1175,6 +1175,18 @@ confirm them.
   earlier message is read again, but all are gone through. Hardly anybody has such a conversation, and none of it is on
   the screen's thread, so it is left. `long_conversation.rs` in `packages/device/crates/testing` measures it.
 
+**What an act costs as the work behind it grows,** measured on 2026-12-31 for somebody signed out, whose writes all wait.
+The times are those of a release build on an M-series Mac, the middle of a hundred acts:
+
+- **Journal.** A page is saved in 0.5 ms, however many others there are. The room that is read again after it read every
+  page each time, 8 ms beside 1,000. It asks for the kept view now, as Gym and Roadmap do, so it reads the page that
+  changed and takes 0.2 ms. The view holds 1.1 MB for 1,000 pages of 456 letters. The process takes 9.8 MB in place of
+  16.6, since the whole readings are gone. A page that is torn on the disk under a running app is found when it is read by
+  itself or as the app starts again, and no longer by a look at the room.
+- **Roadmap is left as it is.** One mark more takes 1 ms beside 300 steps, whether each was marked once or 1,000 marks
+  are spread over them. Only one single step that is marked again and again grows dearer, 1.5 ms after 100 marks, 6 after
+  300 and 23 after 1,000, since each mark reads those of its step that wait. Nobody does that.
+
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
 
