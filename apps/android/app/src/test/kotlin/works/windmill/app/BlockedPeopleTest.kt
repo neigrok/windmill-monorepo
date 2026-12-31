@@ -120,6 +120,14 @@ class BlockedPeopleTest {
         waitForIdle()
     }
 
+    private fun ComposeUiTest.comeBack(app: App) {
+        val asked = app.server.asked.size
+        app.activity.pause().stop()
+        app.activity.restart().resume()
+        waitUntilSo { app.server.asked.size > asked }
+        waitForIdle()
+    }
+
     private fun said(body: String) = ServiceAnswer(200, body.toByteArray())
 
     private fun row(number: Int) = """{"treeId": "t_${"%016x".format(number)}", "blockedAt": 1893456000000, "title": "Roadmap $number"}"""
@@ -164,18 +172,11 @@ class BlockedPeopleTest {
 
     @Test
     fun `You says what was heard last and no fault, and the page of them says that it could not load`() = played({ null }) { app, pages, _ ->
-        fun comeBack() {
-            val asked = app.server.asked.size
-            app.activity.pause().stop()
-            app.activity.restart().resume()
-            waitUntilSo { app.server.asked.size > asked }
-            waitForIdle()
-        }
         assertEquals(0, count("Blocked people"))
 
         // A service that has no such door yet.
         app.server.blocks = { ServiceAnswer(404, ByteArray(0)) }
-        comeBack()
+        comeBack(app)
         assertEquals(0, count("Blocked people"))
         runOnIdle { pages.open(Page.BlockedPeople) }
         waitFor("Couldn’t load")
@@ -186,7 +187,7 @@ class BlockedPeopleTest {
         app.server.blocks = { null }
         runOnIdle { pages.back() }
         waitFor("Blocked people")
-        comeBack()
+        comeBack(app)
         waitFor("Blocked people")
         waitFor("1")
     }
@@ -209,6 +210,28 @@ class BlockedPeopleTest {
             onNode(hasScrollToIndexAction()).performScrollToIndex(60)
             waitFor("Roadmap 60")
             assertEquals(1, app.server.asked.count { it == "GET /v1/blocks?offset=50&limit=50" })
+        }
+    }
+
+    @Test
+    fun `the next of them that did not come are asked for once more as somebody comes back`() {
+        var isThere = false
+        val next = "offset=50&limit=50"
+        val blocks: suspend (String) -> ServiceAnswer? = { query ->
+            if (query == next) listed((51..60).map(::row), count = 60).takeIf { isThere } else listed((1..50).map(::row), count = 60)
+        }
+
+        played(blocks) { app, pages, _ ->
+            runOnIdle { pages.open(Page.BlockedPeople) }
+            waitFor("Roadmap 1")
+            onNode(hasScrollToIndexAction()).performScrollToIndex(50)
+            waitUntilSo { "GET /v1/blocks?$next" in app.server.asked }
+            waitForIdle()
+            assertEquals(0, count("Roadmap 51"))
+
+            isThere = true
+            comeBack(app)
+            waitUntilSo { app.blocked.known(checkNotNull(app.account.person))?.roadmaps?.size == 60 }
         }
     }
 

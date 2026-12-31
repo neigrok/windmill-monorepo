@@ -13,6 +13,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -195,16 +198,20 @@ private fun CoverPages(
 private fun forkDoor(roadmap: String, room: Roadmap, tell: (String) -> Unit, onOwn: (roadmap: String) -> Unit): ForkDoor {
     var copyId by rememberSaveable { mutableStateOf<String?>(null) }
     val now by rememberUpdatedState(room)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
 
     val forking = forking(
         roadmap,
         copyId,
         room,
         onAsked = { copyId = it },
+        // Nothing arrives on a page that is not drawn, so its person's time away does not count.
         onMade = { made ->
-            val arrived = withTimeoutOrNull(LONGEST_ARRIVAL) { snapshotFlow { now.roadmaps.root(made) }.filterNotNull().first() }
-            room.work.leaveFork()
-            arrived?.let(onOwn)
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                val arrived = withTimeoutOrNull(LONGEST_ARRIVAL) { snapshotFlow { now.roadmaps.root(made) }.filterNotNull().first() }
+                room.work.leaveFork()
+                arrived?.let(onOwn)
+            }
         },
     )
     forking.trouble?.let { trouble ->

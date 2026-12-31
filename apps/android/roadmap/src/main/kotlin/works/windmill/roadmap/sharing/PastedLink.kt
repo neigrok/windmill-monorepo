@@ -10,6 +10,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.withFrameNanos
@@ -150,7 +151,10 @@ internal fun ForkFirst(link: PastedLink.ToShared, room: Roadmap, onChange: (Past
     )
     if (forking.isUnderWay) return ForkUnderWay()
 
-    forking.trouble?.let { RefusalLine(stringResource(it.words), Modifier.padding(horizontal = Space.side)) }
+    // Each time that it fails is a line of its own, so TalkBack says that too.
+    forking.trouble?.let { trouble ->
+        key(trouble) { RefusalLine(stringResource(trouble.words), Modifier.padding(horizontal = Space.side)) }
+    }
     val words = if (room.sharing.isSignedIn) R.string.fork_roadmap else R.string.sign_in_to_fork
     Button(stringResource(words), forking.ask, Modifier.fillMaxWidth())
 }
