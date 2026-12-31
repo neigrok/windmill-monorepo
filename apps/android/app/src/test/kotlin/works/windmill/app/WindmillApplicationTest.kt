@@ -125,6 +125,27 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    @Test
+    fun `whoever declines to keep their pages is asked no more, and who only went elsewhere is`() = runEmptyComposeUiTest {
+        app.journal.look()
+        waitUntilSo { app.journal.open != null }
+        checkNotNull(app.journal.open).writing.run {
+            typed("Big task", composing = false)
+            save()
+        }
+        waitUntilSo { app.journal.offersKeep }
+
+        app.keepPages()
+        app.signIn.standOn(Page.You)
+        val looked = app.scope.async { app.journal.comeToToday() }
+        waitUntilSo { looked.isCompleted }
+        assertEquals(true, app.journal.offersKeep)
+
+        app.keepPages()
+        app.signIn.declineOffer()
+        waitUntilSo { !app.journal.offersKeep }
+    }
+
     private fun link(address: String) =
         Intent(Intent.ACTION_VIEW, Uri.parse(address)).addCategory(Intent.CATEGORY_BROWSABLE).setPackage(app.packageName)
 

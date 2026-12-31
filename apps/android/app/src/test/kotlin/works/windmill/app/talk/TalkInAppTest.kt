@@ -21,6 +21,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import works.windmill.app.MainActivity
+import works.windmill.app.Page
 import works.windmill.app.WindmillApplication
 import works.windmill.app.account.Whose
 import works.windmill.app.behind.WorkBehind
@@ -29,6 +30,7 @@ import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.TalkFeel
+import works.windmill.journal.talk.TalkDoor
 import works.windmill.pictures.press
 import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
@@ -130,6 +132,26 @@ class TalkInAppTest {
         service.doors.last().completes("Big task")
         waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
         phone.close()
+    }
+
+    // No room is open, which would ask for the press at once or let go of it.
+    @Test
+    fun `a press that asked its person in is not owed to them once they gave that up, though they sign in later`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+
+        for (givesUp in listOf({ app.signIn.declineOffer() }, { app.signIn.standOn(Page.You) })) {
+            talk.open(TalkDoor.SignIn)
+            givesUp()
+            app.signIn.typeCode("john@example.com", "123456")
+            waitUntilSo { app.signIn.reached != null && !app.aiAnswers.isReading }
+            assertEquals(false, talk.goesOn)
+            app.signIn.follow()
+
+            val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+            waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+            app.account.answer(LeaveAnswer.DISCARD)
+            waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
+        }
     }
 
     @Test

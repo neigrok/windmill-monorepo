@@ -5,11 +5,13 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.remember
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher.Companion.keyNotDefined
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -25,7 +27,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -83,10 +84,15 @@ class TalkTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h839dp-mdpi")
     }
 
-    private fun onPage(steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = runAndroidComposeUiTest<ComponentActivity> {
+    private fun onPage(
+        writing: Writing = this.writing,
+        isWaiting: Boolean = false,
+        steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit,
+    ) = runAndroidComposeUiTest<ComponentActivity> {
         setContent {
             WindmillTheme(Palette.Journal) {
-                JournalPage(writing, deletion, NoPages, LookingBack(PlayedEchoes(), scope), activity!!.window, talk = talk) {}
+                val lookingBack = remember { LookingBack(PlayedEchoes(), scope) }
+                JournalPage(writing, deletion, NoPages, lookingBack, activity!!.window, isWaiting = isWaiting, talk = talk) {}
             }
         }
         waitForIdle()
@@ -172,16 +178,44 @@ class TalkTest {
     }
 
     @Test
-    fun `a press that is looked into is said to connect, and nobody types meanwhile`() = onPage {
+    fun `nobody presses while the page waits for an answer`() = onPage(isWaiting = true) {
+        key.assertIsNotEnabled()
+    }
+
+    @Test
+    fun `whoever writes has done with what Talk said`() = onPage {
+        talk.says(TalkSentence.MicrophoneOff)
+        waitForIdle()
+        onNodeWithContentDescription("Write").performClick()
+        waitForIdle()
+
+        assertEquals(listOf("dismiss"), talk.acts)
+        onNodeWithText("The microphone is off for Windmill.").assertDoesNotExist()
+    }
+
+    @Test
+    fun `a page that somebody has spoken to is not told how to begin`() {
+        val first = Tonight(DayPage(tonight, ""), offersHint = true, isFirstOpen = true, showsNote = true)
+        val unknown = first.copy(offersHint = false, isFirstOpen = false, showsNote = false)
+        val writing = Writing(unknown, KeptPages, scope)
+
+        onPage(writing) {
+            talk.listens("")
+            waitForIdle()
+            runOnUiThread { writing.invited(first) }
+            assertEquals(false to Writing.FirstOpen.Over, writing.offersHint to writing.firstOpen)
+        }
+    }
+
+    @Test
+    fun `a press that is looked into is said to connect`() = onPage {
         talk.shown = PlayedTalk.shown().copy(isChecking = true)
         waitForIdle()
         onNodeWithContentDescription("Connecting…").assertExists()
-        assertFalse(edit().isEnabled)
 
         talk.shown = PlayedTalk.shown()
         waitForIdle()
         onNodeWithContentDescription("Connecting…").assertDoesNotExist()
-        assertTrue(edit().isEnabled)
     }
 
     @Test

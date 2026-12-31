@@ -13,11 +13,13 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.runEmptyComposeUiTest
+import androidx.savedstate.savedState
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -95,12 +97,15 @@ class WaysInTest {
     }
 
     @Test
-    fun `a way that is not followed yet goes with the activity that is made anew`() {
+    fun `a way that is not followed yet goes with the activity that is made anew, but for one that is gone from the app`() {
         val ways = listOf(Way.WriteTonight, Way.InGym(GymWay.OpenWorkout("workout")), Way.InGym(GymWay.Start("legs")), Way.InGym(GymWay.Routines))
 
         val kept = ways.map { way -> Way.kept(Bundle().also { Way.keep(way, it) }) }
         assertEquals(ways, kept)
         assertEquals(ways, ways.map { Way.asked(it.intent(app), null) })
+
+        val older = savedState { putSavedState("way", savedState { putString("type", "attic") }) }
+        assertNull(Way.kept(older))
     }
 
     @Test
