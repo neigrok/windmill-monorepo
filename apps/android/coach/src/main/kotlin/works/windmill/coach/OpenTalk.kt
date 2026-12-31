@@ -52,7 +52,7 @@ data class OpenTalk(
     fun back() = if (photo != null) copy(photo = null) else copy(isHistory = false)
 }
 
-// Words that a page brings to Coach. Those that are `asked` are sent as they come, where nothing else stands in the field.
+// Words that a page brings to Coach. Those that `areAsked` are sent as they come into an empty field.
 @Serializable
 data class BroughtWords(val words: String, val areAsked: Boolean)
 
