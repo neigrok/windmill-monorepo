@@ -1,3 +1,4 @@
+use std::any::Any;
 use std::cell::RefCell;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Once;
@@ -18,14 +19,21 @@ enum Watch {
 }
 
 impl Watch {
-    // Begins to watch a call, and answers the watch over the call around it. Like `end` it is one function for every answer: Android's way to a thread's value is long, and in `Entry::run` it stood once for each call of the library.
+    // Begins to watch a call, and answers the watch over the call around it. Like the two that end it, it is one function for every answer: what stands in `Entry::run` itself stands in the library once for each call.
     fn begin() -> Watch {
         WATCH.replace(Watch::On)
     }
 
-    // Goes back to the watch around, and answers where the call that ends here panicked.
-    fn end(outer: Watch) -> Option<PanicPlace> {
-        WATCH.replace(outer).place()
+    // Goes back to the watch around, where a call has answered.
+    fn end(outer: Watch) {
+        WATCH.replace(outer);
+    }
+
+    // Goes back to the watch around, and tells of the call that panicked. What the panic itself carries is let go of unread, since its words may be a person's.
+    fn report(outer: Watch, call: CallName, _panicked: Box<dyn Any + Send>) -> Report {
+        let place = WATCH.replace(outer).place();
+
+        Report::new(call, Cause::Panic(place))
     }
 
     // Answers whether the panic belongs to a call, which then answers for it.
@@ -76,10 +84,14 @@ impl Entry {
         work: impl FnOnce() -> Answer,
     ) -> Result<Answer, Report> {
         let outer = Watch::begin();
-        let answered = panic::catch_unwind(AssertUnwindSafe(work));
-        let place = Watch::end(outer);
 
-        answered.map_err(|_| Report::new(call, Cause::Panic(place)))
+        match panic::catch_unwind(AssertUnwindSafe(work)) {
+            Ok(answer) => {
+                Watch::end(outer);
+                Ok(answer)
+            }
+            Err(panicked) => Err(Watch::report(outer, call, panicked)),
+        }
     }
 }
 
