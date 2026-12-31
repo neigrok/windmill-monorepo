@@ -155,6 +155,29 @@ class TalkKeeperTest {
     }
 
     @Test
+    fun `the microphone opens once it is closed, also for a take after one that never came to it`() = talking {
+        listens()
+        microphone.slows(true)
+        keeper.hear(TalkHeard.Ended)
+        until { door.given == listOf("end") }
+        door.completes("")
+        until { keeper.shown.value.phase == TalkPhase.ENDED }
+
+        keeper.press()
+        until { keeper.shown.value.listening != null }
+        keeper.hear(TalkHeard.Ended)
+        until { keeper.shown.value.listening == null }
+        keeper.press()
+        until { keeper.shown.value.listening != null }
+        delay(300)
+        val whileItCloses = microphone.turns.toList()
+
+        microphone.slows(false)
+        microphone.hears(1)
+        assertEquals(listOf("opens") to listOf("opens", "closes", "opens"), whileItCloses to microphone.turns.toList())
+    }
+
+    @Test
     fun `the question for the microphone is one screen's alone, and goes with its press`() = talking {
         microphone.isAllowed = false
         begins()
