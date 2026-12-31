@@ -165,7 +165,7 @@ private fun DraftSetRow(
     val time = dates.timeBeside(Instant.ofEpochMilli(draft.startedMs).localDay, Instant.ofEpochMilli(set.doneMs))
     val told = if (isOutside) "$time · ${stringResource(R.string.outside_workout)}" else time
     val shown = LoggedSet(set.id, at + 1, set.lift, set.note)
-    val spoken = listOf(shown.spoken(numbers), told, set.note).filter(String::isNotEmpty).joinToString(", ")
+    val spoken = shown.spoken(numbers, told)
 
     Column(modifier) {
         SetCard(at, count) {
@@ -215,7 +215,7 @@ private fun SaveFoot(draft: WorkoutDraft, trouble: WhyNotTaken?, isSaving: Boole
         null -> null
         is WhyNotTaken.TooManySets -> stringResource(R.string.over_most_sets_remove, "${trouble.excess}")
         WhyNotTaken.AccountWorkoutOpen, WhyNotTaken.Overlap, is WhyNotTaken.Undated, WhyNotTaken.MovementGone, WhyNotTaken.SetsMissed,
-        WhyNotTaken.WorkoutDiscarded, WhyNotTaken.ThereAlready, WhyNotTaken.Waits, WhyNotTaken.LoadUnderZero, WhyNotTaken.Other,
+        WhyNotTaken.WorkoutDiscarded, WhyNotTaken.ThereAlready, WhyNotTaken.Waits, WhyNotTaken.LoadUnderZero, is WhyNotTaken.Other,
         -> trouble.words(draft.sets.size)
     }
 

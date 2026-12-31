@@ -1525,6 +1525,10 @@ theirs, for the gym's file takes nothing more under the phone's name. Whoever si
 (`GymKeeper.forgetQuestions`); what was kept stays in that person's store. What the network and an account give stands
 in `CoachCalls`.
 
+**A page can bring the words.** The receipt's *Coach* and the picker's *Build my routine* open a new chat with
+`BroughtWords`. Into an empty field they go as a person would type them, and those that are asked are sent at once, only
+once however often Android begins the app anew. Where something waits in the field they stand above it, and nothing is sent.
+
 **From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
 and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
 itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its

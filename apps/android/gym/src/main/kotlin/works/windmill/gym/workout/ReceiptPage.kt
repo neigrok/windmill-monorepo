@@ -4,6 +4,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import java.time.LocalDate
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonState
@@ -59,22 +61,29 @@ import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
+import works.windmill.design.theme.largeText
 import works.windmill.gym.R
 import works.windmill.gym.routines.FormRow
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Numbers
 import works.windmill.gym.routines.numbers
 
-internal class ReceiptActs(val onSaves: (Boolean) -> Unit, val onKeep: (() -> Unit)?, val onDone: () -> Unit)
+// `onCoach` is none where the room has no Coach.
+internal class ReceiptActs(
+    val onSaves: (Boolean) -> Unit,
+    val onKeep: (() -> Unit)?,
+    val onCoach: (() -> Unit)?,
+    val onDone: () -> Unit,
+)
 
 // What the workout came to: the whole of it in one line, the best it passed, and each movement beside its plan. Its routine
-// takes the plan as it was changed on the way, if the person says so.
+// takes the plan as it was changed on the way, if the person says so. `leaving` is where they go once that is saved.
 @Composable
 internal fun ReceiptPage(
     receipt: Receipt,
     saving: Saving,
     savesPlan: Boolean,
-    isSaving: Boolean,
+    leaving: AfterReceipt?,
     today: LocalDate,
     limits: Limits,
     acts: ReceiptActs,
@@ -85,20 +94,24 @@ internal fun ReceiptPage(
     val routine = receipt.routine.takeIf { saving != Saving.None }
     val count = receipt.lines.size + if (routine == null) 0 else 1
 
+    // It arrives once, with one touch, and a new best on it with a pulse.
+    val touch = rememberTouch()
+    val motion = MaterialTheme.motionScheme
+    val pulse = remember { Animatable(0f) }
+    var hasArrived by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (hasArrived) return@LaunchedEffect
+        hasArrived = true
+
+        touch.done()
+        pulse.animateTo(1f, motion.fastSpatialSpec())
+        pulse.animateTo(0f, motion.slowSpatialSpec())
+    }
+
     PageColumn(
         bar = {},
         snackbar = snackbar,
-        foot = {
-            Foot {
-                Button(
-                    stringResource(R.string.receipt_done),
-                    acts.onDone,
-                    Modifier.fillMaxWidth(),
-                    ButtonStyle.Filled,
-                    state = if (isSaving) ButtonState.Working else ButtonState.Enabled,
-                )
-            }
-        },
+        foot = { ReceiptFoot(leaving, acts) },
     ) { inside ->
         LazyColumn(
             Modifier.fillMaxSize().padding(bottom = inside.calculateBottomPadding()).fade(scroll),
@@ -112,11 +125,37 @@ internal fun ReceiptPage(
             verticalArrangement = Arrangement.spacedBy(RowGap),
         ) {
             item("head") { Head(receipt, numbers, acts.onKeep) }
-            receipt.record?.let { item("record") { RecordCard(it, numbers, today) } }
+            receipt.record?.let { item("record") { RecordCard(it, numbers, today, pulse::value) } }
 
             itemsIndexed(receipt.lines) { at, line -> MovementLine(line, numbers, RowPlace.at(at, count)) }
             if (routine != null) {
                 item("routine") { RoutineRow(routine, saving, savesPlan, acts.onSaves, RowPlace.at(count - 1, count)) }
+            }
+        }
+    }
+}
+
+// The two stand under one another in large text.
+@Composable
+private fun ReceiptFoot(leaving: AfterReceipt?, acts: ReceiptActs) {
+    val state = { way: AfterReceipt -> if (leaving == way) ButtonState.Working else ButtonState.Enabled }
+    val done = @Composable { modifier: Modifier ->
+        Button(stringResource(R.string.receipt_done), acts.onDone, modifier, ButtonStyle.Filled, state = state(AfterReceipt.Log))
+    }
+    val coach = @Composable { modifier: Modifier ->
+        acts.onCoach?.let {
+            Button(stringResource(OfCoach.string.coach), it, modifier, state = state(AfterReceipt.Coach), symbol = Design.drawable.forum)
+        }
+    }
+
+    Foot {
+        if (largeText) {
+            done(Modifier.fillMaxWidth())
+            coach(Modifier.fillMaxWidth())
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(Space.close)) {
+                coach(Modifier)
+                done(Modifier.weight(1f))
             }
         }
     }
@@ -144,32 +183,18 @@ private fun Head(receipt: Receipt, numbers: Numbers, onKeep: (() -> Unit)?) {
     }
 }
 
-// A new best arrives once, with one pulse and one touch.
 @Composable
-private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate) {
+private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate, pulse: () -> Float) {
     val words = record.words(numbers)
     val past = record.past(numbers, today)
     val spoken = "${stringResource(R.string.personal_record)}, ${words.spoken}, $past"
-
-    val touch = rememberTouch()
-    val motion = MaterialTheme.motionScheme
-    val pulse = remember { Animatable(0f) }
-    var hasArrived by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        if (hasArrived) return@LaunchedEffect
-        hasArrived = true
-
-        touch.done()
-        pulse.animateTo(1f, motion.fastSpatialSpec())
-        pulse.animateTo(0f, motion.slowSpatialSpec())
-    }
 
     ListRow(
         RowPlace.Alone,
         Modifier
             .padding(bottom = Space.side - RowGap)
             .graphicsLayer {
-                scaleX = 1 + 0.04f * pulse.value
+                scaleX = 1 + 0.04f * pulse()
                 scaleY = scaleX
             }
             .clearAndSetSemantics { contentDescription = spoken },

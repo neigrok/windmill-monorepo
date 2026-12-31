@@ -42,7 +42,8 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 
 // Every movement, and those that go by the words typed. One that the routine has already is ticked and rests. Words that
-// are nobody's name can be made one, where there is an `onNew`.
+// are nobody's name can be made one, where there is an `onNew`. Whoever has a program on paper is led to Coach, where that is
+// offered.
 @Composable
 fun MovementPicker(
     program: Program,
@@ -53,6 +54,7 @@ fun MovementPicker(
     onBack: () -> Unit,
     snackbar: @Composable () -> Unit = {},
     title: String = stringResource(R.string.add_movement),
+    onBuildRoutine: (() -> Unit)? = null,
 ) {
     val typed = rememberTextFieldState()
     val words = typed.text.toString().trim()
@@ -106,6 +108,15 @@ fun MovementPicker(
 
             if (found.isEmpty() && foremost.isEmpty() && program.isWhole) {
                 item("none") { QuietLine(stringResource(R.string.no_movement_by_that_name)) }
+            }
+
+            if (onBuildRoutine != null) {
+                item("written program") {
+                    Column(Modifier.padding(top = Space.side), Arrangement.spacedBy(Space.close)) {
+                        QuietLine(stringResource(R.string.have_a_written_program))
+                        ActRow(stringResource(R.string.build_my_routine), Design.drawable.forum, RowPlace.Alone, onBuildRoutine)
+                    }
+                }
             }
         }
     }

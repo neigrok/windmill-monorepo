@@ -139,6 +139,9 @@ class PicturesTest {
         },
         editor("name-missing", day) { type("") },
         Picture("editor", "new", day, lead = { newRoutine() }) { Room(routines) },
+        Picture("editor", "name-asked", night, lead = { newRoutine(); addSquat(); act(hasText("Save"), SemanticsActions.OnClick) }) {
+            Room(routines)
+        },
 
         picker("night", night),
         picker("day", day),
@@ -233,6 +236,12 @@ class PicturesTest {
 
     private fun ComposeUiTest.newRoutine() = act(hasContentDescription("New routine"), SemanticsActions.OnClick)
 
+    private fun ComposeUiTest.addSquat() {
+        act(hasText("Add movement"), SemanticsActions.OnClick)
+        act(hasText("Back Squat"), SemanticsActions.OnClick)
+        act(hasText("Add"), SemanticsActions.OnClick)
+    }
+
     private fun ComposeUiTest.askToDelete() {
         act(hasText("Legs"), SemanticsActions.OnLongClick)
         act(hasText("Delete routine") or hasText("Routine löschen"), SemanticsActions.OnClick)
@@ -280,6 +289,6 @@ class PicturesTest {
     fun `every picture of the gym is taken and none is left over`() {
         val ofCoach = CoachPicturesTest().all + ProposalPicturesTest().all + NotesPicturesTest().all
 
-        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + NotTakenPicturesTest().all + ofCoach).assertComplete(heaviest = 8_800_000)
+        Pictures(all + WorkoutPicturesTest().all + LogPicturesTest().all + NotTakenPicturesTest().all + ofCoach).assertComplete(heaviest = 9_000_000)
     }
 }

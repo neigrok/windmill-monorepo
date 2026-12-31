@@ -3,6 +3,10 @@ package works.windmill.gym.workout
 import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -18,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
@@ -41,17 +46,25 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlin.math.ceil
+import kotlin.math.floor
 import kotlinx.coroutines.flow.drop
 import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
@@ -260,6 +273,7 @@ private fun Movements(
     val isTypingLoad by touches.load.collectIsFocusedAsState()
     val isTypingReps by touches.reps.collectIsFocusedAsState()
     val isTyping = isTypingLoad || isTypingReps
+    val focus = LocalFocusManager.current
     val isLow = LocalWindowInfo.current.containerDpSize.height < 700.dp
     val room = when {
         !isTyping -> RackRoom.Whole
@@ -268,9 +282,19 @@ private fun Movements(
         else -> RackRoom.Whole
     }
 
+    // While a number is typed, a tap on the sets puts the keyboard away and opens nothing. A finger turns the page as ever.
+    val closesKeyboard = Modifier.pointerInput(Unit) {
+        awaitEachGesture {
+            awaitFirstDown(requireUnconsumed = false, PointerEventPass.Initial)
+            val tap = waitForUpOrCancellation(PointerEventPass.Initial) ?: return@awaitEachGesture
+            tap.consume()
+            focus.clearFocus()
+        }
+    }
+
     val sets = @Composable { modifier: Modifier ->
         Box(modifier) {
-            HorizontalPager(pager, Modifier.fillMaxSize(), key = { movements[it].id }) { at ->
+            HorizontalPager(pager, Modifier.fillMaxSize().then(if (isTyping) closesKeyboard else Modifier), key = { movements[it].id }) { at ->
                 MovementSets(workout, movements[at], at, rules, acts, Modifier.padding(horizontal = Space.side))
             }
             Box(Modifier.align(Alignment.BottomCenter)) { snackbar() }
@@ -351,7 +375,7 @@ private fun MovementSets(
 
         Column(Modifier.fillMaxSize()) {
             MovementName(movement, acts.onMovement)
-            if (hasPlaces) Places(at, workout.movements.size)
+            if (hasPlaces) Places(at, workout.movements.size, onTurn = { acts.onTurn(workout.movements[it].id) })
             if (hasClocks) Clocks(workout, movement.restSeconds, rules.workout)
             Ledger(movement, numbers, ledger, Modifier.weight(1f, fill = false))
         }
@@ -408,14 +432,31 @@ private fun MovementName(movement: WorkoutMovement, acts: MovementActs) {
     }
 }
 
-// A dot for each movement, as many as there is room for around the one in front.
+// A dot for each movement, as many as there is room for around the one in front. A tap at either side turns to the next one
+// there, and so does TalkBack's swipe up or down. Each side has a thumb's width and no more, for the clocks stand close by.
 @Composable
-private fun Places(at: Int, count: Int) {
+private fun Places(at: Int, count: Int, onTurn: (place: Int) -> Unit) {
+    val movements = stringResource(R.string.movements)
     val says = stringResource(R.string.one_of_all, "${at + 1}", "$count")
     val first = (at - MostPlaces / 2).coerceIn(0, maxOf(count - MostPlaces, 0))
+    val turn by rememberUpdatedState { place: Int -> if (place in 0 until count) onTurn(place) }
 
     Row(
-        Modifier.fillMaxWidth().heightIn(min = 24.dp).semantics { contentDescription = says },
+        Modifier
+            .fillMaxWidth()
+            .wrapContentWidth()
+            .pointerInput(at) { detectTapGestures { tap -> turn(if (tap.x < size.width / 2) at - 1 else at + 1) } }
+            .sizeIn(minWidth = 96.dp, minHeight = 24.dp)
+            .semantics {
+                contentDescription = movements
+                stateDescription = says
+                progressBarRangeInfo = ProgressBarRangeInfo(at.toFloat(), 0f..count - 1f, steps = maxOf(count - 2, 0))
+                setProgress { wanted ->
+                    turn((if (wanted < at) floor(wanted) else ceil(wanted)).toInt())
+                    true
+                }
+            }
+            .padding(horizontal = Space.side),
         horizontalArrangement = Arrangement.spacedBy(Space.close, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

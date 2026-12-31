@@ -24,6 +24,7 @@
     <string name="bodyweight_alone">poids du corps</string>
     <string name="bodyweight_chart">Graphique du poids corporel</string>
     <string name="build_my_own">Créer le mien</string>
+    <string name="build_my_routine">Créer ma routine</string>
     <string name="cable">Poulie</string>
     <string name="cannot_undo">%1$s, %2$s : c’est irréversible.</string>
     <string name="change_already_exists">Cette modification existe déjà.</string>
@@ -34,10 +35,12 @@
     <string name="chart_window">Période</string>
     <string name="check_current_set">La séance a changé. Vérifie la série en cours.</string>
     <string name="check_load_and_reps">Vérifie le poids et les répétitions avant de noter.</string>
+    <string name="check_my_last_workout">Vérifie ma dernière séance.</string>
     <string name="check_start_and_finish">Vérifie les heures de début et de fin de la séance.</string>
     <string name="check_target">Vérifie cet objectif.</string>
     <string name="choose_first_movement">Choisis ton premier exercice</string>
     <string name="choose_today_or_earlier">Choisis aujourd’hui ou un jour précédent.</string>
+    <string name="clear_note">Effacer la note</string>
     <string name="closed_after_four_hours">Fermée après quatre heures sans série</string>
     <string name="coach_builds">%1$s — un programme à partir d’une capture d’écran ou de tes propres mots.</string>
     <string name="coach_hello">Salut, je suis Coach. Je peux t’aider pour :</string>
@@ -154,12 +157,14 @@
     <string name="gym_not_read">L’espace Entraînement n’a pas pu être lu depuis ce téléphone</string>
     <string name="gym_not_read_on_device">L’espace Entraînement n’a pas pu être lu depuis cet appareil</string>
     <string name="gym_not_saved">L’espace Entraînement n’a pas pu enregistrer cette modification. Réessaie.</string>
+    <string name="have_a_written_program">Tu as un programme écrit ? Demande à Coach d’en faire une routine.</string>
     <string name="heaviest">La plus lourde · %1$s</string>
     <string name="help_barbell">Saisis le poids total, barre comprise.</string>
     <string name="help_bodyweight">Saisis le poids ajouté, ou un nombre négatif pour l’aide d’un élastique. 0 signifie poids du corps seul. Le volume ne compte que le poids ajouté.</string>
     <string name="help_external">Saisis le poids externe que tu soulèves.</string>
     <string name="help_one_dumbbell">Saisis le poids de l’haltère. Le volume compte un haltère.</string>
     <string name="help_two_dumbbells">Saisis le poids d’un haltère. Le volume compte les deux.</string>
+    <string name="help_with_written_program">Aide-moi à transformer mon programme écrit en routine.</string>
     <string name="hide_workout">Masquer la séance</string>
     <string name="history_needs_a_connection">Ton historique d’entraînement complet a besoin d’une connexion pour finir de se synchroniser.</string>
     <string name="in_the_log_still">Tout ce que tu as noté avec elle est toujours dans le carnet.</string>
@@ -229,6 +234,7 @@
     <string name="movement_already_logged">Cet exercice a déjà une série notée.</string>
     <string name="movement_in_form">Exercice</string>
     <string name="movement_is_missing">Il manque un exercice — corrige ses séries, puis réessaie.</string>
+    <string name="movement_logged_now">%1$s a maintenant une série notée. Rien n’a changé.</string>
     <string name="movement_logged_since">Tu as noté un exercice depuis cette suggestion. Rien n’a été appliqué.</string>
     <string name="movement_logged_stays">Un exercice avec une série notée reste dans cette séance.</string>
     <string name="movement_name">Nom</string>
@@ -493,6 +499,7 @@
     <string name="workout_changed_since">Cette séance a changé après cette suggestion. Rien n’a été appliqué.</string>
     <string name="workout_finished">Fin</string>
     <string name="workout_has_finished">Cette séance est terminée. Rien n’a été appliqué.</string>
+    <string name="workout_in_progress">%1$s, en cours</string>
     <string name="workout_link_dead">Le lien est désactivé</string>
     <string name="workout_link_live">Le lien est actif</string>
     <string name="workout_link_opens">Toute personne qui a le lien peut lire cette séance.\nNotes de série incluses.\nLes liens sont valables 30 jours. Arrête le partage à tout moment.</string>

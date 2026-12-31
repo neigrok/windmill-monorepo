@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -38,6 +39,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
@@ -76,7 +78,7 @@ class EditorActs(
 )
 
 // A routine as it is made or changed: its name, its movements in their order, and its end. Nothing is kept before Save,
-// and leaving with changes asks.
+// which asks for a name where a new one has none, and leaving with changes asks.
 @Composable
 fun RoutineEditor(
     draft: RoutineDraft,
@@ -91,6 +93,8 @@ fun RoutineEditor(
     val now by rememberUpdatedState(draft)
     val change by rememberUpdatedState(onChange)
     val fault = store.nameFault(draft.name, draft.opened?.name)
+    var asksForName by rememberSaveable { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     val keys = lineKeys(draft.lines)
     val trainings = remember(program, draft.id) { program.trainings(draft.id) }
     val dates = logDates(program.today)
@@ -101,13 +105,22 @@ fun RoutineEditor(
     val leave = asksBeforeLeaving(draft.isChanged, stringResource(R.string.discard_routine_changes), acts.onClose)
     ScrollWhileDragging(dragging)
 
+    val save = {
+        if (fault == NameFault.Missing) {
+            asksForName = true
+            scope.launch { scroll.animateScrollToItem(0) }
+        } else {
+            acts.onSave()
+        }
+    }
+
     PageColumn(
         bar = {
             TopBar(
                 stringResource(if (draft.isNew) R.string.new_routine else R.string.edit_routine),
                 lead = { CloseButton(leave) },
             ) {
-                FormVerb(R.string.save, acts.onSave, isReady = draft.isChanged && fault == null, isWorking = isSaving)
+                FormVerb(R.string.save, { save() }, isReady = draft.isChanged && fault != NameFault.TooLong, isWorking = isSaving)
             }
         },
         snackbar = snackbar,
@@ -120,9 +133,12 @@ fun RoutineEditor(
             item("name") {
                 NameField(
                     draft.name,
-                    onName = { change(now.copy(name = it)) },
+                    onName = {
+                        if (it != now.name) asksForName = false
+                        change(now.copy(name = it))
+                    },
                     label = stringResource(R.string.routine_name),
-                    fault = fault.takeUnless { it == NameFault.Missing && draft.isNew },
+                    fault = fault.takeUnless { it == NameFault.Missing && draft.isNew && !asksForName },
                     longest = store.limits.nameLength,
                     takesFocus = draft.isNew,
                 )

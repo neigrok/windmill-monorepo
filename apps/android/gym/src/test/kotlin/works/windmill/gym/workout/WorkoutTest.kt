@@ -11,17 +11,26 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasStateDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isDialog
 import androidx.compose.ui.test.isToggleable
@@ -32,6 +41,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performCustomAccessibilityActionWithLabel
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
@@ -58,6 +68,8 @@ import works.windmill.gym.GymWay
 import works.windmill.gym.RefusedChange
 import works.windmill.gym.RefusedSet
 import works.windmill.gym.WhyRefused
+import works.windmill.gym.routines.LastSet
+import works.windmill.gym.routines.LastTrained
 import works.windmill.gym.routines.PlanLine
 import works.windmill.gym.routines.ProgramFake
 import works.windmill.gym.routines.ProgramWork
@@ -70,7 +82,7 @@ class WorkoutTest {
     private val squats = PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }, restSeconds = 120)
     private val legs = Routine("legs", "Legs", listOf(squats, PlanLine("leg-curl"), PlanLine("chin-up", List(2) { SetTarget(8) })))
     private val arms = Routine("arms", "Arms", listOf(PlanLine("dumbbell-press")))
-    private val program = ProgramFake(listOf(legs, arms))
+    private val program = ProgramFake(listOf(legs, arms), lastSets = mapOf("leg-curl" to LastSet(40.0, 12, LastTrained.DaysAgo(8))))
     private val store = WorkoutFake(program)
     private val scope = CoroutineScope(Dispatchers.Main + SupervisorJob())
     private val programWork = ProgramWork(program, scope)
@@ -233,7 +245,8 @@ class WorkoutTest {
         waitForIdle()
 
         onNodeWithText("Add movement").assertExists()
-        onNodeWithContentDescription("2 of 3").assertIsDisplayed()
+        onNode(hasStateDescription("2 of 3")).assertIsDisplayed()
+        assertEquals(emptyList<HapticFeedbackType>(), felt)
     }
 
     @Test
@@ -415,6 +428,83 @@ class WorkoutTest {
         val set = store.open!!.movements.first().logged.single()
         assertEquals(LoggedSet(set.id, 1, Lift(90.0, 5), "Slow"), set)
         onNodeWithText("Save").assertDoesNotExist()
+        assertEquals(List(2) { HapticFeedbackType.Confirm }, felt)
+    }
+
+    @Test
+    fun `a set's note is told on its row until it is cleared, and the set that waits stays whole in sight`() {
+        RuntimeEnvironment.setQualifiers("en-w412dp-h640dp-mdpi")
+        inWorkout {
+            repeat(3) { tapSymbol("Log set") }
+            for (number in 1..3) {
+                tapSymbol("Set $number, logged")
+                onNode(field("Note")).performTextInput("Felt heavy, so stay here one more week")
+                waitForIdle()
+                tap("Save")
+            }
+            val said = "Set 3, logged, 100 kilograms, 5 reps, Felt heavy, so stay here one more week"
+            onNodeWithContentDescription(said).assertIsDisplayed()
+            val waits = onNodeWithContentDescription("Set 4, current, open target")
+            assertEquals(waits.getUnclippedBoundsInRoot(), waits.getBoundsInRoot())
+
+            tapSymbol("Set 3, logged")
+            tap("Clear note")
+            onNodeWithText("Clear note").assertDoesNotExist()
+            tap("Save")
+            onNodeWithContentDescription("Set 3, logged, 100 kilograms, 5 reps").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `a tap on the sets first puts the keyboard away, and only then opens one`() = inWorkout {
+        onNode(field("Load")).performClick()
+        waitForIdle()
+        tapSymbol("Set 1, current")
+        onNode(field("Load")).assertIsNotFocused()
+        onNodeWithText("Edit sets").assertDoesNotExist()
+
+        tapSymbol("Set 1, current")
+        onNodeWithText("Edit sets").assertIsDisplayed()
+    }
+
+    @Test
+    fun `a tap at either side of the dots turns the page there, one on the clock does not, and TalkBack's swipe does`() = inWorkout {
+        val dots = onNodeWithContentDescription("Movements")
+        dots.performTouchInput { click(centerRight) }
+        waitForIdle()
+        dots.assert(hasStateDescription("2 of 3"))
+        onNode(startsWith("Log set, 40 kilograms")).assertIsDisplayed()
+
+        onNode(startsWith("Workout time")).performTouchInput { click(topCenter + Offset(0f, 4f)) }
+        waitForIdle()
+        dots.assert(hasStateDescription("2 of 3"))
+
+        dots.performTouchInput { click(centerLeft) }
+        waitForIdle()
+        dots.assert(hasStateDescription("1 of 3"))
+        dots.performTouchInput { click(centerLeft) }
+        waitForIdle()
+        dots.assert(hasStateDescription("1 of 3"))
+
+        dots.performSemanticsAction(SemanticsActions.SetProgress) { it(0.5f) }
+        waitForIdle()
+        dots.assert(hasStateDescription("2 of 3"))
+        assertEquals(List(3) { HapticFeedbackType.SegmentTick }, felt)
+    }
+
+    @Test
+    fun `TalkBack says what a tap on a set opens, which movement is in front, and that a hidden workout goes on`() = inWorkout {
+        fun opens(set: String) = onNode(startsWith(set)).fetchSemanticsNode().config[SemanticsActions.OnClick].label
+        assertEquals("Edit sets", opens("Set 1, current"))
+        tapSymbol("Log set")
+        assertEquals("Fix set", opens("Set 1, logged"))
+
+        tapSymbol("This workout")
+        onNodeWithContentDescription("Back Squat, 1 of 3 sets").assertIsSelected()
+        onNodeWithContentDescription("Leg Curl, 0 sets").assertIsNotSelected()
+
+        repeat(2) { goBack() }
+        onNodeWithContentDescription("Legs, in progress", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -459,6 +549,50 @@ class WorkoutTest {
     }
 
     @Test
+    fun `an open target shows the last lift, and its reps begin there`() = inWorkout {
+        tapSymbol("This workout")
+        tap("Leg Curl")
+        tap("Leg Curl")
+        tap("Edit sets")
+        tap("Add set")
+        onNodeWithText("40", useUnmergedTree = true).assertIsDisplayed()
+        onNodeWithText("Max reps").assertIsDisplayed()
+
+        tapSymbol("More reps")
+        onNodeWithText("12 reps").assertIsDisplayed()
+        tapSymbol("Fewer reps")
+        tap("Save")
+        assertEquals(listOf(SetTarget(reps = 11, loadKg = null)), store.open!!.movements[1].plan.sets)
+    }
+
+    @Test
+    fun `a set logged outside the app is told in Edit sets at once, and what was changed there stays`() = inWorkout {
+        tapSymbol("Set 1, current")
+        tap("Add set")
+        val squat = store.open!!.movements.first()
+        val logged = store.walked(squats, listOf(LoggedSet("set 9", 1, Lift(100.0, 5))), squat.movement)
+        store.open = store.open!!.copy(movements = listOf(logged) + store.open!!.movements.drop(1))
+        waitForIdle()
+
+        assertSays("Back Squat has a logged set now. Nothing changed.")
+        onNodeWithContentDescription("Set 4").assertExists()
+    }
+
+    @Test
+    fun `a movement leaves the workout from Edit sets only after the question`() = inWorkout {
+        tapSymbol("Set 1, current")
+        tap("Remove from workout")
+        onNodeWithText("Remove Back Squat?").assertIsDisplayed()
+        tap("Cancel")
+        assertEquals(3, store.open!!.movements.size)
+
+        tap("Remove from workout")
+        tap("Remove movement")
+        assertEquals(listOf("leg-curl", "chin-up"), store.open!!.movements.map { it.id })
+        onNodeWithText("Edit sets").assertDoesNotExist()
+    }
+
+    @Test
     fun `a movement is swapped with the sets as they were just changed`() = inWorkout {
         tapSymbol("Set 1, current")
         tap("Add set")
@@ -482,7 +616,31 @@ class WorkoutTest {
         tap("Add")
 
         assertEquals("Sled push", store.open!!.movements.last().movement.name)
-        onNodeWithContentDescription("4 of 4").assertIsDisplayed()
+        onNode(hasStateDescription("4 of 4")).assertIsDisplayed()
+    }
+
+    @Test
+    fun `a movement that was begun in the picker is there again until the picker closes, and leaving it asks nothing`() = inWorkout { restoration ->
+        fun search() {
+            tap("Back Squat")
+            tap("Add movement")
+            onNode(hasSetTextAction()).performTextInput("Sled push")
+            waitForIdle()
+        }
+
+        search()
+        tap("Create “Sled push”")
+        tap("Equipment")
+        tap("Machine")
+        goBack()
+        restoration.emulateSaveAndRestore()
+        tap("Create “Sled push”")
+        onNodeWithText("Machine").assertIsDisplayed()
+
+        repeat(2) { goBack() }
+        search()
+        tap("Create “Sled push”")
+        onNodeWithText("Barbell").assertIsDisplayed()
     }
 
     @Test
@@ -544,18 +702,24 @@ class WorkoutTest {
         onNodeWithText("Well done.").assertIsDisplayed()
         onNodeWithText("32 min · 4 sets · 2,000\u00A0kg").assertIsDisplayed()
         onNode(isToggleable()).assertIsOff()
+        onNodeWithText("Coach").assertDoesNotExist()
         assertEquals(true, isInFront)
+        assertEquals(List(5) { HapticFeedbackType.Confirm }, felt)
         tap("Done")
         assertEquals(false, isInFront)
         assertEquals(0, program.saves.size)
         onNodeWithContentDescription("New routine").assertIsDisplayed()
 
+        // A new best on it is not felt beside the workout's end.
+        store.receipt = store.receipt!!.copy(record = WorkoutFake.best)
         tap("Legs")
         tap("Start")
         tap("Finish")
+        assertEquals(List(6) { HapticFeedbackType.Confirm }, felt)
         tap("Save to Legs")
         tap("Done")
         assertEquals(1, program.saves.size)
+        assertEquals(List(7) { HapticFeedbackType.Confirm }, felt)
     }
 
     @Test
@@ -612,7 +776,7 @@ class WorkoutTest {
             "workout 9", "Legs", store.time, null, store.closesAt(store.time), legs.lines.map { store.walked(it) }, Place("chin-up", isHidden = false),
         )
         inRoom {
-            onNodeWithContentDescription("3 of 3").assertIsDisplayed()
+            onNode(hasStateDescription("3 of 3")).assertIsDisplayed()
             tapSymbol("Flip the sign")
         }
 

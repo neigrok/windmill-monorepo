@@ -83,7 +83,7 @@ impl HeldGym {
             match trouble {
                 Ok(trouble) => trouble.as_ref().map(WhyNotTakenOut::from),
                 Err(Refused::SetLoadFloor) => Some(WhyNotTakenOut::LoadUnderZero),
-                Err(_) => Some(WhyNotTakenOut::Other),
+                Err(_) => Some(WhyNotTakenOut::Other { code: None }),
             }
         })
     }
@@ -186,7 +186,8 @@ pub enum WhyNotTakenOut {
     Waits,
     // Below zero on a movement that nothing assists, as only a form can leave it.
     LoadUnderZero,
-    Other,
+    // The code is the account's own word for it. None where the form itself is at fault.
+    Other { code: Option<String> },
 }
 
 impl From<&WhyNotTaken> for WhyNotTakenOut {
@@ -205,7 +206,9 @@ impl From<&WhyNotTaken> for WhyNotTakenOut {
             WhyNotTaken::WorkoutDiscarded => WhyNotTakenOut::WorkoutDiscarded,
             WhyNotTaken::ThereAlready => WhyNotTakenOut::ThereAlready,
             WhyNotTaken::Waits => WhyNotTakenOut::Waits,
-            WhyNotTaken::Other => WhyNotTakenOut::Other,
+            WhyNotTaken::Other { code } => WhyNotTakenOut::Other {
+                code: Some(code.clone()),
+            },
         }
     }
 }
