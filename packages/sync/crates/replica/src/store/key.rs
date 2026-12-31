@@ -582,15 +582,32 @@ impl SearchKey {
         children.then(KeyPart::text(child_type)).then(KeyPart::id(parent))
     }
 
-    // What the queue's keys for the records of one type and id begin with, which then name the scope each lives in.
-    pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
-        let of_type = Self::new("touched", &[handle.as_str(), type_name].map(KeyPart::text));
-        of_type.then(KeyPart::id(id))
+    // What the keys of the records of one type that the queue draws begin with, which then name each by its id and the scope it lives in. The word once found all that an entry touches, so in a store from then a walk meets what an entry only refers to as well.
+    pub fn drawing_type(handle: &Handle, type_name: &str) -> Self {
+        Self::new("touched", &[handle.as_str(), type_name].map(KeyPart::text))
     }
 
-    // A record an entry's writing names or refers to, and last the scope that record lives in.
-    pub fn touched(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
-        Self::touching(handle, type_name, id).then(KeyPart::scope(scope))
+    pub fn drawing(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
+        Self::drawing_type(handle, type_name).then(KeyPart::id(id))
+    }
+
+    // A record an entry draws, by a delta of its own that it wrote or predicted, and last the scope that record lives in.
+    pub fn drawn(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
+        Self::drawing(handle, type_name, id).then(KeyPart::scope(scope))
+    }
+
+    // The same of the records that the queue only refers to.
+    pub fn referring_type(handle: &Handle, type_name: &str) -> Self {
+        Self::new("referred", &[handle.as_str(), type_name].map(KeyPart::text))
+    }
+
+    pub fn referring(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
+        Self::referring_type(handle, type_name).then(KeyPart::id(id))
+    }
+
+    // A record an entry touches and does not draw: one that a value of it, a guard, an argument or a bound target names.
+    pub fn referred(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
+        Self::referring(handle, type_name, id).then(KeyPart::scope(scope))
     }
 
     // A scope an entry writes, whether or not its writing names a record there.

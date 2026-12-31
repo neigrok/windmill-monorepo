@@ -15,8 +15,8 @@ use crate::views::view::{View, ViewKind, ViewPart};
 pub struct KeptView {
     scope: ScopeRef,
     part: ViewPart,
+    // Without the records that moved since it was read, so that nothing stays in memory of what a decision erased.
     view: Arc<View>,
-    // The records that moved since the view was read.
     moved: BTreeSet<RecordName>,
 }
 
@@ -40,7 +40,7 @@ impl KeptView {
     }
 
     // The view past the decision that came next; none where another replica is the active one, of which it holds nothing, or where its scope was replaced or so much of it has moved that the whole is read sooner.
-    pub fn after(mut self, registry: &Registry, decided: &Decided) -> Option<Self> {
+    pub fn after(self, registry: &Registry, decided: &Decided) -> Option<Self> {
         if decided.replaces_active_replica() {
             return None;
         }
@@ -51,10 +51,24 @@ impl KeptView {
 
         let moved = decided.change().map(StoreChange::records).unwrap_or_default().iter();
         let here = moved.filter(|(scope, _)| scope == &self.scope).flat_map(|(_, names)| names);
-        self.moved.extend(here.filter(|name| self.part.holds(registry, name)).cloned());
+        let here = here.filter(|name| self.part.holds(registry, name));
+        let here: BTreeSet<RecordName> = here.cloned().collect();
+        if here.is_empty() {
+            return Some(self);
+        }
 
+        let moved = &self.moved | &here;
         let most = Self::FEW.max(self.view.records().len() / Self::DEARER_BY_NAME);
-        (self.moved.len() <= most).then_some(self)
+        if moved.len() > most {
+            return None;
+        }
+
+        let view = Arc::unwrap_or_clone(self.view).without(&here);
+        Some(Self {
+            view: Arc::new(view),
+            moved,
+            ..self
+        })
     }
 
     // What is still to be read before the view holds what the store does; none where nothing moved.
@@ -69,7 +83,7 @@ impl KeptView {
 
     // The view once what was unread is read.
     pub fn with_read(self, read: View) -> Self {
-        let view = Arc::unwrap_or_clone(self.view).with_read(&self.moved, read);
+        let view = Arc::unwrap_or_clone(self.view).with_read(read);
 
         Self {
             view: Arc::new(view),

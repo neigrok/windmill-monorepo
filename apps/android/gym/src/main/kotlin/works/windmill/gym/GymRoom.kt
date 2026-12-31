@@ -59,6 +59,7 @@ import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.pages.PageFrame
 import works.windmill.design.pages.PageStack
 import works.windmill.design.pages.whileOpen
+import works.windmill.design.state.LoadingPage
 import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.wideWindow
@@ -181,7 +182,7 @@ fun GymRoom(
     val coachPages = rememberSaveable(saver = CoachPages.Saver) { CoachPages() }
 
     if (gym == null) {
-        Tabs(tabs, chosen, choose, menu)
+        Tabs(tabs, chosen, choose, menu) { LoadingPage() }
         return
     }
 

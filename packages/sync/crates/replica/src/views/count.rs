@@ -46,7 +46,7 @@ impl StoredCount {
         Self(count)
     }
 
-    // What a slice holds of it, the queue read as an ending leaves it, for a gesture that adds no more than so many; none where it lacks a body. Two levels, the first of which is the scope's cursor and the range of the queue's index that names every record of the type an entry touches. Each of those is at most one the scope shows and its rows do not: where even so many leave the gesture room under the cap, that is the count, and no entry is read. Only near its cap is a type counted right, by the entries and the rows of the records they touch.
+    // What a slice holds of it, the queue read as an ending leaves it, for a gesture that adds no more than so many; none where it lacks a body. Two levels, the first of which is the scope's cursor and the range of the queue's index that names every record of the type an entry draws. Each of those is at most one the scope shows and its rows do not: where even so many leave the gesture room under the cap, that is the count, and no entry is read. Only near its cap is a type counted right, by the entries and the rows of the records they draw.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
@@ -63,8 +63,8 @@ impl StoredCount {
 
         // A scope without a cursor was never pulled: it holds no confirmed row to count.
         let cursor = reader.find(&CursorRec::key(handle, scope));
-        let touching = Selection::new(KeySet::touching_type(handle, type_name));
-        let met_at = reader.met_at(&touching);
+        let drawing = Selection::new(KeySet::drawing_type(handle, type_name));
+        let met_at = reader.met_at(&drawing);
         let confirmed = match cursor {
             Found::Body(cursor) => {
                 CursorRec::read(cursor, &[], registry)?.current().count(type_name)
@@ -76,12 +76,12 @@ impl StoredCount {
             return Ok(None);
         };
 
-        // The walk meets a record at one search key for all the entries that touch it, one after another.
+        // The walk meets a record at one search key for all the entries that draw it, one after another.
         let lives_in = KeyPart::scope(scope);
-        let mut touched: Vec<&SearchKey> =
+        let mut drawn: Vec<&SearchKey> =
             met_at.iter().filter(|met_at| met_at.parts().last() == Some(&lives_in)).collect();
-        touched.dedup();
-        let at_most = confirmed.saturating_add(u64::try_from(touched.len()).unwrap_or(u64::MAX));
+        drawn.dedup();
+        let at_most = confirmed.saturating_add(u64::try_from(drawn.len()).unwrap_or(u64::MAX));
         if at_most.saturating_add(adds) <= cap {
             return Ok(Some(Self(at_most)));
         }

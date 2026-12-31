@@ -4,6 +4,7 @@ use sync_core::id::RecordId;
 use sync_core::json::Json;
 
 use crate::errors::{FrameFault, Stopped};
+use crate::model::references::RecordName;
 use crate::model::replica_meta::Replicas;
 use crate::queries::arguments::ScopeType;
 use crate::queries::basis::{Basis, BasisPart};
@@ -11,10 +12,10 @@ use crate::queries::typed_query::TypedQuery;
 use crate::queue::ending::Ending;
 use crate::queue::value::Queue;
 use crate::store::slice::SliceReader;
-use crate::views::candidates::{Candidates, ConfirmedBy};
+use crate::views::candidates::Candidates;
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 
-// The records of one type a scope of the active replica shows that name a record in one of their fields, as drawn or as stored: a parent's children, and the holders of any other reference. A parent's children are found by the key each row carries for its parent, with what is queued for the type. No key finds the holders of another reference, so the type's rows are read for it, as a view of the type reads them.
+// The records of one type a scope of the active replica shows that name a record in one of their fields, as drawn or as stored: a parent's children, and the holders of any other reference. A parent's children are found by the parent: by the key each row carries for it, and in the queue by the entries that touch it. No key finds the holders of another reference, so the type's rows are read for it, as a view of the type reads them.
 #[derive(Debug)]
 pub struct ReferringQuery {
     of_type: ScopeType,
@@ -106,17 +107,12 @@ impl TypedQuery for ReferringQuery {
         };
         let handle = active.handle();
 
-        if self.via.parent() {
-            let children = ConfirmedBy::Parent(&self.target);
-            let children = Candidates::read(
-                reader,
-                registry,
-                handle,
-                scope,
-                type_decl.name(),
-                children,
-                &Ending::none(),
-            )?;
+        if let Some(parent) = self.via.target().filter(|_| self.via.parent()) {
+            let parent = registry.type_decl_by_id(parent).name();
+            let parent = RecordName::new(parent, self.target.clone());
+            let type_name = type_decl.name();
+            let children =
+                Candidates::read_children(reader, registry, handle, scope, type_name, &parent)?;
             let Some(children) = children else {
                 return Err(Stopped::Lacking);
             };

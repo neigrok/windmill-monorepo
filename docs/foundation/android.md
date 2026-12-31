@@ -909,16 +909,20 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
     later take it away.
 - **D-22 It tells us what fails, and never what a person wrote.** Sentry for Kotlin and for native code, with Rust's
   symbols and the shrinker's map kept with each upload; Android's own record of why the last process ended (a crash, a
-  freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and
-  none of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone.
-  Before it leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception,
-  since each can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay,
-  logs and traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it
-  says of iOS. A crash whose report meets a net that does not answer is told by a later start: Sentry's library would
-  delete it after 15 seconds, so the app lets a connection fail sooner. Events go through `POST /v1/events` as
-  `android`, with the iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote,
-  never by a class's name, which the shrinker changes. Rust's reports are a closed list of names, codes and counts.
-  Every step of §12 ships with its events and its failures; there is no later step for telemetry.
+  freeze, too much memory) read at the next start and reported once. A report carries no id of the installation and none
+  of the device's state that Sentry's library adds by itself (battery, storage, boot time), as on the iPhone. Before it
+  leaves it also loses its message, request, user, extras, every breadcrumb and the text of every exception, since each
+  can hold a person's words; an exception's type and its stack stay. Screenshots, the view hierarchy, replay, logs and
+  traces are off. A test reads a caught report for all of this, so the privacy page can say of Android what it says of
+  iOS. **A report stays on the phone until an answer came for it.** It goes out once in every start, and leaves the
+  phone when Sentry took it or refused it, or when a hundred newer ones lie there: no age ends it. Sentry's own library
+  holds to that for a report of the running start alone and deletes an earlier one once it was sent, answered or not;
+  `KeptReports` mends that. A report whose answer was lost therefore arrives twice, with one id and one moment. Sentry's
+  list shows it once; the count of its issue may hold both. The rest is in
+  [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md). Events go through `POST /v1/events` as `android`, with the
+  iPhone's names and values, queued in `phone.db`. An event names a failure by a word we wrote, never by a class's name,
+  which the shrinker changes. Rust's reports are a closed list of names, codes and counts. Every step of §12 ships with
+  its events and its failures; there is no later step for telemetry.
   [ANDROID_OBSERVABILITY.md](../ANDROID_OBSERVABILITY.md), beside the iPhone's, lists them.
 - **D-23 The words are the iPhone's, in eight languages from the first screen.** Each Kotlin module holds its own
   strings. A script fills them from the iPhone's catalog, and it stops at a sentence the iPhone does not say, unless
@@ -1090,9 +1094,10 @@ it, whose row says so.
   into the new version, which sends it. Coach's answer is held in its middle by the stack until the app is dead. After the
   six the same account is opened on another phone, one that never had the app.
 - **What it costs** that drive tells at its end, and judges by nothing: from the icon to each room with what is kept
-  there, and the memory after two and after ten passes through the rooms, each beside the same of an empty account. An
-  emulator says how two figures stand to each other and never how fast a phone is, so the gym's first reading alone waits
-  for a phone. After each sign-in it says how long it took to the first room, and to all of them, by the app's own events:
+  there, and the memory after two and after ten passes through the rooms, each beside the same of an empty account, and
+  the empty account beside the version before on the same emulator. An emulator says how two figures of its own stand to
+  each other and never how fast a phone is, so the gym's first reading alone waits for a phone. The figures of two runs
+  are never held against each other (§11.5). After each sign-in it says how long it took to the first room, and to all of them, by the app's own events:
   on the phone of a person with years behind them that is the first thing they wait for. The app itself tells Android when
   a room has its content and not its bar alone (`reportFullyDrawn`), and Android measures the start to there, for a drive
   as for Play's own figures.
@@ -1150,7 +1155,7 @@ of §11.3, on the release build.
 |---|---|---|
 | The library for one processor, stripped, in the release | 7.75 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 8.08 MB until its tables were made smaller, 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
-| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 2 s signed out, see below | step 9 |
+| From a tap on the icon to the last room drawn | 1 s; the first reading of the gym alone may take 0.1 s of it, and 0.3 s signed out, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
 | The Board of 5,000 steps: first drawn, and after a mark | 300 ms, 50 ms | step 14 |
 | The Graph of 5,000 steps: first seated, once each time it is opened | none yet; 73 ms on an M-series Mac, and 78 to 83 ms since the library is built small | step 20 |
@@ -1162,18 +1167,54 @@ Two open points, both *estimated* from an M-series Mac at eight times its time. 
 Snapdragon 680 takes by published single-core figures (Geekbench 6: 416, against 3,125 for an M3 Pro). A phone has to
 confirm them.
 
-- **The first reading of the gym as the app starts.** Whoever is signed in sees the first of it, and its log is read right
-  after: a seventh to an eighth of the work. Beside three years, with 300 workouts of 20 sets in each, that is some
-  0.08 s, and 0.15 s beside six; the whole takes 0.6 s and 1.4 s. The quickest of nine runs on a busy M-series Mac, on 2026-12-31,
-  took 9, 19, 75 and 175 ms, and a phone is reckoned at eight times that, not measured.
+- **The first reading of the gym as the app starts.** A person sees the first of it, and its log is read right after.
+  Beside three years, with 300 workouts of 20 sets in each, and beside six, the middle of seven openings on a busy
+  M-series Mac on 2026-12-31 took:
+
+  | | the first of it | the whole |
+  |---|---|---|
+  | signed in, 3 and 6 years | 10 and 20 ms | 86 and 182 ms |
+  | signed out, 3 and 6 years | 38 and 92 ms | 257 and 618 ms |
+
+  At eight times that a phone takes 0.08 and 0.16 s signed in, 0.3 and 0.7 s signed out. Signed out the most of it is
+  what waits in the queue: every workout of the years, whole.
   Where the open workout has a movement that none of the newest thirty had, as one lifted for the first time, the whole is
-  read at once and takes a fifth longer than it did. Somebody signed out waits for the whole still: of their gym nothing
-  was ever sent, and what is queued is not found by its type alone.
+  read at once and takes a fifth longer than it did.
 - **A very long conversation with the gym's Coach.** While an answer grows, its conversation is kept and drawn once a
   second. The aim is that 2,000 messages cost at most twice what 200 do, and 16 ms at 200. Signed in, 200 messages take
   8 ms and 2,000 take 22 ms, measured on a busy Mac on 2026-12-30 and reckoned for the phone, not measured on one. No
   earlier message is read again, but all are gone through. Hardly anybody has such a conversation, and none of it is on
   the screen's thread, so it is left. `long_conversation.rs` in `packages/device/crates/testing` measures it.
+
+**What an act costs as the work behind it grows,** measured on 2026-12-31 for somebody signed out, whose writes all wait.
+The times are those of a release build on an M-series Mac, the middle of a hundred acts:
+
+- **Journal.** A page is saved in 0.5 ms, however many others there are. The room that is read again after it read every
+  page each time, 8 ms beside 1,000. It asks for the kept view now, as Gym and Roadmap do, so it reads the page that
+  changed and takes 0.2 ms. The view holds 1.1 MB for 1,000 pages of 456 letters. The process takes 9.8 MB in place of
+  16.6, since the whole readings are gone. A page that is torn on the disk under a running app is found when it is read by
+  itself or as the app starts again, and no longer by a look at the room.
+- **Roadmap is left as it is.** One mark more takes 1 ms beside 300 steps, whether each was marked once or 1,000 marks
+  are spread over them. Only one single step that is marked again and again grows dearer, 1.5 ms after 100 marks, 6 after
+  300 and 23 after 1,000, since each mark reads those of its step that wait. Nobody does that.
+
+**A start is measured on one machine, or it says nothing.** Each run on GitHub gets a machine of its own, and they are
+not alike. On 2026-12-31 the release drive opened the empty Journal in 592 to 633 ms on three of them, in 726 and 776 on
+two more and in 943 on a sixth. It looked as if the app had become slower by a fifth, and then by as much again. It had
+not:
+
+- What no version of the app takes part in was slower on the same machines. The account was filled in 311 to 315 s, in
+  336 and 354, and in 403. The eye answered in 37 to 38 ms, in 43 and 44, and in 58.
+- Six versions, which hold every change between the drive that said 633 ms and the two after it, started in turn on one
+  emulator within 19 ms of the first of them. The same app, built twice, started 10 ms apart there in one run and 20 in
+  another.
+
+So no two runs are held against each other. Whoever says that a start became slower or quicker shows it by
+`.github/workflows/android-starts.yml`: it builds the commits it is given, puts them onto one emulator, and starts them
+in turn (`drive/starts.mjs`). Below 30 ms it says nothing. The release drive tells a start as a share, of the version
+before on the same emulator and of an empty account, and names the machine with a count that is timed on it. By such
+shares a year of workouts added 47 to 54 % to an empty start of the gym until each row was read once (#1348), and 26 to
+32 % since.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
@@ -2011,6 +2052,8 @@ assumes them: where one is refused, its own section in brackets at the end chang
 
 ## §16 What nobody knows yet
 
+- The first picture of the gym for somebody signed out, beside three years of workouts: reckoned at 0.3 s from an M-series
+  Mac (§12), not yet shown on a phone.
 - The library's start and the cost of a call on a phone: step 3's drive, when a phone is on the cable. Its size is known
   so far without a store and without a room: 0.3 MB for the entry, UniFFI and what Rust itself brings; with the probe
   2.4 MB, of which the shared cases' own text is 1 MB. Of the products' rules the library holds only what it calls, so

@@ -158,35 +158,63 @@ impl KeySet {
         )
     }
 
-    // The entries whose writing names or refers to a record of one type and id, whichever scope it lives in and whichever they write.
-    pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
-        let touching = SearchKey::touching(handle, type_name, id);
-        Self::search_range(Table::OutboxEntry, touching)
+    // The entries that draw a record of one type and id, whichever scope it lives in and whichever they write.
+    pub fn drawing(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
+        let drawing = SearchKey::drawing(handle, type_name, id);
+        Self::search_range(Table::OutboxEntry, drawing)
     }
 
-    // The entries whose writing names or refers to a record in the one scope it lives in: what a read of that record by its name asks of the queue.
-    pub fn touching_in(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
-        let touched = SearchKey::touched(handle, type_name, id, scope);
-        Self::search_range(Table::OutboxEntry, touched)
+    // The entries that draw a record in the one scope it lives in: what a read of that record by its name asks of the queue.
+    pub fn drawing_in(handle: &Handle, type_name: &str, id: &RecordId, scope: &ScopeRef) -> Self {
+        let drawn = SearchKey::drawn(handle, type_name, id, scope);
+        Self::search_range(Table::OutboxEntry, drawn)
     }
 
-    // The entries whose writing names or refers to a record of one type, whichever scope each lives in: the queue's keys name a record's scope after its type and its id, so the walk says of each record it meets which scope that one is in.
-    pub fn touching_type(handle: &Handle, type_name: &str) -> Self {
-        let within = ["touched", handle.as_str(), type_name].map(KeyPart::text);
+    // The entries that draw a record of one type, whichever scope each lives in: the queue's keys name a record's scope after its type and its id, so the walk says of each record it meets which scope that one is in.
+    pub fn drawing_type(handle: &Handle, type_name: &str) -> Self {
+        let drawing = SearchKey::drawing_type(handle, type_name);
+        Self::search_range(Table::OutboxEntry, drawing)
+    }
+
+    // The entries that draw a record of one type whose id begins with a text, whichever scope each lives in: the queue's keys name a record's scope after its id.
+    pub fn drawing_beginning(handle: &Handle, type_name: &str, beginning: &str) -> Self {
+        let of_type = Range::search_keys(SearchKey::drawing_type(handle, type_name));
         Self::SearchRange {
             table: Table::OutboxEntry,
-            range: Range::new(&within),
+            range: of_type.with_id_beginning(beginning),
         }
     }
 
-    // The entries whose writing names or refers to a record of one type whose id begins with a text, whichever scope each lives in: the queue's keys name a record's scope after its id.
-    pub fn touching_beginning(handle: &Handle, type_name: &str, beginning: &str) -> Self {
-        let within = ["touched", handle.as_str(), type_name].map(KeyPart::text);
-        let range = Range::new(&within).with_id_beginning(beginning);
-        Self::SearchRange {
-            table: Table::OutboxEntry,
-            range,
-        }
+    // The entries that touch a record of one type and id, whichever scope it lives in: those that draw it and those that only refer to it.
+    pub fn touching(handle: &Handle, type_name: &str, id: &RecordId) -> [Self; 2] {
+        let touching = [
+            SearchKey::drawing(handle, type_name, id),
+            SearchKey::referring(handle, type_name, id),
+        ];
+        touching.map(|touching| Self::search_range(Table::OutboxEntry, touching))
+    }
+
+    // The entries that touch a record in the one scope it lives in.
+    pub fn touching_in(
+        handle: &Handle,
+        type_name: &str,
+        id: &RecordId,
+        scope: &ScopeRef,
+    ) -> [Self; 2] {
+        let touched = [
+            SearchKey::drawn(handle, type_name, id, scope),
+            SearchKey::referred(handle, type_name, id, scope),
+        ];
+        touched.map(|touched| Self::search_range(Table::OutboxEntry, touched))
+    }
+
+    // The entries that touch a record of one type, whichever scope each lives in.
+    pub fn touching_type(handle: &Handle, type_name: &str) -> [Self; 2] {
+        let touching = [
+            SearchKey::drawing_type(handle, type_name),
+            SearchKey::referring_type(handle, type_name),
+        ];
+        touching.map(|touching| Self::search_range(Table::OutboxEntry, touching))
     }
 
     // The entries that write a scope: by their intent, or by a prediction of their command.

@@ -428,7 +428,7 @@ mod tests {
 
         assert_eq!(
             (pool.len(), asked, found, stopped, met_again),
-            (442, 26_400, 86_234, 1_995, 13_524)
+            (442, 26_400, 86_222, 1_994, 13_529)
         );
     }
 
@@ -545,11 +545,11 @@ mod tests {
         let scope = ScopeRef::new("self/probe").unwrap();
         let by_name = (0..1000).map(|number| {
             let card = RecordId::named(&format!("card{number:04}"));
-            KeySet::touching_in(&handle, "card", &card, &scope)
+            KeySet::drawing_in(&handle, "card", &card, &scope)
         });
-        let ranges = iter::once(KeySet::touching_type(&handle, "card")).chain(by_name);
-        let touching: Vec<Selection> = ranges.map(Selection::new).collect();
-        let answered = port.load_all(&touching).unwrap();
+        let ranges = iter::once(KeySet::drawing_type(&handle, "card")).chain(by_name);
+        let drawing: Vec<Selection> = ranges.map(Selection::new).collect();
+        let answered = port.load_all(&drawing).unwrap();
 
         let met: Vec<&Body> = answered.iter().flat_map(Answered::bodies).collect();
         let held: BTreeSet<*const u8> = met.iter().map(|body| body.bytes().as_ptr()).collect();

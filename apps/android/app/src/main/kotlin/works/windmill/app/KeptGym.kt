@@ -29,7 +29,7 @@ import works.windmill.gym.GymWay
 import works.windmill.gym.workout.WorkoutNotice
 import works.windmill.shell.StoreShut
 
-// The gym over what is kept. Until that is read its places are empty, and where it cannot be read the room says so. A `way`
+// The gym over what is kept. Until that is read its places load, and where it cannot be read the room says so. A `way`
 // from outside the app is followed in the gym as it is now, for a workout may have ended since the way was shown.
 @Composable
 fun KeptGym(

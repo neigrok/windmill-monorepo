@@ -1124,9 +1124,9 @@ fn lap(id: &str, run: &str) -> String {
     )
 }
 
-// A reader over a key's candidates loads the rows its key finds and the rows of the records the queue touches, and no other row of its type: a run's laps are not read for another run's, a list's end not for its beginning, and a type's room for no row the queue does not name. The names the queue touches are read off its index, so their rows are asked before any entry is whole, and each reader keeps a view's three rounds.
+// A reader over a key's candidates loads the rows its key finds and the rows of the records the queue draws, and no other row of its type: a run's laps are not read for another run's, a list's end not for its beginning, and a type's room for no row the queue does not name. The names the queue draws are read off its index, so their rows are asked before any entry is whole, in a view's three rounds. A parent's children are named by rows and entries first, so what is queued for each of them is a round more.
 #[test]
-fn a_reader_over_a_keys_candidates_lacks_in_three_rounds_and_loads_no_other_row_of_its_type() {
+fn a_reader_over_a_keys_candidates_loads_no_other_row_of_its_type() {
     let registry = load_probe_registry().unwrap();
     let placed = |id: &str, ord: &str| {
         card(id, "Big task").replace(
@@ -1197,16 +1197,26 @@ fn a_reader_over_a_keys_candidates_lacks_in_three_rounds_and_loads_no_other_row_
     );
     assert_eq!(last.as_str(), r#"{"id":"card0009","key":"a9"}"#);
 
-    // The first run's laps, by the key each row carries for its parent, with the two laps the queue touches by their names: the other run's lap is not loaded. The lap the entry deletes is no longer one of them, and the lap it creates is.
+    // The first run's laps: the rows that name the run and the entry that does, then whatever is queued for each of those laps, by their names, and the row of the one no row named. The other run's lap is not loaded, nor the entry that creates a card. The lap the entry deletes is no longer one of them, and the lap it creates is.
     let first_run = Json::String("run00001".into());
     let laps = StepCall::referring(&scope, ViewKind::Stored, "lap", "runId", &first_run);
     let (lacked, laps) = read(&laps);
-    assert_eq!(lacked[..2], candidates("")[..2]);
     assert_eq!(
-        lacked[2],
+        lacked,
         [
-            "a search of ConfirmedRow",
-            "3 by key of ConfirmedRow and OutboxEntry"
+            vec!["a range of ReplicaMeta"],
+            vec![
+                "a search of OutboxEntry",
+                "a search of OutboxEntry",
+                "1 by key of CursorRec",
+            ],
+            vec!["a search of ConfirmedRow", "1 by key of OutboxEntry"],
+            vec![
+                "a search of OutboxEntry",
+                "a search of OutboxEntry",
+                "a search of OutboxEntry",
+                "1 by key of ConfirmedRow",
+            ],
         ]
     );
     let laps = Json::parse(laps.as_str().as_bytes()).unwrap();

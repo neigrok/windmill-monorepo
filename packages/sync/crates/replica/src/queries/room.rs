@@ -71,7 +71,7 @@ impl TypedQuery for RoomQuery {
         let scope = self.of_type.scope();
         let type_name = self.of_type.type_decl().name();
 
-        // The cursor counts the confirmed records the scope shows, and the records the queue touches set that count right: both are asked together.
+        // The cursor counts the confirmed records the scope shows, and the records the queue draws set that count right: both are asked together.
         let cursor = reader.find(&CursorRec::key(handle, scope));
         let queued = ConfirmedBy::Nothing;
         let queued = Candidates::read(

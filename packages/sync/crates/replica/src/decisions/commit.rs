@@ -246,7 +246,7 @@ impl Commit {
         let superseded = self.gesture.superseded();
         let removals = retired
             .iter()
-            .map(|name| KeySet::touching_in(handle, name.type_name(), name.id(), scope));
+            .map(|name| KeySet::drawing_in(handle, name.type_name(), name.id(), scope));
         let replaced =
             superseded.iter().map(|gesture| KeySet::gesture(Table::OutboxEntry, gesture));
         let mut ending_named: Vec<KeySet> = removals.chain(replaced).collect();

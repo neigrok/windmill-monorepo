@@ -1,42 +1,25 @@
-// What the app costs a phone that holds a year of work, told beside the same of an empty account and judged by nobody yet: an
-// emulator tells how two figures stand to each other, and never how fast a phone is.
+// What the app costs a phone that holds a year of work, told beside the same of an empty account and of the version before, and
+// judged by nobody yet: an emulator tells how two figures of its own stand to each other, and never how fast a phone is.
 
 import { setTimeout as sleep } from 'node:timers/promises';
 
-import { APP, phone, within } from './phone.mjs';
-import { openApp } from './walk.mjs';
+import { coldStart, inOrder, middle } from './cold-start.mjs';
+import { APP, phone } from './phone.mjs';
+import { ICON } from './walk.mjs';
 
 const STARTS = 5;
 // The passes through the rooms after which the memory is told.
 const PASSES = [2, 10];
 
-// Android writes it down when the app says that its room has what is kept there, and not its bar alone.
-function drawn() {
-  const told = phone('logcat -d -v raw -s ActivityTaskManager:I');
-  const times = told.matchAll(/Fully drawn works\.windmill\.app\/\.MainActivity: \+(?:(\d+)s)?(\d+)ms/g);
-  return [...times].map(([, seconds = 0, milliseconds]) => Number(seconds) * 1_000 + Number(milliseconds));
-}
-
-async function coldStart() {
-  phone(`am force-stop ${APP}`);
-  const before = drawn().length;
-  await openApp();
-
-  const told = await within(60_000, () => drawn().slice(before)[0]);
-  if (told === null) throw new Error('Android was not told that the room has what is kept there');
-  return told;
-}
-
-// From the icon to each room with what is kept there, for the app opens in the one that was open last.
-export async function startsIn(rooms, enter) {
+// From the icon to each room, for the app opens in the one that was open last.
+export async function startsIn(rooms, enter, until) {
   const figures = {};
   for (const room of rooms) {
     await enter(room);
     await sleep(2_000);
 
-    const starts = [];
-    for (let start = 0; start < STARTS; start += 1) starts.push(await coldStart());
-    figures[room] = starts.sort((one, other) => one - other);
+    figures[room] = [];
+    for (let start = 0; start < STARTS; start += 1) figures[room].push(await coldStart(ICON, until));
   }
   return figures;
 }
@@ -68,14 +51,23 @@ export async function memoryAfterPasses(rooms, enter) {
   return figures;
 }
 
-export function tell(year, empty) {
-  const tellBoth = (what, ofYear, ofEmpty) => console.log(`         ${what}: ${ofYear}; with an empty account ${ofEmpty}`);
+const inWords = (times) => `${middle(times)} ms (${inOrder(times)[0]} to ${inOrder(times).at(-1)})`;
+const percent = (part, whole) => Math.round((part / whole) * 100);
 
-  const inWords = (starts) => `${starts[Math.floor(starts.length / 2)]} ms (${starts[0]} to ${starts.at(-1)})`;
+// Of the version before only the first picture is told, which every version has.
+export function tell({ year, empty, before }) {
   for (const room of Object.keys(year.starts)) {
-    tellBoth(`from the icon to the ${room}`, inWords(year.starts[room]), inWords(empty.starts[room]));
+    const times = ({ starts }, event) => starts[room].map((start) => start[event]);
+    const [full, bare] = [times(year, 'room'), times(empty, 'room')];
+    const more = percent(middle(full), middle(bare)) - 100;
+    console.log(`         from the icon to the ${room}: ${inWords(full)}; with an empty account ${inWords(bare)}, so a year adds ${more} %`);
+
+    const [now, then] = [times(empty, 'picture'), times(before, 'picture')];
+    const share = percent(middle(now), middle(then));
+    console.log(`         and to its first picture, empty: ${inWords(now)}, which is ${share} % of the version before: ${inWords(then)}`);
   }
   for (const pass of PASSES) {
-    tellBoth(`memory after pass ${pass} through the rooms`, `${year.memory[pass]} MB`, `${empty.memory[pass]} MB`);
+    const [full, bare, then] = [year, empty, before].map(({ memory }) => `${memory[pass]} MB`);
+    console.log(`         memory after pass ${pass} through the rooms: ${full}; with an empty account ${bare}, and ${then} in the version before`);
   }
 }

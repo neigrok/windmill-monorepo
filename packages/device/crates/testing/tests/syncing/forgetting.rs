@@ -205,12 +205,13 @@ fn a_person_whose_store_is_torn_can_sign_out_and_comes_back_to_every_page() {
 // The word a report names a table by is ours: nothing of the torn body, and nothing of whose it was, goes with it.
 #[test]
 fn a_person_who_only_looks_has_the_torn_room_filled_again_and_one_report_names_the_table() {
+    // A room that keeps what it drew reads of its scope the cursor alone when it is looked at again.
     let torn = [
         (
             Lane::Journal,
             "journal.sync",
-            Table::ConfirmedRow,
-            "sync.undecodable.confirmed_row",
+            Table::CursorRec,
+            "sync.undecodable.cursor_rec",
         ),
         (
             Lane::Gym,

@@ -34,6 +34,32 @@ itself; the manifest forbids it.
 `apps/android/drive/probe.mjs` makes three of them happen, a failure of Kotlin, a panic in a call and a signal, and reads
 what arrives. The last two are switched on and nobody has seen them arrive yet.
 
+## How long a phone keeps a report
+
+A report is written down before it is sent, in `cache/sentry`, and its file goes when Sentry answered: 200 took it, and
+any status from 400 on refused it for good, as Sentry asks of its libraries. While a limit of Sentry's holds, the others
+wait. Without an answer the file stays, whether the net was away, the connection broke off or nobody spoke for 7 seconds.
+A phone holds the newest hundred, and Android may empty the folder when the phone is full.
+
+- **When it goes out:** once in every start, as it begins or as soon as the phone has a net. One of the running start whose
+  answer did not come goes once more when the net changes, and then with the next start.
+- **What it costs a start:** nothing, but after a crash in the first two seconds of a start. The next one then waits for
+  the report to be answered, five seconds at most and once, so that an app that crashes at every start is still heard of.
+  The library fixes that time.
+- **What can come twice:** a report that arrived while its answer was lost. It has the same id and the same moment.
+  Sentry's documentation says nothing of it; its source does (`event_manager.py`, read on 2026-12-31): the list keeps one
+  event for an id and a day, and the count of the issue may hold both.
+- **What can still be lost:** a crash while the phone cannot write, and one that waits longer than 15 seconds for its turn
+  to be written down behind a report that is being sent. A connection therefore fails after 7 seconds of silence.
+- **What a new DSN needs:** the library keeps reports in a folder named after the DSN and goes through that one alone.
+  Whoever changes the DSN has the app send what lies under the old one, or remove it. Else it is never sent, and stays on
+  the phone.
+
+This is the work of `KeptReports`. Sentry's library 8.69.1 keeps a report of the running start until its answer, but deletes
+one that an earlier start left as soon as it was sent, answered or not, or after 15 seconds
+([sentry-java#6195](https://github.com/getsentry/sentry-java/issues/6195) tells of the 15 seconds). Once a version of the
+library keeps both, `KeptReports` can go, and `KeptReportsTest` says whether it does.
+
 ## What a report may hold
 
 - **Leaves:** the report's id, moment, level, release and environment; the exceptions' types, their stacks and how each

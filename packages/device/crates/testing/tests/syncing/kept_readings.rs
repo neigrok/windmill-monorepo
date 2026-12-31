@@ -14,6 +14,7 @@ use device_roadmap::list::RoadmapList;
 use device_roadmap::open::Asked;
 use device_roadmap::step::draft::{Saving, StepDraft, Typed};
 use device_roadmap::step::page::StepPage;
+use product_journal::day::Day;
 use product_roadmap::ids::TreeId;
 use sync_replica::account_change::change::SignOutAnswer;
 use sync_replica::decisions::lifecycle::sign_in::SignInChoice;
@@ -271,6 +272,69 @@ fn a_reading_that_is_called_current_is_what_would_be_read_now() {
         current > 1_000 && outdated > 200,
         "{current} current, {outdated} outdated"
     );
+}
+
+// John writes and erases pages on two phones, whose network comes and goes, and leaves his account and comes back to it. A copy of the phone's stores that is opened for the first time has kept nothing, so it reads every page.
+#[test]
+fn a_journal_that_goes_on_is_drawn_as_one_that_is_read_whole() {
+    let drawn = |device: &Device| {
+        let room = device.journal_room().0.unwrap();
+        format!("{:?}", room.shown())
+    };
+
+    for seed in 1..=3 {
+        let services = Services::new();
+        let mut chance = Chance(seed);
+        let folders = [0, 1].map(|phone| Folder::new(&format!("kept_journal_{seed}_{phone}")));
+        let mut phones = folders.each_ref().map(|folder| {
+            let mut phone = WholePhone::new(folder, &services);
+            phone.signs_in("John Doe");
+            phone
+        });
+
+        for step in 0..60 {
+            let held = chance.below(2);
+            let phone = &mut phones[held];
+            let day =
+                Day::new(["2030-01-01", "2030-01-02", "2030-01-03"][chance.below(3)]).unwrap();
+            let room = phone.device.journal_room().0.unwrap();
+            let words = room.shown().page(day).document().body().to_owned();
+            match chance.below(10) {
+                0 => phone.down = Some(Lane::Journal),
+                1 | 2 => {
+                    phone.down = None;
+                    phone.comes_to_the_front();
+                }
+                3 => match phone.credentials.is_empty() {
+                    true => {
+                        let progress = phone.signs_in("John Doe");
+                        if let Progress::Stands(Standstill::Asks(_)) = progress {
+                            phone.answers(SignInChoice::Add);
+                        }
+                    }
+                    false => {
+                        let progress = phone.leaves("John Doe");
+                        if let Progress::Stands(Standstill::AsksToLeave(_)) = progress {
+                            phone.answers_to_leave(SignOutAnswer::Keep);
+                        }
+                    }
+                },
+                4 | 5 => {
+                    let erased = phone.device.delete_page(&room, day);
+                    phone.follow(erased.turn().clone());
+                }
+                _ => phone.writes_over(&day.text(), &words, &format!("{words} Line {step}.")),
+            }
+
+            let copy = folders[held].copied(&format!("kept_journal_{seed}_{step}_copy"));
+            let read_whole = WholePhone::new(&copy, &services);
+            assert_eq!(
+                drawn(&phones[held].device),
+                drawn(&read_whole.device),
+                "step {step} of seed {seed}"
+            );
+        }
+    }
 }
 
 // What a mark brings back is told in three turns: that it is sent, that it was taken, and when the service had it. Only the last is read by anybody, since it dates the step and its roadmap.
