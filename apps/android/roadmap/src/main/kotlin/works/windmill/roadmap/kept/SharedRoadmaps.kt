@@ -41,6 +41,9 @@ sealed interface ForkEnd {
     // Only its person can go on, by signing in once more.
     data object SignedOut : ForkEnd
 
+    // There is no such roadmap, or this person may not open it, and asking once more changes nothing.
+    data object NoSource : ForkEnd
+
     // None is made under that name.
     data object Refused : ForkEnd
 

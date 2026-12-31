@@ -128,6 +128,8 @@ pub enum ForkEndOut {
     Made { id: String },
     // The service takes the credential no more.
     SignedOut,
+    // There is no such roadmap, or none that this account may read.
+    NoSource,
     // It makes none under that name.
     Refused,
     // Nobody knows whether it is made. The same call may be sent again.
@@ -139,6 +141,7 @@ impl From<ForkEnd> for ForkEndOut {
         match end {
             ForkEnd::Made(copy) => ForkEndOut::Made { id: copy.text() },
             ForkEnd::SignedOut => ForkEndOut::SignedOut,
+            ForkEnd::NoSource => ForkEndOut::NoSource,
             ForkEnd::Refused => ForkEndOut::Refused,
             ForkEnd::Unknown => ForkEndOut::Unknown,
         }
@@ -154,7 +157,9 @@ pub fn hear_fork(copy: String, status: Option<u16>, body: Vec<u8>) -> HeardForkO
     HeardForkOut {
         failure: match end {
             ForkEnd::Made(made) => (made.text() != copy).then_some(ApiFailure::Decode),
-            ForkEnd::SignedOut | ForkEnd::Refused | ForkEnd::Unknown => Some(answer.fault().into()),
+            ForkEnd::SignedOut | ForkEnd::NoSource | ForkEnd::Refused | ForkEnd::Unknown => {
+                Some(answer.fault().into())
+            }
         },
         end: end.into(),
     }
