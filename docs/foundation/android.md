@@ -839,6 +839,8 @@ own allowance. Letting it go would give a free allowance to whoever deletes an a
   - On Android 17 a card shows the app's own icon unless it asks for the notification's small one [S45]. Ours asks, as
     its boards draw it.
   - Swiping the notification away only turns it off: the workout then says *Notification off*, with *Show* beside it.
+  - **A workout that is hidden in the app keeps its notification and its tile.** *Hide workout* clears the app's own
+    page, and a set is still logged from outside.
 - **D-19 Links.** The app opens a shared roadmap's page, `/t/t_…`, and the way back from Apple, `/signin/apple`. A
   person's own address, `/app/roadmap#/app/…`, stays with the browser and is read in the app where it is pasted. What
   tells it from the rest of the web app stands after the `#`: no manifest can name that, and the site's own file, whose
