@@ -8,7 +8,7 @@ use crate::drawn::RoadmapScope;
 use crate::errors::ActError;
 use crate::reading::RoadmapReading;
 
-// A chat's field is opened with nothing in it: what waits for it comes to stand there.
+// A chat's field is opened. What was typed about a step that is deleted goes on in that of its roadmap, and what waits for a field with nothing in it comes to stand there.
 #[derive(Clone)]
 pub struct BringForward {
     chat: Chat,
@@ -25,12 +25,14 @@ impl RoadmapAct for BringForward {
 
     fn decide(self, desk: &mut WritingDesk<'_, '_>) -> Result<Decision<()>, ActError> {
         let mut reading = RoadmapReading::new(desk.store())?;
-        let drafts = CoachReading::new(&mut reading).drafts(&self.chat)?;
-        if !drafts.chat(self.chat.step()).is_due() {
+        let mut reading = CoachReading::new(&mut reading);
+        let drafts = reading.drafts(&self.chat)?;
+        let left = reading.left_steps(&self.chat, &drafts)?;
+        if left.is_empty() && !drafts.chat(self.chat.step()).is_due() {
             return Ok(Decision::new((), None));
         }
 
-        let brought = drafts.brought_forward(self.chat.step());
+        let brought = drafts.handed_on(&left).brought_forward(self.chat.step());
         let draft = Draft::new().with_device_row(&self.chat.row_key(), brought.row());
         Ok(Decision::new((), Some((RoadmapScope::Account, draft))))
     }

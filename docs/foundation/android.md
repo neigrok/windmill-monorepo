@@ -1456,9 +1456,16 @@ and outlives the screen. It asks for the word about the AI service first, where 
 itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
 question stands once the turn waits for something; and it keeps why the last one was not taken. `TypedQuestion` empties
 its field once the question stands in a conversation, so one that could not go was never away, and reads its field again
-where the library has put a question back. How an answer ended is said in the conversation, and over the field stands
+where the library may have put something there: a question that came back, or what was typed about a step that is deleted,
+which goes on in the chat about its roadmap. What is read never goes over letters that are not kept yet: it goes on after
+them. How an answer ended is said in the conversation, and over the field stands
 only what keeps the next question back too. An answer of an account that is paused does not go on until its person has
 signed in again, so it is shown as interrupted.
+
+**What holds the next question up is said before it is typed.** Whoever comes to a conversation has the AI service asked for
+what is left, once Coach is turned on and while no answer is under way. `Access::ahead` names what the next question would
+be refused with, by the rule that names a refusal that came. What an allowance says nothing of stays as it was said, such as
+an update that is needed. A phone without a network asks for nothing and says that.
 
 **An answer grows once a second, and its last words come too.** While Coach prepares a change it says nothing for long, and
 what it said just before is all a person has to look at. So words that come within a second of the last ones that were

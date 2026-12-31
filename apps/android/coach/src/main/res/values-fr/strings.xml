@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Ton compte est en train de changer</string>
     <string name="add_photo">Ajouter une photo</string>
+    <string name="allowance_held">Tes requêtes IA précédentes retiennent le reste de ton quota d’IA jusqu’à la confirmation de leur coût, au plus tard 10 minutes après le début de chacune.</string>
     <string name="allowance_lacks_room">Ton quota d’IA n’a plus de place pour cette requête.</string>
+    <string name="allowance_too_small">Cette requête nécessite plus de capacité d’IA que ce qu’il reste de ton quota.</string>
     <string name="allowance_used">Tu as utilisé tout ton quota d’IA.</string>
     <string name="allowance_used_sign_in">Tu as utilisé tout ton quota d’IA. Connecte-toi pour continuer.</string>
     <string name="allowance_used_until">Tu as utilisé tout ton quota d’IA. Renouvellement : %1$s</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach est encore en train de répondre dans Entraînement. Envoie ça quand il aura fini.</string>
     <string name="coach_answers_in_roadmap">Coach est encore en train de répondre dans Parcours. Envoie ça quand il aura fini.</string>
-    <string name="coach_capacity_used">Le quota d’IA de Coach n’est pas disponible pour l’instant.</string>
     <string name="coach_comes_back_on">%1$s Date de retour : %2$s</string>
     <string name="coach_did_not_answer">Coach n’a pas répondu. Réessaie dans un instant.</string>
     <string name="coach_is_thinking">Coach réfléchit</string>
@@ -65,6 +66,8 @@
     <string name="question_is_kept">Ta question est gardée ici.</string>
     <string name="question_not_kept">Ton brouillon n’a pas pu être enregistré. Réessaie.</string>
     <string name="question_not_read">Ton brouillon n’a pas pu être lu.</string>
+    <string name="question_places_taken">Tes requêtes IA précédentes occupent tous tes créneaux. Chaque créneau se libère quand le coût de sa requête est confirmé, au plus tard 10 minutes après son début.</string>
+    <string name="reconnecting">Reconnexion…</string>
     <string name="reject">Refuser</string>
     <string name="remove_photo">Retirer la photo</string>
     <string name="report_answer">Signaler la réponse</string>
@@ -72,6 +75,8 @@
     <string name="review">Examiner</string>
     <string name="select_text">Sélectionner du texte</string>
     <string name="send_to_coach">Demander à Coach</string>
+    <string name="shared_day_used">La capacité d’IA gratuite partagée de Coach est épuisée pour aujourd’hui. Se connecter ne contourne pas cette limite.</string>
+    <string name="shared_month_used">La capacité d’IA gratuite partagée de Coach est épuisée pour ce mois-ci. Se connecter ne contourne pas cette limite.</string>
     <string name="stop_response">Arrêter la réponse</string>
     <string name="stopped">Arrêté</string>
     <plurals name="suggested_changes">

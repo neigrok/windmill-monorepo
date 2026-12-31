@@ -7,6 +7,7 @@ use device_kit::day::EpochMillis;
 use device_kit::service_call::ServiceAnswer;
 
 use crate::ai_passes::PassUseIo;
+use crate::coach_turn::TurnRefusalOut;
 use crate::events::ApiFailure;
 
 // What the account holds of Windmill One.
@@ -73,11 +74,11 @@ pub struct AllowanceRequestOut {
 }
 
 #[uniffi::export]
-pub fn allowance_request(account: String) -> AllowanceRequestOut {
+pub fn allowance_request(account: Option<String>) -> AllowanceRequestOut {
     AllowanceRequestOut {
         path: Allowance::PATH.to_owned(),
         usage: PassUseIo {
-            account: Some(account),
+            account,
             name: GymCoach::NAME.to_owned(),
             version: GymCoach::VERSION,
         },
@@ -88,6 +89,8 @@ pub fn allowance_request(account: String) -> AllowanceRequestOut {
 #[uniffi(name = "HeardAllowance")]
 pub struct HeardAllowanceOut {
     pub allowance: Option<AiAllowanceIo>,
+    // What a question to Coach would be refused with now, by what is left.
+    pub refusal: Option<TurnRefusalOut>,
     pub failure: Option<ApiFailure>,
 }
 
@@ -99,10 +102,12 @@ pub fn hear_allowance(status: Option<u16>, body: Vec<u8>) -> HeardAllowanceOut {
     match answer.and_then(|(status, body)| Allowance::heard(status, body)) {
         Some(allowance) => HeardAllowanceOut {
             allowance: Some(allowance.into()),
+            refusal: TurnRefusalOut::ahead(allowance),
             failure: None,
         },
         None => HeardAllowanceOut {
             allowance: None,
+            refusal: None,
             failure: Some(ServiceAnswer::new(answer).fault().into()),
         },
     }
@@ -300,6 +305,7 @@ mod tests {
     use sync_core::json::Json;
 
     use super::*;
+    use crate::coach_turn::CoachAccessOut;
 
     // The answer of the AI service about one of the allowances that its contract shows.
     fn allowance_body(name: &str) -> Vec<u8> {
@@ -355,6 +361,32 @@ mod tests {
         assert_eq!(
             unread(Some(200), "{}"),
             (true, true, Some(ApiFailure::Decode))
+        );
+    }
+
+    #[test]
+    fn what_a_question_would_be_refused_with_is_known_before_it_is_asked() {
+        let ahead = |name: &str| {
+            let refusal = hear_allowance(Some(200), allowance_body(name)).refusal;
+            refusal.map(|refusal| (refusal.why, refusal.returns_at_ms))
+        };
+
+        assert_eq!(ahead("free"), None);
+        assert_eq!(
+            ahead("subject_exhausted"),
+            Some((CoachAccessOut::AllowanceUsed, Some(1_801_440_000_000)))
+        );
+        assert_eq!(
+            ahead("free_day_exhausted"),
+            Some((CoachAccessOut::DayUsed, Some(1_800_057_600_000)))
+        );
+        assert_eq!(
+            ahead("free_month_exhausted"),
+            Some((CoachAccessOut::MonthUsed, Some(1_801_440_000_000)))
+        );
+        assert_eq!(
+            ahead("concurrency_exhausted"),
+            Some((CoachAccessOut::PlacesTaken, None))
         );
     }
 

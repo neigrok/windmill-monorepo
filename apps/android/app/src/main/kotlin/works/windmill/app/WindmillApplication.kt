@@ -123,8 +123,9 @@ open class WindmillApplication(
     private val storedGymCoach = StoredGymCoach(phone)
     private val storedRoadmapCoach = StoredRoadmapCoach(phone)
     private val doors = AccountDoors(network, events::tell)
-    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, doors, vault, scope)
-    val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, doors, vault, scope)
+    private val allowances = AllowanceReader(network, aiPasses, events::tell)
+    val gymCoach = CoachCallsKeeper(LaneName.GYM, storedGymCoach, coachTurns, aiAnswers, allowances, doors, vault, scope)
+    val roadmapCoach = CoachCallsKeeper(LaneName.ROADMAP, storedRoadmapCoach, coachTurns, aiAnswers, allowances, doors, vault, scope)
     val behind = WorkBehind(this, scope, ::finishBehind)
 
     // Its sounds do not wait for what is drawn.
@@ -176,7 +177,7 @@ open class WindmillApplication(
     )
     val journalTalk = JournalTalk(talk, journal, signIn, aiAnswers, this::openStore, this::openAppSettings, events::tell, scope)
     val signInMethods = SignInMethodsKeeper(doors, vault, google, apple, update::refuseSignIn, events::tell, scope)
-    val plans = PlanKeeper(vault, doors, AllowanceReader(network, aiPasses, events::tell), phone::now)
+    val plans = PlanKeeper(vault, doors, allowances, phone::now)
     val deletion = DeletionKeeper(phone, account, events::tell)
     val outsideActs = OutsideActs(gym, outside, notice)
     private val roadmapTalks: RoadmapCoachKeeper = RoadmapCoachKeeper(
@@ -270,6 +271,7 @@ open class WindmillApplication(
         return CoachSeat(
             person,
             account.isJoining,
+            signIn.isOffline,
             onSignIn = { signIn.offer(offer) },
             onUpdate = { signIn.update.getUpdate(this::openStore) },
         )

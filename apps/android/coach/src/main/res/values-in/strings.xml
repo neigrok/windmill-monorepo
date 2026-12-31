@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Akunmu sedang berubah</string>
     <string name="add_photo">Tambah foto</string>
+    <string name="allowance_held">Permintaan AI-mu sebelumnya menahan sisa jatah AI-mu sampai biayanya dipastikan, paling lama 10 menit setelah masing-masing dimulai.</string>
     <string name="allowance_lacks_room">Jatah AI-mu tidak cukup untuk permintaan ini.</string>
+    <string name="allowance_too_small">Permintaan ini butuh kapasitas AI lebih besar dari sisa jatahmu.</string>
     <string name="allowance_used">Kamu sudah memakai seluruh jatah AI-mu.</string>
     <string name="allowance_used_sign_in">Kamu sudah memakai seluruh jatah AI-mu. Masuk untuk melanjutkan.</string>
     <string name="allowance_used_until">Kamu sudah memakai seluruh jatah AI-mu. Jatahnya diperbarui pada %1$s.</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach masih menjawab di Gym. Kirim ini kalau sudah selesai.</string>
     <string name="coach_answers_in_roadmap">Coach masih menjawab di Roadmap. Kirim ini kalau sudah selesai.</string>
-    <string name="coach_capacity_used">Jatah AI untuk Coach sedang tidak tersedia.</string>
     <string name="coach_comes_back_on">%1$s Coach kembali pada %2$s.</string>
     <string name="coach_did_not_answer">Coach tidak menjawab. Coba lagi sebentar lagi.</string>
     <string name="coach_is_thinking">Coach sedang berpikir</string>
@@ -63,6 +64,8 @@
     <string name="question_is_kept">Pertanyaanmu disimpan di sini.</string>
     <string name="question_not_kept">Drafmu tidak bisa disimpan. Coba lagi.</string>
     <string name="question_not_read">Drafmu tidak bisa dibaca.</string>
+    <string name="question_places_taken">Permintaan AI-mu sebelumnya memakai semua slot yang kamu punya. Masing-masing kembali saat biayanya dipastikan, paling lama 10 menit setelah dimulai.</string>
+    <string name="reconnecting">Menyambungkan ulang…</string>
     <string name="reject">Tolak</string>
     <string name="remove_photo">Hapus foto</string>
     <string name="report_answer">Laporkan jawaban</string>
@@ -70,6 +73,8 @@
     <string name="review">Tinjau</string>
     <string name="select_text">Pilih teks</string>
     <string name="send_to_coach">Tanya Coach</string>
+    <string name="shared_day_used">Kapasitas AI gratis bersama untuk Coach tidak tersedia hari ini. Batas ini tetap berlaku meski kamu masuk.</string>
+    <string name="shared_month_used">Kapasitas AI gratis bersama untuk Coach tidak tersedia bulan ini. Batas ini tetap berlaku meski kamu masuk.</string>
     <string name="stop_response">Hentikan jawaban</string>
     <string name="stopped">Dihentikan</string>
     <plurals name="suggested_changes">

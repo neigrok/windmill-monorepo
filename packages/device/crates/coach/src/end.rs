@@ -1,5 +1,5 @@
 use device_ai::refusals::{CallFailure, CallRefusal, PassRefusal};
-use device_ai::wire::allowance::Allowance;
+use device_ai::wire::allowance::{Allowance, Shortfall};
 use device_ai::words::Words;
 
 use crate::product::DraftRow;
@@ -150,9 +150,17 @@ impl<A> AnswerStanding<A> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Access {
     AllowanceUsed,
-    // Something is left, and this question needs more, or nobody said how much is left.
+    // Earlier questions hold the rest of it until what they cost is known.
+    AllowanceHeld,
+    // Something is left, and this question needs more.
+    AllowanceTooSmall,
+    // Nobody said how much is left.
     AllowanceLacksRoom,
-    CapacityUsed,
+    // What everybody without Windmill One shares is used up, for the day or for the month.
+    DayUsed,
+    MonthUsed,
+    // As many of the person's questions are under way as may be.
+    PlacesTaken,
     Busy,
     SignIn,
     Update,
@@ -168,9 +176,11 @@ impl Access {
             None => Access::Offline,
             Some(EndCode::Pass(refusal)) => Access::after_pass_refusal(*refusal),
             Some(EndCode::Call(CallRefusal::SubjectExhausted)) => {
-                match allowance.is_some_and(Allowance::is_used_up) {
-                    true => Access::AllowanceUsed,
-                    false => Access::AllowanceLacksRoom,
+                match allowance.map(Allowance::shortfall) {
+                    Some(Shortfall::Spent) => Access::AllowanceUsed,
+                    Some(Shortfall::Held) => Access::AllowanceHeld,
+                    Some(Shortfall::TooLarge) => Access::AllowanceTooSmall,
+                    None => Access::AllowanceLacksRoom,
                 }
             }
             Some(EndCode::Call(refusal)) => Access::after_call_refusal(*refusal),
@@ -183,6 +193,13 @@ impl Access {
                 | EndCode::HostFault,
             ) => Access::DidNotAnswer,
         }
+    }
+
+    // What a question asked now would meet, by what the service said is left. None where it could be answered.
+    pub fn ahead(allowance: &Allowance) -> Option<Access> {
+        let refusal = EndCode::Call(allowance.refusal()?);
+
+        Some(Access::new(Some(&refusal), Some(allowance)))
     }
 
     fn after_pass_refusal(refusal: PassRefusal) -> Access {
@@ -205,11 +222,10 @@ impl Access {
     fn after_call_refusal(refusal: CallRefusal) -> Access {
         match refusal {
             CallRefusal::SubjectExhausted => Access::AllowanceLacksRoom,
-            CallRefusal::FreeDayExhausted | CallRefusal::FreeMonthExhausted => Access::CapacityUsed,
-            CallRefusal::ConcurrencyExhausted
-            | CallRefusal::RateLimited
-            | CallRefusal::Busy
-            | CallRefusal::Paused => Access::Busy,
+            CallRefusal::FreeDayExhausted => Access::DayUsed,
+            CallRefusal::FreeMonthExhausted => Access::MonthUsed,
+            CallRefusal::ConcurrencyExhausted => Access::PlacesTaken,
+            CallRefusal::RateLimited | CallRefusal::Busy | CallRefusal::Paused => Access::Busy,
             CallRefusal::DeviceBound => Access::SignIn,
             CallRefusal::InvalidRequest
             | CallRefusal::ProviderRejected
@@ -287,9 +303,9 @@ mod tests {
             [
                 ("device_bound", Access::SignIn),
                 ("subject_exhausted", Access::AllowanceLacksRoom),
-                ("free_month_exhausted", Access::CapacityUsed),
-                ("free_day_exhausted", Access::CapacityUsed),
-                ("concurrency_exhausted", Access::Busy),
+                ("free_month_exhausted", Access::MonthUsed),
+                ("free_day_exhausted", Access::DayUsed),
+                ("concurrency_exhausted", Access::PlacesTaken),
                 ("rate_limited", Access::Busy),
                 ("busy", Access::Busy),
                 ("paused", Access::Busy),

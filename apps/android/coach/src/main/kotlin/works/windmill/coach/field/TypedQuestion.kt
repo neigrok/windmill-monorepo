@@ -99,6 +99,10 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         take(opened)
 
         if (!words.text.contentEquals(opened.text)) words.setTextAndPlaceCursorAtEnd(opened.text)
+        showPhoto(opened)
+    }
+
+    private fun showPhoto(opened: QuestionField) {
         if (photo.asked?.id != opened.picture?.id) {
             photo = opened.picture?.let { TypedPhoto.Here(AskedPicture.Kept(it.id), it.bytes) } ?: TypedPhoto.None
         }
@@ -174,12 +178,20 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
         }
     }
 
-    // A question that was not taken comes back to its field by itself, and never over what is there.
-    suspend fun readWhereEmpty() = turns.withLock {
-        if (!isVacant) return@withLock
+    // Something may come to a field by itself: a question that was not taken, or what was typed about a step that is gone.
+    // It never goes over words of now. Where letters come while it is read, it goes on after them.
+    suspend fun readWhereKept() = turns.withLock {
+        if (stands != Stands.Here || !isKept || photo is TypedPhoto.Preparing) return@withLock
 
+        val before = kept.text
         val opened = ask() ?: return@withLock
-        if (isVacant) show(opened)
+        if (words.text.contentEquals(before)) return@withLock show(opened)
+
+        val come = opened.text.removePrefix(before).trim()
+        take(opened)
+        showPhoto(opened)
+        if (come.isNotEmpty()) words.edit { append(" $come") }
+        write()
     }
 
     // Somebody has signed in. What was typed before is theirs now, and what was opened for the phone alone takes no more of
@@ -203,8 +215,6 @@ class TypedQuestion(private val scope: CoroutineScope, private val ask: suspend 
     }
 
     private val isKept get() = words.text.toString() == kept.text && photo.asked?.id == kept.photo
-
-    private val isVacant get() = stands == Stands.Here && isEmpty && kept.text.isEmpty() && kept.photo == null
 
     private fun keep() {
         scope.launch { turns.withLock { write() } }

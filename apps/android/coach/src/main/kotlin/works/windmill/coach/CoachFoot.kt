@@ -64,7 +64,8 @@ private fun FootOf(
     }
     val question = begun ?: return
 
-    LaunchedEffect(place.talks, question) { question.readWhereEmpty() }
+    LaunchedEffect(place.talks, question) { question.readWhereKept() }
+    LaunchedEffect(conversation, calls.isSignedIn) { calls.onOpen?.invoke() }
 
     val interactions = remember { MutableInteractionSource() }
     val isTyping by interactions.collectIsFocusedAsState()

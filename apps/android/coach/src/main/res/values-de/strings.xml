@@ -2,7 +2,9 @@
 <resources>
     <string name="account_is_changing">Dein Konto wird gerade geändert</string>
     <string name="add_photo">Foto hinzufügen</string>
+    <string name="allowance_held">Deine früheren KI-Anfragen belegen den Rest deines KI-Kontingents, bis ihre Kosten bestätigt sind, spätestens 10 Minuten nach ihrem Start.</string>
     <string name="allowance_lacks_room">In deinem KI-Kontingent ist kein Platz für diese Anfrage.</string>
+    <string name="allowance_too_small">Diese Anfrage braucht mehr KI-Kapazität, als dein Kontingent noch hergibt.</string>
     <string name="allowance_used">Du hast dein gesamtes KI-Kontingent aufgebraucht.</string>
     <string name="allowance_used_sign_in">Du hast dein gesamtes KI-Kontingent aufgebraucht. Melde dich an, um fortzufahren.</string>
     <string name="allowance_used_until">Du hast dein gesamtes KI-Kontingent aufgebraucht. Es erneuert sich am %1$s.</string>
@@ -21,7 +23,6 @@
     <string name="coach">Coach</string>
     <string name="coach_answers_in_gym">Coach antwortet noch in Training. Schick das hier ab, wenn die Antwort da ist.</string>
     <string name="coach_answers_in_roadmap">Coach antwortet noch in Roadmap. Schick das hier ab, wenn die Antwort da ist.</string>
-    <string name="coach_capacity_used">Das KI-Kontingent von Coach ist gerade nicht verfügbar.</string>
     <string name="coach_comes_back_on">%1$s Ab %2$s ist Coach wieder da.</string>
     <string name="coach_did_not_answer">Coach hat nicht geantwortet. Versuch es gleich noch einmal.</string>
     <string name="coach_is_thinking">Coach denkt nach</string>
@@ -64,6 +65,8 @@
     <string name="question_is_kept">Deine Frage bleibt hier gespeichert.</string>
     <string name="question_not_kept">Dein Entwurf konnte nicht gespeichert werden. Versuch es noch einmal.</string>
     <string name="question_not_read">Dein Entwurf ließ sich nicht lesen.</string>
+    <string name="question_places_taken">Deine früheren KI-Anfragen belegen alle Plätze, die du hast. Jeder wird frei, sobald seine Kosten bestätigt sind, spätestens 10 Minuten nach dem Start.</string>
+    <string name="reconnecting">Verbindung wird wiederhergestellt…</string>
     <string name="reject">Ablehnen</string>
     <string name="remove_photo">Foto entfernen</string>
     <string name="report_answer">Antwort melden</string>
@@ -71,6 +74,8 @@
     <string name="review">Prüfen</string>
     <string name="select_text">Text auswählen</string>
     <string name="send_to_coach">Coach fragen</string>
+    <string name="shared_day_used">Die gemeinsame kostenlose KI-Kapazität von Coach steht heute nicht mehr zur Verfügung. Eine Anmeldung umgeht diese Grenze nicht.</string>
+    <string name="shared_month_used">Die gemeinsame kostenlose KI-Kapazität von Coach steht diesen Monat nicht mehr zur Verfügung. Eine Anmeldung umgeht diese Grenze nicht.</string>
     <string name="stop_response">Antwort stoppen</string>
     <string name="stopped">Gestoppt</string>
     <plurals name="suggested_changes">

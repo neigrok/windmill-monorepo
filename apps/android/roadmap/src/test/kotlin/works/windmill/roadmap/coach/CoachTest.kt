@@ -153,6 +153,14 @@ class CoachTest {
     }
 
     @Test
+    fun `a chat that opens without a network says that asking needs one`() = inRoom {
+        coach.calls = CoachCalls(isOffline = true, onSend = { _, _ -> null })
+        tap("Ask Coach")
+
+        onNodeWithText("Asking needs a connection.").assertIsDisplayed()
+    }
+
+    @Test
     fun `while Coach answers the foot says what it does, and leads to that answer`() = inRoom {
         coach.calls = CoachCalls(awaited = AwaitedAnswer("task-talk", isStopping = false))
         waitForIdle()

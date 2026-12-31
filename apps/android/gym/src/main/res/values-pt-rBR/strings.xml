@@ -41,6 +41,7 @@
     <string name="closed_after_four_hours">Encerrado após quatro horas sem série</string>
     <string name="coach_builds">%1$s — um programa a partir de uma captura de tela ou das suas palavras.</string>
     <string name="coach_hello">Oi, eu sou o Coach. Posso ajudar com:</string>
+    <string name="coach_needs_connection">O Coach precisa de conexão.</string>
     <string name="coach_needs_sign_in">O Coach precisa do seu registro de treinos. Entre na sua conta.</string>
     <string name="coach_plans">%1$s — me conte seus objetivos, e eu planejo para eles.</string>
     <string name="coach_remembers">%1$s — eu guardo fatos importantes, como uma lesão antiga.</string>
