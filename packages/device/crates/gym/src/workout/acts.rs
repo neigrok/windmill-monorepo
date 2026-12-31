@@ -68,7 +68,7 @@ impl WorkoutAct {
         Ok(past_walks.iter().fold(draft, |draft, key| draft.with_device_row(key, None)))
     }
 
-    // Each is held to its own workout, or to one set, and reads no other of the log.
+    // Each is held to its own workout, or to one set, and not to the log.
     pub fn draft(
         &self,
         workout: &WorkoutId,

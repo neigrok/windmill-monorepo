@@ -174,7 +174,7 @@ impl GymView {
         }
     }
 
-    // The sets of one workout. No other is read for them, so a set nobody can read stops only what asks after its own workout.
+    // The sets of one workout. Each set is asked which workout it belongs to and only these are read whole, so one that nobody can read stops only what asks after its own workout.
     pub fn sets(&self, workout: &WorkoutId) -> Result<Vec<NotedSet>, Unreadable> {
         let mut own = Vec::new();
         for shown in self.of_type(GymScope::SET).records() {
