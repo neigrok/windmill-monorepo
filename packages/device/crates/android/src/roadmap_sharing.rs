@@ -63,7 +63,6 @@ pub struct RoadmapSharingOut {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::roadmap::RoadmapEndOut;
     use crate::testing::{Folder, open_roadmap};
 
