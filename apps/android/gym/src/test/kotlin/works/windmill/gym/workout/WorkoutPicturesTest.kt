@@ -118,7 +118,7 @@ class WorkoutPicturesTest {
         rack("unread", night, before = { it.open = null; it.isRead = false }) { act(hasText("Workout")) },
         rack("noted-night", night, during = ::noted),
         rack("noted-day", day, during = ::noted),
-        rack("noted-text-200", Phone(360, 800, language = "de", textScale = 2f), during = ::noted),
+        rack("noted-german-text-200", Phone(360, 800, language = "de", textScale = 2f), during = ::noted),
         rack("many-sets", small, before = { it.logged("back-squat", 9, "Single-Arm Half-Kneeling Landmine Press") }),
 
         sets("night", night),

@@ -266,10 +266,12 @@ class CoachTest {
     @Test
     fun `whoever trains for the first time can have Coach build a routine from a program on paper`() {
         calls = sends()
-        runBlocking { program.delete("legs") }
         rack.open = Workout("workout 9", null, rack.time, null, rack.closesAt(rack.time), emptyList(), Place(null, isHidden = false))
         inRoom {
             tap("Add movement")
+            assertGone("Build my routine")
+            runOnUiThread { runBlocking { program.delete("legs") } }
+            waitForIdle()
             onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Build my routine"))
             assertShows("Have a written program? Ask Coach to build it into a routine.")
             tap("Build my routine")
