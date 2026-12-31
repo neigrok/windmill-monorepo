@@ -243,7 +243,7 @@ class OkHttpNetwork internal constructor(private val origin: String, connections
     }
 
     companion object {
-        // For the probe, whose services are a program at the other end of the cable. Android itself refuses it to an app whose manifest does not allow it.
+        // For every build but the release: their services are a program at the other end of the cable. Android itself refuses it to an app whose manifest does not allow it.
         fun withoutTls(origin: String): OkHttpNetwork {
             require(origin.toHttpUrl().host == "127.0.0.1") { "only this machine is spoken to without TLS" }
 

@@ -998,10 +998,21 @@ it, whose row says so.
   4. Kill it from outside in the middle of a workout, a page and a Coach answer. Open it again. Everything stands.
   5. Turn the network off, write in each room, kill it, turn the network on, open it: it is on the server once.
   6. Sign out and in again.
-- What it installs is the upload's *twin*: the same commit built the same way, but for the address it speaks to and a
-  key of the Mac's own that signs it. A check of both bundles says that they differ in nothing else. The twin is kept
-  with its upload, so the next drive has a version to update from. The phone reaches the Mac's stack through the cable
-  (`adb reverse`), so no right to the local network is needed.
+- What it installs is the upload's *twin*: the same commit built the same way, but for its two addresses and a key of the
+  Mac's own that signs it. The twin is kept with its upload, so the next drive has a version to update from.
+  The phone reaches the Mac's stack through the cable (`adb reverse`), so no right to the local network is needed.
+- **The twin is a build of its own**, `twin`, which starts from the release and shares its library. The probe cannot
+  stand for it: it carries pages of its own and another library. `check-twin.mjs` holds the two against each other.
+  Every file is the same to the byte but five: the code, its profile, the manifest, the resource table and the
+  network's rules, which only the twin has. In those the two addresses and what plain HTTP needs may differ, and
+  nothing else: a word, an instruction or an attribute more is named and fails the check. Two constructors take the
+  address of the services and are written otherwise by the shrinker, so of those only the words are held, and whatever
+  else they do otherwise is printed.
+- **Two addresses, and the build decides both:** whom the app speaks to, and whom it tells what fails. They stand in one
+  file, `Services.kt`, of which there are two. `src/release` has the real services, and tells Sentry's address that the
+  release is built with. `src/cable` has the machine at the other end of the cable for both, with all that plain HTTP
+  needs, and every build but the release is made with it. So no word on the command line gives a release another
+  service, or lets the crash of a drive count as one that a person had.
 - The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
   step of §12.
 - **Eight flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;

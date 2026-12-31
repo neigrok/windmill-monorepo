@@ -200,7 +200,6 @@ holds_eye() { grep -aqF 'windmill-eye' "$1"/*.dex || grep -q 'E: instrumentation
   fail "the eye's name is not found in the eye itself, so nothing is known of the app either"
 ! holds_eye "$opened/app" "$opened/manifest" || fail "the app holds the drives' eye, which reads every screen of a phone"
 
-expect_probe "the manifest starts the app with the probe's Coach in it" grep -q 'probe\.ProbeApplication' "$opened/manifest"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"
