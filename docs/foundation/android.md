@@ -1214,7 +1214,7 @@ So no two runs are held against each other. Whoever says that a start became slo
 in turn (`drive/starts.mjs`). Below 30 ms it says nothing. The release drive tells a start as a share, of the version
 before on the same emulator and of an empty account, and names the machine with a count that is timed on it. By such
 shares a year of workouts added 47 to 54 % to an empty start of the gym until each row was read once (#1348), and 26 to
-32 % since.
+35 % since.
 
 What the linker does for its size stands in `apps/android/core`. Each figure is of one build of the library as the app
 builds it, 7,363,128 bytes before, on 2026-12-29:
