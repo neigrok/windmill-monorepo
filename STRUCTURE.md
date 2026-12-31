@@ -79,7 +79,8 @@ tools/                     standalone operational tools
   web-e2e/                  drives the web app in Chromium on the local stack: signed-out work, sign-in, a second browser, sign-out
   roadmap-e2e/              drives the Roadmap room on the local stack, for the iPhone's suites
   gym-e2e/                  drives the gym on the local stack, for the iPhone's suites, with an account for each case
-  release-e2e/              drives the iPhone's Release build on the local stack over a full account, before every TestFlight upload
+  release-e2e/              the local stack over an account with a year of work, for the drives of the apps that ship: the iPhone's
+                            here, before every TestFlight upload, and Android's in apps/android/drive
   coach-e2e/                drives Coach on the local stack, and the device engines through local pass and AI services
   talk-e2e/                 drives Journal Talk on the local stack, for the iPhone's suite and in Chromium
   agents-e2e/               signs an agent in through the official MCP client, on the local stack or at any other Windmill

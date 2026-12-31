@@ -1039,6 +1039,14 @@ it, whose row says so.
   service, or lets the crash of a drive count as one that a person had.
 - The drive exists before the first upload, when it only installs, opens, kills and opens again, and grows with each
   step of §12.
+- **On an emulator first,** until a phone is on the cable and something was uploaded: `drive/grown.mjs`, which
+  `.github/workflows/android-grown.yml` runs by hand, and for a request that changes the drive itself. It meets the
+  services of `main` on throwaway databases. **Built:** 1 to 3. The version before is the first commit whose sessions this
+  version can open (#1259): one before it leaves everybody signed out. What was written on it with no network goes with it
+  into the new version, which sends it.
+- **Everything stands** means that the phone holds each record as its service does, to the byte, and has nothing unsent
+  and nothing refused. `stored_records`, an example of `packages/device/crates/testing`, reads a copy of the stores for
+  that, and stops where it cannot read one. A product of which no record was compared fails the drive.
 - **Eight flows a phone alone can show**, driven there too: the first plain open; Google's sheet to a signed-in room;
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the

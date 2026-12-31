@@ -1,5 +1,5 @@
-# What a suite's log tells of its cases, xcodebuild's or `node --test`'s. Both end with 0 though every case skipped, so a
-# stack reads here what ran before it takes its suite's word.
+# What a suite's log tells of its cases, xcodebuild's, `node --test`'s or a drive's of apps/android. The first two end with 0
+# though every case skipped, so a stack reads here what ran before it takes its suite's word.
 from collections import Counter
 import re
 
@@ -8,6 +8,8 @@ CASE = re.compile(r"Test Case '-\[(\w+)\.(\w+) (\w+)\]' (started|passed|failed|s
 SKIP = re.compile(r"-\[(\w+)\.(\w+) (\w+)\] : Test skipped - (.+)")
 # node writes its counts at its end, each after a sign of its reporter's.
 COUNT = re.compile(r"^\S (tests|fail|cancelled|skipped) (\d+)$", re.MULTILINE)
+# A drive says what it saw in a line each.
+SEEN = re.compile(r"^  (ok  |FAIL) ", re.MULTILINE)
 
 
 class SuiteLog:
@@ -24,6 +26,9 @@ class SuiteLog:
         self.counts = Counter()
         for name, count in COUNT.findall(text):
             self.counts[name] += int(count)
+        for state in SEEN.findall(text):
+            self.counts["tests"] += 1
+            self.counts["fail"] += state == "FAIL"
 
     def ran(self):
         return sum(1 for state in self.cases.values() if state != "skipped") + self.counts["tests"] - self.counts["skipped"]
