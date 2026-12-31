@@ -468,12 +468,16 @@ class WorkoutTest {
     }
 
     @Test
-    fun `a tap at either side of the dots turns the page there, and TalkBack's swipe does too`() = inWorkout {
+    fun `a tap at either side of the dots turns the page there, one on the clock does not, and TalkBack's swipe does`() = inWorkout {
         val dots = onNodeWithContentDescription("Movements")
         dots.performTouchInput { click(centerRight) }
         waitForIdle()
         dots.assert(hasStateDescription("2 of 3"))
         onNode(startsWith("Log set, 40 kilograms")).assertIsDisplayed()
+
+        onNode(startsWith("Workout time")).performTouchInput { click(topCenter + Offset(0f, 4f)) }
+        waitForIdle()
+        dots.assert(hasStateDescription("2 of 3"))
 
         dots.performTouchInput { click(centerLeft) }
         waitForIdle()

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.pager.HorizontalPager
@@ -432,7 +433,7 @@ private fun MovementName(movement: WorkoutMovement, acts: MovementActs) {
 }
 
 // A dot for each movement, as many as there is room for around the one in front. A tap at either side turns to the next one
-// there, and so does TalkBack's swipe up or down.
+// there, and so does TalkBack's swipe up or down. Each side has a thumb's width and no more, for the clocks stand close by.
 @Composable
 private fun Places(at: Int, count: Int, onTurn: (place: Int) -> Unit) {
     val movements = stringResource(R.string.movements)
@@ -443,8 +444,9 @@ private fun Places(at: Int, count: Int, onTurn: (place: Int) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
+            .wrapContentWidth()
             .pointerInput(at) { detectTapGestures { tap -> turn(if (tap.x < size.width / 2) at - 1 else at + 1) } }
-            .heightIn(min = 24.dp)
+            .sizeIn(minWidth = 96.dp, minHeight = 24.dp)
             .semantics {
                 contentDescription = movements
                 stateDescription = says
@@ -453,7 +455,8 @@ private fun Places(at: Int, count: Int, onTurn: (place: Int) -> Unit) {
                     turn((if (wanted < at) floor(wanted) else ceil(wanted)).toInt())
                     true
                 }
-            },
+            }
+            .padding(horizontal = Space.side),
         horizontalArrangement = Arrangement.spacedBy(Space.close, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

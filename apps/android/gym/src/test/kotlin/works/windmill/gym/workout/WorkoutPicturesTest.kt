@@ -127,7 +127,7 @@ class WorkoutPicturesTest {
         sets("text-200", largeText),
         sets("one-open", night) { act(startsWith("Set 1")) },
         sets("rest", day, layers = 1) { act(hasText("Rest")) },
-        sets("last-lift", day, last = LastSet(-7.5, 8, LastTrained.DaysAgo(8))) { act(startsWith("Set 3")) },
+        sets("last-lift", day, layers = 1, last = LastSet(-7.5, 8, LastTrained.DaysAgo(8))) { act(startsWith("Set 3")) },
 
         rack("fix-set-night", night, folder = "sheet") { act(startsWith("Set 1, logged")) },
         rack("fix-set-day", day, folder = "sheet") { act(startsWith("Set 1, logged")) },
