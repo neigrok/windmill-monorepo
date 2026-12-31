@@ -1390,13 +1390,14 @@ above the products, and is not this document's.
   otherwise after it (§3.4, `scopes`), which the proof holds each step of the corpus to, and a record is drawn from its own row
   and the entries that touch it alone. So a view that hears of each turn lets go of those records at once, reads them by
   name when it is asked for, and is what a reading of the whole answers. Words that somebody erased leave the view in the
-  turn that erases them, whether or not anybody asks again. What tells one state of the store from another is the store's own:
-  the file counts the turns that wrote to it, in the transaction of each, and a reading takes the count in the state it
-  sees. A view stands at one count and is handed to a reading of that count alone. So a reading that began before a
-  turn, a turn of another process, one that was not heard of and one that never committed can each cost a whole
-  reading and never show an old one; a second panic ends the engine and its views with it. A view is let go when the
-  active replica changes, and when more than a tenth of its records, and more than 64, have moved, since a record read
-  by its name costs about ten times what it does among the others.
+  turn that erases them, whether or not anybody asks again. A reading that began before that turn may still hold them as it
+  ends: the view it leaves is handed to nobody, and goes with the next turn or the next reading of the same part. What tells
+  one state of the store from another is the store's own: the file counts the turns that wrote to it, in the transaction of
+  each, and a reading takes the count in the state it sees. A view stands at one count and is handed to a reading of
+  that count alone. So a reading that began before a turn, a turn of another process, one that was not heard of and one
+  that never committed can each cost a whole reading and never show an old one; a second panic ends the engine and its
+  views with it. A view is let go when the active replica changes, and when more than a tenth of its records, and more
+  than 64, have moved, since a record read by its name costs about ten times what it does among the others.
   Over 5,000 steps and 4,999 links on a Mac, as medians: signed out, where each is an entry of the queue, the first
   reading takes 114 ms, one after a mark 0.07 and one after a new step 0.5; with every record confirmed the first takes
   35 to 40 ms. The commit of one more step takes 27 to 37 ms signed out, where it took 200 while its cap was counted by reading every entry.

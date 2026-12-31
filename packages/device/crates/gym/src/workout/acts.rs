@@ -11,13 +11,13 @@ use crate::catalogue::{Catalogue, FormerNames};
 use crate::errors::{DraftError, Refused};
 use crate::movement_edit::{HeldMovements, NewMovement};
 use crate::not_taken::acts::NotTakenAct;
-use crate::records::{GymScope, HeldGym};
+use crate::records::{GymScope, HeldGym, StoredRecord};
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
 use crate::workout::discards::Discards;
 use crate::workout::edit::WorkoutEdit;
 use crate::workout::ending::WorkoutEnding;
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::receipt::PlanKeeping;
 use crate::workout::sets::{NewSet, SetBook, SetFix};
 use crate::workout::start::WorkoutStart;
@@ -55,11 +55,11 @@ impl WorkoutAct {
         let id = WorkoutAct::mint_workout(desk)?;
 
         let gym = HeldGym::read(desk.store())?;
-        let log = HeldLog::shown(&gym, now)?;
+        let open = HeldWorkout::open(&gym, now)?;
         let routines = Routines::shown(gym.drawn())?;
         let start = WorkoutStart::new(id, now, routine.cloned());
         let found = routine.and_then(|routine| routines.find(routine));
-        let draft = start.draft(&log, found)?;
+        let draft = start.draft(open.as_ref(), found)?;
         if let Some(gone) = routine.filter(|_| found.is_none()) {
             return Err(Refused::Gone(RecordRef::Routine(gone.clone())).into());
         }
@@ -68,6 +68,7 @@ impl WorkoutAct {
         Ok(past_walks.iter().fold(draft, |draft, key| draft.with_device_row(key, None)))
     }
 
+    // Each is held to its own workout, or to one set, and not to the log.
     pub fn draft(
         &self,
         workout: &WorkoutId,
@@ -76,11 +77,14 @@ impl WorkoutAct {
     ) -> Result<Option<Draft>, DraftError> {
         let now = WorkoutAct::now(desk);
         let gym = HeldGym::read(desk.store())?;
-        let log = HeldLog::shown(&gym, now)?;
         let former_names = FormerNames::read(desk.store())?;
         // Read only where an act asks of it, so a movement nobody can read keeps no one from ending a workout.
         let catalogue = || Catalogue::shown(gym.drawn(), seeds, &former_names);
         let walk = Walk::read(desk.store(), workout)?;
+        let held = || HeldWorkout::shown(&gym, workout, now);
+        let gone = || Refused::Gone(RecordRef::Workout(workout.clone()));
+        let drawn_set =
+            |id: &SetId| gym.drawn().named(GymScope::SET, id.as_str(), StoredRecord::noted_set);
 
         match self {
             WorkoutAct::LogSet(set) => {
@@ -89,33 +93,52 @@ impl WorkoutAct {
                     unreachable!("the registry mints a set's id by the pattern the id is held to");
                 };
                 let catalogue = catalogue()?;
-                match log.drawn().find(workout) {
-                    Some(_) => Ok(Some(set.draft(id, workout, &log, &catalogue, walk)?)),
-                    None => NotTakenAct::logged_on(set, id, workout, &gym, &log, &catalogue, desk)
-                        .map(Some),
+                match held()? {
+                    Some(held) => {
+                        let book = SetBook::new(&held, &catalogue, gym.drawn());
+                        Ok(Some(set.draft(id, &book, walk)?))
+                    }
+                    None => {
+                        NotTakenAct::logged_on(set, id, workout, &gym, &catalogue, desk).map(Some)
+                    }
                 }
             }
-            WorkoutAct::CorrectSet(fix) => Ok(SetBook::new(&log, &catalogue()?).correct(fix)?),
-            WorkoutAct::DeleteSet(id) => Ok(SetBook::new(&log, &catalogue()?).deletion(id)),
+            WorkoutAct::CorrectSet(fix) => {
+                Ok(fix.draft(drawn_set(fix.id())?.alive(), &catalogue()?)?)
+            }
+            // One that is not drawn is deleted already.
+            WorkoutAct::DeleteSet(id) => Ok(drawn_set(id)?.alive().map(SetBook::deletion)),
             WorkoutAct::Edit { edit, made } => match made {
                 Some(made) => {
                     let catalogue = catalogue()?.with(made.movement());
-                    let draft = edit.draft(workout, &log, &catalogue, &walk)?;
+                    let held = held()?.ok_or_else(gone)?;
+                    let draft = edit.draft(&held, &catalogue, &walk)?;
                     Ok(draft.map(|draft| made.drafted(draft)))
                 }
-                None => edit.draft(workout, &log, &catalogue()?, &walk),
+                None => {
+                    let catalogue = catalogue()?;
+                    edit.draft(&held()?.ok_or_else(gone)?, &catalogue, &walk)
+                }
             },
-            WorkoutAct::Finish => Ok(WorkoutEnding::new(workout, &log).finish()?),
+            WorkoutAct::Finish => {
+                let held = held()?.ok_or_else(gone)?;
+                Ok(WorkoutEnding::new(&held).finish()?)
+            }
             WorkoutAct::Discard => {
-                let ending = WorkoutEnding::new(workout, &log);
-                let discard = ending.discard()?;
+                // One that is not drawn is discarded already.
+                let Some(held) = held()? else {
+                    return Ok(None);
+                };
+                let ending = WorkoutEnding::new(&held);
+                let discard = ending.without_walk(ending.discard()?, &walk);
                 let discards = Discards::read_unsettled(desk.store())?.with(workout.clone());
-                Ok(discard.map(|draft| discards.drafted(ending.without_walk(draft, &walk))))
+                Ok(Some(discards.drafted(discard)))
             }
             WorkoutAct::KeepPlan => {
+                let held = held()?.ok_or_else(gone)?;
                 let routines = HeldRoutines::read(desk.store())?;
                 let movements = HeldMovements::read(desk.store(), seeds)?;
-                PlanKeeping::new(workout, &log).draft(&walk, &routines, &movements)
+                PlanKeeping::new(&held).draft(&walk, &routines, &movements)
             }
         }
     }
@@ -190,7 +213,7 @@ mod tests {
             let asked = case.asked();
             let log = case.held_log();
             let catalogue = case.catalogue("drawn").unwrap();
-            let book = SetBook::new(&log, &catalogue);
+            let gone = |workout: &WorkoutId| Refused::Gone(RecordRef::Workout(workout.clone()));
 
             match case.verb() {
                 // A start takes an id made in its own turn, so none is ever said again.
@@ -204,7 +227,7 @@ mod tests {
 
                     let at = instant(asked, "startedAt").unwrap_or(case.now());
                     let start = WorkoutStart::new(workout.clone(), at, routine.clone());
-                    let decided = start.draft(&log, found).map(Some);
+                    let decided = start.draft(case.open_workout().as_ref(), found).map(Some);
                     // The clock of a phone is what a start is refused by, and the case tells the bound it broke.
                     if case.invalid_path() == Some("startedAt") {
                         assert_eq!(decided.err(), Some(Refused::WorkoutUndated), "{name}");
@@ -216,25 +239,34 @@ mod tests {
                 }
                 "FinishSession" => {
                     let workout = id(asked, "id");
-                    let ending = WorkoutEnding::new(&workout, &log);
-                    let decided = match instant(asked, "finishedAt") {
-                        Some(at) => ending.finish_at(at),
-                        None => ending.finish(),
-                    };
+                    let held = case.held_workout(&workout).ok_or_else(|| gone(&workout));
+                    let decided = held.and_then(|held| {
+                        let ending = WorkoutEnding::new(&held);
+                        match instant(asked, "finishedAt") {
+                            Some(at) => ending.finish_at(at),
+                            None => ending.finish(),
+                        }
+                    });
                     case.assert_decided(decided.map_err(|refused| {
                         Case::workout_refusal("session", workout.as_str(), &refused)
                     }));
                 }
                 "DiscardSession" => {
                     let workout = id(asked, "id");
-                    let decided = WorkoutEnding::new(&workout, &log).discard();
+                    let held = case.held_workout(&workout);
+                    let decided = held.map(|held| WorkoutEnding::new(&held).discard()).transpose();
                     case.assert_decided(decided.map_err(|refused| {
                         Case::workout_refusal("session", workout.as_str(), &refused)
                     }));
                 }
                 "AppendSet" => match Case::set(asked.get("set").unwrap()) {
                     Ok(noted) => {
-                        let decided = book.log(&noted).map(Some);
+                        let workout = noted.set().workout();
+                        let held = case.held_workout(workout).ok_or_else(|| gone(workout));
+                        let drawn = case.shown("drawn");
+                        let logged = held
+                            .and_then(|held| SetBook::new(&held, &catalogue, &drawn).log(&noted));
+                        let decided = logged.map(Some);
                         let refusal = |refused| set_refusal(noted.set(), &refused);
                         case.assert_decided(decided.map_err(refusal));
                     }
@@ -249,21 +281,23 @@ mod tests {
                     let reps = i64::from(set.reps().count());
                     let left = SetValues::new(set.load(), reps, noted.note()).unwrap();
                     // The contract's form names no set it was opened over: it is the one that stands.
-                    let opened = log.drawn().find_set(set.id()).map(SetValues::from);
-                    let opened = opened.unwrap_or(left.clone());
+                    let drawn = log.drawn().find_set(set.id());
+                    let opened = drawn.map_or(left.clone(), SetValues::from);
                     let fix = SetFix::new(set.id().clone(), opened, left).unwrap();
-                    case.assert_decided(book.correct(&fix).map_err(|refused| {
+                    case.assert_decided(fix.draft(drawn, &catalogue).map_err(|refused| {
                         Case::workout_refusal("set", set.id().as_str(), &refused)
                     }));
                 }
                 "DeleteSet" => {
                     let set = SetId::new(Case::text(asked, "id").unwrap()).unwrap();
-                    case.assert_decided(Ok(book.deletion(&set)));
+                    let drawn = log.drawn().find_set(&set);
+                    case.assert_decided(Ok(drawn.map(SetBook::deletion)));
                 }
                 "SetRules" => {
                     let workout = id(asked, "sessionId");
                     let movement = MovementId::new(Case::text(asked, "exerciseId").unwrap());
-                    let sets: Vec<&LoggedSet> = log.sets(&workout).collect();
+                    let sets = log.drawn().sets(&workout).iter();
+                    let sets: Vec<&LoggedSet> = sets.map(NotedSet::set).collect();
                     let next = LoggedSet::new(
                         SetId::new("set-next").unwrap(),
                         workout.clone(),
@@ -297,7 +331,8 @@ mod tests {
                 }
                 "TrainingLog" => {
                     let expected = case.result().unwrap();
-                    let open = log.open().map(|open| open.workout().id().as_str());
+                    let open = case.open_workout();
+                    let open = open.as_ref().map(|open| open.id().as_str());
                     assert_eq!(open, Case::text(expected, "open"), "{name}");
 
                     let finishes = expected.get("sessions").unwrap().as_array().unwrap().iter();

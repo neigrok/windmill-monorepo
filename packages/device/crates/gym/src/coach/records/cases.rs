@@ -286,7 +286,7 @@ impl Case<'_> {
         let seeds = SeedList::seeds();
         let app = AppOrigin::new("https://example.test");
         let gym = StandingGym::new(
-            HeldGym::new(self.drawn(), None),
+            HeldGym::new(self.shown("drawn"), None),
             BTreeMap::new(),
             &seeds,
             self.now(),

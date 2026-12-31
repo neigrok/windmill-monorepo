@@ -4,6 +4,7 @@ use device_account::account_desk::Standstill;
 use device_app::account::Progress;
 use device_app::turn::Lane;
 use device_gym::gym::Gym;
+use device_gym::workout::sets::NewSet;
 use device_kit::store::DataPlace;
 use device_kit::syncing::orders::Heard;
 use rusqlite::Connection;
@@ -246,6 +247,55 @@ fn the_time_a_drawing_of_the_gym_takes_beside_what_waits_is_told() {
             let least = drawings.min().unwrap();
             println!("account {account:?}, {waiting} more workouts wait: drawn in {least:?}");
             phone.finishes_workout();
+        }
+    }
+}
+
+#[test]
+#[ignore = "it measures, and only a release build tells anything"]
+fn the_time_a_set_takes_to_be_written_and_drawn_after_years_of_training_is_told() {
+    let services = Services::new();
+    for account in [None, Some("John Doe")] {
+        let folder = Folder::new("sets_measured");
+        let mut phone = match account {
+            None => WholePhone::new(&folder, &services),
+            Some(_) => WholePhone::signed_in(&folder, &services),
+        };
+        phone.comes_to_the_front();
+        phone.makes_routine("Big day");
+
+        for years in [1, 3, 6] {
+            while phone.gym().shown().logbook().unwrap().workouts().len() < years * 100 {
+                phone.starts_workout("Big day");
+                (0..20).for_each(|_| phone.logs_set());
+                phone.finishes_workout();
+            }
+
+            phone.starts_workout("Big day");
+            let mut written = vec![];
+            let mut drawn = vec![];
+            for _ in 0..40 {
+                let gym = phone.gym();
+                let open = gym.shown().workout().unwrap().unwrap();
+                let set = NewSet::new(open.movements()[0].next_set());
+
+                let started = Instant::now();
+                let answer = phone.device.log_set(&gym, open.id().clone(), Ok(set));
+                written.push(started.elapsed());
+
+                let started = Instant::now();
+                phone.gym();
+                drawn.push(started.elapsed());
+                phone.follow(answer.turn().clone());
+            }
+            phone.finishes_workout();
+
+            written.sort();
+            drawn.sort();
+            println!(
+                "account {account:?}, {years} years: a set written in {:?} (least {:?}), drawn in {:?} (least {:?})",
+                written[20], written[0], drawn[20], drawn[0]
+            );
         }
     }
 }

@@ -25,7 +25,8 @@ use crate::records::{GymScope, GymView, HeldGym, StoredRecord};
 use crate::refused_change::RefusedChange;
 use crate::routines::{ListedRoutine, Program};
 use crate::workout::discards::Discards;
-use crate::workout::log::{HeldLog, StoredWorkout, WorkoutLog};
+use crate::workout::held_workout::HeldWorkout;
+use crate::workout::log::{HeldLog, StoredWorkout};
 use crate::workout::open::{OpenWorkout, WorkoutMovement};
 
 // How much of the gym a picture is read from: the part that a person sees first, which takes a fraction of the time, or all of it. Where the part cannot tell what they see, all of it is read at once.
@@ -79,14 +80,7 @@ impl GymPicture {
 
         let (workout, logbook, not_taken) = match HeldLog::shown(&gym, now) {
             Ok(log) => {
-                let workouts: Arc<[NotedWorkout]> = log.workouts().into();
-                let open = OpenWorkout::read(store, gym.drawn(), &log, catalogue);
-                // Until the whole log is here nobody can say which time was the last.
-                let open = open.map(|open| match is_whole {
-                    true => open.map(|open| open.with_last_times(&workouts)),
-                    false => open,
-                });
-                let logbook = Logbook::shown(gym.drawn(), workouts, now, is_whole);
+                let open = OpenWorkout::read(store, gym.drawn(), log.open().as_ref(), catalogue);
                 let not_taken = NotTakenWorkouts::new(
                     &refusals,
                     &discards,
@@ -97,6 +91,14 @@ impl GymPicture {
                         is_whole,
                     },
                 );
+
+                let workouts: Arc<[NotedWorkout]> = log.into_workouts().into();
+                // Until the whole log is here nobody can say which time was the last.
+                let open = open.map(|open| match is_whole {
+                    true => open.map(|open| open.with_last_times(&workouts)),
+                    false => open,
+                });
+                let logbook = Logbook::shown(gym.drawn(), workouts, now, is_whole);
                 (ReadError::answered(open)?, logbook, not_taken)
             }
             // Beside a log that nobody can read, nobody can say what of it is missing.
@@ -145,18 +147,19 @@ impl GymPicture {
         let workouts = view.records(GymScope::WORKOUT, StoredRecord::workout)?;
         let (unfinished, finished): (Vec<StoredWorkout>, Vec<StoredWorkout>) =
             workouts.into_iter().partition(|stored| stored.workout().is_open());
-        let mut sets = Vec::new();
-        for stored in &unfinished {
-            sets.extend(GymView::drawn_sets(store, stored.workout().id())?);
+        let mut held = Vec::new();
+        for stored in unfinished {
+            let sets = GymView::drawn_sets(store, stored.workout().id())?;
+            held.push(HeldWorkout::new(stored, sets, now));
         }
-        let log = HeldLog::new(WorkoutLog::new(unfinished, sets), None, now);
 
-        let ended = log.workouts().into_iter().map(|noted| noted.workout().clone());
+        let ended = held.iter().map(HeldWorkout::closed);
         let mut over: Vec<Workout> = ended.filter(|workout| !workout.is_open()).collect();
         over.extend(finished.iter().map(StoredWorkout::workout).cloned());
         over.sort_by(|left, right| right.compare_start(left));
 
-        let open = OpenWorkout::read(store, &view, &log, program.catalogue())?;
+        let open = HeldWorkout::open_among(held);
+        let open = OpenWorkout::read(store, &view, open.as_ref(), program.catalogue())?;
         // Until the whole log is here nobody can say which time was the last.
         let latest = match &open {
             Some(open) if is_whole => GymPicture::fetch_latest(store, open, &over)?,

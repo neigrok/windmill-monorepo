@@ -11,8 +11,9 @@ use crate::not_taken::resend::WorkoutResend;
 use crate::not_taken::workouts::NotTakenWorkouts;
 use crate::records::HeldGym;
 use crate::workout::acts::WorkoutAct;
-use crate::workout::log::HeldLog;
-use crate::workout::sets::NewSet;
+use crate::workout::held_workout::HeldWorkout;
+use crate::workout::log::{HeldLog, StoredWorkout};
+use crate::workout::sets::{NewSet, SetBook};
 use crate::workout::walk::Walk;
 
 // What becomes of a workout that the account has not taken. Each lets go of the refusals in the write that carries them on, so it stands in one place whenever the phone dies.
@@ -97,19 +98,20 @@ impl NotTakenAct {
         id: SetId,
         workout: &WorkoutId,
         gym: &HeldGym,
-        log: &HeldLog,
         catalogue: &Catalogue,
         desk: &mut WritingDesk<'_, '_>,
     ) -> Result<Draft, DraftError> {
-        let workouts = NotTakenWorkouts::read(desk.store(), gym, log, catalogue)?;
+        let log = HeldLog::shown(gym, WorkoutAct::now(desk))?;
+        let workouts = NotTakenWorkouts::read(desk.store(), gym, &log, catalogue)?;
         let open = workouts.find(workout).filter(|not_taken| not_taken.held().workout().is_open());
         let Some(not_taken) = open else {
             return Err(Refused::Gone(RecordRef::Workout(workout.clone())).into());
         };
 
-        let log = log.clone().with_workout(not_taken.held());
+        let beginning = StoredWorkout::new(not_taken.held().workout().clone(), None);
+        let begun = HeldWorkout::new(beginning, not_taken.held().sets().to_vec(), log.now());
         let walk = Walk::read(desk.store(), workout)?;
-        let logged = set.draft(id, workout, &log, catalogue, walk)?;
+        let logged = set.draft(id, &SetBook::new(&begun, catalogue, gym.drawn()), walk)?;
         Ok(WorkoutResend::new(not_taken, &log).begun_beside(logged))
     }
 }

@@ -16,6 +16,7 @@ use sync_replica_sqlite::function::LentStore;
 use crate::errors::{ReadError, Unreadable};
 use crate::history::weigh_ins::WeighIns;
 use crate::records::{GymScope, HeldGym, StoredRecord};
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::log::HeldLog;
 
 // The gym one call of Coach's is answered over, all of one reading. Each part is read as a call asks for it, so a record nobody can read stops only the calls that need it.
@@ -84,13 +85,12 @@ impl<'s> StandingGym<'s> {
 
     // A workout as a change to its plan is held to it: a set that was just deleted counts until its deletion lands.
     pub fn workout(&self, id: &WorkoutId) -> Result<Named<LoggedWorkout>, Unreadable> {
-        let log = self.log()?;
-        let Ok(standing) = log.standing(id) else {
+        let Some(held) = HeldWorkout::shown(&self.gym, id, self.now)? else {
             return Ok(Named::Unknown);
         };
 
-        standing.plan()?;
-        Ok(Named::Alive(log.stored().logged(standing.workout())))
+        held.standing().plan()?;
+        Ok(Named::Alive(held.logged()))
     }
 
     pub fn routines(&self) -> Result<Vec<Routine>, Unreadable> {

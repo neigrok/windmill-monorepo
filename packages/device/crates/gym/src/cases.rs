@@ -36,11 +36,12 @@ use crate::history::weigh_ins::WeighIns;
 use crate::movement_edit::HeldMovements;
 use crate::notes::{HeldNotes, Notes};
 use crate::proposals::decision::ProposalName;
-use crate::records::{GymScope, GymView, PlanLines, StoredRecord};
+use crate::records::{GymScope, GymView, HeldGym, PlanLines, StoredRecord};
 use crate::rest::RestPreference;
 use crate::routine_save::HeldRoutines;
 use crate::routines::Routines;
 use crate::seeds::SeedList;
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::log::{HeldLog, WorkoutLog};
 
 // The cases of one file of the contract, and what they are answered over.
@@ -180,8 +181,12 @@ impl<'f> Case<'f> {
             .with_position(position as u32)
     }
 
-    // A set's number among its fields, where a few of the cases wrote it, is the serial it is.
     fn record(row: &Json, declared: &Arc<TypeDecl>) -> Record {
+        Record::decode(declared, &Case::parts(row, declared).object()).unwrap()
+    }
+
+    // What a row holds of its record. A set's number among its fields, where a few of the cases wrote it, is the serial it is.
+    fn parts(row: &Json, declared: &TypeDecl) -> ObjectBuilder {
         let fields = row.get("f").unwrap().as_object().unwrap().members().iter();
         let fields = fields.filter(|(name, _)| &**name != "setNumber");
         let fields = fields.fold(ObjectBuilder::new(), |fields, (name, value)| {
@@ -193,7 +198,7 @@ impl<'f> Case<'f> {
 
         let serials = row.get("v").cloned().or(number);
         let parts = [
-            ("f", Some(fields.object())),
+            ("f", (!fields.is_empty()).then(|| fields.object())),
             ("x", row.get("x").cloned()),
             ("v", serials),
             ("life", row.get("life").cloned()),
@@ -204,10 +209,9 @@ impl<'f> Case<'f> {
             ),
         ];
         let parts = parts.into_iter().filter_map(|(part, value)| Some((part, value?)));
-        let record = parts.fold(ObjectBuilder::new(), |record, (part, value)| {
+        parts.fold(ObjectBuilder::new(), |record, (part, value)| {
             record.json(part, value)
-        });
-        Record::decode(declared, &record.object()).unwrap()
+        })
     }
 
     // A record as a form shows it, read as the store's own are.
@@ -267,12 +271,22 @@ impl<'f> Case<'f> {
         self.case.get("input").unwrap().get("records").unwrap().get("device")?.get(key)
     }
 
-    pub fn drawn(&self) -> GymView {
+    // A case that names nothing stored stores what it draws.
+    pub fn shown(&self, view: &str) -> GymView {
         let records = self.case.get("input").unwrap().get("records").unwrap();
-        Case::view(
-            &self.file.registry,
-            records.get("drawn").unwrap().as_array().unwrap(),
-        )
+        let rows = records.get(view).or(records.get("drawn")).unwrap().as_array().unwrap();
+        let rows = rows.iter().map(|row| {
+            let declared = self.file.registry.type_decl(Case::text(row, "t").unwrap()).unwrap();
+            let named = ["t", "id", "seq", "rc", "ru"].into_iter();
+            let named = named.filter_map(|member| Some((member, row.get(member)?.clone())));
+            named
+                .fold(Case::parts(row, declared), |row, (member, value)| {
+                    row.json(member, value)
+                })
+                .object()
+        });
+
+        Case::view(&self.file.registry, &rows.collect::<Vec<Json>>())
     }
 
     // The gym of an account that holds these rows, and nothing on the phone waits to be sent. A row says when it was written, or it was long ago.
@@ -361,6 +375,26 @@ impl<'f> Case<'f> {
 
     pub fn held_log(&self) -> HeldLog {
         HeldLog::new(self.log("drawn"), Some(self.log("stored")), self.now())
+    }
+
+    // A workout as an act reads it, which is all that the whole log holds of it.
+    pub fn held_workout(&self, id: &WorkoutId) -> Option<HeldWorkout> {
+        let gym = HeldGym::new(self.shown("drawn"), Some(self.shown("stored")));
+        let held = HeldWorkout::shown(&gym, id, self.now()).unwrap();
+
+        let log = HeldLog::shown(&gym, self.now()).unwrap();
+        assert_eq!(held, log.workout(id), "{}", self.name());
+        held
+    }
+
+    // The workout a person is in, by the unfinished ones alone and by the whole log.
+    pub fn open_workout(&self) -> Option<HeldWorkout> {
+        let gym = HeldGym::new(self.shown("drawn"), Some(self.shown("stored")));
+        let open = HeldWorkout::open(&gym, self.now()).unwrap();
+
+        let log = HeldLog::shown(&gym, self.now()).unwrap();
+        assert_eq!(open, log.open(), "{}", self.name());
+        open
     }
 
     pub fn weigh_ins(&self) -> WeighIns {

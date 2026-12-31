@@ -174,6 +174,26 @@ impl GymView {
         }
     }
 
+    // The sets of one workout. Each set is asked which workout it belongs to and only these are read whole, so one that nobody can read stops only what asks after its own workout.
+    pub fn sets(&self, workout: &WorkoutId) -> Result<Vec<NotedSet>, Unreadable> {
+        let mut own = Vec::new();
+        for shown in self.of_type(GymScope::SET).records() {
+            let is_set = shown.name().type_name() == GymScope::SET && shown.is_visible();
+            let Some(record) = shown.record().filter(|_| is_set) else {
+                continue;
+            };
+            let stored = StoredRecord::new(GymScope::SET, record);
+            if stored.value("sessionId").and_then(Json::as_str) != Some(workout.as_str()) {
+                continue;
+            }
+
+            let id = shown.name().id().text();
+            let id = id.ok_or(Unreadable::new(GymScope::SET, "id"))?;
+            own.push(StoredRecord::noted_set(&id, &stored)?);
+        }
+        Ok(own)
+    }
+
     // What stands under an id: one that was deleted is dead for good, and never one nobody had.
     pub fn named<T>(
         &self,

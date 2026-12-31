@@ -19,6 +19,7 @@ use crate::movement_edit::HeldMovements;
 use crate::records::HeldGym;
 use crate::routine_save::{HeldRoutines, RoutineSave};
 use crate::routines::Routines;
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::log::{HeldLog, StoredWorkout};
 use crate::workout::walk::Walk;
 
@@ -163,13 +164,13 @@ impl WorkoutReceipt {
     ) -> Result<Option<WorkoutReceipt>, ReadError> {
         let gym = HeldGym::read(store)?;
         let log = HeldLog::shown(&gym, now)?;
-        let workouts = log.workouts();
+        let started_from = log.drawn().find(id).and_then(StoredWorkout::started_from);
+        let workouts = log.into_workouts();
         let ended = workouts.iter().find(|noted| noted.id() == id);
         let Some(ended) = ended.filter(|noted| !noted.workout().is_open()) else {
             return Ok(None);
         };
 
-        let started_from = log.drawn().find(id).and_then(StoredWorkout::started_from);
         let walk = Walk::read(store, id)?;
         let routines = Routines::shown(gym.drawn())?;
         let routine = ended.workout().routine().and_then(|routine| routines.find(routine));
@@ -289,14 +290,11 @@ impl WorkoutReceipt {
 }
 
 // The plan of a workout that is over, on its way into the routine it came from.
-pub struct PlanKeeping<'l> {
-    id: &'l WorkoutId,
-    log: &'l HeldLog,
-}
+pub struct PlanKeeping<'w>(&'w HeldWorkout);
 
-impl<'l> PlanKeeping<'l> {
-    pub fn new(id: &'l WorkoutId, log: &'l HeldLog) -> PlanKeeping<'l> {
-        PlanKeeping { id, log }
+impl<'w> PlanKeeping<'w> {
+    pub fn new(workout: &'w HeldWorkout) -> PlanKeeping<'w> {
+        PlanKeeping(workout)
     }
 
     // As the routine's editor would save it, and only while the routine stands as the workout started from it. None where the routine asks the same already.
@@ -306,14 +304,15 @@ impl<'l> PlanKeeping<'l> {
         routines: &HeldRoutines,
         movements: &HeldMovements,
     ) -> Result<Option<Draft>, DraftError> {
-        let standing = self.log.standing(self.id)?;
-        let workout = standing.workout();
-        if self.log.closed(workout).is_open() {
-            return Err(Refused::WorkoutOpen(self.id.clone()).into());
+        let id = self.0.id();
+        if self.0.closed().is_open() {
+            return Err(Refused::WorkoutOpen(id.clone()).into());
         }
 
+        let standing = self.0.standing();
+        let workout = standing.workout();
         let Some(routine) = workout.routine() else {
-            return Err(Refused::Gone(RecordRef::Workout(self.id.clone())).into());
+            return Err(Refused::Gone(RecordRef::Workout(id.clone())).into());
         };
         let Some(current) = routines.drawn().find(routine) else {
             return Err(Refused::Gone(RecordRef::Routine(routine.clone())).into());

@@ -560,6 +560,16 @@ and a read is told its moment.
 - **HeldLog** (`log.rs`): every workout and set, as they are drawn and as they stand without what may still be undone. It
   says which workout is open and closes one that nobody touched for four hours, by `product_gym`'s rule. That is told
   with each read and written by nobody, so a phone that slept, or died, shows the same.
+- **HeldWorkout** (`held_workout.rs`): one workout with its sets, in the same two views. **An act is held to its own
+  workout.** Of each set the phone has it reads which workout that belongs to, and the rest of its own sets alone. So an act
+  still grows with the years, but slowly. With one, three and six years behind it (100, 300 and 600 workouts of 20 sets) a
+  set took 0.5, 1.3 and 2.2 ms for somebody signed out, and 1.3, 4.1 and 8.6 while each act read the whole log: both timed in
+  turns on one Mac on 2026-12-31, with other builds beside the last three of the seven turns. A start reads every workout,
+  for the open one, and the sets of the unfinished alone. A rule that asks after the whole log takes a `HeldLog`: a set
+  for a workout that is not drawn, what a person does about one that was not taken, a decision on a proposal, the receipt.
+  So **a record that nobody can read stops only what looks at it**: a set without its reps keeps its own workout from
+  being changed, and the log from being shown, and no one from logging into another workout. Whether an id is taken is
+  asked by its key, whichever workout has it.
 - **WorkoutStart** (`start.rs`) freezes the routine's plan into the workout. **WorkoutEnding** (`ending.rs`) finishes it or
   discards one that is over. One workout is open at a time.
 - **SetBook** (`sets.rs`): a set logged, corrected or deleted. A set's id and its instant are made in the turn that writes

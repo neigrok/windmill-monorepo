@@ -22,7 +22,7 @@ use crate::coach::records::turn_mark::TurnMark;
 use crate::coach::records::turn_message::TurnMessage;
 use crate::errors::{ReadError, Unreadable};
 use crate::records::{GymScope, HeldGym};
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 
 // A picture that goes with a question, by its id, and the phone's row of it, none where that is gone.
 #[derive(Clone)]
@@ -205,8 +205,8 @@ impl CoachAct for OpenTurn {
             Some(message) => Some(reading.turn_message(message, &replica)?),
             None => None,
         };
-        let log = HeldLog::shown(&HeldGym::read(desk.store())?, now)?;
-        let open_workout = log.open().map(|open| open.workout().id().clone());
+        let open_workout = HeldWorkout::open(&HeldGym::read(desk.store())?, now)?;
+        let open_workout = open_workout.map(|open| open.id().clone());
 
         let thread = match self.chat.thread() {
             Some(thread) => thread.clone(),

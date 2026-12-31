@@ -6,10 +6,9 @@ use product_gym::plan_edit::{PlanEdit, PlanEditRefusal};
 
 use crate::catalogue::Catalogue;
 use crate::errors::{DraftError, ReadError, Refused};
-use crate::workout::log::HeldLog;
+use crate::workout::held_workout::HeldWorkout;
 use crate::workout::plan::PlanChange;
 use crate::workout::rack_set::RackSet;
-use crate::workout::sets::SetBook;
 use crate::workout::walk::Walk;
 
 // What a person changes of a workout while they are in it. What they change of a line is over that line as they saw it.
@@ -45,35 +44,34 @@ impl WorkoutEdit {
     // Where the workout follows a plan, a movement comes and goes in the plan and in the walk together.
     pub fn draft(
         &self,
-        workout: &WorkoutId,
-        log: &HeldLog,
+        workout: &HeldWorkout,
         catalogue: &Catalogue,
         held: &Walk,
     ) -> Result<Option<Draft>, DraftError> {
-        let standing = log.standing(workout)?;
-        let logged = log.stored().logged(standing.workout());
-        PlanChange::refuse_closed(&logged, log)?;
+        PlanChange::refuse_closed(workout)?;
 
-        let drawn = log.drawn().logged(standing.workout());
+        let id = workout.id();
+        let drawn = workout.drawn();
         let shown = held.clone().beside(&drawn);
-        let book = SetBook::new(log, catalogue);
-        let is_loggable = |set: &RackSet| set.waits(&drawn) && book.takes_load(set);
+        let takes_load = |set: &RackSet| catalogue.refuse_load(set.movement(), set.load()).is_ok();
+        let is_loggable = |set: &RackSet| set.waits(&drawn) && takes_load(set);
         let walk = self.walked(shown.clone(), is_loggable)?;
         if self.is_of_walk() {
             let is_moved = walk != shown;
-            return Ok(is_moved.then(|| WorkoutEdit::kept(Draft::new(), workout, &walk)));
+            return Ok(is_moved.then(|| WorkoutEdit::kept(Draft::new(), id, &walk)));
         }
 
+        let standing = workout.standing();
         let Some(plan) = standing.plan().map_err(ReadError::from)? else {
-            self.refuse_unplanned(&shown, log, workout, catalogue)?;
-            return Ok(Some(WorkoutEdit::kept(Draft::new(), workout, &walk)));
+            self.refuse_unplanned(&shown, workout, catalogue)?;
+            return Ok(Some(WorkoutEdit::kept(Draft::new(), id, &walk)));
         };
 
-        let edits = self.plan_edits(workout, plan)?;
-        let change = PlanChange::new(workout.clone(), Some(plan.clone()), edits);
-        let draft = change.draft(log, catalogue)?;
+        let edits = self.plan_edits(id, plan)?;
+        let change = PlanChange::new(Some(plan.clone()), edits);
+        let draft = change.draft(workout, catalogue)?;
         let walk = walk.keeping_start(standing.workout());
-        Ok(draft.map(|draft| WorkoutEdit::kept(draft, workout, &walk)))
+        Ok(draft.map(|draft| WorkoutEdit::kept(draft, id, &walk)))
     }
 
     pub fn kept(draft: Draft, workout: &WorkoutId, walk: &Walk) -> Draft {
@@ -158,8 +156,7 @@ impl WorkoutEdit {
     fn refuse_unplanned(
         &self,
         shown: &Walk,
-        log: &HeldLog,
-        workout: &WorkoutId,
+        workout: &HeldWorkout,
         catalogue: &Catalogue,
     ) -> Result<(), Refused> {
         let (removed, added) = match self {
@@ -174,7 +171,7 @@ impl WorkoutEdit {
             if !shown.holds(movement) {
                 return Err(Refused::NotInWorkout(movement.clone()));
             }
-            if log.sets(workout).any(|set| set.movement() == movement) {
+            if workout.sets().any(|set| set.movement() == movement) {
                 let logged = PlanEditRefusal::Logged(movement.clone());
                 return Err(Refused::PlanEdit(logged));
             }
