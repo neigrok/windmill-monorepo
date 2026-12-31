@@ -126,20 +126,25 @@ async function isWithServicesOnce(words) {
   say(counts.every((count) => count === 1), `the services have "${words}" once in each: ${told}`);
 }
 
-async function signInBefore() {
-  console.log('\nThe version before');
-  phone(`pm uninstall ${APP} || true`);
-  await install(asked.older);
+// From the page that asks where to start. Nobody chooses a room there: the one that was written to last opens once all of it has
+// come.
+async function signIn(who) {
   await walk.enterAccount(email, code);
-
-  // Nobody chooses a room here: the one that was written to last opens once all of it has come.
   const began = Date.now();
   if (await walk.shows('Bringing it back')) await walk.keepPicture('coming-back');
   const room = await roomAtHand(WHOLE_MS);
   const seconds = Math.round((Date.now() - began) / 1000);
   say(room !== null, `a person signs in, and is led into ${room?.said ?? 'no room'} after ${seconds} s`);
-  await becomesWhole('the version before');
+  await becomesWhole(who);
   await walk.keepPicture('whole');
+}
+
+async function signInBefore() {
+  console.log('\nThe version before');
+  phone(`pm uninstall ${APP} || true`);
+  await install(asked.older);
+  await walk.skipIntroduction();
+  await signIn('the version before');
 }
 
 async function writeBefore() {
