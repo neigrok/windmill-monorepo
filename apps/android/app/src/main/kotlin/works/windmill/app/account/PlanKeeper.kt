@@ -48,7 +48,7 @@ class PlanKeeper(
         turnTo(person)
         launch { read(person) }
 
-        val told = allowances.read(person.account)
+        val told = allowances.read(person.account)?.allowance
         if (person.account != payer) return@coroutineScope
 
         left = told

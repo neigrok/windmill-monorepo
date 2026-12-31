@@ -41,6 +41,7 @@ import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalStanding
 import works.windmill.gym.coach.ProposalTarget
 import works.windmill.gym.coach.Verdict
+import works.windmill.gym.log.notOnAccountYet
 import works.windmill.gym.routines.counted
 
 // So many changes are shown before one asks for the rest.
@@ -76,7 +77,10 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
         }
         is ProposalStanding.Decided -> when (standing.verdict) {
             Verdict.Apply -> Card {
-                Head(Subject.Applied, proposal.applied(), proposal.countOfChanges?.let { counted(OfCoach.plurals.count_of_changes, it) })
+                val count = proposal.countOfChanges?.let { counted(OfCoach.plurals.count_of_changes, it) }
+                val waits = notOnAccountYet.takeIf { proposal.isUnanswered }
+
+                Head(Subject.Applied, proposal.applied(), listOfNotNull(count, waits).joinToString("\n").ifEmpty { null })
                 ShortChanges(proposal, reader, isDimmed = false)
             }
             Verdict.Dismiss -> QuietProposalLine(proposal.rejected())

@@ -516,6 +516,7 @@
     <string name="reading_roadmaps">আপনার রোডম্যাপগুলো পড়া হচ্ছে…</string>
     <string name="reading_some_steps">কয়েকটি ধাপ পড়া হচ্ছে…</string>
     <string name="review_links">লিংকগুলো দেখে নিন</string>
+    <string name="asking_needs_connection">জিজ্ঞেস করতে ইন্টারনেট সংযোগ লাগে।</string>
     <string name="roadmap_coach_needs_sign_in">এই ফোন একটি অ্যাকাউন্টের সঙ্গে যুক্ত। Coach-কে জিজ্ঞেস করতে সাইন ইন করুন।</string>
     <string name="roadmap_still_readable">তবে আপনি আপনার রোডম্যাপ দেখতে পারবেন।</string>
     <string name="search_of_roadmap">আপনার রোডম্যাপে একটি খোঁজ</string>

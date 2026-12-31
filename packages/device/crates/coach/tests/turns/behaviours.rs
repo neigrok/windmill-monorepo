@@ -341,6 +341,7 @@ fn words_under_a_new_pass_leave_only_if_coach_is_on_and_nobody_pressed_stop() {
 fn an_answer_lost_before_coach_was_turned_off_is_read_and_the_words_are_not_sent_again() {
     let mut scene = Scene::sent(Desk::default());
     assert_eq!(scene.answer(ServiceHeard::Lost), "wait until 1000");
+    assert!(scene.turn.is_reconnecting());
     scene.phone.consent.turn_off();
     assert_eq!(scene.wake(1_000), "pass");
     assert_eq!(scene.answer(ServiceHeard::PassReady), "answer A after None");
@@ -349,6 +350,7 @@ fn an_answer_lost_before_coach_was_turned_off_is_read_and_the_words_are_not_sent
         scene.event(1, Said::Text(words("One"))),
         "answer A after Some(1)"
     );
+    assert!(!scene.turn.is_reconnecting());
     let over = scene.ended(2, Stop::Completed, "{}");
     assert_eq!(over, "recorded completed - 'One'");
 }

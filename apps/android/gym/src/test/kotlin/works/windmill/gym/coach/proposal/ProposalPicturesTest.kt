@@ -116,6 +116,7 @@ class ProposalPicturesTest {
         card("wide", wide),
         card("opened", day) { act(hasText("2 more changes")) },
         card("rejected", day, heavy.copy(standing = ProposalStanding.Decided(Verdict.Dismiss))),
+        card("applied-here", day, heavy.copy(standing = ProposalStanding.Decided(Verdict.Apply), isUnanswered = true)),
         card("out-of-date", day, heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         card("removal", day, removal),
         picture("proposal-card", "two-over-the-workout", night, CoachRig(listOf(ofWorkout, heavy.copy(changes = listOf(moved))), isTraining = true)) {

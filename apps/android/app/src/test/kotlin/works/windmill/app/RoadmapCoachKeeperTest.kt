@@ -22,6 +22,7 @@ import org.junit.rules.Timeout
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.app.ai.AiPasses
+import works.windmill.app.ai.AllowanceReader
 import works.windmill.app.ai.CoachTurns
 import works.windmill.app.ai.PlayedAiService
 import works.windmill.app.ai.ProductCoach
@@ -100,8 +101,8 @@ class RoadmapCoachKeeperTest {
             { _, turn, over -> coach.hearEnd(turn, over) },
             own,
         )
-        private val asked = CoachCallsKeeper(LaneName.ROADMAP, store, turns, answers, AccountDoors(server) { }, vault, own)
-        private val seat = CoachSeat(person = null, isChanging = false, onSignIn = { }, onUpdate = { })
+        private val asked = CoachCallsKeeper(LaneName.ROADMAP, store, turns, answers, AllowanceReader(server, passes) { }, AccountDoors(server) { }, vault, own)
+        private val seat = CoachSeat(person = null, isChanging = false, isOffline = false, onSignIn = { }, onUpdate = { })
         val coach: RoadmapCoachKeeper =
             RoadmapCoachKeeper(store, { roadmap.roadmap?.roadmaps }, { asked.calls(seat) }, ::readAgain, phone::now, own)
 

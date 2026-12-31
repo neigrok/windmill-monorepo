@@ -259,6 +259,7 @@ class StoredGymCoachTest {
             target = ProposalTarget.OfRoutine("big-routine", "Big day", isRemoval = false),
             standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged),
             notApplied = NotApplied.Outdated(OutdatedBy.RoutineChanged),
+            isUnanswered = false,
             loggedSince = "back-squat",
             summary = "Fewer sets",
             author = Author.Agent("Big agent"),
@@ -287,9 +288,8 @@ class StoredGymCoachTest {
         )
         assertEquals(expected, shownProposal(proposal(values)))
 
-        // It is done here already, so nothing is said of it.
-        val unanswered = proposal(emptyList()).copy(sent = GymSentDecision.Unanswered(GymVerdict.APPLY))
-        assertEquals(null, shownProposal(unanswered).notApplied)
+        val unanswered = shownProposal(proposal(emptyList()).copy(sent = GymSentDecision.Unanswered(GymVerdict.APPLY)))
+        assertEquals(null to true, unanswered.notApplied to unanswered.isUnanswered)
     }
 
     @Test
