@@ -12,6 +12,7 @@ use crate::ai_answers::AiAnswerRepository;
 use crate::apple_revokes::AppleRevokeRepository;
 use crate::apple_tickets::AppleTicketRepository;
 use crate::apple_walks::AppleWalkRepository;
+use crate::challenges::ChallengeRepository;
 use crate::connections::ConnectionRepository;
 use crate::consents::ConsentRepository;
 use crate::doors::DoorRepository;
@@ -19,13 +20,13 @@ use crate::entitlements::EntitlementRepository;
 use crate::errors::{SaveError, StoreFault};
 use crate::events::EventRepository;
 use crate::feedback::FeedbackRepository;
-use crate::google_nonces::GoogleNonceRepository;
 use crate::installations::InstallationRepository;
 use crate::ledger_cursor::LedgerCursorRepository;
 use crate::network_counts::NetworkCountRepository;
 use crate::owed_calls::OwedCallRepository;
 use crate::owed_unbinds::OwedUnbindRepository;
 use crate::period_grants::PeriodGrantRepository;
+use crate::restore_keys::RestoreKeyRepository;
 use crate::server_errors::ServerErrorRepository;
 use crate::sessions::SessionRepository;
 use crate::sign_in_mails::SignInMailRepository;
@@ -87,6 +88,10 @@ impl Database {
         AppleWalkRepository::new(self.pool.clone())
     }
 
+    pub fn challenges(&self) -> ChallengeRepository {
+        ChallengeRepository::new(self.pool.clone())
+    }
+
     pub fn connections(&self) -> ConnectionRepository {
         ConnectionRepository::new(self.pool.clone())
     }
@@ -97,10 +102,6 @@ impl Database {
 
     pub fn doors(&self) -> DoorRepository {
         DoorRepository::new(self.pool.clone())
-    }
-
-    pub fn google_nonces(&self) -> GoogleNonceRepository {
-        GoogleNonceRepository::new(self.pool.clone())
     }
 
     pub fn apple_revokes(&self) -> AppleRevokeRepository {
@@ -151,6 +152,10 @@ impl Database {
         ServerErrorRepository::new(self.pool.clone())
     }
 
+    pub fn restore_keys(&self) -> RestoreKeyRepository {
+        RestoreKeyRepository::new(self.pool.clone())
+    }
+
     pub fn sessions(&self) -> SessionRepository {
         SessionRepository::new(self.pool.clone())
     }
@@ -195,17 +200,20 @@ impl Database {
         for walk in batch.removed_walks() {
             AppleWalkRepository::remove(&mut transaction, walk).await?;
         }
-        for nonce in batch.nonces() {
-            GoogleNonceRepository::insert(&mut transaction, nonce).await?;
+        for challenge in batch.challenges() {
+            ChallengeRepository::insert(&mut transaction, challenge).await?;
         }
-        for nonce in batch.spent_nonces() {
-            GoogleNonceRepository::spend(&mut transaction, nonce).await?;
+        for challenge in batch.spent_challenges() {
+            ChallengeRepository::spend(&mut transaction, challenge).await?;
         }
         for session in batch.sessions() {
             SessionRepository::save(&mut transaction, session).await?;
         }
         for session in batch.ended_sessions() {
             SessionRepository::end(&mut transaction, session, now).await?;
+        }
+        for key in batch.restore_keys() {
+            RestoreKeyRepository::save(&mut transaction, key).await?;
         }
         for key in batch.keys() {
             AgentKeyRepository::save(&mut transaction, key).await?;

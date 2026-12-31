@@ -21,6 +21,7 @@ use vendors::google::GoogleConfig;
 use vendors::network_key::NetworkKey;
 use vendors::pass_signer::{PassEnvironment, PassSigner};
 use vendors::resend::ResendConfig;
+use vendors::restore_keys::RestoreKeys;
 use vendors::seal::Seal;
 use vendors::service_client::ServiceAddress;
 
@@ -44,6 +45,7 @@ pub struct Settings {
     pub apple: Option<AppleConfig>,
     pub serves_apple_tokens: bool,
     pub google: Option<GoogleConfig>,
+    pub restore_keys: Option<RestoreKeys>,
     pub api_url: Url,
     pub telemetry: TelemetryConfig,
     pub retention: RetentionWindows,
@@ -113,6 +115,7 @@ impl Settings {
             apple: Self::apple(variables)?,
             serves_apple_tokens: variables.optional("APPLE_NATIVE_ENABLED")? == Some("1"),
             google: Self::google(variables)?,
+            restore_keys: Self::restore_keys(variables)?,
             api_url: variables.service_url("WINDMILL_API_URL")?,
             telemetry: TelemetryConfig::new(variables)?,
             retention: Self::retention(variables)?,
@@ -388,6 +391,15 @@ impl Settings {
             redirect_uri: callback.into(),
         }))
     }
+
+    fn restore_keys(variables: &Variables) -> Result<Option<RestoreKeys>, SettingsError> {
+        let Some(certificates) = variables.optional("ANDROID_APP_CERTIFICATES")? else {
+            return Ok(None);
+        };
+
+        let keys = RestoreKeys::new(certificates).ok_or(SettingsError::AndroidCertificates)?;
+        Ok(Some(keys))
+    }
 }
 
 // What of its environment the service cannot start by. No value is repeated but a cookie's Domain: some are secrets.
@@ -405,6 +417,7 @@ pub enum SettingsError {
     ApplePrivateKey,
     AppleBrowser,
     AppleSealKey,
+    AndroidCertificates,
     RetentionDays(&'static str),
     AiPass(&'static str),
     Installations(&'static str),
@@ -455,6 +468,9 @@ impl fmt::Display for SettingsError {
                 .write_str("APPLE_PRIVATE_KEY must be the .p8 of the Sign in with Apple key"),
             Self::AppleBrowser => formatter
                 .write_str("APPLE_BROWSER_CLIENT_ID needs APPLE_CLIENT_ID and the Sign in with Apple key"),
+            Self::AndroidCertificates => formatter.write_str(
+                "ANDROID_APP_CERTIFICATES must be SHA-256 fingerprints as AB:CD:…, with commas between them",
+            ),
             Self::RetentionDays(variable) => {
                 write!(formatter, "{variable} must be a number of days, 0 to keep for good")
             }

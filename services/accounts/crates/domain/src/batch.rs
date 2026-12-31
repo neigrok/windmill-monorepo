@@ -5,11 +5,11 @@ use crate::ai_answer::{AiFeature, StandingAnswer};
 use crate::apple_revoke::AppleRevoke;
 use crate::apple_ticket::AppleTicket;
 use crate::apple_walk::AppleWalk;
+use crate::challenge::Challenge;
 use crate::connection::{Connection, TokenPair};
 use crate::consent::Consent;
 use crate::door::Door;
 use crate::feedback::Feedback;
-use crate::google_nonce::GoogleNonce;
 use crate::installation::{Installation, NetworkCount};
 use crate::ledger::LedgerCursor;
 use crate::membership::Entitlement;
@@ -17,6 +17,7 @@ use crate::owed::Owing;
 use crate::owed_call::OwedCall;
 use crate::owed_unbind::OwedUnbind;
 use crate::period_grant::PeriodGrant;
+use crate::restore_key::RestoreKey;
 use crate::server_event::ServerEvent;
 use crate::session::Session;
 use crate::sign_in::SignInMail;
@@ -33,10 +34,11 @@ pub struct Batch {
     tickets: Vec<AppleTicket>,
     walks: Vec<AppleWalk>,
     removed_walks: Vec<AppleWalk>,
-    nonces: Vec<GoogleNonce>,
-    spent_nonces: Vec<GoogleNonce>,
+    challenges: Vec<Challenge>,
+    spent_challenges: Vec<Challenge>,
     sessions: Vec<Session>,
     ended_sessions: Vec<Session>,
+    restore_keys: Vec<RestoreKey>,
     keys: Vec<AgentKey>,
     ended_keys: Vec<AgentKey>,
     clients: Vec<AgentClient>,
@@ -115,12 +117,12 @@ impl Batch {
         self.removed_walks.push(walk);
     }
 
-    pub fn save_nonce(&mut self, nonce: GoogleNonce) {
-        self.nonces.push(nonce);
+    pub fn save_challenge(&mut self, challenge: Challenge) {
+        self.challenges.push(challenge);
     }
 
-    pub fn spend_nonce(&mut self, nonce: GoogleNonce) {
-        self.spent_nonces.push(nonce);
+    pub fn spend_challenge(&mut self, challenge: Challenge) {
+        self.spent_challenges.push(challenge);
     }
 
     pub fn save_session(&mut self, session: Session) {
@@ -132,6 +134,10 @@ impl Batch {
             session: session.id(),
         });
         self.ended_sessions.push(session);
+    }
+
+    pub fn save_restore_key(&mut self, key: RestoreKey) {
+        self.restore_keys.push(key);
     }
 
     pub fn save_key(&mut self, key: AgentKey) {
@@ -213,12 +219,12 @@ impl Batch {
         &self.removed_walks
     }
 
-    pub fn nonces(&self) -> &[GoogleNonce] {
-        &self.nonces
+    pub fn challenges(&self) -> &[Challenge] {
+        &self.challenges
     }
 
-    pub fn spent_nonces(&self) -> &[GoogleNonce] {
-        &self.spent_nonces
+    pub fn spent_challenges(&self) -> &[Challenge] {
+        &self.spent_challenges
     }
 
     pub fn sessions(&self) -> &[Session] {
@@ -227,6 +233,10 @@ impl Batch {
 
     pub fn ended_sessions(&self) -> &[Session] {
         &self.ended_sessions
+    }
+
+    pub fn restore_keys(&self) -> &[RestoreKey] {
+        &self.restore_keys
     }
 
     pub fn keys(&self) -> &[AgentKey] {

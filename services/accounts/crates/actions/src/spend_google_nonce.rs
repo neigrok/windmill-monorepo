@@ -1,4 +1,5 @@
 use domain::batch::Batch;
+use domain::challenge::Signer;
 use domain::secrets::Digest;
 
 use crate::action::{Action, AttemptError, Workbench};
@@ -21,14 +22,14 @@ impl Action for SpendGoogleNonce {
 
     async fn attempt(&self, nonce: &Digest) -> Result<bool, AttemptError> {
         let database = &self.workbench.database;
-        let Some(nonce) = database.google_nonces().find(nonce).await? else {
+        let Some(nonce) = database.challenges().find(nonce, Signer::Google).await? else {
             return Ok(false);
         };
 
         let now = self.workbench.clock.now();
         let is_live = nonce.is_live(now);
         let mut batch = Batch::new();
-        batch.spend_nonce(nonce);
+        batch.spend_challenge(nonce);
         database.commit(&batch, now).await?;
 
         Ok(is_live)

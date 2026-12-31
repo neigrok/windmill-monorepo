@@ -105,6 +105,7 @@ The six secrets must all differ and hold no blank or control character.
 | `APPLE_TOKEN_SEAL_KEY` | none | 32 random bytes as unpadded base64url, which [Apple's tokens](AUTH.md#apples-tokens) are sealed under. Keep it |
 | `APPLE_BROWSER_CLIENT_ID` | none | the Services ID for Apple's page in a browser. Needs `APPLE_CLIENT_ID` and the key |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | none | sign-in with Google. One alone leaves it off, without a word |
+| `ANDROID_APP_CERTIFICATES` | none | the SHA-256 fingerprints of the certificates the Android app is signed by, as Google Play writes them (`AB:CD:…`), comma-separated. They open the doors of a [restore key](AUTH.md#on-a-persons-next-phone) |
 
 **Windmill One and the AI services**
 

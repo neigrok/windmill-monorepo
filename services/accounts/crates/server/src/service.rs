@@ -122,6 +122,7 @@ impl Service {
             apple,
             serves_apple_tokens: settings.serves_apple_tokens,
             google: settings.google.map(Google::new).transpose().map_err(StartError::Client)?,
+            restore_keys: settings.restore_keys.map(Arc::new),
             pages: PagePolicy::new(settings.origins.clone()),
             app_origin: settings.origins.app().as_str().to_owned(),
             mcp,

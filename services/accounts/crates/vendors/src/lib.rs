@@ -7,6 +7,7 @@ pub mod oidc;
 pub mod pass_signer;
 pub mod product_doors;
 pub mod resend;
+pub mod restore_keys;
 pub mod seal;
 pub mod service_client;
 pub mod subscriptions;

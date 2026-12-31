@@ -2,8 +2,10 @@ use std::time::Duration;
 
 use domain::account::Close;
 use domain::batch::Batch;
+use domain::caller::SignedIn;
 use domain::clock::EpochMillis;
 use domain::owed::Owing;
+use domain::restore_key::{MadeKey, PublicHalf, RestoreKey, RestoreKeyId};
 use domain::secrets::Digest;
 use domain::sign_in::CodeTry;
 
@@ -139,6 +141,81 @@ async fn an_ended_session_is_found_no_more_and_an_ended_account_is_owed_its_eras
                 ("erase-account".to_owned(), 3),
                 ("revoke-credential".to_owned(), 3)
             ]
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ACCOUNTS_TEST_DATABASE_URL")]
+async fn a_session_keeps_the_key_its_phone_made_last_and_takes_it_along_as_it_goes() {
+    with_accounts(async |database, mut connection| {
+        let now = EpochMillis::new(1_800_000_000_000);
+        let phone = arrival("john-phone", None);
+        let (_, batch) = signed_in(phone.clone(), None, now);
+        database.commit(&batch, now).await.unwrap();
+
+        let key_made = |name: u8| MadeKey {
+            id: RestoreKeyId::parse(&[name; 32]).unwrap(),
+            public_half: PublicHalf::new(&[name; 32], &[name; 32]),
+        };
+        let first = RestoreKey::new(key_made(1), phone.session);
+        let mut kept = Batch::new();
+        kept.save_restore_key(first.clone());
+        database.commit(&kept, now).await.unwrap();
+        assert_eq!(database.commit(&kept, now).await, moved("restore_keys"));
+
+        // Two keys that each took the place of the first.
+        let standing =
+            database.restore_keys().find_by_session(phone.session).await.unwrap().unwrap();
+        let mut second = Batch::new();
+        second.save_restore_key(standing.clone().replaced(key_made(2)));
+        let mut third = Batch::new();
+        third.save_restore_key(standing.replaced(key_made(3)));
+        database.commit(&second, now).await.unwrap();
+        assert_eq!(database.commit(&third, now).await, moved("restore_keys"));
+
+        let found = database.restore_keys().find(&key_made(2).id).await.unwrap().unwrap();
+        assert_eq!(database.restore_keys().find(first.id()).await, Ok(None));
+        assert_eq!(
+            (found.public_half(), found.session()),
+            (&key_made(2).public_half, phone.session)
+        );
+
+        sqlx::query("delete from sessions").execute(&mut connection).await.unwrap();
+        assert_eq!(
+            database.restore_keys().find(&key_made(2).id).await,
+            Ok(None)
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ACCOUNTS_TEST_DATABASE_URL")]
+async fn a_session_beside_another_is_not_written_once_that_one_or_its_account_has_ended() {
+    with_accounts(async |database, _| {
+        let now = EpochMillis::new(1_800_000_000_000);
+        let (_, batch) = signed_in(arrival("john-phone", None), None, now);
+        database.commit(&batch, now).await.unwrap();
+        let account = database.accounts().find_by_email(&john()).await.unwrap().unwrap();
+        let session = database.sessions().find_by_digest(&Digest::new("john-phone")).await;
+        let session = session.unwrap().unwrap();
+        let standing = SignedIn::new(session.clone(), account.clone(), now).unwrap();
+        let next_phone = arrival("next-phone", None).enter_beside(&standing, now);
+
+        let mut sign_out = Batch::new();
+        sign_out.end_session(session);
+        database.commit(&sign_out, now).await.unwrap();
+        assert_eq!(database.commit(&next_phone, now).await, moved("sessions"));
+
+        let mut close = Batch::new();
+        close.save_account(account.closed(Close::new(now)));
+        database.commit(&close, now).await.unwrap();
+        assert_eq!(database.commit(&next_phone, now).await, moved("users"));
+        assert_eq!(
+            database.sessions().find_by_digest(&Digest::new("next-phone")).await,
+            Ok(None)
         );
     })
     .await;

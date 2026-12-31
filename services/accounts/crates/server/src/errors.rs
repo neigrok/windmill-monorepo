@@ -142,6 +142,37 @@ impl ApiError {
         Self::uncoded(StatusCode::NOT_FOUND, "google sign-in is not configured")
     }
 
+    pub fn no_restore_keys() -> Self {
+        Self::uncoded(
+            StatusCode::NOT_FOUND,
+            "sign-in by a restore key is not configured",
+        )
+    }
+
+    pub fn restore_key_unfit(cause: &dyn fmt::Display) -> Self {
+        let status = StatusCode::BAD_REQUEST;
+        let code = "restore-key-unfit";
+        Self {
+            failure: Arc::new(Failure::refused(status, code, cause)),
+            ..Self::refused(status, code, "that is no key of this app and this session")
+        }
+    }
+
+    pub fn restore_challenge_expired() -> Self {
+        let sentence = "that challenge is used or its time is over";
+        Self::refused(StatusCode::GONE, "restore-challenge-expired", sentence)
+    }
+
+    // Every refusal of a key reads the same, and the request's line says why.
+    pub fn restore_key_refused(cause: &dyn fmt::Display) -> Self {
+        let status = StatusCode::UNAUTHORIZED;
+        let code = "restore-key-refused";
+        Self {
+            failure: Arc::new(Failure::refused(status, code, cause)),
+            ..Self::refused(status, code, "that key opens no account")
+        }
+    }
+
     // The sender is told no more than that it failed, and the request's line says why. The iPhone knows Apple's by its status.
     pub fn provider_failed(provider: Provider, cause: &dyn fmt::Display) -> Self {
         let status = StatusCode::UNAUTHORIZED;

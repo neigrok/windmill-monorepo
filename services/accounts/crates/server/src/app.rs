@@ -11,6 +11,7 @@ use vendors::apple::Apple;
 use vendors::google::Google;
 use vendors::product_doors::ProductClient;
 use vendors::resend::Resend;
+use vendors::restore_keys::RestoreKeys;
 
 use crate::ai_access::AiAccess;
 use crate::cookies::Cookies;
@@ -31,6 +32,8 @@ pub struct App {
     // Whether an app's own identity token opens the door too.
     pub serves_apple_tokens: bool,
     pub google: Option<Google>,
+    // None where no phone takes a session along to the next.
+    pub restore_keys: Option<Arc<RestoreKeys>>,
     pub pages: PagePolicy,
     pub app_origin: String,
     // Where agents find these routes, and what their tokens are bound to.
