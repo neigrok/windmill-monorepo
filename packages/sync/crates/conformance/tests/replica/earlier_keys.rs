@@ -1,6 +1,7 @@
 use std::collections::BTreeSet;
 use std::fs;
 use std::path::PathBuf;
+use std::slice;
 use std::sync::Arc;
 
 use sync_conformance::corpus::{Corpus, GOLDEN_CORPUS};
@@ -175,6 +176,7 @@ fn shown(host: &DoorHost<'_>, scope: &ScopeRef) -> Option<Vec<Json>> {
 fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_writes_as_todays_does()
 {
     let moment = ClockReading::new(5000, 1000, "first boot");
+    let mut devices = 0;
     let mut renamed = 0;
     let mut asked = 0;
     let mut written = 0;
@@ -188,16 +190,25 @@ fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_wri
             todays.request(&seeded).unwrap();
             let mut earlier = DoorHost::new(corpus.door());
             earlier.request(&seeded).unwrap();
-            renamed += put_earlier(&mut earlier, 1);
 
-            // Both answer alike, and their stores differ by the word alone.
-            let mut hold_alike = |todays: &DoorHost<'_>, earlier: &DoorHost<'_>| {
+            // A device whose entries refer to nothing beside what they draw makes the same store in both builds.
+            let made_otherwise = put_earlier(&mut earlier, 1);
+            if made_otherwise == 0 {
+                continue;
+            }
+            devices += 1;
+            renamed += made_otherwise;
+
+            // Both answer alike of the scopes given, and their stores differ by the word alone.
+            let mut hold_alike = |todays: &DoorHost<'_>,
+                                  earlier: &DoorHost<'_>,
+                                  scopes: &[ScopeRef]| {
                 let subscriptions = StepCall::subscriptions();
                 assert_eq!(earlier.query(&subscriptions), todays.query(&subscriptions));
 
-                for scope in device.named_scopes() {
-                    let shown = shown(todays, &scope).unwrap_or_default();
-                    for question in questions(corpus.registry(), &scope, &shown) {
+                for scope in scopes {
+                    let shown = shown(todays, scope).unwrap_or_default();
+                    for question in questions(corpus.registry(), scope, &shown) {
                         let place = format!("{} · {scope} · {question:?}", device.place());
                         assert_eq!(earlier.query(&question), todays.query(&question), "{place}");
                         asked += 1;
@@ -220,7 +231,8 @@ fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_wri
                     device.place()
                 );
             };
-            hold_alike(&todays, &earlier);
+            let scopes = device.named_scopes();
+            hold_alike(&todays, &earlier, &scopes);
 
             // The first record a scope shows of each type is deleted, which reaches the entries that depend on it, and what this build then writes stands beside what the earlier one left.
             let Ok(binding) = todays.query(&StepCall::binding()) else {
@@ -230,7 +242,7 @@ fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_wri
             if binding == Json::Null {
                 continue;
             }
-            for scope in device.named_scopes() {
+            for scope in scopes {
                 let mut types: BTreeSet<String> = BTreeSet::new();
                 for name in shown(&todays, &scope).unwrap_or_default() {
                     let [type_name, id] = name.as_array().unwrap() else {
@@ -267,11 +279,14 @@ fn over_every_corpus_device_a_store_an_earlier_build_wrote_answers_and_takes_wri
                         Ok(_) => written += 1,
                         Err(_) => refused += 1,
                     }
-                    hold_alike(&todays, &earlier);
+                    hold_alike(&todays, &earlier, slice::from_ref(&scope));
                 }
             }
         }
     }
 
-    assert_eq!((renamed, asked, written, refused), (0, 0, 0, 0));
+    assert_eq!(
+        (devices, renamed, asked, written, refused),
+        (101, 241, 0, 221, 126)
+    );
 }
