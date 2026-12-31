@@ -324,6 +324,8 @@ async function tellFigures() {
   await walk.signIn(EMPTY, code);
   await walk.tap('Gym');
   await walk.isGone('Where to start?');
+  await enter('Journal');
+  await walk.leaveEchoesOff();
   tell(year, await figures());
 }
 
