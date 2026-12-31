@@ -397,7 +397,10 @@ fn a_change_whose_steps_lead_to_one_another_stops_and_is_told_and_the_next_start
             BEGIN INSERT OR IGNORE INTO entry SELECT key, value FROM note WHERE key <> OLD.key; END;";
     file.execute_batch(turns_round).unwrap();
 
+    let began = std::time::Instant::now();
     assert_eq!(phone.resumes(), Progress::Failed);
+    let told = format!("MEASURED a circle of 100 steps: {:?}\n", began.elapsed());
+    std::io::Write::write_all(&mut std::io::stderr(), told.as_bytes()).unwrap();
     let change = CallName::new("account.sign_out");
     let round = Report::new(change, Cause::word("account.goes_round.done"));
     assert_eq!(phone.take_reports(), [round]);
