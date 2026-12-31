@@ -24,6 +24,7 @@ pub mod plan;
 pub mod probe;
 #[cfg(feature = "probe")]
 pub mod probe_coach;
+pub mod restore_key;
 pub mod roadmap;
 mod roadmap_activity;
 pub mod roadmap_coach;

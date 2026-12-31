@@ -152,8 +152,8 @@ async function bringToRest() {
   throw new Error(`the phone does not come to rest: ${isLocked() ? 'it stays locked' : why}`);
 }
 
-// Builds the app as one of its builds, and the eye that looks at it, unless both are taken as they were last built. A release
-// that reports nowhere never starts what writes reports, so it is given an address that does not exist.
+// Builds the app as one of its builds, and the eye that looks at it, unless both are taken as they were last built. A release that
+// reports nowhere never starts what writes reports, so it is given an address that does not exist.
 export function build(name, { abi, built }) {
   const left = new Map([
     [`:app:assemble${name[0].toUpperCase()}${name.slice(1)}`, join(outputs, 'apk', name)],

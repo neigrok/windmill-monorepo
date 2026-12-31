@@ -3,16 +3,20 @@ use std::sync::Arc;
 use device_account::event_queue::Event;
 use device_ai::passes::PassSeat;
 use device_coach::asked::ChatField;
+use device_coach::product::{ProductFailure, Ran};
 use device_coach::told::{SeatKind, Told};
 use device_gym::coach::ability::GymAbility;
 use device_gym::coach::gym_turn::{GymTurn, TurnSubject};
+use device_gym::coach::link_call::LinkCall;
 use device_gym::coach::profile::{CoachWordsFault, GymCoach};
 use device_gym::coach::records::chat::Chat;
 use device_gym::coach::turn_store::{TurnFault, TurnStore};
 use device_gym::gym::Gym;
 use device_kit::acts::Held;
+use device_kit::service_call::CallFault;
 use product_gym::addresses::AppOrigin;
 use product_gym::ids::ThreadId;
+use sync_core::json::Json;
 use sync_replica::model::replica_meta::Binding;
 
 use crate::coach_figures::CoachFigures;
@@ -75,6 +79,14 @@ impl CoachProduct for GymTurn {
 
     fn sweep_pictures(&mut self) {
         GymTurn::sweep_pictures(self);
+    }
+
+    fn link_call(&self) -> Option<&LinkCall> {
+        GymTurn::link_call(self)
+    }
+
+    fn hear_link(&mut self, heard: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        GymTurn::hear_link(self, heard)
     }
 }
 

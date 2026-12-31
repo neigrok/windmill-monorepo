@@ -163,6 +163,7 @@ impl CoachRoom {
         match self.act(RunCall::new(answer.clone(), asked, gym.seeds(), &app)).unwrap() {
             RanCall::Answered(words) => words.as_str().matches("dateLocal").count(),
             RanCall::Refused(outcome) => panic!("{}", outcome.name()),
+            RanCall::AsksService(link) => panic!("{link:?}"),
         }
     }
 

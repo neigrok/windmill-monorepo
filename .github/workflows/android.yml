@@ -267,9 +267,9 @@ jobs:
           grep -E 'Activity(Task)?Manager: .*works.windmill' said.log | cut -c1-240 | tail -200
           tail -500 said.log
 
-  # The probe keeps files of its own on a phone, so the release is looked at itself, and so is its twin, which the release drive
-  # installs in its place. That takes a build and an emulator more, and no request waits for it. The release speaks to the real
-  # services, and the drive cuts the emulator off from them first.
+  # The probe keeps files of its own on a phone, so the release is installed and looked at itself. That takes a build and an
+  # emulator more, and no request waits for it. The release speaks to the real services, and the drive cuts the emulator off from
+  # them first. Its twin, which stands for it wherever the services are our own, is only built here and held against it.
   release:
     if: github.event_name == 'schedule' || github.ref == 'refs/heads/android-app'
     runs-on: ubuntu-24.04
@@ -285,7 +285,7 @@ jobs:
 
       # In one call, so that both hold the same library and it is built once. A release that reports nowhere never starts what
       # writes reports, so it is given an address that does not exist.
-      - name: The release, its twin and the drives' eye, for the emulator's processor
+      - name: The release and its twin, for the emulator's processor
         run: ./gradlew :app:assembleRelease :app:assembleTwin :eye:assembleDebug -Pwindmill.abis=x86_64 -Pwindmill.sentryDsn=https://nonproduction@example.invalid/1
 
       - name: The twin against the release

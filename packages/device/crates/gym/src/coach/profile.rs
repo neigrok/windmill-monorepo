@@ -338,7 +338,7 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_signed_out_is_offered_all_that_one_signed_in_is_with_the_notes_among_it() {
+    fn a_turn_signed_out_is_offered_all_that_one_signed_in_is_but_for_a_link_to_a_workout() {
         let coach = GymCoach::new().unwrap();
         let reads = "list_routines list_exercises list_sessions get_session get_sessions last_time get_last_times get_stats list_notes list_bodyweight";
         let proposals = "propose_routine_change propose_routine_removal propose_workout_change";
@@ -349,9 +349,10 @@ mod tests {
         ];
 
         let writes = "create_routine! create_exercise! save_note! edit_note delete_note";
-        for seat in [SeatKind::Bound, SeatKind::Anon] {
+        let links = " share_session! revoke_share";
+        for (seat, links) in [(SeatKind::Bound, links), (SeatKind::Anon, "")] {
             let (tools, groups) = offered(&coach.profile(seat).unwrap());
-            assert_eq!(tools, format!("{reads} {writes} {proposals}"));
+            assert_eq!(tools, format!("{reads} {writes} {proposals}{links}"));
             assert_eq!(groups, once);
         }
     }
@@ -443,6 +444,7 @@ mod tests {
         assert_eq!(
             [
                 admit(SeatKind::Anon, "log_set", &malformed),
+                admit(SeatKind::Anon, "share_session", &malformed),
                 admit(SeatKind::Bound, "share_session", &malformed),
                 admit(SeatKind::Bound, "get_record", &malformed),
                 admit(SeatKind::Anon, "save_note", &malformed),
@@ -451,7 +453,8 @@ mod tests {
             ],
             [
                 Err(CoachRefusal::NotOffered),
-                Err(CoachRefusal::NotOffered),
+                Err(CoachRefusal::SeatRequired),
+                Err(CoachRefusal::InvalidInput),
                 Err(CoachRefusal::NotOffered),
                 Err(CoachRefusal::InvalidInput),
                 Err(CoachRefusal::InvalidInput),

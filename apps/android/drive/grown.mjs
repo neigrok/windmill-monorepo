@@ -23,7 +23,7 @@ const PORTS = [8972, 8971];
 
 const ROOMS = ['Gym', 'Journal', 'Roadmap'];
 
-const WHOLE_MS = 15 * 60_000;
+const WHOLE_MS = 5 * 60_000;
 const BETWEEN_LOOKS_MS = 15_000;
 
 const { values: asked } = parseArgs({

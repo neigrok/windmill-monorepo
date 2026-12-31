@@ -13,6 +13,7 @@ pub mod phone_file;
 pub mod phone_stores;
 pub mod plan;
 pub mod questions;
+pub mod restore_key;
 pub mod shell;
 pub mod shut_door;
 pub mod sign_in_methods;

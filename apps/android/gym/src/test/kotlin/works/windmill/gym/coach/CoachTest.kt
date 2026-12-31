@@ -107,6 +107,8 @@ class CoachTest {
             "a1" to listOf(
                 GymStep(Ability.ListRoutines, StepDetail.Routines(listOf("Legs", "Arms"))),
                 GymStep(Ability.ListNotes, StepDetail.Notes(2)),
+                GymStep(Ability.ShareWorkout, StepDetail.Nothing),
+                GymStep(Ability.EndWorkoutLink, StepDetail.Nothing),
             ),
         ),
     )
@@ -410,6 +412,8 @@ class CoachTest {
         assertShows("Legs · Arms")
         assertShows("Read your notes")
         assertShows("2 notes")
+        assertShows("Shared a workout")
+        assertShows("Ended a workout link")
 
         goBack()
         assertGone("What Coach read")
