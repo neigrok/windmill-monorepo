@@ -96,7 +96,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
 
     var isMenuOpen by rememberSaveable { mutableStateOf(false) }
     var pressed by remember { mutableStateOf<IntOffset?>(null) }
-    val done = stringResource(R.string.steps_done)
+    val takesBack = stringResource(R.string.done_and_reset)
 
     Box(modifier.notingPress { pressed = it }) {
         SwipedRow(
@@ -116,7 +116,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
                     marked = row.found?.found,
                 ),
                 modifier = Modifier.semantics {
-                    if (ticked == true) stateDescription = done
+                    if (ticked == true) stateDescription = takesBack
                     customActions = all.map { CustomAccessibilityAction(it.words) { it.act(); true } }
                 },
                 voice = when (state) {

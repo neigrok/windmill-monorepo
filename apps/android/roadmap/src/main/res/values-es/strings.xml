@@ -149,6 +149,7 @@
     <string name="discard_step_question">¿Descartar el paso?</string>
     <string name="steps_done">Hecho</string>
     <string name="done_of_total">Hechos: %1$s de %2$s</string>
+    <string name="done_and_reset">Hecho. Usa la acción Restablecer para deshacerlo.</string>
     <string name="edit_step">Editar</string>
     <string name="file_not_opened">No se pudo abrir el archivo.</string>
     <string name="file_not_read">No se pudo leer “%1$s”.</string>
@@ -261,7 +262,9 @@
     <string name="next_steps">Siguiente</string>
     <string name="no_roadmaps_match">Ninguna hoja de ruta coincide con “%1$s”</string>
     <string name="no_roadmaps_yet">Aún no hay hojas de ruta</string>
+    <string name="no_steps">Sin pasos</string>
     <string name="no_steps_match">Ningún paso coincide con “%1$s”</string>
+    <string name="no_steps_of_kind">Ningún paso coincide</string>
     <string name="no_steps_yet">Aún no hay pasos</string>
     <string name="no_text_to_paste">No hay texto para pegar</string>
     <string name="not_found">No encontrado</string>
@@ -275,6 +278,7 @@
     <string name="paste_steps">Pegar pasos</string>
     <string name="pasted_plan">Plan pegado</string>
     <string name="plum">Ciruela</string>
+    <string name="progress_and_offline">%1$s · Sin conexión</string>
     <string name="recolor">Cambiar color</string>
     <string name="reset">Restablecer</string>
     <string name="roadmap_at_its_limit">Esta hoja de ruta está en su límite.</string>
@@ -304,6 +308,7 @@
     </plurals>
     <string name="show_all">Mostrar todos</string>
     <string name="show_board">Mostrar tablero</string>
+    <string name="show_graph">Mostrar mapa</string>
     <string name="sky">Cielo</string>
     <string name="start_from">Empezar desde</string>
     <string name="steps">Pasos</string>
@@ -518,6 +523,7 @@
     </plurals>
     <string name="roadmap_gone_copy_words">La hoja de ruta se eliminó en otro lugar. Copia tu texto para no perderlo.</string>
     <string name="folder_gone_copy_words">La carpeta se eliminó en otro lugar. Copia tu texto para no perderlo.</string>
+    <string name="roadmap_guide_readers">Tus agentes y las personas con quienes compartas esta hoja de ruta pueden leer la guía.</string>
     <string name="folder_guide_readers">Se lee primero en cada hoja de ruta de aquí. Solo tú y tus agentes pueden leerla.</string>
     <string name="its_guide_goes">Su guía también se elimina.</string>
     <plurals name="keep_roadmaps_or_not">

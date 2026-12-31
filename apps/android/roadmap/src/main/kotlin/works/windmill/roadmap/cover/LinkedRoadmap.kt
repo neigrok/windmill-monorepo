@@ -20,7 +20,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.bars.CloseButton
@@ -53,9 +52,6 @@ import works.windmill.roadmap.sharing.forking
 
 // How long the person's own roadmaps are waited for before one that is not among them counts as somebody else's.
 private val LONGEST_WAIT_FOR_OWN = 10.seconds
-
-// How long a copy that is made is waited for.
-private val LONGEST_ARRIVAL = 15.seconds
 
 private sealed interface CoverPlace {
     data object Views : CoverPlace
@@ -96,7 +92,8 @@ private fun LinkedRoadmap(link: RoadmapLink, room: Roadmap, lead: @Composable ()
 
     own?.let { roadmap ->
         val trail = listOfNotNull(link.step.takeIf { roadmap == link.roadmap })
-        return RoadmapRoom(lead, room, start = OpenPages(roadmap, trail = trail))
+        val isGraph = room.work.store.views.isGraph(roadmap)
+        return RoadmapRoom(lead, room, start = OpenPages(roadmap, isGraph = isGraph, trail = trail))
     }
     if (waits && room.roadmaps.awaits == Awaits.Answers) {
         LaunchedEffect(Unit) {
@@ -124,7 +121,7 @@ private fun Cover(
     onOwn: (roadmap: String) -> Unit,
 ) {
     val shared = room.work.store.shared
-    val pages = rememberSaveable(saver = RoadmapPages.Saver) { RoadmapPages(OpenPages(link.roadmap, isGraph = true)) }
+    val pages = rememberSaveable(saver = RoadmapPages.saver()) { RoadmapPages(OpenPages(link.roadmap, isGraph = true)) }
     val open = pages.open
 
     val reading = remember { BoardReading() }
@@ -208,9 +205,9 @@ private fun forkDoor(roadmap: String, room: Roadmap, tell: (String) -> Unit, onO
         // Nothing arrives on a page that is not drawn, so its person's time away does not count.
         onMade = { made ->
             lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                val arrived = withTimeoutOrNull(LONGEST_ARRIVAL) { snapshotFlow { now.roadmaps.root(made) }.filterNotNull().first() }
+                val arrived = snapshotFlow { now.roadmaps.root(made) }.filterNotNull().first()
                 room.work.leaveFork()
-                arrived?.let(onOwn)
+                onOwn(arrived)
             }
         },
     )
