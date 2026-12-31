@@ -9,6 +9,7 @@ import androidx.activity.ComponentDialog
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -17,17 +18,22 @@ import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.TouchInjectionScope
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotFocused
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.getBoundsInRoot
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.isPopup
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -40,15 +46,20 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -291,6 +302,36 @@ class CoachTest {
     }
 
     @Test
+    fun `an old conversation opens where Coach's last answer begins, and a new one with the keyboard, which a drag lowers`() {
+        val long = (1..40).joinToString("\n\n") { "Part $it" }
+        talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00"))
+        talks.tell("big", answer("a3", long, "2030-06-15T12:00:10"))
+
+        inTalk {
+            assertEquals("Part 1", spoken().first())
+            onNodeWithContentDescription("Jump to latest").assertIsDisplayed()
+
+            val field = onNode(hasSetTextAction())
+            field.assertIsNotFocused().performClick()
+            field.assertIsFocused()
+            transcript().performTouchInput { swipeUp() }
+            waitForIdle()
+            field.assertIsNotFocused()
+
+            tapSymbol("History")
+            tapSymbol("New chat")
+            onNode(hasSetTextAction()).assertIsFocused()
+
+            tapSymbol("History")
+            tap("Big talk")
+            assertEquals("Part 1", spoken().first())
+            talks.tell("big", answer("a3", "Half", "2030-06-15T12:00:10", Standing.Working(latest = null)))
+            waitForIdle()
+            onAllNodesWithContentDescription("Jump to latest").assertCountEquals(0)
+        }
+    }
+
+    @Test
     fun `an answer that is written shows its latest step alone, and stays in sight as it grows`() = inTalk {
         val at = "2030-06-15T12:00:10"
         talks.tell("big", question("q3", "Long question", "2030-06-15T12:00:00"))
@@ -431,6 +472,26 @@ class CoachTest {
     }
 
     @Test
+    fun `what is selected in an answer stays so while one reads further`() {
+        val long = (1..40).joinToString("\n\n") { "Part $it" }
+        talks.tell("big", answer("a3", long, "2030-06-15T12:00:10"))
+
+        inTalk {
+            onNodeWithText("Part 9").performTouchInput { longClick() }
+            tap("Select text")
+            onNodeWithText("Part 9").performTouchInput { longClick() }
+            val handles = onAllNodes(isPopup())
+            handles.assertCountEquals(2)
+
+            val stood = onNodeWithText("Part 9").getBoundsInRoot().top
+            transcript().performTouchInput { swipeUp(startY = centerY, endY = centerY - 100.dp.toPx()) }
+            waitForIdle()
+            assertTrue(onNodeWithText("Part 9").getBoundsInRoot().top < stood)
+            handles.assertCountEquals(2)
+        }
+    }
+
+    @Test
     fun `an answer is reported with what its person adds, and the words stay until that came through`() = inTalk { restoration ->
         val reports = mutableListOf<AnswerReport>()
         val ends = Channel<ReportTrouble?>()
@@ -514,6 +575,22 @@ class CoachTest {
 
             tapSymbol("Photo")
             assertGone("Long question")
+
+            // It is as wide as the window, and what is nearer begins the further out of it.
+            fun leftAfter(gesture: TouchInjectionScope.() -> Unit): Dp {
+                val photo = onNodeWithContentDescription("Photo")
+                photo.performTouchInput(gesture)
+                waitForIdle()
+
+                return photo.getUnclippedBoundsInRoot().left
+            }
+            val twice = leftAfter { doubleClick() }
+            val back = leftAfter { doubleClick() }
+            val pinched = leftAfter {
+                pinch(center - Offset(20f, 0f), center - Offset(180f, 0f), center + Offset(20f, 0f), center + Offset(180f, 0f))
+            }
+            assertEquals(listOf((-206).dp, 0.dp, (-618).dp), listOf(twice, back, pinched))
+
             goBack()
             assertShows("Long question")
         }

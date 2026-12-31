@@ -46,7 +46,7 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
         open = open.copy(talk = open.talk.change())
     }
 
-    override fun show(conversation: String?) = turn { OpenTalk(conversation) }
+    override fun show(conversation: String?) = turn { OpenTalk.opened(conversation) }
 
     // A new chat that begins with these words.
     fun bring(words: BroughtWords) = turn { OpenTalk(brought = words) }

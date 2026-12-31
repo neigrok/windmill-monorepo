@@ -73,6 +73,7 @@ import works.windmill.gym.coach.CoachReviewPage
 import works.windmill.gym.coach.CoachTab
 import works.windmill.gym.coach.CoachTabFoot
 import works.windmill.gym.coach.OverCoach
+import works.windmill.gym.coach.greets
 import works.windmill.gym.coach.gymCoachWords
 import works.windmill.gym.coach.notes.CoachNotePage
 import works.windmill.gym.coach.notes.CoachNotesPage
@@ -288,6 +289,8 @@ fun GymRoom(
         pages.openRoutine(id)
     }
     val create: () -> Unit = { scope.launch { gym.work.minted(ProgramStore::newRoutineId)?.let(pages::create) } }
+    val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
+    val isCoachInSight = isOverWorkout || (place?.isInFront != true && chosen == GymTab.Coach)
     val coach = gym.coach?.let {
         CoachPlace(
             it,
@@ -306,7 +309,7 @@ fun GymRoom(
             ),
             ProposalReader(gym.program, numbers(gym.work.store.limits), logDates(it.talks.today)),
             isWorkoutOpen = workouts?.open != null,
-            isNew = !it.calls.isSignedIn || gym.program.routines.isEmpty(),
+            greets(it, coachPages.open.talk, hasRoutines = gym.program.routines.isNotEmpty(), isCoachInSight),
             onBuildOwn = {
                 it.work.keepSetupAnswered()
                 leaveCoach()
@@ -327,9 +330,8 @@ fun GymRoom(
         if (isOffered) choose(GymTab.Coach)
     }
 
-    val isOverWorkout = place?.isShown == true && coachPages.open.isOverWorkout
     LaunchedEffect(place?.isShown) { if (place?.isShown != true) coachPages.leaveWorkout() }
-    val talk = coach?.let { openTalk(it.talk, isInSight = isOverWorkout || (place?.isInFront != true && chosen == GymTab.Coach)) }
+    val talk = coach?.let { openTalk(it.talk, isCoachInSight) }
 
     PageStack(
         pages = listOfNotNull(

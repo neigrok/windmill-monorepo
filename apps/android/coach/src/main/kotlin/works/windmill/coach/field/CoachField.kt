@@ -2,6 +2,7 @@ package works.windmill.coach.field
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -64,11 +65,12 @@ internal class FieldActs(
     val isStopping: Boolean,
     val maySend: Boolean,
     val onPhoto: ((PhotoSource) -> Unit)?,
+    val onEnlarge: (String) -> Unit,
     val onSend: (() -> Unit)?,
     val onStop: (() -> Unit)?,
 )
 
-// A photo and words for Coach. While an answer is written here nothing can be typed, and Stop stands where Send was.
+// A photo and words for Coach. While an answer is written here the next question is typed, and Stop stands where Send was.
 @Composable
 internal fun CoachField(
     question: TypedQuestion,
@@ -79,7 +81,7 @@ internal fun CoachField(
     focus: FocusRequester,
     modifier: Modifier = Modifier,
 ) {
-    val isOpen = question.stands == TypedQuestion.Stands.Here && !acts.isAnsweringHere
+    val isOpen = question.stands == TypedQuestion.Stands.Here
 
     Surface(
         modifier.fillMaxWidth(),
@@ -88,7 +90,7 @@ internal fun CoachField(
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Column(Modifier.padding(Space.hair)) {
-            PhotoBeside(question, isOpen)
+            PhotoBeside(question, isOpen, acts.onEnlarge)
 
             Row(verticalAlignment = Alignment.Bottom) {
                 PhotoMenu(sources, acts.onPhoto.takeIf { isOpen && question.photo !is TypedPhoto.Preparing })
@@ -153,7 +155,7 @@ private fun PhotoMenu(sources: List<PhotoSource>, onPhoto: ((PhotoSource) -> Uni
 
 // The photo as it will be sent, with its way out at its corner.
 @Composable
-private fun PhotoBeside(question: TypedQuestion, isOpen: Boolean) {
+private fun PhotoBeside(question: TypedQuestion, isOpen: Boolean, onEnlarge: (String) -> Unit) {
     val photo = question.photo
     if (photo == TypedPhoto.None) return
 
@@ -168,7 +170,7 @@ private fun PhotoBeside(question: TypedQuestion, isOpen: Boolean) {
                     val says = stringResource(R.string.preparing_photo)
                     Box(Modifier.semantics { contentDescription = says }) { Progress(ProgressSize.Line) }
                 }
-                is TypedPhoto.Here -> ChosenPhoto(photo)
+                is TypedPhoto.Here -> ChosenPhoto(photo) { onEnlarge(photo.asked.id) }
             }
         }
 
@@ -184,12 +186,17 @@ private fun PhotoBeside(question: TypedQuestion, isOpen: Boolean) {
 }
 
 @Composable
-private fun ChosenPhoto(photo: TypedPhoto.Here) {
+private fun ChosenPhoto(photo: TypedPhoto.Here, onEnlarge: () -> Unit) {
     val side = with(LocalDensity.current) { PhotoSide.roundToPx() }
     val shown by produceState<Shown>(Shown.Waiting, photo) { value = photo.bytes?.let { decoded(it, side) } ?: Shown.Absent }
 
     when (val shown = shown) {
-        is Shown.Here -> Image(shown.picture, stringResource(R.string.photo), Modifier.size(PhotoSide), contentScale = ContentScale.Crop)
+        is Shown.Here -> Image(
+            shown.picture,
+            stringResource(R.string.photo),
+            Modifier.size(PhotoSide).clickable(onClickLabel = stringResource(R.string.enlarge_photo), onClick = onEnlarge),
+            contentScale = ContentScale.Crop,
+        )
         Shown.Absent -> Icon(painterResource(Design.drawable.photo_library), stringResource(R.string.photo))
         Shown.Waiting -> {}
     }

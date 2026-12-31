@@ -29,12 +29,14 @@ import works.windmill.gym.workout.WorkoutFake
 import works.windmill.gym.workout.WorkoutWork
 import works.windmill.gym.workout.Workouts
 
-// The gym with a conversation, "Big talk", that made these proposals. What a connected tool proposed stands in none.
+// The gym with a conversation, "Big talk", that made these proposals, unless nothing was asked yet. What a connected tool
+// proposed stands in none.
 class CoachRig(
     proposals: List<Proposal>,
     tools: List<Proposal> = emptyList(),
     private val isTraining: Boolean = false,
     hasRoutines: Boolean = true,
+    hasTalk: Boolean = true,
     private val refused: RefusedChange? = null,
 ) {
     private val legs = Routine("legs", "Legs", listOf(PlanLine("back-squat", List(3) { SetTarget(5, 100.0) }), PlanLine("leg-curl")))
@@ -46,7 +48,7 @@ class CoachRig(
     private val talk = TalkFake("Big talk", listOf(question("q1", "Can it get heavier?", "2030-06-15T10:00:00"), said))
     private val row = ConversationRow("big", "Big talk", said.at, ComesTo.Words)
 
-    val talks = TalksFake(listOf(row), mapOf("big" to talk)).also { it.propose(tools + proposals) }
+    val talks = TalksFake(listOf(row).filter { hasTalk }, mapOf("big" to talk).filter { hasTalk }).also { it.propose(tools + proposals) }
 
     // What an account and the network give.
     var calls by mutableStateOf(CoachCalls())

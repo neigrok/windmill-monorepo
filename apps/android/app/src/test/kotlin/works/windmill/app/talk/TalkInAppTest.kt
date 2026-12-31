@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
+import java.util.TimeZone
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
@@ -21,6 +22,7 @@ import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import works.windmill.app.MainActivity
+import works.windmill.app.Page
 import works.windmill.app.WindmillApplication
 import works.windmill.app.account.Whose
 import works.windmill.app.behind.WorkBehind
@@ -29,10 +31,12 @@ import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.TalkFeel
+import works.windmill.journal.talk.TalkDoor
 import works.windmill.pictures.press
 import works.windmill.pictures.waitFor
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.Room
+import works.windmill.shell.SignInOffer
 import works.windmill.system.Seal
 import works.windmill.system.ServiceStream
 import works.windmill.system.StreamedRequest
@@ -61,6 +65,13 @@ class TalkInAppTest {
         waitUntilSo { service.doors.size == takes }
         service.doors.last().starts()
         waitUntilSo { app.heard.isOpen.value }
+    }
+
+    private fun ComposeUiTest.signOut() {
+        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
+        waitUntilSo { leaving.isCompleted || app.account.progress is AccountProgress.AsksToLeave }
+        app.account.answer(LeaveAnswer.DISCARD)
+        waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
     }
 
     // Whoever presses Talk on a new phone is asked to sign in first.
@@ -107,10 +118,7 @@ class TalkInAppTest {
         assertEquals(false, printed.any { "Big task" in it })
 
         listen(takes = 2)
-        val leaving = app.scope.async { app.account.askToLeave("John Doe") }
-        waitUntilSo { app.account.progress is AccountProgress.AsksToLeave }
-        app.account.answer(LeaveAnswer.DISCARD)
-        waitUntilSo { app.account.whose == Whose.Phones && leaving.isCompleted }
+        signOut()
         waitUntilSo { !app.heard.isOpen.value && service.doors.last().isClosed.value }
         phone.close()
     }
@@ -121,6 +129,7 @@ class TalkInAppTest {
 
         app.signIn.typeCode("john@example.com", "123456")
         waitUntilSo { service.doors.size == 1 }
+        assertEquals(false, talk.goesOn)
         service.doors.last().starts()
         waitUntilSo { app.heard.isOpen.value }
         waitFor(hasContentDescription("Stop"))
@@ -130,6 +139,74 @@ class TalkInAppTest {
         service.doors.last().completes("Big task")
         waitUntilSo { app.journal.open?.writing?.given?.words == "Big task" }
         phone.close()
+    }
+
+    // No room is open, which would ask for the press at once or let go of it.
+    @Test
+    fun `a press that asked its person in is not owed to them once they gave that up, though they sign in later`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+
+        for (givesUp in listOf({ app.signIn.declineOffer() }, { app.signIn.standOn(Page.You) })) {
+            talk.open(TalkDoor.SignIn)
+            givesUp()
+            app.signIn.typeCode("john@example.com", "123456")
+            waitUntilSo { app.signIn.reached != null && !app.aiAnswers.isReading }
+            assertEquals(false, talk.goesOn)
+            app.signIn.follow()
+
+            signOut()
+        }
+    }
+
+    @Test
+    fun `a press is owed to who was led in once their answers are here, until its room is left or they are signed out`() = runEmptyComposeUiTest {
+        waitUntilSo { app.remembered.firstPage != null }
+
+        for (isOver in listOf({ talk.end() }, { signOut() })) {
+            app.signIn.standOn(Page.InRoom(Room.Journal))
+            talk.open(TalkDoor.SignIn)
+            assertEquals(SignInOffer.Talk, app.signIn.offer)
+            service.slows(true)
+            app.signIn.typeCode("john@example.com", "123456")
+            waitUntilSo { app.signIn.reached != null && app.account.progress == AccountProgress.Rests && app.aiAnswers.isReading }
+            assertEquals(false, talk.goesOn)
+
+            service.slows(false)
+            waitUntilSo { talk.goesOn }
+            app.signIn.follow()
+
+            isOver()
+            assertEquals(false, talk.goesOn)
+            if (app.account.whose is Whose.Persons) signOut()
+        }
+    }
+
+    @Test
+    fun `whoever is signed in already is asked to sign in again`() = runEmptyComposeUiTest {
+        app.signIn.typeCode("john@example.com", "123456")
+        waitUntilSo { app.account.whose is Whose.Persons }
+
+        talk.open(TalkDoor.SignIn)
+        assertEquals(SignInOffer.Again, app.signIn.offer)
+    }
+
+    @Test
+    fun `a press leaves the page of a day that is over for today's`() = runEmptyComposeUiTest {
+        val here = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Pago_Pago"))
+            app.journal.look()
+            waitUntilSo { app.journal.open != null }
+            val writing = checkNotNull(app.journal.open).writing
+            val over = writing.given.day
+
+            // The clocks there are twenty-five hours ahead.
+            TimeZone.setDefault(TimeZone.getTimeZone("Pacific/Kiritimati"))
+            talk.press()
+            waitUntilSo { writing.given.day > over }
+        } finally {
+            TimeZone.setDefault(here)
+        }
     }
 
     @Test
@@ -150,16 +227,21 @@ class TalkInAppTest {
         assertEquals(Triple(false, 0, false), Triple(talk.goesOn, service.doors.size, app.heard.isOpen.value))
         waitForIdle()
 
-        // This one waits for what was typed to be kept.
+        // This one waits for what was typed to be kept, and the lock is told after it.
         app.journal.open?.writing?.typed("Small task", composing = false)
         talk.press()
         talk.leaveFront()
-        talk.end()
+        talk.locked()
+        waitUntilSo { TalkFeel.LOCKED in felt }
 
-        // A hand feels whatever comes of a press, so neither of the two came to anything.
+        app.journal.open?.writing?.typed("Small task again", composing = false)
+        talk.press()
+        talk.leaveFront()
+
+        // A hand feels whatever comes of a press, so none of the three came to anything, also as the next one follows at once.
         listen(takes = 1)
-        waitUntilSo { felt.size >= 2 }
-        assertEquals(listOf(TalkFeel.PRESSED, TalkFeel.MICROPHONE_OPENED), felt)
+        waitUntilSo { TalkFeel.MICROPHONE_OPENED in felt }
+        assertEquals(listOf(TalkFeel.LOCKED, TalkFeel.PRESSED, TalkFeel.MICROPHONE_OPENED), felt)
         phone.close()
     }
 }

@@ -1,9 +1,11 @@
 package works.windmill.app.talk
 
 import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import works.windmill.app.ai.PlayedAiService
 import works.windmill.system.LiveNetwork
 import works.windmill.system.LiveRequest
@@ -109,20 +111,31 @@ class PlayedDoor(private val call: String, val asked: String) : LiveSocket {
     }
 }
 
-// A microphone that hears what a test has it hear.
+// A microphone that hears what a test has it hear, and does not close while it is slow.
 class PlayedMicrophone : Microphone {
     override var isAllowed = true
     private val sounds = Channel<ByteArray>()
+    private val isSlow = MutableStateFlow(false)
     val isOpen = MutableStateFlow(false)
 
+    // How it was opened and closed, in that order.
+    val turns = CopyOnWriteArrayList<String>()
+
     override suspend fun listen(onSound: suspend (ByteArray) -> Unit): MicrophoneEnd {
+        turns += "opens"
         isOpen.value = true
         try {
             for (sound in sounds) onSound(sound)
         } finally {
+            withContext(NonCancellable) { isSlow.first { !it } }
+            turns += "closes"
             isOpen.value = false
         }
         return MicrophoneEnd.Failed
+    }
+
+    fun slows(isSlowNow: Boolean) {
+        isSlow.value = isSlowNow
     }
 
     // A tenth of a second in which somebody speaks, told from the others by its first byte.

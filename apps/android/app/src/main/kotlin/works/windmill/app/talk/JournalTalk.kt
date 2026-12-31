@@ -59,8 +59,8 @@ class JournalTalk(
             return isOwed && account.whose is Whose.Persons && account.progress == AccountProgress.Rests && !aiAnswers.isReading
         }
 
-    // A press on its way to the keeper, for as long as what was typed is still being kept.
-    private var isOnItsWay = false
+    // A press waits until what was typed is kept. The last one alone is made then, and none whose person has left the app since.
+    private var lastPress = 0
 
     init {
         scope.launch { keeper.shown.collect { shown = it } }
@@ -71,10 +71,11 @@ class JournalTalk(
 
     override fun press() {
         isOwed = false
-        isOnItsWay = true
+        lastPress += 1
+        val press = lastPress
         acts.trySend {
             val writing = journal.open?.writing
-            if (writing?.handsOver() == true && isOnItsWay) {
+            if (writing?.handsOver() == true && press == lastPress) {
                 if (writing.given.day != journal.today()) journal.comeToToday()
                 keeper.press()
             }
@@ -95,7 +96,7 @@ class JournalTalk(
     // The app is no longer before its person, which nothing that waits here holds up. No press outlives it, so the microphone does not open behind them, nor by itself once they are back.
     fun leaveFront() {
         isOwed = false
-        isOnItsWay = false
+        lastPress += 1
         keeper.hear(TalkHeard.LeftFront)
     }
 
