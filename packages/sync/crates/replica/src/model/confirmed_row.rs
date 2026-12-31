@@ -60,10 +60,11 @@ pub struct ConfirmedRow {
 
 impl ConfirmedRow {
     pub fn key(row_set: &RowSet, type_name: &str, id: &RecordId) -> Key {
-        let record = [KeyPart::text(type_name), KeyPart::id(id)];
+        let [handle, scope, generation] = row_set.parts();
+        let type_name = KeyPart::text(type_name);
         Key::new(
             Table::ConfirmedRow,
-            [row_set.parts().as_slice(), &record].concat(),
+            &[handle, scope, generation, type_name, KeyPart::id(id)],
         )
     }
 
@@ -176,6 +177,14 @@ impl Entity for ConfirmedRow {
         let key = body.key();
         let generation = key.number(2, "a row set's generation")?;
         let row_set = RowSet::new(key.handle()?, key.scope(1)?, generation);
+
+        // Almost every row is as its writer left it, and is read without a tree of its text. Any other is read by one, or refused by it.
+        let type_decl = registry.type_decl(&key.text(3, "a type's name")?);
+        let row = type_decl.and_then(|type_decl| Row::read(type_decl, body.bytes()));
+        if let Some(row) = row {
+            let kept = Kept::Read(row);
+            return Ok(Self { row_set, kept });
+        }
 
         Self::new(row_set, registry, &body.json()?)
     }

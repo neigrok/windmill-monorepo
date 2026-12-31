@@ -122,7 +122,7 @@ impl DeviceMeta {
     ];
 
     pub fn key() -> Key {
-        Key::new(Self::TABLE, Vec::new())
+        Key::new(Self::TABLE, &[])
     }
 
     // The device's record as a slice holds it, which a store that never wrote one holds empty; none where the slice lacks it.

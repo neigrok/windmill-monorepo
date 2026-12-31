@@ -1,5 +1,5 @@
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
-use std::iter;
 
 use sync_core::declarations::commands::CommandDecl;
 use sync_core::declarations::identity::IdSpace;
@@ -79,16 +79,16 @@ impl Reference {
         registry: &Registry,
         scope: &ScopeRef,
         name: &RecordName,
-        holder: &Json,
+        holder: &dyn Holder,
     ) -> Vec<Self> {
         let own = Self::new(Role::Identity, scope.clone(), name.clone());
         let Some(declared) = registry.type_decl(name.type_name()) else {
             return vec![own];
         };
 
-        let named = Traversal::new(registry, declared).references(scope, holder);
-        let referred = named.into_iter().filter(|reference| reference.role != Role::Identity);
-        iter::once(own).chain(referred).collect()
+        let mut touched = vec![own];
+        touched.extend(Traversal::new(registry, declared).referred(scope, holder));
+        touched
     }
 
     pub fn role(&self) -> Role {
@@ -303,32 +303,64 @@ impl Step {
     }
 }
 
-// E-8's one traversal: the leaves a registry compiled for a record's type or for a command, each with the way to what its base names. A holder is a delta, a row or a guard as the wire carries one, or a command with its arguments.
+// What the leaves of a declaration start from, by the names a holder has for it on the wire.
+#[derive(Clone, Copy, Debug)]
+pub enum Root<'r> {
+    Id,
+    IdPart(usize),
+    Field(&'r str),
+    Arguments,
+}
+
+impl Root<'_> {
+    fn steps(self) -> Vec<Step> {
+        match self {
+            Self::Id => vec![Step::Member("id".into())],
+            Self::IdPart(index) => vec![Step::Member("id".into()), Step::Item(index)],
+            Self::Field(name) => vec![
+                Step::Member("f".into()),
+                Step::Member(name.into()),
+                Step::Item(0),
+            ],
+            Self::Arguments => vec![Step::Member("args".into())],
+        }
+    }
+}
+
+// What a traversal reads: a delta, a row, a guard or a command as the wire carries one, or a delta that was read already.
+pub trait Holder {
+    // The value there, where the holder has one.
+    fn value(&self, root: Root<'_>) -> Option<Cow<'_, Json>>;
+}
+
+impl Holder for Json {
+    fn value(&self, root: Root<'_>) -> Option<Cow<'_, Json>> {
+        Step::find(&root.steps(), self).map(Cow::Borrowed)
+    }
+}
+
+// E-8's one traversal: the leaves a registry compiled for a record's type or for a command, each with what it starts from.
 pub struct Traversal<'r> {
     registry: &'r Registry,
-    leaves: Vec<(&'r Leaf, Vec<Step>)>,
+    leaves: Vec<(&'r Leaf, Root<'r>)>,
 }
 
 impl<'r> Traversal<'r> {
     // A record's: its id, each part of a tuple id, and each field's value in its register.
     pub fn new(registry: &'r Registry, declared: &'r TypeDecl) -> Self {
         let leaves = declared.leaves().iter().map(|leaf| {
-            let base = match leaf.base() {
-                LeafBase::Id => vec![Step::Member("id".into())],
-                LeafBase::IdPart(index) => vec![Step::Member("id".into()), Step::Item(index)],
+            let root = match leaf.base() {
+                LeafBase::Id => Root::Id,
+                LeafBase::IdPart(index) => Root::IdPart(index),
                 LeafBase::Field(field) => {
                     let Some(field) = declared.field_by_id(field) else {
                         unreachable!("a type's leaf starts from a field of that type");
                     };
-                    vec![
-                        Step::Member("f".into()),
-                        Step::Member(field.name().into()),
-                        Step::Item(0),
-                    ]
+                    Root::Field(field.name())
                 }
                 LeafBase::Arguments => unreachable!("a type's leaf starts from its record"),
             };
-            (leaf, base)
+            (leaf, root)
         });
 
         Self {
@@ -339,8 +371,7 @@ impl<'r> Traversal<'r> {
 
     // A command's: every leaf of its declaration starts from its arguments.
     pub fn command(registry: &'r Registry, declared: &'r CommandDecl) -> Self {
-        let arguments = [Step::Member("args".into())];
-        let leaves = declared.leaves().iter().map(|leaf| (leaf, arguments.to_vec()));
+        let leaves = declared.leaves().iter().map(|leaf| (leaf, Root::Arguments));
 
         Self {
             registry,
@@ -349,7 +380,12 @@ impl<'r> Traversal<'r> {
     }
 
     // D-10: the scope a leaf's record lives in, seen from its holder's. None where a treeFrom source holds no id, and where a holder is read outside the tree its declaration lives in.
-    pub fn scope(&self, leaf: &Leaf, holder_scope: &ScopeRef, holder: &Json) -> Option<ScopeRef> {
+    pub fn scope(
+        &self,
+        leaf: &Leaf,
+        holder_scope: &ScopeRef,
+        holder: &dyn Holder,
+    ) -> Option<ScopeRef> {
         if leaf.role() == Role::Identity {
             return Some(holder_scope.clone());
         }
@@ -361,10 +397,11 @@ impl<'r> Traversal<'r> {
             }
             LeafScope::TreeFrom(path) => {
                 let declared = self.leaves.iter();
-                let (source, base) = declared
+                let (source, root) = declared
                     .filter(|(other, _)| other.base() == leaf.base())
                     .find(|(other, _)| other.path() == &**path)?;
-                let Found::Value(tree) = source.find(Step::find(base, holder)?) else {
+                let value = holder.value(*root)?;
+                let Found::Value(tree) = source.find(&value) else {
                     return None;
                 };
                 TreeId::new(tree.as_str()?).ok()
@@ -386,40 +423,52 @@ impl<'r> Traversal<'r> {
         }
     }
 
-    // Each record the holder names in `scope`, with the way to its id, in the leaves' order: a leaf whose id or whose scope the holder does not give names nothing.
-    pub fn located(&self, scope: &ScopeRef, holder: &Json) -> Vec<(Vec<Step>, Reference)> {
-        let mut located = Vec::new();
-        for (leaf, base) in &self.leaves {
-            let Some(Found::Value(id)) = Step::find(base, holder).map(|root| leaf.find(root))
-            else {
-                continue;
-            };
+    // The record a leaf names in a holder of `scope`: none where the holder does not give its id or its scope.
+    fn reference(
+        &self,
+        leaf: &Leaf,
+        root: Root<'_>,
+        scope: &ScopeRef,
+        holder: &dyn Holder,
+    ) -> Option<Reference> {
+        let value = holder.value(root)?;
+        let Found::Value(id) = leaf.find(&value) else {
+            return None;
+        };
 
-            // A record's own id in whatever shape it takes, a tuple included; any other leaf holds a string.
-            let id = match leaf.role() {
-                Role::Identity => RecordId::new(id).ok(),
-                Role::Ordinary | Role::Creation => id.as_str().map(RecordId::named),
-            };
-            let Some(id) = id else {
-                continue;
-            };
-            let Some(lives_in) = self.scope(leaf, scope, holder) else {
-                continue;
-            };
+        // A record's own id in whatever shape it takes, a tuple included; any other leaf holds a string.
+        let id = match leaf.role() {
+            Role::Identity => RecordId::new(id).ok()?,
+            Role::Ordinary | Role::Creation => RecordId::named(id.as_str()?),
+        };
+        let lives_in = self.scope(leaf, scope, holder)?;
 
-            let target = self.registry.type_decl_by_id(leaf.target());
-            let path = leaf.path().iter().map(|name| Step::Member(name.clone()));
-            let place: Vec<Step> = base.iter().cloned().chain(path).collect();
-            let reference =
-                Reference::new(leaf.role(), lives_in, RecordName::new(target.name(), id));
-            located.push((place, reference));
-        }
-
-        located
+        let target = self.registry.type_decl_by_id(leaf.target());
+        let name = RecordName::new(target.name(), id);
+        Some(Reference::new(leaf.role(), lives_in, name))
     }
 
-    pub fn references(&self, scope: &ScopeRef, holder: &Json) -> Vec<Reference> {
-        self.located(scope, holder).into_iter().map(|(_, reference)| reference).collect()
+    // Each record the holder names in `scope`, with the way to its id, in the leaves' order.
+    fn located(&self, scope: &ScopeRef, holder: &Json) -> Vec<(Vec<Step>, Reference)> {
+        let located = self.leaves.iter().filter_map(|(leaf, root)| {
+            let reference = self.reference(leaf, *root, scope, holder)?;
+            let path = leaf.path().iter().map(|name| Step::Member(name.clone()));
+            let place: Vec<Step> = root.steps().into_iter().chain(path).collect();
+            Some((place, reference))
+        });
+        located.collect()
+    }
+
+    // Each record the holder names in `scope`, in the leaves' order.
+    pub fn references(&self, scope: &ScopeRef, holder: &dyn Holder) -> Vec<Reference> {
+        let leaves = self.leaves.iter();
+        leaves.filter_map(|(leaf, root)| self.reference(leaf, *root, scope, holder)).collect()
+    }
+
+    // The same without the holder's own record.
+    fn referred(&self, scope: &ScopeRef, holder: &dyn Holder) -> Vec<Reference> {
+        let leaves = self.leaves.iter().filter(|(leaf, _)| leaf.role() != Role::Identity);
+        leaves.filter_map(|(leaf, root)| self.reference(leaf, *root, scope, holder)).collect()
     }
 
     // The holder as a map renames it: the ids of global types first, then the ids one scope owns, read again from what the first pass wrote, so that a treeFrom scope follows its renamed tree. A pass reads every leaf before it writes one, so no mapping feeds another; a place two leaves share is written once; no mapping renames a creation, but a command called again names the records it made.

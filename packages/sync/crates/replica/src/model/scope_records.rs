@@ -24,11 +24,14 @@ pub struct SpentId {
 
 impl SpentId {
     pub fn key(handle: &Handle, scope: &ScopeRef, type_name: &str, id: &RecordId) -> Key {
-        let scope = scope.to_string();
-        let parts = [handle.as_str(), &scope, type_name].map(KeyPart::text);
         Key::new(
             Table::SpentId,
-            [parts.as_slice(), &[KeyPart::id(id)]].concat(),
+            &[
+                KeyPart::text(handle.as_str()),
+                KeyPart::scope(scope),
+                KeyPart::text(type_name),
+                KeyPart::id(id),
+            ],
         )
     }
 
@@ -162,8 +165,8 @@ pub struct KnownScope {
 
 impl KnownScope {
     pub fn key(handle: &Handle, scope: &ScopeRef) -> Key {
-        let parts = [handle.as_str(), &scope.to_string()].map(KeyPart::text);
-        Key::new(Table::KnownScope, parts.to_vec())
+        let parts = [KeyPart::text(handle.as_str()), KeyPart::scope(scope)];
+        Key::new(Table::KnownScope, &parts)
     }
 
     pub fn learned(handle: Handle, scope: ScopeRef, kind: KnownKind) -> Self {

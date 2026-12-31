@@ -1540,6 +1540,20 @@ in `CoachCalls`.
 `BroughtWords`. Into an empty field they go as a person would type them, and those that are asked are sent at once, only
 once however often Android begins the app anew. Where something waits in the field they stand above it, and nothing is sent.
 
+**The next question is typed while an answer comes.** *Return* begins a new line, in both rooms, and only the button sends.
+While an answer is written in the conversation in sight *Stop* stands in that button's place, and the field takes words and a
+photo as ever; they are sent once the answer has ended. The iPhone's Gym closes its field meanwhile.
+
+**A conversation opens for what its person came for** (`Purpose`). *New chat* and *Ask Coach* are for writing and bring the
+keyboard; History, *Answer ready* and *View chat* are for reading, and show the beginning of Coach's last answer, wherever
+one was the last time. Where the answer is still awaited or has no words the conversation opens at its end. A purpose is
+seen to once: what Android ends and begins anew stands as it was left. Whoever drags the conversation reads, and the
+keyboard goes.
+
+**Coach says who it is until something was asked.** That is read from History and kept nowhere: the greeting stands in a new
+chat while there is no conversation, for whoever is not signed in or has no routine. On a phone that is still being given a
+person's history nobody knows that yet, so nothing is said. Whoever deletes every conversation is greeted once more.
+
 **From the tap to the end of the answer.** `CoachCallsKeeper`, one for each product, holds a question's way in the app,
 and outlives the screen. It asks for the word about the AI service first, where the library wants one, and goes on by
 itself once that is given; it hands the question to `CoachTurns`, which carries one turn at a time and says where its
@@ -1579,6 +1593,10 @@ says the whole answer, with how it ended, as it ends in sight.
 `drive/coach.mjs` goes that way on an emulator: the first question and the word about the AI service, a process killed
 under an answer, that answer reported, a change reviewed and applied, a reader who is not moved, what TalkBack is given,
 German and the largest text.
+
+**A photo is looked at closely** (`PhotoPage`), one that was sent and one that is still in the field: two fingers bring it up
+to four times nearer, one looks around in it, and a double tap brings what was tapped to twice its size, and back. *Back*
+closes it.
 
 **A photo leaves its file behind.** It is drawn anew, upright, in the two sizes of the iPhone, from the phone's own picker,
 camera or files, so neither the place it was taken at nor anything else its file said goes on. The camera writes to one

@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use sync_core::id::GestureId;
 use sync_core::jcs::Canonical;
 
@@ -59,7 +61,7 @@ impl Unread {
     }
 
     // What its replica names the record by, where its table's keys name one so: an entry by its local id, a notice and an Undo record by their ids.
-    pub fn named(&self) -> Option<&str> {
+    pub fn named(&self) -> Option<Cow<'_, str>> {
         self.body.key().text(1, "what its replica names the record by").ok()
     }
 
@@ -82,6 +84,7 @@ impl Stored for Unread {
     fn stored(&self) -> Vec<StoredRecord> {
         let key = self.body.key();
         let named = self.named();
+        let named = named.as_deref();
         let of_local_id =
             |text: &str| LocalId::parse(text).map(|local_id| local_id.gesture().clone());
 

@@ -305,10 +305,7 @@ impl Notice {
     const TABLE: Table = Table::Notice;
 
     pub fn key(handle: &Handle, id: &str) -> Key {
-        Key::new(
-            Self::TABLE,
-            [handle.as_str(), id].map(KeyPart::text).to_vec(),
-        )
+        Key::new(Self::TABLE, &[handle.as_str(), id].map(KeyPart::text))
     }
 
     // A notice from the law's form and its position among its replica's notices; a form that names no id is no notice, hidden or not.
@@ -380,10 +377,8 @@ impl Notice {
 
     // The position a notice holds among its replica's, by the search key a walk of those positions met it at: the next one's follows the last. No body is read for it, so a notice that does not decode hides itself and nothing after it. A position is one whose next is a safe count still: no build writes a notice past that, which none could read back, so a number past it is no position, as a search key that ends with no number has none.
     pub fn met_position(met_at: &SearchKey) -> Result<u64, BodyError> {
-        match met_at.parts() {
-            [_, _, KeyPart::Number(position)] if *position < Number::MAX_SAFE_COUNT => {
-                Ok(*position)
-            }
+        match met_at.parts()[..] {
+            [_, _, KeyPart::Number(position)] if position < Number::MAX_SAFE_COUNT => Ok(position),
             [..] => {
                 let names = "a position another notice can follow, which the search key of a replica's notices ends with";
                 Err(KeyError::new(Self::TABLE, 2, names).into())

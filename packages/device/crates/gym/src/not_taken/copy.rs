@@ -72,8 +72,9 @@ impl WrittenSet {
             None => self.is_deleted,
         };
 
-        let registers = written.registers().into_iter();
-        self.values.extend(registers.map(|(field, register)| (field, register.value().clone())));
+        for (field, register) in written.registers() {
+            self.values.insert(field.into(), register.value().clone());
+        }
     }
 
     // One of those that a call names, in the workout it is called for.

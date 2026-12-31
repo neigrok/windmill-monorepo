@@ -8,8 +8,8 @@ use crate::digest::RowHash;
 use crate::errors::{RecordError, RecordFault};
 use crate::id::{RecordId, RecordKey};
 use crate::jcs::{Canonical, ObjectWriter};
-use crate::json::{Json, ObjectBuilder};
-use crate::record::{ObjectMembers, Part, Record};
+use crate::json::{CanonicalWalk, Json, ObjectBuilder};
+use crate::record::{Lattices, ObjectMembers, Part, Record};
 use crate::seq::{Seq, Serial};
 
 // What a page carries for a row: an alive row whole, counted in the scope digest, a dead one thin.
@@ -110,6 +110,44 @@ impl Row {
         Self::decode(registry, &whole.object())
     }
 
+    // The row of a type that a canonical text holds, read straight into its record. None of any other text, which `decode_paged` reads or refuses: here a row is as `full_form` or `page_form` writes it, and every field is one its type declares.
+    pub fn read(type_decl: &Arc<TypeDecl>, text: &[u8]) -> Option<Self> {
+        let mut row = CanonicalWalk::new(text)?;
+        let mut record = Record::new(Lattices::new(type_decl));
+
+        row.sign(b'{')?;
+        record.read_born(&mut row)?;
+        record.read_part(Part::Registers, &mut row)?;
+        row.member("id")?;
+        let id = RecordId::read(&mut row)?;
+        record.read_life(&mut row)?;
+
+        // Only a dead row comes without its times.
+        let is_timed = row.member("rc").is_some();
+        let mut times = [EpochMs::ZERO; 2];
+        if is_timed {
+            let rc = EpochMs::new(row.count()?)?;
+            row.member("ru")?;
+            times = [rc, EpochMs::new(row.count()?)?];
+        } else if record.is_alive() {
+            return None;
+        }
+
+        row.member("seq")?;
+        let seq = Seq::new(row.count()?)?;
+        row.member("t")?;
+        if row.plain_text()? != type_decl.name() {
+            return None;
+        }
+        record.read_part(Part::Serials, &mut row)?;
+        record.read_part(Part::Texts, &mut row)?;
+        row.sign(b'}')?;
+        row.end()?;
+
+        let [rc, ru] = times;
+        Some(Self::new(id, record, seq, rc, ru))
+    }
+
     // A serial of one of its record's own serial fields, in place of the one it held.
     pub fn with_serial(self, field: &FieldDecl, serial: Serial) -> Result<Self, RecordError> {
         let record = Arc::unwrap_or_clone(self.record).with_serial(field, serial)?;
@@ -133,6 +171,11 @@ impl Row {
     }
 
     pub fn record(&self) -> &Record {
+        &self.record
+    }
+
+    // The same record for whoever goes on holding it, so that nothing of it is copied.
+    pub fn shared_record(&self) -> &Arc<Record> {
         &self.record
     }
 
@@ -194,6 +237,7 @@ impl Row {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::limits::JSON_MAX_DEPTH;
 
     fn card_registry() -> Registry {
         let document = Json::parse(
@@ -267,6 +311,101 @@ mod tests {
         assert_eq!(page_form.hash(), None);
         assert_eq!(card.body(), Some(card.full_form()));
         assert_eq!(task.body(), None);
+    }
+
+    // Texts as a store and a page hold them: every member there is, a dead row whole and thin, one of a type without life, and values that nest and that need escapes.
+    fn written_rows() -> [&'static str; 5] {
+        [
+            concat!(
+                r#"{"born":"5:0:r_aaaaaaaaaaaa","f":{"stage":["done","5:0:r_aaaaaaaaaaaa"],"#,
+                r#""title":["Big \"task\"\n\u0001 😀","12:3:srv"]},"id":"abcdefgh","life":["alive","5:0:r_aaaaaaaaaaaa"],"#,
+                r#""rc":1000,"ru":2000,"seq":7,"t":"card","x":{"notes":{"merged":true,"rev":3,"text":"First\tdraft"}}}"#,
+            ),
+            concat!(
+                r#"{"born":"5:0:r_aaaaaaaaaaaa","f":{"title":[{"a":[1.5,null,-7,"b"],"c":{}},"5:0:r_aaaaaaaaaaaa"]},"#,
+                r#""id":"abcdefgh","life":["dead","9:0:r_aaaaaaaaaaaa"],"rc":1000,"ru":2000,"seq":8,"t":"card"}"#,
+            ),
+            concat!(
+                r#"{"born":"5:0:r_aaaaaaaaaaaa","id":"abcdefgh","#,
+                r#""life":["dead","9:0:r_aaaaaaaaaaaa"],"seq":8,"t":"card"}"#,
+            ),
+            r#"{"f":{"done":[true,"0:0:"]},"id":["p1",["p2"]],"rc":0,"ru":9007199254740991,"seq":0,"t":"pin"}"#,
+            r#"{"id":"quote \" here","rc":1,"ru":1,"seq":1,"t":"pin"}"#,
+        ]
+    }
+
+    #[test]
+    fn a_row_is_read_from_its_text_as_from_its_tree() {
+        let registry = card_registry();
+
+        for written in written_rows() {
+            let tree = Json::parse(written.as_bytes()).unwrap();
+            let type_name = tree.get("t").and_then(Json::as_str).unwrap();
+            let read = Row::read(registry.type_decl(type_name).unwrap(), written.as_bytes());
+            assert_eq!(read, Some(Row::decode_paged(&registry, &tree).unwrap()));
+        }
+    }
+
+    // Whatever became of a text on a disk: it is read as its tree is, or left to the tree, which reads or refuses it.
+    #[test]
+    fn a_text_with_a_byte_changed_is_never_read_as_its_tree_is_not() {
+        let registry = card_registry();
+        let replacements = b"{}[],:\"\\09-. eant\n\x7f\xff";
+
+        for written in written_rows() {
+            let tree = Json::parse(written.as_bytes()).unwrap();
+            let type_name = tree.get("t").and_then(Json::as_str).unwrap();
+            let type_decl = registry.type_decl(type_name).unwrap();
+
+            let bytes = written.as_bytes();
+            let mut changed: Vec<Vec<u8>> = Vec::new();
+            for at in 0..bytes.len() {
+                let (before, after) = bytes.split_at(at);
+                changed.push(before.to_vec());
+                changed.push([before, &after[1..]].concat());
+                changed.push([before, &after[..1], after].concat());
+                changed
+                    .extend(replacements.iter().map(|new| [before, &[*new], &after[1..]].concat()));
+            }
+            changed.push([bytes, b" "].concat());
+            changed.push([bytes, bytes].concat());
+
+            for text in changed {
+                let Some(read) = Row::read(type_decl, &text) else {
+                    continue;
+                };
+                let tree = Json::parse(&text).unwrap();
+                assert_eq!(read, Row::decode_paged(&registry, &tree).unwrap());
+            }
+        }
+    }
+
+    #[test]
+    fn a_text_is_read_only_where_its_members_are_its_types_own_and_no_value_nests_too_deep() {
+        let registry = card_registry();
+        let pin = registry.type_decl("pin").unwrap();
+        let row = |f: &str| {
+            format!(r#"{{"f":{{{f}}},"id":"p1","rc":1,"ru":1,"seq":1,"t":"pin"}}"#).into_bytes()
+        };
+        let nested = |depth: usize| {
+            let value = "[".repeat(depth) + &"]".repeat(depth);
+            row(&format!(r#""done":[{value},"5:0:srv"]"#))
+        };
+        // The row, its part and the register are three.
+        let deepest = JSON_MAX_DEPTH - 3;
+        assert!(Row::read(pin, &nested(deepest)).is_some());
+
+        let left_to_the_tree = [
+            nested(deepest + 1),
+            row(""),
+            row(r#""shine":["gold","4:0:srv"]"#),
+            row(r#""done":[true,"4:0:srv"],"done":[true,"4:0:srv"]"#),
+            row(r#""done":[true,"4:0:srv"],"shine":["gold","4:0:srv"]"#),
+            row(r#""done": [true,"4:0:srv"]"#),
+            br#"{"id":"p1","seq":1,"t":"pin"}"#.to_vec(),
+        ];
+        let read = left_to_the_tree.map(|text| Row::read(pin, &text));
+        assert_eq!(read, [None, None, None, None, None, None, None]);
     }
 
     #[test]
