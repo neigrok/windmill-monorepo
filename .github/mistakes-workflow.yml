@@ -17,7 +17,8 @@ permissions:
 jobs:
   mistakes:
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    # Plan a job for an hour at most. The rest is for a list of which more lives than one in six.
+    timeout-minutes: 190
     strategy:
       fail-fast: false
       max-parallel: 4
@@ -29,7 +30,7 @@ jobs:
       - uses: ./.github/actions/android-tools
         with:
           rust-target: aarch64-linux-android
-      - run: timeout 5400 python3 tools/mistakes/mistakes.py plant tools/mistakes/list.py ${{ matrix.job }}
+      - run: timeout 10800 python3 tools/mistakes/mistakes.py plant tools/mistakes/list.py ${{ matrix.job }}
         env:
           # The next build after a mistake holds one changed file.
           CARGO_INCREMENTAL: 1

@@ -36,6 +36,6 @@ and says which mistake no test has seen. It plants on GitHub's machines alone.
 | lived | every test passed: one is missing, or the mistake changes nothing and belongs under `harmless` |
 | hung | the tests ran three times as long as they usually do, two minutes at least, and were ended. No test has said a word |
 | did not build, not there | the list is wrong, or the code has moved on |
-| not tried | the tests were red with nothing planted, or the job was cut off |
+| not tried | its tests were red with nothing planted, or did not run, or the job was cut off |
 
 The run is red unless each was caught or lives as the list says.

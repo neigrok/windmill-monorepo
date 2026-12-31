@@ -140,12 +140,26 @@ class PlantedMistakes(unittest.TestCase):
         left = [Path("apps/android", f"{name}.pid").read_text() for name in ("daemon", "worker")]
         self.assertEqual([is_running(pid) for pid in (*left, str(stranger.pid))], [False, False, True])
 
-    def test_nothing_is_tried_over_tests_that_are_red_as_they_are(self):
+    def test_a_mistake_is_not_tried_where_its_own_tests_are_red_or_missing_as_it_is(self):
         Path(RUST).write_text("limit 9\nfirst 1\nkeep yes\ncolour red\n")
+        begins, takes = PAGE.only("a_page_begins"), PAGE.only("takes::a_take_is_lost")
 
-        rows = self.found([Mistake("another colour", ((RUST, "colour red", "colour blue"),), PAGE)])
+        rows = self.found([
+            Mistake("a page from nought", ((RUST, "first 1", "first 0"),), begins),
+            Mistake("another colour", ((RUST, "colour red", "colour blue"),), begins, (PAGE,)),
+            Mistake("a take that is lost", ((RUST, "keep yes", "keep no"),), takes),
+            Mistake("a journal that stays shut", ((KOTLIN, "opens", "shut"),), JOURNAL),
+        ])
 
-        self.assertEqual(rows, [Row("another colour", Verdict.NOT_TRIED, "-p page is red with nothing planted: page::tests::a_page_ends")])
+        self.assertEqual(
+            [(row.verdict, row.why) for row in rows],
+            [
+                (Verdict.CAUGHT, "page::tests::a_page_begins"),
+                (Verdict.NOT_TRIED, "-p page is red with nothing planted: page::tests::a_page_ends"),
+                (Verdict.NOT_TRIED, "-p page ran no test named takes::a_take_is_lost"),
+                (Verdict.CAUGHT, "works.PageTest.a page opens"),
+            ],
+        )
 
     def test_the_check_before_the_push_names_what_is_wrong(self):
         Path("list.py").write_text(
@@ -153,8 +167,8 @@ class PlantedMistakes(unittest.TestCase):
             "PAGE, JOURNAL = Cargo('-p page', 'device'), Gradle(':journal:testDebugUnitTest')\n"
             f"RUST = {RUST!r}\n"
             "MISTAKES = [\n"
-            "    Mistake('all is well', ((RUST, 'limit 10', 'limit 11'),), PAGE.only('page::tests::a_page_ends', 'takes')),\n"
-            "    Mistake('two of it', ((RUST, 'e', 'a'),), PAGE.only('a_page_goes')),\n"
+            "    Mistake('all is well', ((RUST, 'limit 10', 'limit 11'),), PAGE.only('page::tests::a_page_ends', 'takes::')),\n"
+            "    Mistake('two of it', ((RUST, 'e', 'a'),), PAGE.only('a_page_goes', 'a_page_ends::')),\n"
             "    Mistake('two of it', ((RUST, 'first 1', 'first 1'),), JOURNAL.only('PageTest.a page opens', 'PageTest.a page burns')),\n"
             "    Mistake('no such file', (('device/src/gone.rs', 'a', 'b'),), JOURNAL.only('BookTest')),\n"
             "]\n"
@@ -169,6 +183,7 @@ class PlantedMistakes(unittest.TestCase):
                 "two of it: named twice",
                 "two of it: 4 times in device/src/page.rs: e",
                 "two of it: no test is named a_page_goes",
+                "two of it: no test is named a_page_ends::",
                 "two of it: nothing changes in device/src/page.rs: first 1",
                 "two of it: no test is named PageTest.a page burns",
                 "no such file: there is no device/src/gone.rs",

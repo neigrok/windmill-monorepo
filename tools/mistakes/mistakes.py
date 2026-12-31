@@ -140,7 +140,8 @@ class Cargo(Tests):
     # The last part of a path names a test or its module: talk::desk::, or talk::desk::tests::a_press_…
     def is_in(self, name: str, source: str) -> bool:
         last = re.escape(name.removesuffix("::").split("::")[-1])
-        return re.search(rf"\bfn \w*{last}\w*\(|\bmod {last}\b", source) is not None
+        module, test = rf"\bmod \w*{last}\b", rf"\bfn \w*{last}\w*\("
+        return re.search(module if name.endswith("::") else f"{module}|{test}", source) is not None
 
     @cache
     def sources(self) -> str:
@@ -282,7 +283,7 @@ class Share:
 
     def minutes(self) -> float:
         first = self.first_tests()
-        builds = {type(tests): tests.first_build for tests in first}
+        builds = {(type(tests), tests.folder): tests.first_build for tests in first}
         return sum(builds.values()) + sum(tests.minutes for tests in first) + sum(mistake.minutes() for mistake in self.mistakes)
 
 
@@ -329,29 +330,30 @@ class Planter:
         self.shortest_limit = shortest_limit
         self.rows: list[Row] = []
         self.usual: dict[tuple[Tests, bool], list[float]] = {}
-        self.first: dict[Tests, float] = {}
+        self.first: dict[Tests, Outcome] = {}
 
     def run(self) -> None:
-        red = self.red_as_it_is()
-        for mistake in self.share.mistakes:
-            self.tell(Row(mistake.name, Verdict.NOT_TRIED, red) if red else self.tried(mistake))
-
-    def red_as_it_is(self) -> str | None:
-        ran: dict[Tests, tuple[str, ...]] = {}
         for tests in self.share.first_tests():
             outcome = tests.run(LONGEST_FIRST_BUILD)
+            self.first[tests] = outcome
             print(f"as it is  {outcome.seconds / 60:4.1f} min  {tests.target}: {len(outcome.passed)} passed", flush=True)
             if not outcome.is_green:
                 print(outcome.last_words(), flush=True)
+
+        for mistake in self.share.mistakes:
+            unfit = self.unfit(mistake)
+            self.tell(Row(mistake.name, Verdict.NOT_TRIED, unfit) if unfit else self.tried(mistake))
+
+    # Why its tests cannot tell this mistake from none.
+    def unfit(self, mistake: Mistake) -> str | None:
+        for tests in mistake.first_tests():
+            outcome = self.first[tests]
+            if not outcome.is_green:
                 return f"{tests.target} is red with nothing planted: {', '.join(outcome.failed) or outcome.last_words()}"
 
-            self.first[tests.suite()] = max(outcome.seconds, self.first.get(tests.suite(), 0))
-            ran[tests.suite()] = ran.get(tests.suite(), ()) + outcome.passed
-
-        for named in dict.fromkeys(mistake.named for mistake in self.share.mistakes):
-            if absent := named.unlike(ran[named.suite()]):
-                return f"{named.target} ran no test named {', '.join(absent)}"
-        return None
+        passed = [test for tests, outcome in self.first.items() if tests.suite() == mistake.named.suite() for test in outcome.passed]
+        absent = mistake.named.unlike(tuple(passed))
+        return f"{mistake.named.target} ran no test named {', '.join(absent)}" if absent else None
 
     def tried(self, mistake: Mistake) -> Row:
         try:
@@ -394,7 +396,8 @@ class Planter:
 
     # Until one has ended, only the first build says how long its tests may take.
     def limit(self, tests: Tests) -> float:
-        usual = self.usual.get((tests.suite(), bool(tests.names)), [self.first[tests.suite()]])
+        first = max(outcome.seconds for ran, outcome in self.first.items() if ran.suite() == tests.suite())
+        usual = self.usual.get((tests.suite(), bool(tests.names)), [first])
         return max(self.shortest_limit, 3 * median(usual))
 
     # Written anew after each, so that a job that is cut off leaves what it knows.
