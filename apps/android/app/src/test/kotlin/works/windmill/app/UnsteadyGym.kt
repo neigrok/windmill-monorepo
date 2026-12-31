@@ -96,15 +96,16 @@ class UnsteadyGym(private val store: GymStore) : GymStore by store {
         private set
     private var underWay = 0
 
-    // What a reading of the whole waits for, after which it tells the newest.
+    // What a reading of the whole waits for once it is made, before it is told.
     var held: CompletableDeferred<Unit>? = null
 
     override suspend fun readFirst() = if (opens) store.readFirst()?.let(::Moment) else null
 
     override suspend fun read(): GymMoment? {
+        val read = store.read()
         held?.await()
 
-        return if (opens) store.read()?.let(::Moment) else null
+        return read?.takeIf { opens }?.let(::Moment)
     }
 
     inner class Moment(private val moment: GymMoment) : GymMoment by moment {

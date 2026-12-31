@@ -254,7 +254,7 @@ impl Handset {
                 let reps = TargetReps::new(5).unwrap();
                 let target = SetTarget::new(Some(reps), None);
                 let lines = movements.into_iter().map(|movement| {
-                    PlanEntry::new(movement, Targets::new(Some(vec![target.clone(); 2]), None))
+                    PlanEntry::new(movement, Targets::new(Some(vec![target; 2]), None))
                 });
                 let position = u32::try_from(routines.len()).unwrap();
                 let routine = Routine::new(id, Name::new("Big day"), lines.collect());
@@ -273,6 +273,7 @@ impl Handset {
         assert_eq!(first.refused(), whole.refused());
         assert_eq!(first.not_taken(), whole.not_taken());
         assert_eq!(first.is_whole(), whole.is_whole());
+        assert_eq!(whole.log_reach() == LogReach::Whole, whole.is_whole());
         assert_eq!(first.listed_routines(), whole.listed_routines());
         assert_eq!(first.routine_at_hand(), whole.routine_at_hand());
 

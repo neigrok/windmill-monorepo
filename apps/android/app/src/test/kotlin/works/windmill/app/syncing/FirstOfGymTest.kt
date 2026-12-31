@@ -106,6 +106,9 @@ class FirstOfGymTest {
             log(over, 2, 102.5)
             assertEquals(GymEnd.Done, gym.now().workout.finish(over))
             log(start(), 1, 80.0)
+            withTimeout(30_000) {
+                while (checkNotNull(gym.now().workout.open).movements.any { shown -> shown.logged.any { !it.isSent } }) delay(50)
+            }
 
             test()
         }

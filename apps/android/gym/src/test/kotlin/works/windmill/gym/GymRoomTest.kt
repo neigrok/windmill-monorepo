@@ -539,7 +539,7 @@ class GymRoomTest {
             onNode(hasSetTextAction()).assertIsDisplayed()
             listOf("The six", "All movements", "Back Squat").forEach { onNodeWithText(it).assertDoesNotExist() }
 
-            store.readLog()
+            store.isLogRead = true
             waitForIdle()
             onNodeWithText("The six").assertIsDisplayed()
             onNode(hasText("Back Squat")).assert(hasText("Barbell · 100\u00A0×\u00A05 · 8 days ago"))
@@ -558,7 +558,7 @@ class GymRoomTest {
             onNodeWithText("Add movement").assertIsDisplayed()
             listOf("History", "Delete routine").forEach { onNodeWithText(it).assertDoesNotExist() }
 
-            store.readLog()
+            store.isLogRead = true
             waitForIdle()
             listOf("History", "Thu, Oct 15", "Delete routine").forEach { onNode(hasText(it)).assertIsDisplayed() }
             onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)).assertCountEquals(0)

@@ -13,8 +13,15 @@ class ProgramFake(
     private val lastTrained: Map<String, LastTrained> = emptyMap(),
     private val trainings: Map<String, List<Training>> = emptyMap(),
     private val lastSets: Map<String, LastSet> = emptyMap(),
-    private var isLogRead: Boolean = true,
+    isLogRead: Boolean = true,
 ) : ProgramStore {
+    // The first of a gym tells of its log only when a routine was trained last.
+    var isLogRead = isLogRead
+        set(value) {
+            field = value
+            program = Shown(program.routines, program.movements)
+        }
+
     val squat = Movement("back-squat", "Back Squat", Equipment.Barbell)
     val press = Movement("dumbbell-press", "Dumbbell Press", Equipment.Dumbbell)
     val chinUp = Movement("chin-up", "Chin-up", Equipment.Bodyweight, formerNames = listOf("Pull-up underhand"))
@@ -43,12 +50,6 @@ class ProgramFake(
     // The rest of it has come.
     fun complete() {
         isWhole = true
-        program = Shown(program.routines, program.movements)
-    }
-
-    // What comes right after the first of it.
-    fun readLog() {
-        isLogRead = true
         program = Shown(program.routines, program.movements)
     }
 

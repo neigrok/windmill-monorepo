@@ -270,7 +270,11 @@ class CoachTest {
         inRoom {
             tap("Add movement")
             assertGone("Build my routine")
+            program.isLogRead = false
             runOnUiThread { runBlocking { program.delete("legs") } }
+            waitForIdle()
+            assertGone("Build my routine")
+            program.isLogRead = true
             waitForIdle()
             onAllNodes(hasScrollToIndexAction()).onLast().performScrollToNode(hasText("Build my routine"))
             assertShows("Have a written program? Ask Coach to build it into a routine.")
