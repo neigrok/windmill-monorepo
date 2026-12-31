@@ -149,9 +149,9 @@ read shows. A foreign key ties each row to its agent's, and deletes it with that
   until it commits and refuses an erased account. The listing worker's `Store::maintain` does neither, so it is not
   the precedent here. Every admission of the owner's holds the same lock. So a take, a takeover and an edit never
   overlap, and rows saved in different orders cannot deadlock. The engine's purges run in transactions of their own, so
-  a take that meets one may be refused for a version, and runs again. Where the take also replaces an agent, whose rows
-  go in no set order, one of the two may lose a deadlock: the take then answers `busy` (§6), and a purge is tried again
-  by the next sweep.
+  a take that meets one may be refused for a version, and runs again. A replaced agent's rows and an erased account's go in
+  no set order, so a purge at that moment may end in a deadlock, which one of the two loses: a take then answers `busy`
+  (§6), an erasure is called again, and a purge is tried again by the next sweep.
 
 ## §6 `take_node`
 

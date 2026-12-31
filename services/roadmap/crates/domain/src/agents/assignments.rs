@@ -210,8 +210,9 @@ impl AccountAssignments {
             return AnsweredAgent::new(AgentSteps::new(holds), batch);
         };
 
-        // Whom the step is taken from is saved as it was read, so a request of its own meanwhile refuses this one.
+        // What a replaced agent took is deleted with it. Were it forgotten here too, no row would be found, on every run.
         let left = self.assignments.get(&place).filter(|left| !asked.replaces(left.agent()));
+        // Whom the step is taken from is saved as it was read, so a request of its own meanwhile refuses this one.
         if let Some(left) = left {
             batch.forget_assignment(left.clone());
             if let Some(holder) = self.agents.find(left.agent()) {

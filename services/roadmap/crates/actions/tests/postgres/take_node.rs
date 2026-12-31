@@ -268,19 +268,20 @@ async fn a_request_makes_an_agent_and_a_later_one_changes_it_renews_its_lease_an
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_51st_agent_is_refused_until_one_has_been_silent_for_a_day_and_then_takes_its_place() {
+async fn a_51st_agent_is_refused_until_one_is_silent_for_a_day_and_then_takes_its_place_and_step() {
     with_postgres("take_node_most", async |stores, tables, options| {
         let _seeded = engine(stores, &two_accounts()).await;
         let runners = Runners::new(options);
-        for number in 0..50 {
+        assert_eq!(runners.take("a-00", &["Developer"]).await, "step-01");
+        for number in 1..50 {
             let id = format!("a-{number:02}");
             assert_eq!(runners.ask("A", &id, 1, &["Developer"], number).await, "ok");
         }
 
         let day = 24 * 60;
         let early = runners.ask("A", "newcomer", 1, &["Developer"], day - 1).await;
-        let bobs = runners.ask("B", "newcomer", 4, &["Developer"], day - 1).await;
-        let on_time = runners.ask("A", "newcomer", 1, &["Developer"], day).await;
+        let bobs = runners.ask("B", "newcomer", 4, &["Developer"], day).await;
+        let on_time = runners.take("newcomer", &["Developer"]).await;
         let replaced = runners.ask("A", "a-00", 1, &["Developer"], day).await;
 
         let ids: Vec<String> = sqlx::query_scalar(
@@ -295,9 +296,10 @@ async fn a_51st_agent_is_refused_until_one_has_been_silent_for_a_day_and_then_ta
             "the account has 50 agents, and the longest silent keeps its place for 60000 ms more";
         assert_eq!(
             [early.as_str(), &bobs, &on_time, &replaced],
-            [full, "ok", "ok", full]
+            [full, "ok", "step-01", full]
         );
         assert_eq!(ids, kept);
+        assert_eq!(stored_assignments(tables).await, ["newcomer step-01"]);
     })
     .await;
 }
