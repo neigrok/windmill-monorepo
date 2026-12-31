@@ -124,12 +124,14 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     ) {
         val look = look()
         val hint = if (writing.offersHint && spoken == null) stringResource(R.string.start_anywhere) else null
+        val name = stringResource(R.string.todays_page)
 
         AndroidView(
             modifier = modifier,
             factory = { context ->
                 PageView(context, writing, onRefused).also { field ->
                     view = field
+                    field.name = name
                     writing.shownIn(field)
                     field.wear(look)
                     field.invite(hint)
@@ -145,6 +147,7 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             },
             update = {
                 it.isEnabled = !isWaiting && spoken == null
+                it.name = name
                 it.wear(look)
                 it.speak(spoken)
                 it.invite(hint)
@@ -164,6 +167,9 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
     @SuppressLint("ViewConstructor", "AppCompatCustomView")
     private inner class PageView(context: Context, private val writing: Writing, private val onRefused: () -> Unit) :
         EditText(context), Writing.Field {
+        // What TalkBack calls the field, beside its words or in the place of them.
+        var name = ""
+
         private var worn: Look? = null
         private val lamp = Paint()
         private var isPut = false
@@ -288,7 +294,10 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
         // Who listens to the page hears no word of it that may still change.
         override fun onInitializeAccessibilityNodeInfo(info: AccessibilityNodeInfo) {
             super.onInitializeAccessibilityNodeInfo(info)
-            spoken?.let { info.text = it.saved }
+            val words: CharSequence = spoken?.saved ?: text
+            info.hintText = name
+            info.isShowingHintText = words.isEmpty()
+            info.text = words.ifEmpty { name }
         }
 
         // A page holds words alone, and what is copied elsewhere may come with colours and sizes.

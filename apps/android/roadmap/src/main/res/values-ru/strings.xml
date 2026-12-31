@@ -655,6 +655,7 @@
     <string name="reading_roadmaps">Читаю твои карты…</string>
     <string name="reading_some_steps">Читаю несколько шагов…</string>
     <string name="review_links">Проверить связи</string>
+    <string name="asking_needs_connection">Чтобы спросить, нужна связь.</string>
     <string name="roadmap_coach_needs_sign_in">Этот телефон привязан к аккаунту. Войди, чтобы спросить Coach.</string>
     <string name="roadmap_still_readable">Свою карту ты по-прежнему можешь читать.</string>
     <string name="search_of_roadmap">Поиск по твоей карте</string>

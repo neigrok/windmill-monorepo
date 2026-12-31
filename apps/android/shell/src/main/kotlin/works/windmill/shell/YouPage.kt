@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -39,6 +40,8 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.core.AiAnswers
+import works.windmill.core.GymHoldingKind
+import works.windmill.core.PhoneHoldings
 import works.windmill.design.R as Design
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.bars.BackButton
@@ -72,9 +75,10 @@ enum class Appearance(@StringRes internal val words: Int) {
         }
 }
 
-// Whose rooms these are. `kept` counts what this phone alone holds, and there is a way to sign in once the app has one.
+// Whose rooms these are. `holdings` counts what this phone alone holds, and is none until that is counted. There is a way to
+// sign in once the app has one.
 sealed interface Owner {
-    class Phone(val kept: String? = null, val doors: SignInDoors? = null) : Owner
+    class Phone(val holdings: PhoneHoldings? = null, val doors: SignInDoors? = null) : Owner
 
     // `isBackedUp` is none until that is known.
     class Person(
@@ -276,7 +280,7 @@ private fun ThisPhone(phone: Owner.Phone, isOffline: Boolean) {
     Column(verticalArrangement = Arrangement.spacedBy(Space.close)) {
         Surface(shape = MaterialTheme.shapes.large, color = MaterialTheme.colorScheme.surfaceContainerLow) {
             Column(Modifier.padding(horizontal = Space.side, vertical = Space.line), Arrangement.spacedBy(Space.close)) {
-                PhoneItself(phone.kept)
+                PhoneItself(phone.holdings?.let { counted(it) })
                 if (doors != null) Doors(doors, ButtonSize.Small, isOffline)
             }
         }
@@ -284,8 +288,32 @@ private fun ThisPhone(phone: Owner.Phone, isOffline: Boolean) {
     }
 }
 
+// *3 pages, 1 workout, 1 roadmap*: one count for each room that holds something, and none where none does.
 @Composable
-private fun PhoneItself(kept: String?) {
+private fun counted(holdings: PhoneHoldings): String? {
+    val gym = holdings.gym?.let { held ->
+        val words = when (held.kind) {
+            GymHoldingKind.WORKOUTS -> R.plurals.held_workouts
+            GymHoldingKind.ROUTINES -> R.plurals.held_routines
+            GymHoldingKind.WEIGH_INS -> R.plurals.held_weigh_ins
+            GymHoldingKind.NOTES -> R.plurals.held_notes
+            GymHoldingKind.OWN_MOVEMENTS -> R.plurals.count_of_custom_movements
+        }
+        held.count to words
+    }
+    val rooms = listOfNotNull(holdings.pages to R.plurals.count_of_pages, gym, holdings.roadmaps to R.plurals.held_roadmaps)
+    // No line ends between a number and what it counts.
+    val counts = rooms.filter { (count, _) -> count > 0u }.map { (count, words) ->
+        pluralStringResource(words, count.toInt(), number(count.toInt())).replaceFirst(' ', '\u00A0')
+    }
+
+    var counted = counts.firstOrNull() ?: return null
+    for (next in counts.drop(1)) counted = stringResource(R.string.list_so_far, counted, next)
+    return counted
+}
+
+@Composable
+private fun PhoneItself(holds: String?) {
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= 600
     val picture = if (tablet) Design.drawable.tablet_android else Design.drawable.smartphone
 
@@ -310,11 +338,11 @@ private fun PhoneItself(kept: String?) {
 
         Column {
             Text(
-                stringResource(if (kept == null) R.string.not_signed_in else R.string.only_on_this_phone),
+                stringResource(if (holds == null) R.string.not_signed_in else R.string.only_on_this_phone),
                 color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium,
             )
-            kept?.let {
+            holds?.let {
                 Text(
                     it,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

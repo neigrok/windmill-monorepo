@@ -25,7 +25,7 @@ enum class Room(@StringRes val title: Int, @DrawableRes val symbol: Int, val pal
 
 // The symbol of the room a person is in, at the head of its bar. It opens the way to the others and to You, in a menu
 // that is as wide from every room. Whether it is open is kept by who shows the room, for the bar it stands in may be
-// changed for another while it is. An account that is paused says so where the way to it is.
+// changed for another while it is. That syncing waits for its person is said where the way to them is.
 @Composable
 fun RoomMenu(room: Room, open: Boolean, onOpen: (Boolean) -> Unit, onRoom: (Room) -> Unit, onYou: () -> Unit, isPaused: Boolean = false) {
     Box {

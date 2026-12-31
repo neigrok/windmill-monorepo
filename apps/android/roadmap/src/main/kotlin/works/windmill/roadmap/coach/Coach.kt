@@ -104,6 +104,7 @@ internal fun roadmapCoachWords(subject: ChatSubject?) = CoachWords(
     notRead = if (isPhone()) R.string.copy_on_phone_unread else R.string.copy_on_device_unread,
     notAllHere = R.string.still_syncing,
     needsSignIn = R.string.roadmap_coach_needs_sign_in,
+    needsConnection = R.string.asking_needs_connection,
     stillReadable = R.string.roadmap_still_readable,
     readTwiceCountsOnce = R.string.step_read_twice_counts_once,
 )

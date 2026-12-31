@@ -23,6 +23,9 @@ interface JournalStore {
 
     // None where it could not be read.
     suspend fun read(): JournalMoment?
+
+    // No journal that is read on this phone from now on opens with the note.
+    suspend fun keepNoteShown()
 }
 
 // The journal as it stood when it was read. After a write another one is read.
@@ -69,9 +72,12 @@ class JournalKeeper(
     var open by mutableStateOf<Open?>(null)
         private set
 
-    // It could not be read, and nothing of it is there to show.
-    var isShut by mutableStateOf(false)
-        private set
+    // The last read of it came to nothing.
+    private var isUnread by mutableStateOf(false)
+
+    // Nothing of it is there to show, or what stands on the screen may be older than the store.
+    val isShut get() = isUnread && open == null
+    val isBehind get() = isUnread && open != null
 
     val offersKeep get() = moment?.offersKeep == true
 
@@ -127,7 +133,7 @@ class JournalKeeper(
     // Today's page stands to be written on once it returns, unless another is still being written.
     suspend fun comeToToday() {
         val today = store.today()
-        isShut = !read() && open == null
+        read()
         val tonight = moment?.tonight(today) ?: return
 
         val open = open
@@ -136,6 +142,11 @@ class JournalKeeper(
         } else {
             open.writing.arrived(DayPage(today, tonight.page.words))
         }
+    }
+
+    // The person has the note before them, where it stands until they write.
+    fun keepNoteShown() {
+        scope.launch { store.keepNoteShown() }
     }
 
     fun declineKeep() {
@@ -157,7 +168,10 @@ class JournalKeeper(
     }
 
     private suspend fun read(): Boolean {
-        val read = store.read() ?: return false
+        val read = store.read()
+        isUnread = read == null
+        if (read == null) return false
+
         val before = moment
         moment = read
 

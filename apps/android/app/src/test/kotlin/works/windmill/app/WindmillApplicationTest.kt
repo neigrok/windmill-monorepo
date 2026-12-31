@@ -73,6 +73,7 @@ import works.windmill.gym.workout.NewSet
 import works.windmill.gym.workout.Outcome
 import works.windmill.pictures.waitUntilSo
 import works.windmill.shell.KnownPlan
+import works.windmill.shell.Room
 import works.windmill.shell.SignInOffer
 import works.windmill.shell.SignInRefusal
 import works.windmill.system.Credential
@@ -123,6 +124,21 @@ class WindmillApplicationTest {
         phone.close()
     }
 
+    @Test
+    fun `the way to keep a workout and the one to keep what Coach made each ask in their own words`() = runEmptyComposeUiTest {
+        val phone = Robolectric.buildActivity(MainActivity::class.java).setup()
+        app.gym.look()
+        waitUntilSo { app.gym.gym?.coach != null }
+        val gym = checkNotNull(app.gym.gym)
+
+        val asked = listOf(gym.workouts?.onKeep, gym.coach?.onKeep).map { keep ->
+            checkNotNull(keep).invoke()
+            app.signIn.offer
+        }
+        assertEquals(listOf(SignInOffer.KeepLog, SignInOffer.KeepRoutines), asked)
+        phone.close()
+    }
+
     // Until the accounts service has the doors for it (android.md §7.2).
     @Test
     fun `a build that keeps no key has nobody who asks Google's services or ours for one`() = runEmptyComposeUiTest {
@@ -168,6 +184,29 @@ class WindmillApplicationTest {
         phone.restart().resume()
         waitUntilSo { timesAsked() == 2 }
         phone.close()
+    }
+
+    @Test
+    fun `Android is told that the app is drawn once the room it opens in has what is kept there, and not its bar alone`() = runEmptyComposeUiTest {
+        fun holdsContent(room: Room) = when (room) {
+            Room.Journal -> app.journal.open != null
+            Room.Gym -> app.gym.gym != null
+            Room.Roadmap -> app.roadmap.roadmap != null
+        }
+
+        waitUntilSo { app.remembered.firstPage != null }
+        val told = mutableListOf<Pair<Room, Boolean>>()
+        for (room in Room.entries) {
+            app.remembered.entered(room)
+            val phone = Robolectric.buildActivity(MainActivity::class.java)
+            phone.get().fullyDrawnReporter.addOnReportDrawnListener { told += room to holdsContent(room) }
+            phone.setup()
+
+            waitUntilSo { told.any { it.first == room } }
+            phone.close()
+        }
+
+        assertEquals(Room.entries.map { it to true }, told)
     }
 
     private fun link(address: String) =
@@ -358,7 +397,7 @@ class WindmillApplicationTest {
         waitUntilSo { answer != null }
 
         fun report(words: String, person: Person? = null, of: String? = answer): ReportTrouble? {
-            val seat = CoachSeat(person, isChanging = false, onSignIn = {}, onUpdate = {})
+            val seat = CoachSeat(person, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
             val sent = app.scope.async { checkNotNull(app.gymCoach.calls(seat).onReport)(AnswerReport(begun, checkNotNull(of), words)) }
             waitUntilSo { sent.isCompleted }
             return sent.getCompleted()
@@ -402,7 +441,7 @@ class WindmillApplicationTest {
         assertEquals("Big task", field?.words?.text?.toString())
 
         // As where the account has changed before the turn has said how it ended.
-        val nextSeat = CoachSeat(person = null, isChanging = false, onSignIn = {}, onUpdate = {})
+        val nextSeat = CoachSeat(person = null, isChanging = false, isOffline = false, onSignIn = {}, onUpdate = {})
         assertEquals(null, app.gymCoach.calls(nextSeat).refusal)
 
         val leaving = app.scope.async { app.account.askToLeave("John Doe") }

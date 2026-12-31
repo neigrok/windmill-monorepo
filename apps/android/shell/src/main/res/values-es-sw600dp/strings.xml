@@ -14,6 +14,7 @@
     <string name="keep_working_here">Seguir trabajando en este dispositivo</string>
     <string name="keep_your_log_words">Solo existe en este dispositivo. Inicia sesión para hacer una copia de seguridad y abrirla en la web.</string>
     <string name="keep_your_pages_words">Solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y verlo todo en la web.</string>
+    <string name="keep_your_routines_words">Tus rutinas solo existen en este dispositivo. Inicia sesión para hacer una copia de seguridad y abrirlas en la web.</string>
     <string name="only_on_this_phone">Solo en este dispositivo</string>
     <string name="pick_up_words">Tus páginas y tu registro vuelven a este dispositivo.</string>
     <string name="set_aside_at_deletion">En este dispositivo también queda un archivo dañado que se apartó. También se elimina, y puede tener trabajo que otra persona aún no ha enviado desde aquí.</string>

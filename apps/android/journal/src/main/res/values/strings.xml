@@ -11,6 +11,7 @@
     <string name="echoes_open">Open</string>
     <string name="from_your_journal">From your journal</string>
     <string name="from_your_voice_note">from your voice note</string>
+    <string name="journal_not_read">Couldn’t read the journal. Your current writing is kept here; try again.</string>
     <string name="just_start_typing">Just start typing</string>
     <string name="just_start_typing_on_two_lines">Just start\ntyping</string>
     <string name="microphone_gone">The microphone disconnected, so Talk stopped.</string>
@@ -64,6 +65,7 @@
     <string name="talk_ten_minutes">Talk stops at ten minutes. Tap Talk to go on.</string>
     <string name="talk_writes">Writes what you say on today’s page.</string>
     <string name="time_left">%1$s left</string>
+    <string name="todays_page">Today’s page</string>
     <string name="tonight">Tonight</string>
     <string name="too_long_for_a_page">That’s too long for one page, so nothing was added.</string>
     <string name="update">Update</string>

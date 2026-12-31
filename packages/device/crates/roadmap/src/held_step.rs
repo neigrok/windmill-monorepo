@@ -65,6 +65,15 @@ impl HeldStep {
         self.step().is_some_and(Life::present)
     }
 
+    // Whether somebody has deleted it, on this phone or elsewhere. One the phone never heard of may be on its way.
+    pub fn is_deleted(&self) -> bool {
+        match &self.holding {
+            Holding::Drawn(step) => !step.present(),
+            Holding::Spent => true,
+            Holding::Unknown => false,
+        }
+    }
+
     // A step deleted anywhere is known still. One the phone never heard of is not there to act on.
     pub fn refuse_unknown(&self) -> Result<(), Refusal> {
         match self.holding {

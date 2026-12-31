@@ -90,6 +90,16 @@ impl Room {
         self.first_run.first_page() == Invitation::Retired && self.has_writing() && !is_declined
     }
 
+    // How many days say something.
+    pub fn written_count(&self) -> usize {
+        self.pages.iter().filter(|page| page.document().has_writing()).count()
+    }
+
+    // The ink note says how to begin, once on a phone, and only in a journal that nobody has written in.
+    pub fn shows_ink(&self, was_shown: bool) -> bool {
+        self.is_first_open() && !was_shown
+    }
+
     // Nobody has written in this journal yet, on this phone or on another one of the person's.
     fn is_first_open(&self) -> bool {
         self.reach == Reach::Whole
@@ -98,7 +108,7 @@ impl Room {
     }
 
     fn has_writing(&self) -> bool {
-        self.pages.iter().any(|page| page.document().has_writing())
+        self.written_count() > 0
     }
 }
 
@@ -230,6 +240,8 @@ mod tests {
             is_first_open: true,
         };
         assert_eq!(room.tonight(today), expected);
+        assert!(room.shows_ink(false));
+        assert!(!room.shows_ink(true));
     }
 
     #[test]
@@ -244,7 +256,10 @@ mod tests {
     #[test]
     fn a_journal_once_written_in_is_never_opened_for_the_first_time_again() {
         let today = Day::new("2026-10-04").unwrap();
-        let is_first_open = |room: Room| -> bool { room.tonight(today).is_first_open() };
+        let is_first_open = |room: Room| -> bool {
+            assert_eq!(room.shows_ink(false), room.tonight(today).is_first_open());
+            room.shows_ink(false)
+        };
 
         let written = vec![page("2026-10-01", "Big task")];
         assert!(!is_first_open(Room::new(

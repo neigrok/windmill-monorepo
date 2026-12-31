@@ -31,14 +31,18 @@ import works.windmill.core.AiAnswers
 import works.windmill.core.AiFeature
 import works.windmill.core.AppleMethod
 import works.windmill.core.CountedWork
+import works.windmill.core.GymHolding
+import works.windmill.core.GymHoldingKind
 import works.windmill.core.LaneName
 import works.windmill.core.Money
+import works.windmill.core.PhoneHoldings
 import works.windmill.core.PlanCharge
 import works.windmill.core.PlanStanding
 import works.windmill.core.Provider
 import works.windmill.core.PurchaseEnd
 import works.windmill.core.SeenPlan
 import works.windmill.core.Shop
+import works.windmill.core.SignInDoor
 import works.windmill.core.StoreOnPhone
 import works.windmill.design.acts.IconButton
 import works.windmill.design.theme.Palette
@@ -89,7 +93,7 @@ class PicturesTest {
                 updating("update-needed-paused", Phone(412, 839, night = true), isPaused = true),
                 updating("update-needed-text-200", Phone(320, 640, language = "de", textScale = 2f)),
                 Picture("you", "update-needed-signed-out", Phone(412, 839)) {
-                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = SignInDoors({})), onUpdate = {}) }
+                    Shell { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(holdings(), SignInDoors({})), onUpdate = {}) }
                 },
                 update("day", Phone(412, 839), isSignedIn = true),
                 update("night", Phone(412, 839, night = true), isSignedIn = false),
@@ -204,9 +208,11 @@ class PicturesTest {
         repeat(page - 1) { press(hasText(next)) }
     }
 
-    // While this phone holds work of its own. No room keeps any so far, so the app does not say it yet.
+    private fun holdings() =
+        PhoneHoldings(pages = 3u, GymHolding(GymHoldingKind.WORKOUTS, 35u), roadmaps = 1u, isWorkKept = false)
+
     private fun you(name: String, phone: Phone) = Picture("you", name, phone) {
-        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone("35 workouts")) }
+        Shell { YouPage(Appearance.System, onAppearance = {}, onAbout = {}, onBack = {}, owner = Owner.Phone(holdings())) }
     }
 
     private fun signedIn(name: String, phone: Phone, isBackedUp: Boolean? = null, isPaused: Boolean = false) =
@@ -225,7 +231,7 @@ class PicturesTest {
 
     private fun bringingBack(name: String, phone: Phone) = Picture("bringing-back", name, phone) {
         val rooms = listOf(RoomBack(Room.Journal, landed = 142, total = 142, isWhole = true), RoomBack(Room.Gym, landed = 31, total = 38, isWhole = false))
-        Shell { BringingBack(opening = Room.Gym, rooms) }
+        Shell { BringingBack(opening = Room.Gym, rooms, door = SignInDoor.EMAIL) }
     }
 
     // The account's page as it rests, counts and was refused, and both halves of its question.
@@ -233,7 +239,7 @@ class PicturesTest {
         fun shown(name: String, layers: Int = 0, content: @Composable () -> Unit) =
             Picture("sign-out-$folder", name, phone, layers = layers) { Shell(content) }
         fun account(name: String, ways: SignInWays?, leaving: Leaving = Leaving.Not) =
-            shown(name) { AccountPage(ways, leaving, {}, onDelete = if (ways == null) null else ({}), onBack = {}) }
+            shown(name) { AccountPage(ways, leaving, {}, onDelete = {}, onBack = {}) }
         val john = SignInWays("john@example.com")
         val everyWay = SignInWays("john@example.com", google = "john@example.org", apple = AppleMethod("john@example.net", isHidden = true))
         val withoutGoogle = SignInWays("john@example.com", refusal = MethodRefusal.GoogleFailed, onAddGoogle = {})
@@ -447,7 +453,7 @@ class PicturesTest {
         return everywhere + listOf(
             offer("finishing", doors(isFinishing = true)),
             offer("needs-account", doors(refusal = SignInRefusal.GoogleNeedsAccount)),
-            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(doors = doors())) },
+            shown("you") { YouPage(Appearance.System, {}, {}, {}, Owner.Phone(holdings(), doors())) },
             shown("account") { AccountPage(SignInWays("john@example.com", onAddApple = {}), Leaving.Not, {}, {}, {}) },
         )
     }

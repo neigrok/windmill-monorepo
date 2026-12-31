@@ -33,7 +33,7 @@ internal class FieldNotice(val words: String, val help: Help? = null) {
 // What the field may lead to: the conversation of an answer that is on its way, and the same question once more.
 internal class NoticeActs(val onChat: (() -> Unit)?, val onSend: (() -> Unit)?)
 
-// What a person can mend in the field comes first, and then why the last question was not taken.
+// What a person can mend in the field comes first, then how their answer fares, and then what holds their next question up.
 @Composable
 internal fun fieldNotice(
     question: TypedQuestion,
@@ -64,7 +64,12 @@ internal fun fieldNotice(
     if (acts.onChat != null) {
         return FieldNotice(stringResource(R.string.answer_in_progress), FieldNotice.Help(stringResource(R.string.view_chat), acts.onChat))
     }
-    return calls.refusal?.notice(calls, acts.onSend, words, dates)
+
+    if (calls.awaited?.isReconnecting == true) return FieldNotice(stringResource(R.string.reconnecting))
+    if (calls.refusal != null) return calls.refusal.notice(calls, acts.onSend, words, dates)
+    if (calls.isOffline && calls.awaited == null) return FieldNotice(stringResource(words.needsConnection))
+
+    return null
 }
 
 @Composable
@@ -81,11 +86,14 @@ private fun CoachRefusal.notice(calls: CoachCalls, onSend: (() -> Unit)?, words:
             },
             more,
         )
+        CoachRefusal.Why.AllowanceHeld -> FieldNotice(stringResource(R.string.allowance_held), more)
+        CoachRefusal.Why.AllowanceTooSmall -> FieldNotice(stringResource(R.string.allowance_too_small), more)
         CoachRefusal.Why.AllowanceLacksRoom -> FieldNotice(stringResource(R.string.allowance_lacks_room), more)
-        CoachRefusal.Why.CapacityUsed -> {
-            val used = stringResource(R.string.coach_capacity_used)
+        CoachRefusal.Why.DayUsed, CoachRefusal.Why.MonthUsed -> {
+            val used = stringResource(if (why == CoachRefusal.Why.DayUsed) R.string.shared_day_used else R.string.shared_month_used)
             FieldNotice(until?.let { stringResource(R.string.coach_comes_back_on, used, dates.wholeMonth(it)) } ?: used)
         }
+        CoachRefusal.Why.PlacesTaken -> FieldNotice(stringResource(R.string.question_places_taken))
         CoachRefusal.Why.Busy -> FieldNotice(stringResource(R.string.ask_again_later))
         CoachRefusal.Why.SignIn -> FieldNotice(stringResource(words.needsSignIn), signIn)
         CoachRefusal.Why.Update ->

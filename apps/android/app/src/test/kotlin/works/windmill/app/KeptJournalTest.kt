@@ -12,12 +12,14 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.v2.runEmptyComposeUiTest
 import java.io.File
+import java.time.LocalDate
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -34,6 +36,7 @@ import works.windmill.app.ai.AiAnswersKeeper
 import works.windmill.core.AccountProgress
 import works.windmill.core.LeaveAnswer
 import works.windmill.journal.LookingBack
+import works.windmill.journal.Writing
 import works.windmill.pictures.waitUntilSo
 import works.windmill.system.Credential
 import works.windmill.system.Network
@@ -70,6 +73,13 @@ class KeptJournalTest {
         override fun open(closed: ByteArray) = closed
     }
 
+    // The journal's store, which a test may shut.
+    private class Shutting(private val store: JournalStore) : JournalStore by store {
+        var isOpen = true
+
+        override suspend fun read() = if (isOpen) store.read() else null
+    }
+
     private val john = OpenedSession("John Doe", Credential("one"), name = "John", email = "john@example.com")
     private val jane = OpenedSession("Jane Doe", Credential("two"), name = "Jane", email = "jane@example.com")
 
@@ -79,7 +89,8 @@ class KeptJournalTest {
         private val phone = phoneDevice(folder.root)
         private val vault = SessionVault({ File(folder.root, "sessions") }, NoSeal) { throw AssertionError(it.word) }
         val ai = AiAnswersKeeper(phone, phone.Lane(), service, vault, { }, scope)
-        val journal = JournalKeeper(StoredJournal(phone), scope, onWords = { }) { 100 }
+        val store = Shutting(StoredJournal(phone))
+        val journal = JournalKeeper(store, scope, onWords = { }) { 100 }
         val lookingBack = LookingBack(NoEchoes, scope)
         val account = AccountKeeper(phone, service, vault, { }, { }, BrokenStores(phone, { }, scope), { }, ai::readAgain, scope)
 
@@ -123,6 +134,35 @@ class KeptJournalTest {
         waitUntilSo { app.field?.isEnabled == true }
         waitForIdle()
         assertFalse(isAsked())
+    }
+
+    @Test
+    fun `the note on how to begin stands once on a phone, though nobody has written yet`() = played { app ->
+        val nextStart = StoredJournal(phoneDevice(folder.root))
+        val tonight = { checkNotNull(runBlocking { nextStart.read() }).tonight(LocalDate.of(2026, 10, 4)) }
+        app.scope.launch { app.account.resume() }
+        waitUntilSo { isAsked() }
+        onNode(hasText("Leave off") and hasClickAction()).performClick()
+        waitUntilSo { !tonight().showsNote }
+        assertEquals(Writing.FirstOpen.NoteStands, app.journal.open?.writing?.firstOpen)
+        assertTrue(tonight().isFirstOpen)
+    }
+
+    @Test
+    fun `a journal that could not be read again says so under tonight's page, and is read as a person asks for it`() = played { app ->
+        val sentence = hasText("Couldn’t read the journal. Your current writing is kept here; try again.")
+        app.scope.launch { app.account.resume() }
+        waitUntilSo { isAsked() }
+        onNode(hasText("Leave off") and hasClickAction()).performClick()
+        waitUntilSo { !isAsked() && app.field?.isEnabled == true }
+
+        app.store.isOpen = false
+        runOnIdle { app.journal.look() }
+        waitUntilSo { onAllNodes(sentence).fetchSemanticsNodes().isNotEmpty() }
+
+        app.store.isOpen = true
+        onNode(hasText("Try again") and hasClickAction()).performClick()
+        waitUntilSo { onAllNodes(sentence).fetchSemanticsNodes().isEmpty() }
     }
 
     @Test

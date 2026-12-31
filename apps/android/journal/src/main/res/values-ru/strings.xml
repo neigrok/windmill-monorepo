@@ -11,6 +11,7 @@
     <string name="echoes_open">Открыто</string>
     <string name="from_your_journal">Из твоего дневника</string>
     <string name="from_your_voice_note">из голосовой заметки</string>
+    <string name="journal_not_read">Не удалось загрузить дневник. Текущий текст сохранён здесь — попробуй ещё раз.</string>
     <string name="just_start_typing">Просто начни печатать</string>
     <string name="just_start_typing_on_two_lines">Просто начни\nпечатать</string>
     <string name="microphone_gone">Микрофон отключился, поэтому Talk остановлен.</string>
@@ -68,6 +69,7 @@
     <string name="talk_ten_minutes">Talk останавливается через десять минут. Нажми «Talk», чтобы продолжить.</string>
     <string name="talk_writes">Записывает сказанное на сегодняшнюю страницу.</string>
     <string name="time_left">Осталось %1$s</string>
+    <string name="todays_page">Сегодняшняя страница</string>
     <string name="tonight">Сегодня вечером</string>
     <string name="too_long_for_a_page">Это слишком длинно для одной страницы, поэтому ничего не добавилось.</string>
     <string name="update">Обновить</string>

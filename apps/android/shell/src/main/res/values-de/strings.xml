@@ -69,6 +69,14 @@
     <string name="continue_with_apple_again">Erneut mit Apple fortfahren</string>
     <string name="continue_with_email">Weiter mit E-Mail</string>
     <string name="continue_with_google">Weiter mit Google</string>
+    <plurals name="count_of_custom_movements">
+        <item quantity="one">%1$s eigene Übung</item>
+        <item quantity="other">%1$s eigene Übungen</item>
+    </plurals>
+    <plurals name="count_of_pages">
+        <item quantity="one">%1$s Seite</item>
+        <item quantity="other">%1$s Seiten</item>
+    </plurals>
     <string name="could_not_charge">%1$s konnte deine Zahlungsmethode nicht belasten.</string>
     <string name="could_not_charge_yet">%1$s konnte deine Zahlungsmethode nicht belasten. Windmill One ist wieder da, sobald eine Abbuchung gelingt.</string>
     <string name="could_not_load">Nicht geladen</string>
@@ -169,6 +177,8 @@
     <string name="keep_your_log_words">Es liegt nur auf diesem Smartphone. Melde dich an, um es zu sichern und im Web zu öffnen.</string>
     <string name="keep_your_pages">Deine Seiten behalten</string>
     <string name="keep_your_pages_words">Sie liegen nur auf diesem Smartphone. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
+    <string name="keep_your_routines">Deine Routinen behalten</string>
+    <string name="keep_your_routines_words">Deine Routinen liegen nur auf diesem Smartphone. Melde dich an, um sie zu sichern und im Web zu öffnen.</string>
     <string name="kept_changes">Deine behaltenen Änderungen kommen zurück, wenn du dich beim selben Konto anmeldest.</string>
     <string name="known_pages">Tagebuchseiten</string>
     <string name="known_roadmaps">Roadmaps</string>
@@ -250,7 +260,9 @@
     <string name="sign_out">Abmelden</string>
     <string name="sign_out_question">Abmelden?</string>
     <string name="signed_in_as">Angemeldet als %1$s</string>
+    <string name="signed_in_with_apple">MIT APPLE ANGEMELDET</string>
     <string name="signed_in_with_email">MIT E-MAIL ANGEMELDET</string>
+    <string name="signed_in_with_google">MIT GOOGLE ANGEMELDET</string>
     <string name="signing_in">Wird angemeldet…</string>
     <string name="six_digit_code">6-stelliger Code</string>
     <string name="skip">Überspringen</string>

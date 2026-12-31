@@ -593,6 +593,7 @@
     <string name="reading_roadmaps">Lendo seus roteiros…</string>
     <string name="reading_some_steps">Lendo algumas etapas…</string>
     <string name="review_links">Revisar links</string>
+    <string name="asking_needs_connection">Para perguntar, é preciso conexão.</string>
     <string name="roadmap_coach_needs_sign_in">Este celular está vinculado a uma conta. Entre para perguntar ao Coach.</string>
     <string name="roadmap_still_readable">Você ainda pode ver seu roteiro.</string>
     <string name="search_of_roadmap">Uma busca no seu roteiro</string>

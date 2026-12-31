@@ -56,6 +56,13 @@ impl ChatDrafts {
         self.chat(step).typed().cloned()
     }
 
+    // The steps that something was typed about.
+    pub fn steps(&self) -> Vec<StepId> {
+        let typed = self.rows.iter().filter(|row| !ChatRow::from_row(row).is_empty());
+
+        typed.filter_map(ChatDrafts::step).filter_map(|step| StepId::new(step).ok()).collect()
+    }
+
     // The pictures they hold, by their ids.
     pub fn pictures(&self) -> Vec<String> {
         let chats = self.rows.iter().map(ChatRow::from_row);
@@ -80,6 +87,17 @@ impl ChatDrafts {
         let chat = self.chat(step).brought_forward();
 
         self.with_chat(step.map(StepId::as_str), &chat)
+    }
+
+    // With what was typed about each of these steps in the chat about their roadmap.
+    pub fn handed_on(self, steps: &[StepId]) -> ChatDrafts {
+        steps.iter().fold(self, |drafts, step| {
+            let left = drafts.chat(Some(step));
+            let taking = drafts.chat(None).taking_over(left);
+
+            let drafts = drafts.with_chat(Some(step.as_str()), &ChatRow::default());
+            drafts.with_chat(None, &taking)
+        })
     }
 
     // With the drafts that came to this row, each behind that of its own chat.
@@ -172,5 +190,18 @@ mod tests {
 
         let opened = met.with_draft(None, None).brought_forward(None);
         assert!(opened.draft(None) == Some(draft("Small task?", Some("photo-02"))));
+    }
+
+    #[test]
+    fn what_was_typed_about_steps_goes_on_in_the_chat_about_their_roadmap() {
+        let row = r#"[{"step":"next","words":7},{"step":"first","text":"Small task?"},{"text":"Big task?"},{"step":"last","text":"Last task?"},{"step":"kept","text":"Kept task?"}]"#;
+        let drafts = ChatDrafts::new(&Json::parse(row.as_bytes()).unwrap());
+        let steps = drafts.steps();
+        let ids: Vec<&str> = steps.iter().map(StepId::as_str).collect();
+        assert_eq!(ids, ["first", "last", "kept"]);
+
+        let handed = drafts.handed_on(&steps[..2]);
+        let expected = r#"[{"step":"next","words":7},{"step":"kept","text":"Kept task?"},{"text":"Big task? Small task? Last task?"}]"#;
+        assert!(handed.row() == Some(Json::parse(expected.as_bytes()).unwrap()));
     }
 }

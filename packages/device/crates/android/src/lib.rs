@@ -16,6 +16,7 @@ pub mod gym;
 pub mod gym_coach;
 pub mod gym_proposals;
 pub mod history;
+mod holdings;
 pub mod journal;
 pub mod not_taken;
 pub mod notes;

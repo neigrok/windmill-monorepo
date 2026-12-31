@@ -241,6 +241,11 @@ impl CoachTurn {
         self.standing().product.text_writes()
     }
 
+    // Whether its answer broke off on the way and is asked for again.
+    pub fn is_reconnecting(&self) -> bool {
+        self.standing().engine.is_reconnecting()
+    }
+
     // In how many milliseconds the words that came since are to be shown, by `show_text`. None where nothing waits for that.
     pub fn shows_in(&self) -> Option<u64> {
         let now = self.clock.now().mono();
