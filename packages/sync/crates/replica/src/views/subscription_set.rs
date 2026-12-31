@@ -135,7 +135,7 @@ impl SubscriptionSet {
             None => Some(None),
         };
         let governor = governor.map(|governor| registry.type_decl_by_id(governor).name());
-        let governing = governor.map(|governor| KeySet::touching_type(handle, governor));
+        let governing = governor.map(|governor| KeySet::drawing_type(handle, governor));
         let governing: Vec<KeySet> = governing.into_iter().collect();
         let queue = Queue::read(reader, registry, &governing, &Ending::none())?;
         let written = match bound {
@@ -423,7 +423,7 @@ mod tests {
         };
 
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
-        let governing = Selection::new(KeySet::touching_type(&handle(), "board"));
+        let governing = Selection::new(KeySet::drawing_type(&handle(), "board"));
         let written = Selection::new(KeySet::writing(&handle()));
         let product_scope = ScopeRef::new("self/probe").unwrap();
         let cursor = CursorRec::key(&handle(), &product_scope);
@@ -462,7 +462,7 @@ mod tests {
         let cursor_key = Selection::new(KeySet::keys(BTreeSet::from([cursor_key])));
 
         let known = Selection::new(KeySet::replica(Table::KnownScope, &handle()));
-        let governing = Selection::new(KeySet::touching_type(&handle(), "board"));
+        let governing = Selection::new(KeySet::drawing_type(&handle(), "board"));
         let written = Selection::new(KeySet::writing(&handle()));
         let loaded = Slice::new(vec![
             Answered::new(every_replica, metas.collect()).unwrap(),

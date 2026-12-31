@@ -650,7 +650,7 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     };
     assert_eq!(
         cut_calls,
-        tally(&[("unreadable: cut", 9694), ("unreadable: missing", 60)])
+        tally(&[("unreadable: cut", 9718), ("unreadable: missing", 60)])
     );
     assert_eq!(
         never_frames,
@@ -677,7 +677,7 @@ fn a_call_cut_anywhere_or_with_a_bit_flipped_is_answered_and_bytes_that_were_nev
     ];
     assert_eq!(said_of_flipped, the_doors_words);
     assert_eq!(said_of_thrice_flipped, the_doors_words);
-    assert_eq!(flipped_calls.values().sum::<usize>(), 9754 * 8);
+    assert_eq!(flipped_calls.values().sum::<usize>(), 9778 * 8);
     assert_eq!(thrice_flipped.values().sum::<usize>(), 6000);
 }
 

@@ -68,11 +68,11 @@ impl AcceptedVersions {
         let stamps: Vec<Stamp> = stamps.collect();
         work.observe(&stamps);
 
-        let touching = self
-            .0
-            .keys()
-            .map(|(_, name)| KeySet::touching(work.meta().handle(), name.type_name(), name.id()));
-        let touching: BTreeSet<KeySet> = touching.collect();
+        // A guard on a slot follows it as a delta does, so the entries that only guard a record are among them.
+        let handle = work.meta().handle();
+        let names = self.0.keys().map(|(_, name)| name);
+        let touching: BTreeSet<KeySet> =
+            names.flat_map(|name| KeySet::touching(handle, name.type_name(), name.id())).collect();
         work.join(reader, &touching)?;
         let queued = [EntryState::Held, EntryState::Ready];
         let followers = Followers::new(work.outbox(), &queued);

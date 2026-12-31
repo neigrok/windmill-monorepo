@@ -40,7 +40,7 @@ impl Governed {
 
     // What is queued for the record.
     pub fn writing(&self, handle: &Handle) -> KeySet {
-        KeySet::touching(handle, self.governor.type_name(), self.governor.id())
+        KeySet::drawing(handle, self.governor.type_name(), self.governor.id())
     }
 
     // Whether an entry no answer came for yet creates the record: the server holds no such scope before.

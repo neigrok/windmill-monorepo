@@ -69,12 +69,12 @@ impl TypedQuery for UnsentWritesQuery {
         let handle = active.handle();
         let scope = self.named.scope();
 
-        // The entries that touch each record named in the scope it lives in, as a read of the record by its name asks: no other entry of the scope is loaded.
+        // The entries that draw each record named in the scope it lives in, as a read of the record by its name asks: no other entry of the scope is loaded.
         let names = self.named.names().iter();
-        let touching: Vec<KeySet> = names
-            .map(|name| KeySet::touching_in(handle, name.type_name(), name.id(), scope))
+        let drawing: Vec<KeySet> = names
+            .map(|name| KeySet::drawing_in(handle, name.type_name(), name.id(), scope))
             .collect();
-        let Some(queue) = Queue::read(reader, registry, &touching, &Ending::none())? else {
+        let Some(queue) = Queue::read(reader, registry, &drawing, &Ending::none())? else {
             return Err(Stopped::Lacking);
         };
 

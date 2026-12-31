@@ -91,7 +91,7 @@ fn a_flush_waits_for_what_is_ready_or_sent_and_no_longer_than_its_deadline() {
     );
     assert_eq!(
         device_record(&asking),
-        r#"{"keyedFor":6,"signOut":{"holder":"first tab","phase":"decision"}}"#
+        r#"{"keyForm":2,"keyedFor":6,"signOut":{"holder":"first tab","phase":"decision"}}"#
     );
 
     let mut none_open = johns_store(&registry, "ready", "");
@@ -136,7 +136,7 @@ fn a_sign_out_whose_holder_is_gone_is_ended_by_its_name_alone_and_another_page_t
     assert_eq!(begun.as_str(), "null");
     assert_eq!(
         device_record(&host),
-        r#"{"keyedFor":6,"signOut":{"deadline":10000,"holder":"next tab","phase":"flush"}}"#
+        r#"{"keyForm":2,"keyedFor":6,"signOut":{"deadline":10000,"holder":"next tab","phase":"flush"}}"#
     );
 }
 
@@ -158,9 +158,9 @@ fn a_cleanup_stays_owed_until_its_own_token_clears_it() {
     assert_eq!(
         [leaves(""), leaves(r#","cleanup":"cleanup-2""#)],
         [
-            (format!(r#"{{{owed},"keyedFor":6}}"#), "true".into()),
+            (format!(r#"{{{owed},"keyForm":2,"keyedFor":6}}"#), "true".into()),
             (
-                r#"{"cleanupOwed":{"account":"John Doe","token":"cleanup-2"},"keyedFor":6}"#.into(),
+                r#"{"cleanupOwed":{"account":"John Doe","token":"cleanup-2"},"keyForm":2,"keyedFor":6}"#.into(),
                 "false".into()
             ),
         ]
@@ -206,6 +206,6 @@ fn a_sign_out_of_a_session_the_store_knows_no_longer_changes_nothing_whoever_is_
     );
     assert_eq!(
         device_record(&host),
-        r#"{"keyedFor":6,"session":{"account":"John Doe","id":"next session","pushedReplica":null,"state":"owed"}}"#
+        r#"{"keyForm":2,"keyedFor":6,"session":{"account":"John Doe","id":"next session","pushedReplica":null,"state":"owed"}}"#
     );
 }

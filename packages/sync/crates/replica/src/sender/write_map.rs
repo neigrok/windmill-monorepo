@@ -84,7 +84,7 @@ impl<'w> WriteMap<'w> {
             let known = resolved.previous.as_ref().map(WriteTarget::name);
             let names = [resolved.source.clone(), resolved.mapped.name().clone()];
             for name in names.into_iter().chain(known) {
-                ranges.insert(KeySet::touching(handle, name.type_name(), name.id()));
+                ranges.extend(KeySet::touching(handle, name.type_name(), name.id()));
 
                 let declared = work.registry().type_decl(name.type_name());
                 let tree = name.id().text().and_then(|id| TreeId::new(&id).ok());
@@ -98,7 +98,7 @@ impl<'w> WriteMap<'w> {
             let untold = self.command.write_targets().is_some() && resolved.previous.is_none();
             if untold && resolved.mapped.born().is_some() {
                 let type_name = resolved.source.type_name();
-                ranges.insert(KeySet::touching_type(handle, type_name));
+                ranges.extend(KeySet::touching_type(handle, type_name));
             }
         }
 

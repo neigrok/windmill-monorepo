@@ -525,18 +525,21 @@ yes or no. They run in the host, inside the writer's transaction, before the one
   and under which it draws no record, a dead one included: no row holds one and no queued entry draws one. It
   asks for more bytes where they run out. `referring` takes the scope, a type, the field of
   it that names a record, `via`, and an id, and answers what a view of the type shows of the records that name
-  that id there. A parent's children are found by the key each row carries for its parent (§6.1). No key finds
+  that id there. A parent's children are found by the parent (§6.1): by the key each row carries for it, and in
+  the queue by the entries that touch it. Then the entries that draw one of those records are read by its name, so
+  a child is folded without the type's other records, though the queue of somebody signed out holds years of them.
+  No key finds
   the holders of another reference, so the type's rows are read for it, as `view` by `type` reads them: whether
   such a reference earns a key is step 9's, on its figures (§10). `room` takes a capped type and answers how
   many records of it what is stored shows, beside the cap: the cursor's count set right by the records the
-  queue touches, and no other row of the type. `lastPlace` takes a type and the field its records are in the
+  queue draws, and no other row of the type. `lastPlace` takes a type and the field its records are in the
   order of, and answers the last member of that list in what is stored, its id and its key, which a drop at the
   bottom is dropped below (D-25): the last few confirmed places, and a longer range where none of those is still
   at the end, since the queue took them from it or they are dead records their type keeps. Where a held move of
   that last record waits, a drop below it goes by where the move draws it: the commit looks its anchor up as drawn
   first. These three fold *candidates*: the rows their own key met, with the records of the
-  type that the queue touches in the scope. Those are read off the queue's index, which names each record with
-  the scope it lives in, so their rows are asked before any entry is whole. A type its scope does not hold, a
+  type that the queue draws in the scope. `room` and `lastPlace` read those off the queue's index, which names each
+  record with the scope it lives in, so their rows are asked before any entry is whole. A type its scope does not hold, a
   kind or a key its product does not declare, a type whose ids are not minted or that has no cap, and a field
   that names no record or orders no list are faults of the call. A reader is held to them where it is made,
   once: a call's decoder reads the JSON and makes the reader by the constructor a host in Rust makes it by, so
@@ -1563,7 +1566,7 @@ carries every key it will be looked for by:
 |---|---|---|
 | A confirmed record; an entry's writing, for each record it writes or predicts, in the scope it does so | the record's place: its type and its order field's value | the neighbours of an anchor (D-25) |
 | A confirmed record | its parent, which its `parent: true` reference names (engine.md §2.4) | a parent's children |
-| An entry's writing | each record its deltas, predictions or guards name or refer to, its command's arguments name or its bound targets name; and after the record's type and id, the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope; by the range of a type alone, every record of that type the queue touches, each with its scope, which a reader folds beside the rows its own key met (§3.6) |
+| An entry's writing | each record it touches, by one of two keys: *drawn*, a record a delta of its own names, written or predicted; *referred*, any other that its deltas, predictions or guards refer to or guard, its command's arguments name or its bound targets name. After the record's type and id each names the scope that record lives in: the scope that writes, for a record it writes, guards or binds, and for a reference the scope its leaf declares (engine.md D-10) | a record's overlay and a parent's queued children; the entries a receipt reaches, a refusal folds or a write map renames, and none that names another scope's record of the same id; by the range of a type and an id, the records of every scope; by the range of a type alone among the drawn, every record of that type the queue draws, each with its scope, which a reader folds beside the rows its own key met (§3.6); by a parent, the children queued for it. A view is asked of the drawn alone, and what holds an entry to a record it need not write (a receipt's stamps, a write map, a fold) of both |
 | An entry's writing | each scope it writes: its intent's, and each its command predicts in | what the queue holds for a scope, a command that names no record there and a prediction without deltas included |
 | An entry's standing | its state and commit order, and a held one's deadline | the sender's next entries, the holds due, the `sent` entries of a re-identify |
 | An entry's writing, a notice, a reversible act, an inverse request, a cancellation | each gesture id it holds, without the handle | whether a gesture id is taken on the device (engine.md §7.1): the five ranges of an id its product gave, of which the commit reads no body, since that one is met is the answer. An id a host minted is asked of none (engine.md §7.1 step 7) |
@@ -1615,7 +1618,7 @@ impl Batch {
    the way out is one pass over it, where a put the slice holds is held against the deletes before it.
 2. **A key names candidates, never an answer.** An entry may have moved a confirmed record, removed it or
    brought it back. So a record carries its keys visible or not, and the reader folds each candidate with the
-   entries that touch it, and decides. Over the corpus the candidates held everything the law's walk of a
+   entries that draw it, and decides. Over the corpus the candidates held everything the law's walk of a
    whole scope finds, and the fold dropped one in nine (Appendix T).
 3. **A key has one source.** After the handle a confirmed record's keys name its *row set*, then its type and
    its id: the rows of one type in a row set are one range of keys, which ends with the type's name whole, as a
@@ -1636,13 +1639,15 @@ impl Batch {
    swap (engine.md §7.5) writes that one record and nothing else. A reference into another scope is kept under the
    row set of the scope that holds it, and a reader asks each scope whose records can refer to its target. The
    queue is asked once: an entry's key for a record it touches names the record's type and id before its scope,
-   so one key finds a referrer in another tree (`node.branch`, `meta.root`, `pointer.opens`).
+   so one key finds a referrer in another tree (`node.branch`, `meta.root`, `pointer.opens`). A record an entry
+   draws and refers to as well stands under the drawn key alone, so an entry has one key for each record it
+   touches, and whoever asks for all that touch one asks both ranges.
 4. **A number is not a key.** Counting a range of 10,000 takes 35 ms in Chromium and 5–7 ms in WebKit, so
    the count a cap needs is kept: the cursor's record holds, beside the scope's digest, how many visible
    confirmed records each capped type has. The one method that writes or removes a confirmed row loads the row
    it replaces, to take its hash from the digest (engine.md §6.12), and moves the count with it. A staging set
    has its own of both until the swap. A cap (INV-8) is that count corrected by the records of the type that
-   entries not held touch, each compared as confirmed and as folded.
+   entries not held draw, each compared as confirmed and as folded.
 5. **A confirmed record is found by its key, its place and its parent.** The law walks no other reference of
    one: dependents and the write map (D-10) walk what is queued or journaled. A write map reads the journal by
    its range, since an act carries no key for the values it holds: a map is rare, and an answer is not.
@@ -1718,17 +1723,19 @@ names its row set as a boot's staging.
 **A store is keyed for one registry, and says which.** Places, parents, the records an entry touches, the kind
 of a device row and the counts under a cap come from the registry, and a body kept without `card.ord` is in no
 list after the update that declares it. So the store keeps the registry version its keys and counts were made for, beside the device's own
-rows and, like a notice's position, outside the canonical device. It is a member of `DeviceMeta`'s body,
-`keyedFor`, which the law's form of that record does not name, as `CursorRec` keeps its tallies beside its
+rows and, like a notice's position, outside the canonical device. Beside it stands the form the engine gives its
+keys, a number of the engine's own: it rises when a build finds a record by another key than before, while the
+registry, whose version the services read, stays as it is. Both are members of `DeviceMeta`'s body, `keyedFor` and
+`keyForm`, which the law's form of that record does not name, as `CursorRec` keeps its tallies beside its
 cursor: no table is added for it. Whatever makes a store's first record writes it: `seedDevice`, and the first
 launch of `engineStart` (step 5's S).
 
-- **Engine start compares it with its own** (step 5's K, which stands). Where they differ, up or down, it reads the
+- **Engine start compares both with its own** (step 5's K, which stands). Where one differs, up or down, it reads the
   bodies whose keys or counts come from the registry, which are the confirmed rows with their cursors' tallies, the
   queue's writings and the device rows, and puts them again, in slices: 1,000 rows, 100 entries or 16 device rows a
   turn, since one of those may be a photo. A put of a body the slice already holds is written all the same
   (`Batch::put_again`), since the slice does not say which keys the store finds it by. The first turn takes the mark
-  away and the last writes this registry's, so a store keyed in part is keyed for nobody: whichever build starts over
+  away and the last writes this build's, so a store keyed in part is keyed for nobody: whichever build starts over
   it next begins again, the one that keyed it before included. No list or cap is answered before it is done. A row the
   registry does not read is in no list and counts for nothing until its scope's reset. A confirmed row
   or a device row whose bytes are no record is kept as it stands, without the keys that would list it, and the start
@@ -1751,7 +1758,9 @@ sample, gains only keys an older build passes over, and that build drops them wh
 On the web the upgrade already shuts an older bundle out (engine.md §7.8). On Android the case is a developer's
 own, since Google Play gives a phone no older version than it has (android.md §7.2). The mark of the registry
 is another thing: it refuses nobody. A device row's search key by its kind came with step 5's readers and left
-the layout at 1: no product has a store yet, so no store holds a device row without it.
+the layout at 1: no product has a store yet, so no store holds a device row without it. The form of the keys
+left it at 1 too: a store that names none is keyed again, and a build from before the number, which would not read
+it, was never given to anybody.
 
 The canonical device (the corpus's `DeviceJson`) is the bodies, without search keys and counts, and with each
 entry's halves joined, so the corpus sees one entry. It names each record once. A seed puts all a device holds
@@ -1964,12 +1973,12 @@ decide ←  frame 0   {"args":{"device":{"replicas":[]}},"request":"seedDevice",
           {"next":{"send":[]},"outcome":"decided","writes":[{"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta",
            "write":"put"}]}
           00 00 00 00 00 00 00 01   01
-          00 00 00 00 00 00 00 0E   {"keyedFor":6}
+          00 00 00 00 00 00 00 1A   {"keyForm":2,"keyedFor":6}
 ```
 
 That is a device of no replica, seeded into a store that holds nothing: the first evaluation lacks the first
 record of each table, the store finds none, and the second writes the device's one record under the key `01`,
-which says the registry version the store's keys are made for and nothing else (§6.1). A unit test of `door.rs`
+which says the registry version the store's keys are made for and their form, and nothing else (§6.1). A unit test of `door.rs`
 holds the first call, what it lacks and the last outcome to the byte.
 
 ```text
@@ -1989,7 +1998,7 @@ decide ←  frame 0   {"args":{"actors":["r_cccccccccccc"],"backupGuard":null,
                      "outcome":"decided","writes":[
                      {"body":2,"key":1,"searchKeys":[],"table":"DeviceMeta","write":"put"},
                      {"body":4,"key":3,"searchKeys":[],"table":"ReplicaMeta","write":"put"}]}
-          frame 2   {"forkGuard":"fg_000000000000000000000000000000f1","keyedFor":6}
+          frame 2   {"forkGuard":"fg_000000000000000000000000000000f1","keyForm":2,"keyedFor":6}
           frame 4   the first replica's record: nobody's, numbered from one, its clock at zero
           frame 5   {"actor":"r_cccccccccccc","open":{"held":[],"peers":[]},"presence":{"present":true}}
           frame 6   {"actor":"r_cccccccccccc","reidentified":false}

@@ -480,14 +480,14 @@ fn signed_out_a_record_is_answered_the_gestures_whose_own_deltas_write_it_oldest
         ]
     );
 
-    // A record is asked in three rounds: the replicas, the entries that touch it in its scope, then the other half of each of the six. A scope's commands are asked as its whole view asks its queue: all nine entries that write it. So is what is pending, and no row is.
+    // A record is asked in three rounds: the replicas, the entries that draw it in its scope, then the other half of each of the five: the one that only names it is not among them. A scope's commands are asked as its whole view asks its queue: all nine entries that write it. So is what is pending, and no row is.
     let first_card = StepCall::unsent_writes(&own, &names(&cards[..1]));
     assert_eq!(
         rounds(&replica, &by_calls, &first_card),
         [
             vec!["a range of ReplicaMeta"],
             vec!["a search of OutboxEntry"],
-            vec!["6 by key of OutboxEntry"],
+            vec!["5 by key of OutboxEntry"],
         ]
     );
     assert_eq!(
@@ -580,7 +580,7 @@ fn signed_in_no_write_is_unsent_which_one_round_tells_and_a_command_says_whether
     );
 }
 
-// An entry of the queue that does not decode ends the reading that meets it, as it ends a view of its scope: its record is found by the record it touched, and nothing is answered past it. A name said twice is no list of names.
+// An entry of the queue that does not decode ends the reading that meets it, as it ends a view of its scope: its record is found by the record it draws, and nothing is answered past it. A name said twice is no list of names.
 #[test]
 fn an_entry_that_does_not_decode_ends_the_reading_that_meets_it_and_a_name_said_twice_is_a_fault_of_the_call()
  {
@@ -597,11 +597,11 @@ fn an_entry_that_does_not_decode_ends_the_reading_that_meets_it_and_a_name_said_
     // The writing of the gesture that wrote the second card, torn in place: its key and what finds it stand.
     let [_, writing] = OutboxEntry::keys(&handle, &LocalId::parse("g_second/1").unwrap());
     let second_card = RecordId::new(&Json::String("card0002".into())).unwrap();
-    let touched = SearchKey::touched(&handle, "card", &second_card, &own);
+    let drawn = SearchKey::drawn(&handle, "card", &second_card, &own);
     let torn = ByteRecord::new(
         writing.bytes().to_vec(),
         br#"{"intent":"#.to_vec(),
-        vec![touched.bytes(Table::OutboxEntry)],
+        vec![drawn.bytes(Table::OutboxEntry)],
     );
     through_the_door.hold(Table::OutboxEntry, torn);
 

@@ -80,6 +80,26 @@ pub enum BackupCopy {
     Held(ForkGuard),
 }
 
+// What a store's search keys and counts were made for: the registry version they come from, and the form the engine gives its keys, which is a number of the engine's own and rises whenever it finds a record by another key than before.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct KeyedFor {
+    registry_version: u64,
+    key_form: u64,
+}
+
+impl KeyedFor {
+    // The form of a store that names none: one key for all that an entry touches, whether it draws the record or only refers to it.
+    const FIRST_FORM: u64 = 1;
+    const FORM: u64 = 2;
+
+    fn new(registry_version: u64) -> Self {
+        Self {
+            registry_version,
+            key_form: Self::FORM,
+        }
+    }
+}
+
 // The one record of a local database: what holds for the device whichever replica is active.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DeviceMeta {
@@ -91,8 +111,8 @@ pub struct DeviceMeta {
     session: Option<Session>,
     former_replicas: Option<Vec<ReplicaId>>,
     store_cleared: Option<AccountId>,
-    // The registry version the store's keys and counts were made for, which the store keeps beside the law's record and no canonical device names. None in a store that never said.
-    keyed_for: Option<u64>,
+    // The store keeps it beside the law's record and no canonical device names it. None in a store that never said.
+    keyed_for: Option<KeyedFor>,
 }
 
 impl DeviceMeta {
@@ -109,7 +129,7 @@ impl DeviceMeta {
         "formerReplicas",
         "storeCleared",
     ];
-    const BODY: [&str; 9] = [
+    const BODY: [&str; 10] = [
         "forkGuard",
         "pendingSignIn",
         "signOut",
@@ -119,6 +139,7 @@ impl DeviceMeta {
         "formerReplicas",
         "storeCleared",
         "keyedFor",
+        "keyForm",
     ];
 
     pub fn key() -> Key {
@@ -145,7 +166,10 @@ impl DeviceMeta {
     }
 
     // The members the law names, which a body and the law's form both hold, with what a body alone says.
-    fn read_members(members: &Members<'_>, keyed_for: Option<u64>) -> Result<Self, BodyError> {
+    fn read_members(
+        members: &Members<'_>,
+        keyed_for: Option<KeyedFor>,
+    ) -> Result<Self, BodyError> {
         let part = |member: &'static str, names: &[&str]| match members.get(member) {
             Some(value) => Members::new(Self::TABLE, member, value, names).map(Some),
             None => Ok(None),
@@ -245,8 +269,9 @@ impl DeviceMeta {
             && pushed.is_some_and(|pushed| named.all(|replica| replica != pushed))
     }
 
-    pub fn keyed_for(&self) -> Option<u64> {
-        self.keyed_for
+    // Whether its keys and counts are those this build makes under a registry of this version.
+    pub fn is_keyed_for(&self, registry_version: u64) -> bool {
+        self.keyed_for == Some(KeyedFor::new(registry_version))
     }
 
     // Whether the store was restored or cloned since its host last saved its copy of the guard: the host keeps a copy, the store holds a guard, and the copy is missing or another. A store that holds no guard has none to differ from.
@@ -353,10 +378,10 @@ impl DeviceMeta {
         }
     }
 
-    // The record of a store whose keys and counts a registry of this version made.
+    // The record of a store whose keys and counts this build made under a registry of this version.
     pub fn with_keyed_for(self, registry_version: u64) -> Self {
         Self {
-            keyed_for: Some(registry_version),
+            keyed_for: Some(KeyedFor::new(registry_version)),
             ..self
         }
     }
@@ -425,7 +450,11 @@ impl Entity for DeviceMeta {
     fn decode(bodies: &Bodies<'_>, _: &Registry) -> Result<Self, BodyError> {
         let json = bodies.whole().json()?;
         let members = Members::new(Self::TABLE, "meta", &json, &Self::BODY)?;
-        let keyed_for = members.optional_count("keyedFor")?;
+        let key_form = members.optional_count("keyForm")?.unwrap_or(KeyedFor::FIRST_FORM);
+        let keyed_for = members.optional_count("keyedFor")?.map(|registry_version| KeyedFor {
+            registry_version,
+            key_form,
+        });
 
         Self::read_members(&members, keyed_for)
     }
@@ -434,7 +463,10 @@ impl Entity for DeviceMeta {
 impl Stored for DeviceMeta {
     fn stored(&self) -> Vec<StoredRecord> {
         let record = match self.keyed_for {
-            Some(registry_version) => self.law().count("keyedFor", registry_version),
+            Some(keyed_for) => self
+                .law()
+                .count("keyedFor", keyed_for.registry_version)
+                .count("keyForm", keyed_for.key_form),
             None => self.law(),
         };
 
@@ -487,7 +519,7 @@ mod tests {
 
         assert_eq!(
             stored.body().bytes(),
-            br#"{"forkGuard":"fg_first","keyedFor":6}"#
+            br#"{"forkGuard":"fg_first","keyForm":2,"keyedFor":6}"#
         );
         assert_eq!(keyed.canonical().as_str(), r#"{"forkGuard":"fg_first"}"#);
         assert_eq!(read, Ok(keyed));

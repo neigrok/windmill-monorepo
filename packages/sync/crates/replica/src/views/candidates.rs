@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 use std::slice;
 
 use sync_core::declarations::registry::Registry;
-use sync_core::id::{RecordId, ScopeRef};
+use sync_core::id::ScopeRef;
 
 use crate::errors::BodyError;
 use crate::model::confirmed_row::ConfirmedRow;
@@ -17,11 +17,10 @@ use crate::store::selection::{Direction, KeySet, Selection};
 use crate::store::slice::{Found, SliceReader};
 use crate::views::view::{View, ViewKind, ViewPart, ViewSource};
 
-// Which confirmed rows of a type a reader asks for by a key of its own, beside those the queue touches: none, the children of a parent, or the last of a list.
+// Which confirmed rows of a type a reader asks for by a key of its own, beside those of the records the queue draws: none, or the last of a list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ConfirmedBy<'q> {
     Nothing,
-    Parent(&'q RecordId),
     LastPlaces { field: &'q str, limit: usize },
 }
 
@@ -30,10 +29,6 @@ impl ConfirmedBy<'_> {
     pub fn rows(self, row_set: &RowSet, type_name: &str) -> Option<Selection> {
         match self {
             Self::Nothing => None,
-            Self::Parent(parent) => {
-                let children = KeySet::children(row_set, type_name, parent);
-                Some(Selection::new(children))
-            }
             Self::LastPlaces { field, limit } => {
                 let list = SearchKey::list(row_set, type_name, field);
                 let places = KeySet::list(Table::ConfirmedRow, list, None);
@@ -43,7 +38,7 @@ impl ConfirmedBy<'_> {
     }
 }
 
-// The records of one type that a reader folds without the type's other rows. A view holds a record otherwise than its row confirmed it only where an entry of the queue draws it, and the queue's index touches every record an entry draws, so the records the queue touches in the scope, with the confirmed rows a key of the reader's met, are all that its answer can hold. A key names candidates: each is folded by its name, and the reader decides.
+// The records of one type that a reader folds without the type's other rows. A view holds a record otherwise than its row confirmed it only where an entry of the queue draws it, and the queue's index names every record an entry draws, so the records the queue draws in the scope, with the confirmed rows a key of the reader's met, are all that its answer can hold. A key names candidates: each is folded by its name, and the reader decides.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candidates {
     // The rows the reader's key met stand first, in the order of its walk.
@@ -53,7 +48,7 @@ pub struct Candidates {
 }
 
 impl Candidates {
-    // What a slice holds of them in one replica, the queue read as an ending leaves it; none where it lacks a body. Two levels: the scope's cursor, with the range of the queue's index that names every record of the type an entry touches; then the rows the reader asks for, the rows of the records the queue touches in the scope, and each entry's other half. The records are read off the index, which names each with the scope it lives in, so their rows are asked before any entry is whole.
+    // What a slice holds of them in one replica, the queue read as an ending leaves it; none where it lacks a body. Two levels: the scope's cursor, with the range of the queue's index that names every record of the type an entry draws; then the rows the reader asks for, the rows of the records the queue draws in the scope, and each entry's other half. The records are read off the index, which names each with the scope it lives in, so their rows are asked before any entry is whole.
     pub(crate) fn read(
         reader: &mut SliceReader<'_>,
         registry: &Registry,
@@ -64,14 +59,9 @@ impl Candidates {
         ending: &Ending,
     ) -> Result<Option<Self>, BodyError> {
         let cursor = reader.find(&CursorRec::key(handle, scope));
-        let touching = Selection::new(KeySet::touching_type(handle, type_name));
-        let met_at = reader.met_at(&touching);
-        let queue = Queue::read(
-            reader,
-            registry,
-            slice::from_ref(touching.key_set()),
-            ending,
-        )?;
+        let drawing = Selection::new(KeySet::drawing_type(handle, type_name));
+        let met_at = reader.met_at(&drawing);
+        let queue = Queue::read(reader, registry, slice::from_ref(drawing.key_set()), ending)?;
 
         // A scope without a cursor was never pulled: it holds no confirmed row, and its records are what is queued for it alone.
         let row_set = match cursor {
@@ -83,53 +73,105 @@ impl Candidates {
             return Ok(None);
         };
 
-        let mut touched = BTreeSet::new();
+        let mut drawn = BTreeSet::new();
         for met_at in met_at {
-            let (name, lives_in) = OutboxEntry::met_touching(met_at)?;
+            let (name, lives_in) = OutboxEntry::met_drawing(met_at)?;
             if &lives_in == scope {
-                touched.insert(name);
+                drawn.insert(name);
             }
         }
 
-        // The reader's rows and the touched records' are asked together, beside the other halves the queue asked: one load brings all.
+        // The reader's rows and the drawn records' are asked together, beside the other halves the queue asked: one load brings all.
         let asked = row_set.as_ref().and_then(|row_set| confirmed_by.rows(row_set, type_name));
         let met = match &asked {
             Some(asked) => reader.select(asked),
             None => Some(&[][..]),
         };
-        let touched_rows: Vec<Found<'_>> = touched
-            .iter()
-            .filter_map(|name| {
-                Some(ConfirmedRow::key(
-                    row_set.as_ref()?,
-                    name.type_name(),
-                    name.id(),
-                ))
-            })
-            .map(|key| reader.find(&key))
-            .collect();
-        let (Some(met), Some(queue)) = (met, queue) else {
-            return Ok(None);
+        let met = met.map(|met| met.iter().map(|row| ConfirmedRow::read(row, &[], registry)));
+        let met = met.map(Iterator::collect::<Result<Vec<ConfirmedRow>, BodyError>>).transpose()?;
+
+        Self::read_rows(reader, registry, scope, row_set.as_ref(), met, &drawn, queue)
+    }
+
+    // The same of a parent's children, none where the slice lacks a body. A record is one by a row that names the parent, or by an entry that does and so touches the parent. Whatever else is queued for either is found by its name, so nothing is read of the type's other records, of which a queue that was never sent may hold years. Three levels: the scope's cursor and the entries that touch the parent; the rows that name it; the entries that draw each of those records.
+    pub(crate) fn read_children(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        handle: &Handle,
+        scope: &ScopeRef,
+        type_name: &str,
+        parent: &RecordName,
+    ) -> Result<Option<Self>, BodyError> {
+        let cursor = reader.find(&CursorRec::key(handle, scope));
+        let touching = KeySet::touching(handle, parent.type_name(), parent.id());
+        let touching = Queue::read(reader, registry, &touching, &Ending::none())?;
+        let row_set = match cursor {
+            Found::Body(cursor) => Some(CursorRec::read(cursor, &[], registry)?.row_set()),
+            Found::Absent => None,
+            Found::Lacking => return Ok(None),
         };
 
+        let children = row_set.as_ref().map(|row_set| {
+            Selection::new(KeySet::children(row_set, type_name, parent.id()))
+        });
+        let met = match &children {
+            Some(children) => reader.select(children),
+            None => Some(&[][..]),
+        };
+        let (Some(met), Some(touching)) = (met, touching) else {
+            return Ok(None);
+        };
         let met = met.iter().map(|row| ConfirmedRow::read(row, &[], registry));
-        let mut rows = met.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
-        let met = rows.len();
-        let met_names: BTreeSet<RecordName> =
-            rows.iter().map(|row| RecordName::new(row.type_name(), row.id().clone())).collect();
+        let met = met.collect::<Result<Vec<ConfirmedRow>, BodyError>>()?;
 
-        for (name, found) in touched.iter().zip(touched_rows) {
+        let effects = touching.entries().iter().flat_map(OutboxEntry::effects);
+        let effects = effects.filter(|(drawn_in, _)| *drawn_in == scope);
+        let names = effects.map(|(_, delta)| delta.name());
+        let drawn: BTreeSet<RecordName> =
+            names.filter(|name| name.type_name() == type_name).cloned().collect();
+
+        let met_names = met.iter().map(|row| RecordName::new(row.type_name(), row.id().clone()));
+        let named = ViewPart::Named(met_names.chain(drawn.iter().cloned()).collect());
+        let writings = named.writings(registry, handle, scope);
+        let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
+
+        Self::read_rows(reader, registry, scope, row_set.as_ref(), Some(met), &drawn, queue)
+    }
+
+    // The rows a reader's key met, with those of the records the queue draws beside them. None where the slice lacks any of it, once all that is lacked was asked.
+    fn read_rows(
+        reader: &mut SliceReader<'_>,
+        registry: &Registry,
+        scope: &ScopeRef,
+        row_set: Option<&RowSet>,
+        met: Option<Vec<ConfirmedRow>>,
+        drawn: &BTreeSet<RecordName>,
+        queue: Option<Queue>,
+    ) -> Result<Option<Self>, BodyError> {
+        let met_rows = met.iter().flatten();
+        let met_names: BTreeSet<RecordName> =
+            met_rows.map(|row| RecordName::new(row.type_name(), row.id().clone())).collect();
+
+        let beside = drawn.difference(&met_names);
+        let beside = beside.filter_map(|name| {
+            let key = ConfirmedRow::key(row_set?, name.type_name(), name.id());
+            Some(reader.find(&key))
+        });
+        let beside: Vec<Found<'_>> = beside.collect();
+
+        let (Some(mut rows), Some(queue), false) = (met, queue, beside.contains(&Found::Lacking))
+        else {
+            return Ok(None);
+        };
+        let met = rows.len();
+        for found in beside {
             match found {
-                Found::Body(row) if !met_names.contains(name) => {
-                    rows.push(ConfirmedRow::read(row, &[], registry)?);
-                }
-                Found::Body(_) | Found::Absent => {}
-                Found::Lacking => return Ok(None),
+                Found::Body(row) => rows.push(ConfirmedRow::read(row, &[], registry)?),
+                Found::Absent | Found::Lacking => {}
             }
         }
 
-        let candidates = &met_names | &touched;
-        let source = ViewSource::new(scope.clone(), ViewPart::Named(candidates), rows);
+        let source = ViewSource::new(scope.clone(), ViewPart::Named(&met_names | drawn), rows);
         Ok(Some(Self { source, queue, met }))
     }
 

@@ -182,11 +182,12 @@ fn the_children_of_a_parent_are_found_by_the_parent_they_name() {
     assert_eq!(parents, 8);
 }
 
-// A walk without the registry knows the records an entry names, and every id its JSON holds; what it refers to lies between.
+// A walk without the registry knows the records an entry names, and every id its JSON holds; what it refers to lies between. Those its deltas name it draws, and it is found by each of them as one it draws; by any other it touches it is found as one it refers to, and by none as both.
 #[test]
 fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold() {
     let mut names = 0;
-    let mut touched = 0;
+    let mut drawn = 0;
+    let mut referred = 0;
 
     let corpora = CorpusDevices::all();
     for corpus in &corpora {
@@ -206,16 +207,23 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
 
                     let intent = entry.get("intent").unwrap();
                     let scope = intent.get("scope").and_then(Json::as_str).unwrap();
-                    let lists = [intent.get("d"), intent.get("guard"), entry.get("predict")];
-                    let own = lists.into_iter().flatten().flat_map(|list| list.as_array().unwrap());
-                    let own = own.map(|named| (scope, named.get("t"), named.get("id")));
+                    let lists = [
+                        (intent.get("d"), true),
+                        (intent.get("guard"), false),
+                        (entry.get("predict"), true),
+                    ];
+                    let own = lists.into_iter().flat_map(|(list, draws)| {
+                        let list = list.and_then(Json::as_array).unwrap_or_default();
+                        list.iter()
+                            .map(move |named| (scope, named.get("t"), named.get("id"), draws))
+                    });
 
                     // A bound target names its record twice: by the id its command was called with, and the one it resolved to.
                     let targets =
                         entry.get("writeTargets").and_then(Json::as_array).unwrap_or_default();
                     let bound = targets.iter().flat_map(|target| {
                         let ids = [target.get("from"), target.get("id")].into_iter().flatten();
-                        ids.map(move |id| (scope, target.get("t"), Some(id)))
+                        ids.map(move |id| (scope, target.get("t"), Some(id), false))
                     });
 
                     let predictions =
@@ -223,27 +231,36 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                     let scoped = predictions.iter().flat_map(|prediction| {
                         let scope = prediction.get("scope").and_then(Json::as_str).unwrap();
                         let deltas = prediction.get("d").and_then(Json::as_array).unwrap();
-                        deltas.iter().map(move |delta| (scope, delta.get("t"), delta.get("id")))
+                        deltas
+                            .iter()
+                            .map(move |delta| (scope, delta.get("t"), delta.get("id"), true))
                     });
 
-                    for (scope, type_name, id) in own.chain(bound).chain(scoped) {
+                    let mut own_deltas = BTreeSet::new();
+                    for (scope, type_name, id, draws) in own.chain(bound).chain(scoped) {
                         let scope = ScopeRef::new(scope).unwrap();
                         let type_name = type_name.and_then(Json::as_str).unwrap();
                         let id = RecordId::new(id.unwrap()).unwrap();
 
-                        let found = store
-                            .load(&Selection::new(KeySet::touching(&handle, type_name, &id)))
-                            .unwrap();
-                        let found: Vec<&Key> =
-                            found.bodies().iter().map(|body| body.key()).collect();
-                        assert!(found.contains(&&writing), "{} · {local_id}", device.place());
-
-                        let from_its_scope = SearchKey::touched(&handle, type_name, &id, &scope);
+                        let found = KeySet::touching(&handle, type_name, &id).map(|touching| {
+                            let found = store.load(&Selection::new(touching)).unwrap();
+                            found.bodies().iter().any(|body| body.key() == &writing)
+                        });
+                        let from_its_scope = [
+                            SearchKey::drawn(&handle, type_name, &id, &scope),
+                            SearchKey::referred(&handle, type_name, &id, &scope),
+                        ];
+                        let from_its_scope =
+                            from_its_scope.map(|key| record.search_keys().contains(&key));
                         assert!(
-                            record.search_keys().contains(&from_its_scope),
+                            found.contains(&true) && from_its_scope[0] != from_its_scope[1],
                             "{} · {local_id}",
                             device.place()
                         );
+                        if draws {
+                            assert!(from_its_scope[0], "{} · {local_id}", device.place());
+                            own_deltas.insert(SearchKey::drawn(&handle, type_name, &id, &scope));
+                        }
 
                         names += 1;
                     }
@@ -267,14 +284,17 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
                         else {
                             continue;
                         };
-                        if kind != "touched" {
-                            continue;
+                        match &**kind {
+                            "drawn" => {
+                                assert!(own_deltas.contains(search_key));
+                                drawn += 1;
+                            }
+                            "referred" => referred += 1,
+                            _ => continue,
                         }
 
                         let id = Canonical::new(&Json::parse(id.as_bytes()).unwrap());
                         assert!(held.contains(&id), "{} · {local_id}", device.place());
-
-                        touched += 1;
                     }
                 }
             }
@@ -282,7 +302,7 @@ fn an_entry_is_found_by_every_record_it_names_and_by_no_record_it_does_not_hold(
     }
 
     assert_eq!(names, 1259);
-    assert_eq!(touched, 1343);
+    assert_eq!((drawn, referred), (1102, 241));
 }
 
 // The law's own vectors say what a record and a command refer to, and in which scope each lives; an entry that writes one is keyed by exactly those.
@@ -324,7 +344,7 @@ fn an_entry_touches_the_records_the_laws_traversal_reads_in_what_it_writes() {
                 return None;
             };
             let named = (scope.to_string(), type_name.to_string(), id.to_string());
-            (kind == "touched").then_some(named)
+            ["drawn", "referred"].contains(&&**kind).then_some(named)
         });
         let touched: BTreeSet<(String, String, String)> = touched.collect();
 
@@ -1096,11 +1116,14 @@ fn a_command_called_with_one_id_and_bound_to_another_is_found_by_both() {
 
     let halves_found = |id: &str| {
         let id = RecordId::new(&Json::String(id.into())).unwrap();
-        let found = store.load(&Selection::new(KeySet::touching(&handle, "run", &id))).unwrap();
-        let halves = found.bodies().iter().map(|body| body.key().text(2, "a half").unwrap());
-        halves.map(String::from).collect::<Vec<String>>()
+        KeySet::touching(&handle, "run", &id).map(|touching| {
+            let found = store.load(&Selection::new(touching)).unwrap();
+            let halves = found.bodies().iter().map(|body| body.key().text(2, "a half").unwrap());
+            halves.map(String::from).collect::<Vec<String>>()
+        })
     };
-    assert_eq!(halves_found("runAAAA0001"), ["writing"]);
-    assert_eq!(halves_found("runAAAA0002"), ["writing"]);
-    assert_eq!(halves_found("runAAAA0003"), [] as [&str; 0]);
+    let only_referred = [vec![], vec!["writing".to_string()]];
+    assert_eq!(halves_found("runAAAA0001"), only_referred);
+    assert_eq!(halves_found("runAAAA0002"), only_referred);
+    assert_eq!(halves_found("runAAAA0003"), [vec![], vec![]] as [Vec<String>; 2]);
 }

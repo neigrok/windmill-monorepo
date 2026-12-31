@@ -1,9 +1,10 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::Path;
 
 use sync_conformance::errors::HostError;
 use sync_conformance::probe::CONTRACT;
+use sync_conformance::replica::byte_store::ByteRecord;
 use sync_conformance::replica::client_steps::{StepCall, StepHost};
 use sync_conformance::replica::door_host::DoorHost;
 use sync_conformance::replica::memory_host::MemoryHost;
@@ -19,7 +20,7 @@ use sync_replica::instance::actor::EngineActor;
 use sync_replica::model::device_meta::DeviceMeta;
 use sync_replica::replica::Replica;
 use sync_replica::store::entity::StoredRecord;
-use sync_replica::store::key::{Key, Table};
+use sync_replica::store::key::{Key, KeyPart, SearchKey, Table};
 
 // The probe's registry as three builds declare it. An older one's card has no order field and no cap; a newer one's has another order field and a type of its own.
 struct Builds {
@@ -123,7 +124,12 @@ fn johns_device() -> Json {
             .map(|row| RowHash::new(&Canonical::new(&Json::parse(row.as_bytes()).unwrap())));
         hashes.fold(Digest::ZERO, Digest::add_hash)
     };
-    let entries: Vec<String> = (1..=101).map(entry).collect();
+    let lap = r#"{"localId":"g0101/0","gestureId":"g0101","scope":"self/probe","state":"ready","commitOrder":101,
+                  "lineage":"John Doe","releaseAt":0,"stamp":"5101:0:r_aaaaaaaaaaaa",
+                  "intent":{"scope":"self/probe","gestureId":"g0101",
+                            "d":[{"t":"lap","id":"lap00001","born":"5101:0:r_aaaaaaaaaaaa","life":["alive","5101:0:r_aaaaaaaaaaaa"],
+                                  "f":{"runId":["run00001","5101:0:r_aaaaaaaaaaaa"]}}]}}"#;
+    let entries: Vec<String> = (1..=100).map(entry).chain([lap.into()]).collect();
     let pictures: Vec<String> =
         (1..=17).map(|place| format!(r#""picture:card{place:04}":"Picture {place}""#)).collect();
     let device = format!(
@@ -234,6 +240,61 @@ fn a_store_keyed_in_part_is_keyed_for_nobody_and_whichever_build_starts_next_beg
             returned.request(&start()).unwrap();
             assert!(records(returned.store()) == records(&kept));
         }
+    }
+}
+
+// A build before the form of its keys had a number found an entry by one key for each record it touches, whether it draws the record or refers to it. The registry is the same, so the number alone tells its store from one of this build's. Wherever a start over it was cut, in its first part, in a middle one or before its last, the next one makes the store this build would have made.
+#[test]
+fn a_store_whose_keys_have_the_first_form_is_keyed_again_wherever_a_start_over_it_was_cut() {
+    let door = Builds::door(&Builds::new().todays);
+    let mut host = DoorHost::new(&door);
+    host.request(&StepCall::seed_device(&johns_device())).unwrap();
+    let made_today = host.store().clone();
+
+    let mut host = DoorHost::new(&door);
+    let mut split_keys = BTreeSet::new();
+    for (table, record) in made_today.records() {
+        let table = Table::named(table).unwrap();
+        let body = match table == Table::DeviceMeta {
+            true => br#"{"keyedFor":6}"#,
+            false => record.body(),
+        };
+        let search_keys = record.search_keys().iter().map(|search_key| {
+            let search_key = SearchKey::read(table, search_key).unwrap();
+            let mut parts = search_key.parts();
+            for split in ["drawn", "referred"] {
+                if parts[0] == KeyPart::text(split) {
+                    split_keys.insert(split);
+                    parts[0] = KeyPart::text("touched");
+                }
+            }
+            Key::new(table, &parts).bytes().to_vec()
+        });
+        let search_keys = search_keys.collect();
+        host.hold(
+            table,
+            ByteRecord::new(record.key().to_vec(), body.to_vec(), search_keys),
+        );
+    }
+    let kept = host.store().clone();
+    assert_eq!(split_keys, BTreeSet::from(["drawn", "referred"]));
+
+    for turns in 1..=4 {
+        let mut cut = DoorHost::reopened(&door, kept.clone());
+        let mut keyed_through: Option<Vec<u8>> = None;
+        for _ in 0..turns {
+            let call = cut.crossing(&start());
+            let call = match &keyed_through {
+                Some(keyed_through) => call.with_keyed_through(keyed_through),
+                None => call,
+            };
+            keyed_through = cut.decide(call).unwrap().keyed_through().unwrap();
+        }
+        assert_eq!(keyed_through.is_none(), turns == 4);
+
+        let mut again = DoorHost::reopened(&door, cut.store().clone());
+        again.request(&start()).unwrap();
+        assert!(again.store().records() == made_today.records());
     }
 }
 
