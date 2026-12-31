@@ -290,7 +290,8 @@ class WindmillApplicationTest {
 
         again.newIntent(back)
         waitUntilSo { apple.stand is AppleStand.AsksWhose }
-        assertEquals(2, app.services.applesAsked)
+        waitForIdle()
+        assertEquals(2 to Page.Introduction, app.services.applesAsked to app.signIn.standing)
         again.close()
     }
 
@@ -616,6 +617,7 @@ class WindmillApplicationTest {
 
         app.services.stores = stores
         signInByEmail()
+        assertEquals(SignInOffer.Again, app.signIn.offer)
         type("123456")
         waitUntilSo { shows("Anyone with this link can view and fork this roadmap, and it can appear in the public gallery.") }
         phone.close()

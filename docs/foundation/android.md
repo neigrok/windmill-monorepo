@@ -1111,6 +1111,10 @@ it, whose row says so.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
+- **Whom Talk's microphone hears** no test can tell either, for each of these is one word to Android whose work only a
+  phone does. On the first real phone: a take with Bluetooth earbuds and one with LE ones, spoken from another room, so
+  that it is they who hear; one with a recorder running beside it, whose file must stay silent for as long as the take
+  lasts; and one in a noisy room, whose words come as they were spoken, without what Android does to a voice for a call.
 - **How a phone with an arm64 processor reads a crash of the library** nobody has seen either: the emulator that CI runs
   has an x86_64 one, for which the tables are not made smaller, and on arm64 only gdb has read them (§11.5). So `node
   drive/probe.mjs --abi arm64-v8a` runs on the first real phone, before the first upload. It lets the library crash on
