@@ -1,9 +1,7 @@
 use std::collections::BTreeSet;
 
 use device_coach::picture::{PictureBytes, PictureRow};
-use product_roadmap::coach::{
-    CoachMessage, CoachThread, CoachWriteFate, MessageRole, MessageState,
-};
+use product_roadmap::coach::{CoachMessage, CoachThread, CoachWriteFate};
 use product_roadmap::ids::{MessageId, ProposalId, ReplicaId, ThreadId, TreeId};
 use product_roadmap::records::Life;
 use product_roadmap::time::EpochMillis;
@@ -208,16 +206,12 @@ impl<'r, 's, 'l, 't> CoachReading<'r, 's, 'l, 't> {
         Ok(Some(Conversation::new(held, messages, fates, &proposals)))
     }
 
-    // The answers that some device is still writing, as far as is known here, without any message this build cannot read.
+    // The answers that some device is still writing, as far as is known here.
     pub fn running_answers(&mut self) -> Result<Vec<MessageId>, ReadingError> {
         let view = self.every(DrawnRecord::MESSAGE, ViewKind::Drawn)?;
         let messages = CoachReading::alive(&view);
 
-        let read = messages.iter().filter_map(|drawn| CoachRecord::new(drawn).message().ok());
-        let answers = read.filter(|message| {
-            message.role() == Some(MessageRole::Coach) && message.state() == MessageState::Running
-        });
-        Ok(answers.map(|answer| answer.id().clone()).collect())
+        Ok(messages.iter().filter_map(|drawn| CoachRecord::new(drawn).running_answer()).collect())
     }
 
     // Whether the server tells of the person's own scope as it changes, and if so what its clock reads at a moment of this phone's.

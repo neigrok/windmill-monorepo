@@ -371,17 +371,26 @@ class DeletionTest {
     }
 
     @Test
-    fun `whoever types another address or finds the page again is asked once more`() = played { app, _ ->
+    fun `whoever types another address or finds the page again is asked once more`() = played { app, pages ->
         openPage()
         deletesAccount()
         waitFor(hasText("Couldn’t delete your account. Check your connection and try again."))
         onNode(hasSetTextAction()).performTextReplacement("jane@example.com")
+        waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
         onNode(hasSetTextAction()).performTextReplacement("john@example.com")
         waitForIdle()
         assertEquals(0, count(hasText("Try again")))
         deletesAccount()
         waitFor(hasText("Try again"))
         assertEquals(List(2) { Method.DELETE }, app.server.asked)
+
+        // The services do not say either whether the account goes on.
+        runOnIdle { pages.back() }
+        waitUntilSo { app.server.asked.size == 3 }
+        tap("Delete account")
+        waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())
+        assertEquals(0, count(hasText("Try again")))
+        assertEquals(List(2) { Method.DELETE } + Method.GET, app.server.asked)
 
         startsAnew(app, Page.DeleteAccount) { next, _ ->
             waitFor(hasText("Delete account") and hasClickAction() and isNotEnabled())

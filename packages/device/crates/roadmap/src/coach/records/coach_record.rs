@@ -81,6 +81,15 @@ impl<'d, 'r> CoachRecord<'d, 'r> {
         .with_at(at))
     }
 
+    // The id of an answer that is still being written, as far as is known here. None of any other message, one this build cannot read among them.
+    pub fn running_answer(&self) -> Option<MessageId> {
+        let message = self.message().ok()?;
+        let is_answer = message.role() == Some(MessageRole::Coach);
+        let is_running = message.state() == MessageState::Running;
+
+        (is_answer && is_running).then(|| message.id().clone())
+    }
+
     pub fn write_fate(&self) -> Result<CoachWriteFate, Unreadable> {
         let type_name = DrawnRecord::WRITE_FATE;
         let id = WriteFateId::new(&self.drawn.id(type_name)?);
@@ -149,5 +158,40 @@ impl<'d, 'r> CoachRecord<'d, 'r> {
 
     fn payload(&self, field: &str) -> Option<Payload> {
         self.drawn.value(field).map(|value| Payload::new(Canonical::new(value).as_str()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+    use crate::cases::CaseRecord;
+
+    // Any other message would be looked at again each minute, and for nothing.
+    #[test]
+    fn only_an_answer_that_still_runs_may_have_been_left_by_its_phone() {
+        let stamped = |value: &str| json!([value, "1000:0:r_aaaaaaaaaaaa"]);
+        let said = |id: &str, fields: Value| {
+            json!({
+                "t": "coachMessage", "id": id, "seq": 1, "born": "1000:0:r_aaaaaaaaaaaa",
+                "life": stamped("alive"), "f": fields,
+            })
+        };
+        let answer = |state: &str| json!({"role": stamped("coach"), "state": stamped(state)});
+        let rows = [
+            said("question0001", json!({"role": stamped("person")})),
+            said("begun0000001", json!({"role": stamped("coach")})),
+            said("running00001", answer("running")),
+            said("completed001", answer("completed")),
+            said("interrupted1", answer("interrupted")),
+        ];
+
+        let registry = CaseRecord::registry();
+        let records = rows.iter().map(|row| CaseRecord::new(&registry, row, &[]));
+        let answers = records.filter_map(|row| CoachRecord::new(&row.drawn()).running_answer());
+
+        let running: Vec<String> = answers.map(|answer| answer.as_str().to_owned()).collect();
+        assert_eq!(running, ["begun0000001", "running00001"]);
     }
 }

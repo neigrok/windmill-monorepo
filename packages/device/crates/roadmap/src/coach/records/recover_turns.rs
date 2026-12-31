@@ -96,3 +96,44 @@ impl RoadmapAct for RecoverTurns {
         Ok(self.decision(rows, is_signed_in))
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use product_roadmap::coach::{CoachMessage, MessageRole};
+    use product_roadmap::ids::MessageId;
+
+    use super::*;
+    use crate::cases::{CaseRecord, Segment};
+
+    // The account holds the turn, so the phone that runs it is the one to end it.
+    #[test]
+    fn a_turn_that_came_with_a_copy_is_ended_only_where_nobody_is_signed_in() {
+        let id = MessageId::new("coach000000001").unwrap();
+        let key = RunningMark::key(&id);
+        let copied = || {
+            let message = CoachMessage::new(id.clone(), None, MessageState::Running)
+                .with_present(true)
+                .with_role(Some(MessageRole::Coach))
+                .with_replica(Some(ReplicaId::new("the old phone")));
+            let new_phone = ReplicaId::new("the new phone");
+            let turn = TurnMessage::new(id.clone(), Some(message), None, new_phone);
+            vec![(key.clone(), Some(turn))]
+        };
+        let registry = CaseRecord::registry();
+        let segment = |draft: Draft| Segment::new(&registry, RoadmapScope::Account, draft);
+        let written = |is_signed_in: bool| {
+            let decided = RecoverTurns.decision(copied(), is_signed_in);
+            let (turns, written, _) = decided.into_parts();
+            assert!(turns.is_empty());
+            segment(written.unwrap().1)
+        };
+
+        let let_go = Draft::new().with_device_row(&key, None);
+        assert_eq!(written(true), segment(let_go.clone()));
+
+        let interrupted = Json::String("interrupted".into());
+        let ended = RecordWrite::update("coachMessage", RecordId::named(id.as_str()));
+        let ended = let_go.with(ended.with_value("state", interrupted));
+        assert_eq!(written(false), segment(ended));
+    }
+}
