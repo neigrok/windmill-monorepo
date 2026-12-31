@@ -11,11 +11,14 @@ use device_coach::product::{
     RoundMark, TurnRecords,
 };
 use device_coach::told::SeatKind;
+use device_kit::service_call::CallFault;
 use product_gym::addresses::AppOrigin;
 use product_gym::coach::MessageState;
 use product_gym::ids::{MessageId, ThreadId};
+use sync_core::json::Json;
 
 use crate::coach::ability::GymAbility;
+use crate::coach::link_call::LinkCall;
 use crate::coach::profile::GymCoach;
 use crate::coach::readings::ReadTurn;
 use crate::coach::records::act::CoachAct;
@@ -57,6 +60,8 @@ pub struct GymTurn {
     app: AppOrigin,
     seat: SeatKind,
     stage: TurnStage,
+    // The call that waits for the service, and what is asked there.
+    asks: Option<(AskedCall, LinkCall)>,
 }
 
 impl GymTurn {
@@ -73,6 +78,7 @@ impl GymTurn {
             app,
             seat,
             stage: TurnStage::Unopened(subject),
+            asks: None,
         }
     }
 
@@ -117,6 +123,56 @@ impl GymTurn {
     // What went wrong since this was asked last, for the app to report.
     pub fn take_faults(&mut self) -> Vec<TurnFault> {
         self.store.take_faults()
+    }
+
+    // What the service is asked for the call that waits for it.
+    pub fn link_call(&self) -> Option<&LinkCall> {
+        self.asks.as_ref().map(|(_, link)| link)
+    }
+
+    // Records that call with what the service answered it. A link that nobody heard of was not made, as far as the model is told.
+    pub fn hear_link(&mut self, heard: Result<Json, CallFault>) -> Result<Ran, ProductFailure> {
+        let (asked, _) = self.asks.take().ok_or(ProductFailure::Fault)?;
+
+        self.settle_call(asked, Some(heard.map_err(|_| CoachRefusal::Refused)))
+    }
+
+    // Runs a call, or writes down what came of it already.
+    fn settle_call(
+        &mut self,
+        asked: AskedCall,
+        end: Option<Result<Json, CoachRefusal>>,
+    ) -> Result<Ran, ProductFailure> {
+        let message = self.running()?;
+        let gym = Arc::clone(self.store.gym());
+        let app = self.app.clone();
+        let run = RunCall::new(message, asked.clone(), gym.seeds(), &app);
+        let run = match end {
+            Some(end) => run.settled(end),
+            None => run,
+        };
+
+        let ran = match self.store.settle(run.clone()) {
+            // What the store would not take is not made, and the call is told of as refused.
+            Err(fault) if fault.is_of_the_write() => {
+                self.store.report(fault);
+                self.record(run.settled(Err(CoachRefusal::Refused)))?
+            }
+            Ok(Ok(ran)) => ran,
+            Ok(Err(refusal)) => return Err(self.refused(&refusal)),
+            Err(fault) => return Err(self.store.report(fault)),
+        };
+        Ok(match ran {
+            RanCall::Answered(result) => Ran::Answered(AbilityResult::Done(result)),
+            RanCall::Refused(outcome) => {
+                let refusal = AbilityRefusal::new(outcome.name());
+                Ran::Answered(AbilityResult::Refused(refusal))
+            }
+            RanCall::AsksService(link) => {
+                self.asks = Some((asked, link));
+                Ran::Elsewhere
+            }
+        })
     }
 
     // The engine asks for nothing of a turn it did not open or recover first.
@@ -327,7 +383,6 @@ impl Abilities for GymTurn {
     }
 
     fn run(&mut self, call: &AbilityCall, asked_in: &CallId) -> Result<Ran, ProductFailure> {
-        let message = self.running()?;
         let mut abilities = GymAbility::all().into_iter();
         let ability = abilities.find(|ability| ability.name() == call.name());
         let asked = AskedCall::new(
@@ -337,25 +392,6 @@ impl Abilities for GymTurn {
             call.input().json().clone(),
         );
 
-        let gym = Arc::clone(self.store.gym());
-        let app = self.app.clone();
-        let run = RunCall::new(message, asked, gym.seeds(), &app);
-        let ran = match self.store.settle(run.clone()) {
-            // What the store would not take is not made, and the call is told of as refused.
-            Err(fault) if fault.is_of_the_write() => {
-                self.store.report(fault);
-                self.record(run.refused(CoachRefusal::Refused))?
-            }
-            Ok(Ok(ran)) => ran,
-            Ok(Err(refusal)) => return Err(self.refused(&refusal)),
-            Err(fault) => return Err(self.store.report(fault)),
-        };
-
-        Ok(Ran::Answered(match ran {
-            RanCall::Answered(result) => AbilityResult::Done(result),
-            RanCall::Refused(outcome) => {
-                AbilityResult::Refused(AbilityRefusal::new(outcome.name()))
-            }
-        }))
+        self.settle_call(asked, None)
     }
 }

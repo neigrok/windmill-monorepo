@@ -56,7 +56,11 @@ impl Process {
 pub fn sent(turn: &CoachTurn) -> SentCall {
     match go_on(turn) {
         TurnNext::Sends(sent) => sent,
-        TurnNext::Steps | TurnNext::NeedsPass { .. } | TurnNext::Waits | TurnNext::Over(_) => {
+        TurnNext::Steps
+        | TurnNext::NeedsPass { .. }
+        | TurnNext::Asks(_)
+        | TurnNext::Waits
+        | TurnNext::Over(_) => {
             unreachable!("the service is asked")
         }
     }

@@ -70,6 +70,33 @@ export class Walk {
     say(isUp && missing.length === 0, `${words.join(', ')} stand while the keyboard is up${isUp ? why : ', which it is not'}`);
   }
 
+  // A field has the caret as its page opens, and says so before it takes letters.
+  async type(words) {
+    await within(10_000, keyboardIsUp);
+    await sleep(2_000);
+    phone(`input text '${words.replaceAll(' ', '%s')}'`);
+  }
+
+  // From the first page of an app that has kept nothing to its rooms, with the account of this address.
+  async signIn(email, code) {
+    await openApp();
+    await this.tap('Skip');
+    await this.shows('Where to start?');
+    await this.tap('Sign in');
+    await this.tap('Continue with email');
+
+    await this.type(email);
+    await this.makesRoomForKeyboard(['Back', email, 'Send code']);
+    await this.keepPicture('address');
+    await this.tap('Send code');
+
+    await this.shows('6-digit code');
+    await this.makesRoomForKeyboard(['Back', '6-digit code']);
+    await this.keepPicture('code');
+    await this.type(code);
+    say(await this.shows('Where to start?'), 'a person signs in to a phone that has kept nothing, and chooses a room');
+  }
+
   // The journal opens with a question that waits for its answer, and nobody writes under it. It is asked once, so a drive
   // says where it expects it, and anywhere else it stands in the way.
   async leaveEchoesOff() {

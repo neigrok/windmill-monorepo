@@ -331,6 +331,8 @@ pub enum CoachAbility {
     ProposeRoutineChange,
     ProposeRoutineRemoval,
     ProposeWorkoutChange,
+    ShareSession,
+    RevokeShare,
 }
 
 impl From<GymAbility> for CoachAbility {
@@ -354,6 +356,8 @@ impl From<GymAbility> for CoachAbility {
             GymAbility::ProposeRoutineChange => CoachAbility::ProposeRoutineChange,
             GymAbility::ProposeRoutineRemoval => CoachAbility::ProposeRoutineRemoval,
             GymAbility::ProposeWorkoutChange => CoachAbility::ProposeWorkoutChange,
+            GymAbility::ShareSession => CoachAbility::ShareSession,
+            GymAbility::RevokeShare => CoachAbility::RevokeShare,
         }
     }
 }

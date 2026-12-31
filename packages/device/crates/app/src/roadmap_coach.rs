@@ -225,6 +225,7 @@ mod tests {
     use device_roadmap::drawn::RoadmapScope;
     use device_roadmap::errors::ActError;
     use device_roadmap::read_plan::ReadPlan;
+    use device_roadmap::reading::ReadUnfinished;
     use device_roadmap::roadmaps::Roadmaps;
     use sync_core::id::AccountId;
     use sync_core::id::RecordId;
@@ -435,6 +436,37 @@ mod tests {
         let rejected = phone.device.reject_proposal(&list, named("last-proposal"));
         assert_eq!(rejected, written(ProposalState::Rejected));
         assert!(phone.device.open_proposal(&list, named("gone-proposal")).0.unwrap().is_none());
+    }
+
+    // The act writes the step, and leaves what was done of it to be written by itself.
+    #[test]
+    fn a_proposal_of_several_parts_is_written_whole_before_anything_is_read_again() {
+        let changes = r#"[{"op":"add_step","nodeId":"small","label":"Small task"},{"op":"set_progress","nodeId":"small","status":"complete"}]"#;
+        let proposal = ProposalId::new("big-proposal").unwrap();
+        let left = |phone: &Phone| {
+            read(
+                phone.device.roadmap.ask(CallName::new("roadmap.test"), |roadmaps| {
+                    let unfinished = roadmaps.store().read(ReadUnfinished)?.into_parts().0;
+                    Ok(unfinished.unwrap().shown().len())
+                }),
+            )
+        };
+
+        let by_the_act = Phone::new("applied_by_the_act");
+        let id = by_the_act.plants_roadmap();
+        by_the_act.proposes(id, "big-proposal", changes);
+        let applied = by_the_act.made(ApplyProposal::new(proposal.clone()));
+        assert_eq!(applied, Ok(ProposalState::Applied));
+        assert_eq!(left(&by_the_act), 1);
+
+        let phone = Phone::new("applied_whole");
+        let id = phone.plants_roadmap();
+        phone.proposes(id, "big-proposal", changes);
+        let list = phone.device.roadmaps().0.unwrap().into_parts().0;
+        let open = phone.device.open_proposal(&list, proposal).0.unwrap().unwrap();
+        let applied = phone.device.apply_proposal(&open);
+        assert_eq!(applied, written(ProposalState::Applied));
+        assert_eq!(left(&phone), 0);
     }
 
     #[test]

@@ -18,7 +18,6 @@ android {
         versionCode = 1
         versionName = "0.1.0"
 
-        buildConfigField("String", "SENTRY_DSN", "\"${providers.gradleProperty("windmill.sentryDsn").get()}\"")
         buildConfigField("boolean", "OFFERS_APPLE", providers.gradleProperty("windmill.offersApple").get())
         buildConfigField("String", "GOOGLE_CLIENT", "\"${providers.gradleProperty("windmill.googleClient").get()}\"")
 
@@ -60,6 +59,13 @@ android {
             // The libraries in Kotlin know no probe.
             matchingFallbacks += "release"
         }
+
+        // The release for the release drive (android.md §11.3): the same but for its two addresses and a key of this machine's.
+        create("twin") {
+            initWith(getByName("release"))
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
 
     // The build core is tested in too, so a test run makes one library for this machine and not two.
@@ -67,11 +73,19 @@ android {
 }
 
 androidComponents {
-    // Said of each finished build, since the probe takes over whatever the release declares. Only the release speaks to
-    // the real services; every other build speaks to the machine it runs on.
+    // The release alone speaks to the real services, as src/release says, and reports where it is told. Every other build does
+    // both to the machine at the other end of the cable, without TLS: all that this takes lies in src/cable, which the release
+    // is never given.
     onVariants { variant ->
-        val services = if (variant.buildType == "release") "https://windmill.works" else "http://127.0.0.1:8972"
-        variant.buildConfigFields?.put("SERVICES", BuildConfigField("String", "\"$services\"", null))
+        if (variant.buildType == "release") {
+            val reports = providers.gradleProperty("windmill.sentryDsn").get()
+            variant.buildConfigFields?.put("SENTRY_DSN", BuildConfigField("String", "\"$reports\"", null))
+            return@onVariants
+        }
+
+        variant.sources.manifests.addStaticManifestFile("src/cable/AndroidManifest.xml")
+        variant.sources.res?.addStaticSourceDirectory("src/cable/res")
+        variant.sources.kotlin?.addStaticSourceDirectory("src/cable/kotlin")
     }
 }
 

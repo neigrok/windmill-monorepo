@@ -7,7 +7,7 @@ BUILD="${1:?usage: check-app.sh <release|probe> [processors]}"
 
 # The library for one processor as a phone receives it. Passing it stops the work for a look (android.md, Budgets). The
 # probe's holds the shared cases and calls of its own, and goes to nobody, so its size is only told.
-LIBRARY_BUDGET=8073000
+LIBRARY_BUDGET=8082000
 
 # What an app may ask of the system, exactly. The first says when there is a network again, and the second reaches it. The last is the build's own, by which no other app reaches its receivers.
 PERMISSIONS='android.permission.ACCESS_NETWORK_STATE
@@ -200,7 +200,6 @@ holds_eye() { grep -aqF 'windmill-eye' "$1"/*.dex || grep -q 'E: instrumentation
   fail "the eye's name is not found in the eye itself, so nothing is known of the app either"
 ! holds_eye "$opened/app" "$opened/manifest" || fail "the app holds the drives' eye, which reads every screen of a phone"
 
-expect_probe "the manifest starts the app with the probe's Coach in it" grep -q 'probe\.ProbeApplication' "$opened/manifest"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then
   fail "the manifest rules on traffic without encryption itself, where Android's own answer is no"

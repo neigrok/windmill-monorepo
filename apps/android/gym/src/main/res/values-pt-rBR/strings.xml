@@ -320,6 +320,8 @@
     <string name="proposed_routine_change">Escreveu uma proposta para uma das suas rotinas</string>
     <string name="proposed_routine_removal">Escreveu uma proposta para remover uma rotina</string>
     <string name="proposed_workout_change">Escreveu uma mudança para este treino</string>
+    <string name="shared_a_workout">Treino compartilhado</string>
+    <string name="ended_a_workout_link">Link de um treino desativado</string>
     <string name="read_bodyweight">Leu seu peso corporal</string>
     <string name="read_last_time">Leu a última vez que você treinou um exercício</string>
     <string name="read_last_times">Leu a última vez que você treinou cada exercício</string>

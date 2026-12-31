@@ -6,10 +6,13 @@ use device_app::coach_turn::{self, TurnNext};
 use device_app::turn::Turn;
 use device_coach::end::{Access, EndCode, EndState, TurnEnd, TurnOver};
 use device_gym::coach::records::record_refusal::RecordRefusal;
+use device_kit::service_call::ServiceAnswer;
 use sync_core::id::AccountId;
 
 use crate::ai_call::CallRequest;
 use crate::ai_passes::PassUseIo;
+use crate::door_call::DoorCall;
+use crate::events::ApiFailure;
 use crate::sync::LaneIo;
 use crate::turn::TurnOut;
 
@@ -51,6 +54,10 @@ impl CoachTurn {
                 },
                 TurnNext::Sends(sent) => TurnNextOut::Sends {
                     request: Arc::new(CallRequest::new(sent)),
+                },
+                TurnNext::Asks(link) => TurnNextOut::Asks {
+                    account: PassUseIo::from(self.0.usage()).account,
+                    call: Arc::new(DoorCall::from(&link)),
                 },
                 TurnNext::Waits => TurnNextOut::Waits,
                 TurnNext::Over(over) => TurnNextOut::Over {
@@ -98,6 +105,17 @@ impl CoachTurn {
         TurnOut::from(&self.0.end_answer())
     }
 
+    // What the service answered, with neither status nor body where no answer came.
+    pub fn hear_link(&self, status: Option<u16>, body: Vec<u8>) -> HeardInTurnOut {
+        let answer = ServiceAnswer::new(status.map(|status| (status, body.as_slice())));
+        let (fault, turn) = self.0.hear_link(answer);
+
+        HeardInTurnOut {
+            failure: fault.map(ApiFailure::from),
+            turn: TurnOut::from(&turn),
+        }
+    }
+
     // The time that `next` gave is up.
     pub fn wake(&self) -> TurnOut {
         TurnOut::from(&self.0.wake())
@@ -127,6 +145,11 @@ pub enum TurnNextOut {
     },
     Sends {
         request: Arc<CallRequest>,
+    },
+    // The product's own service is asked, for this account.
+    Asks {
+        account: Option<String>,
+        call: Arc<DoorCall>,
     },
     Waits,
     Over {
@@ -262,6 +285,14 @@ impl BegunCoachOut {
             turn: TurnOut::from(&turn),
         }
     }
+}
+
+// What came of an answer of the product's own service.
+#[derive(uniffi::Record)]
+#[uniffi(name = "HeardInTurn")]
+pub struct HeardInTurnOut {
+    pub failure: Option<ApiFailure>,
+    pub turn: TurnOut,
 }
 
 // What came of some bytes of an answer.

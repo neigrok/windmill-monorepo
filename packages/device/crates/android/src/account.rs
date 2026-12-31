@@ -384,7 +384,7 @@ impl From<SignedIn> for SignedInOut {
 }
 
 // An account that has no name of one never signed in here.
-fn known(credentials: &[String]) -> Vec<AccountId> {
+pub(crate) fn known(credentials: &[String]) -> Vec<AccountId> {
     credentials.iter().filter_map(|account| AccountId::new(account).ok()).collect()
 }
 

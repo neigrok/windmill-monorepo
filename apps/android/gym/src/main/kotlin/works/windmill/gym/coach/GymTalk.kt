@@ -34,7 +34,9 @@ enum class Ability : Worded {
     DeleteNote,
     ProposeRoutineChange,
     ProposeRoutineRemoval,
-    ProposeWorkoutChange;
+    ProposeWorkoutChange,
+    ShareWorkout,
+    EndWorkoutLink;
 
     @Composable
     override fun words(): String = stringResource(
@@ -57,6 +59,8 @@ enum class Ability : Worded {
             ProposeRoutineChange -> R.string.proposed_routine_change
             ProposeRoutineRemoval -> R.string.proposed_routine_removal
             ProposeWorkoutChange -> R.string.proposed_workout_change
+            ShareWorkout -> R.string.shared_a_workout
+            EndWorkoutLink -> R.string.ended_a_workout_link
         },
     )
 }

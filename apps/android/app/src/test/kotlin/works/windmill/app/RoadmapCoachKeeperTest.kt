@@ -92,6 +92,8 @@ class RoadmapCoachKeeperTest {
             phoneFile,
             server,
             passes,
+            ServiceCalls(server, { }),
+            vault,
             { listOf(ProductCoach(stored::takeUp)) },
             this,
             { own.launch { readAgain() } },

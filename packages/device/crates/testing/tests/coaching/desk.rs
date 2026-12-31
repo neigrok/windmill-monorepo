@@ -74,7 +74,11 @@ impl Process {
 
         match go_on(&turn) {
             TurnNext::Sends(sent) => (turn, sent),
-            TurnNext::Steps | TurnNext::NeedsPass { .. } | TurnNext::Waits | TurnNext::Over(_) => {
+            TurnNext::Steps
+            | TurnNext::NeedsPass { .. }
+            | TurnNext::Asks(_)
+            | TurnNext::Waits
+            | TurnNext::Over(_) => {
                 unreachable!("the words leave")
             }
         }
@@ -91,7 +95,10 @@ pub fn go_on(turn: &CoachTurn) -> TurnNext {
             TurnNext::NeedsPass { .. } => {
                 turn.hear_pass(Ok(PassNumber::new(1)));
             }
-            next @ (TurnNext::Sends(_) | TurnNext::Waits | TurnNext::Over(_)) => return next,
+            next @ (TurnNext::Sends(_)
+            | TurnNext::Asks(_)
+            | TurnNext::Waits
+            | TurnNext::Over(_)) => return next,
         }
     }
 }
@@ -103,7 +110,7 @@ fn run(turn: &CoachTurn, life: &Life) -> TurnOver {
             TurnNext::Sends(sent) => {
                 hear_reply(turn, Script::TwoRounds.reply(life, &sent), || {});
             }
-            TurnNext::Steps | TurnNext::NeedsPass { .. } | TurnNext::Waits => {
+            TurnNext::Steps | TurnNext::NeedsPass { .. } | TurnNext::Asks(_) | TurnNext::Waits => {
                 unreachable!("nothing breaks")
             }
         }

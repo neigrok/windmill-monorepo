@@ -36,6 +36,16 @@ jobs:
 
       - run: shellcheck install.sh ios_job.sh
 
+  mistakes:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: tools/mistakes
+    steps:
+      - uses: actions/checkout@v5
+
+      - run: python3 -m unittest
+
   # The rest of the stack needs every program built; this is its routing, as production's Caddyfile says it, and how it judges
   # a run.
   local-stack:

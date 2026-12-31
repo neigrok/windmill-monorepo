@@ -286,6 +286,8 @@
     <string name="proposed_routine_change">Menulis usulan untuk salah satu rutinitasmu</string>
     <string name="proposed_routine_removal">Menulis usulan untuk menghapus rutinitas</string>
     <string name="proposed_workout_change">Menulis perubahan untuk latihan ini</string>
+    <string name="shared_a_workout">Membagikan latihan</string>
+    <string name="ended_a_workout_link">Menonaktifkan tautan latihan</string>
     <string name="read_bodyweight">Membaca berat badanmu</string>
     <string name="read_last_time">Membaca terakhir kali kamu melatih satu gerakan</string>
     <string name="read_last_times">Membaca terakhir kali kamu melatih setiap gerakan</string>
