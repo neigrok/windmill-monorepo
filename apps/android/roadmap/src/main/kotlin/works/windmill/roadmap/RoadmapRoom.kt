@@ -11,10 +11,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.launch
 import works.windmill.coach.PartsInSight
@@ -23,6 +21,7 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.bars.TopBar
 import works.windmill.design.over.SnackbarPlace
 import works.windmill.design.over.rememberCopy
@@ -462,7 +461,7 @@ private fun StepSheets(opened: OpenRoadmap, work: RoadmapWork, pages: RoadmapPag
 @Composable
 private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> Unit) {
     val answer = work.answer
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val refusal = when (answer) {
         is RoadmapWork.Answer.Refused -> refusalWords(answer.why)
         is RoadmapWork.Answer.NameRefused -> refusalWords(answer.why)
@@ -475,18 +474,18 @@ private fun AnswersOf(work: RoadmapWork, pages: RoadmapPages, tell: (String) -> 
 
         when (answer) {
             is RoadmapWork.Answer.StepsMade -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 answer.steps.firstOrNull()?.let(pages::reveal)
             }
 
             is RoadmapWork.Answer.RoadmapMade -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 pages.show(answer.roadmap)
                 work.remember(answer.roadmap)
             }
 
             RoadmapWork.Answer.FolderNamed -> {
-                haptics.performHapticFeedback(HapticFeedbackType.Confirm)
+                touch.done()
                 pages.closeFolderNaming()
                 pages.closeMoving()
             }

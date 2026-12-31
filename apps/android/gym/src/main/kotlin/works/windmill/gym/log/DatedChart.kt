@@ -34,10 +34,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -54,6 +52,7 @@ import kotlin.math.abs
 import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import works.windmill.design.R as Design
+import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
 import works.windmill.design.theme.Space
@@ -233,7 +232,7 @@ private fun Plot(
 // Reads the nearest dot while a finger is held and drawn along, with a touch at each.
 @Composable
 private fun Modifier.reading(chart: Chart, onRead: (Int) -> Unit, onHeld: (Boolean) -> Unit): Modifier {
-    val haptics = LocalHapticFeedback.current
+    val touch = rememberTouch()
     val read by rememberUpdatedState(onRead)
     val held by rememberUpdatedState(onHeld)
 
@@ -246,7 +245,7 @@ private fun Modifier.reading(chart: Chart, onRead: (Int) -> Unit, onHeld: (Boole
             if (nearest == last) return
 
             last = nearest
-            haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+            touch.step()
             read(nearest)
         }
 

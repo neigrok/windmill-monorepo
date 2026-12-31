@@ -218,6 +218,7 @@ class WorkoutTest {
         assertEquals(listOf(listOf("102.5 × 6"), emptyList(), emptyList()), lifted)
         onNodeWithContentDescription("Set 1, logged, 102.5 kilograms, 6 reps").assertIsDisplayed()
         onNode(startsWith("Set 2, current")).assertIsDisplayed()
+        assertEquals(listOf(HapticFeedbackType.SegmentTick, HapticFeedbackType.SegmentTick, HapticFeedbackType.Confirm), felt)
     }
 
     @Test
@@ -228,6 +229,7 @@ class WorkoutTest {
         waitForIdle()
 
         assertEquals(listOf("100.0 × 5"), lifted.first())
+        assertEquals(listOf(HapticFeedbackType.Confirm), felt)
         mainClock.advanceTimeBy(500)
         onNodeWithText("The workout changed. Check the current set.").assertDoesNotExist()
     }
@@ -666,6 +668,7 @@ class WorkoutTest {
         onNodeWithContentDescription("Back Squat, 0 of 3 sets").performTouchInput { up() }
         waitForIdle()
         assertEquals(listOf("leg-curl", "back-squat", "chin-up"), store.open!!.movements.map { it.id })
+        assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
     }
 
     @Test
