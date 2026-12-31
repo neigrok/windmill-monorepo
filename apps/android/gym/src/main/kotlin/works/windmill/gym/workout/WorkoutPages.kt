@@ -33,6 +33,9 @@ data class OpenWorkout(
     val racks: Map<String, RackDraft> = emptyMap(),
     val plan: PlanDraft? = null,
     val picking: Picking? = null,
+
+    // A new movement that was begun while its picker is open, and left again.
+    val begun: MovementDraft? = null,
     val form: MovementDraft? = null,
     val set: SetDraft? = null,
     val isListing: Boolean = false,
@@ -163,8 +166,10 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
         open = open.copy(form = MovementDraft(movement, kept = movement, line = 0, PlanLine(movement.id)), isListing = false)
     }
 
+    // Whoever asks for no name, or for the one that was begun, finds that as it was left.
     fun createMovement(movement: Movement) {
-        open = open.copy(form = MovementDraft(movement, kept = null, line = null, PlanLine(movement.id)))
+        val begun = open.begun?.takeIf { movement.name.isEmpty() || movement.name == it.before.name || movement.name == it.name }
+        open = open.copy(form = begun ?: MovementDraft(movement, kept = null, line = null, PlanLine(movement.id)))
     }
 
     fun change(form: MovementDraft) {
@@ -205,15 +210,15 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
     }
 
     fun closeForm() {
-        open = open.copy(form = null)
+        open = open.copy(form = null, begun = open.form?.takeIf { it.isAdding } ?: open.begun)
     }
 
     fun closePicker() {
-        open = open.copy(picking = null)
+        open = open.copy(picking = null, begun = null)
     }
 
     fun closePlan() {
-        open = open.copy(plan = null, picking = null, form = null)
+        open = open.copy(plan = null, picking = null, begun = null, form = null)
     }
 
     // What was done closes what it was asked from. `now` is the workout as that has left it.
@@ -233,7 +238,7 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
             is Act.Move -> Unit
             is Act.KeepMovement -> closeForm()
             Act.Finish -> open = open.copy(finished = workout)
-            Act.Discard, Act.SaveToRoutine -> close()
+            Act.Discard, is Act.SaveToRoutine -> close()
         }
     }
 
@@ -261,7 +266,7 @@ class WorkoutPages(kept: OpenWorkout = OpenWorkout()) {
     }
 
     private fun showAlone(movement: String?) {
-        open = open.copy(movement = movement, plan = null, picking = null, form = null, set = null, isListing = false)
+        open = open.copy(movement = movement, plan = null, picking = null, begun = null, form = null, set = null, isListing = false)
     }
 
     fun hide() {

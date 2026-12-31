@@ -205,16 +205,7 @@ async function lookAtYou() {
 
 async function makeRoutine() {
   console.log('\nA routine');
-  await tap('New routine');
-  await tap('Add movement');
-  await tap('Back Squat');
-  await tap('Add');
-  await tap('Routine name');
-  await sleep(2_000);
-  phone('input text Big%sday');
-  await keepPicture('new-routine');
-  await tap('Save');
-  say((await shows('Big day')) && (await shows('Routines', inBar)), 'a routine stands in the list once it is saved');
+  await new Walk('app').addRoutine('Big day');
 
   phone(`am force-stop ${APP}`);
   await openByIcon();

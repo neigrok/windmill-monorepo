@@ -23,7 +23,8 @@ pictures lie in `build/drive`, and at every FAIL one of that moment with the pho
 the services and failed ends with what the app told them of itself. What stands on the screen a drive asks the `eye`,
 which it puts on the phone at its first look and closes at its end; a phone that somebody carries keeps nothing of it.
 When a screen is at rest is one rule, in `drive/eye.mjs`. Each drive ends with a line that begins with `took:` and says
-where its time went, and so do the build and the start of the emulator.
+where its time went, and so do the build and the start of the emulator. No test tells that a drive still looks for a page
+where a button led before: whoever changes where a button leads searches `drive/` for its name before the push.
 
 ## What a build needs
 
@@ -62,7 +63,7 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 | `node drive/new-phone.mjs --abi x86_64` | a new phone set up from an old one through Android's own copy, on an emulator: a workout under way goes straight from phone to phone and through an encrypted cloud copy, the stores whole and nothing beside them, and stays behind where the copy is not encrypted. Every file the app keeps has to be on its list. With `--release` it looks at the files of the release alone, cut off from every network. It takes the app off the emulator |
 | `node drive/echoes.mjs --abi x86_64` | an echo on an emulator: the journal's question answered with yes, a page of tonight whose echo leads to one of a month ago, there again after Android has ended the app, and the way back to tonight as it was left. This machine plays the services. It sets the emulator's clock and sets it right again, and clears what the app has kept |
 | `node drive/talk.mjs --abi x86_64` | Talk on an emulator: nothing asks for the microphone before Talk is turned on, what is said stands on the page after Stop, and after Home, the lock, a call and the end of the app the microphone is closed and the service hears nothing more. This machine plays the services, and an emulator hears silence. It clears what the app has kept |
-| `node drive/grown.mjs --older <apk> --newer <apk> --reader <stored_records> --abi x86_64` | the release drive on an emulator, over our own services and an account with a year of work: the version before, signed in and written on, also with no network, and the new version over it, whose stores are compared with the services record by record. `tools/release-e2e/release_stack.py` starts the services and runs it, and `.github/workflows/android-grown.yml` all of it. It takes the app off the emulator |
+| `node drive/grown.mjs --older <apk> --newer <apk> --reader <stored_records> --abi x86_64` | the release drive on an emulator, over our own services and an account with a year of work: the version before, signed in and written on, also with no network, and the new version over it, whose stores are compared with the services record by record; then killed in the middle, without a network, signed out and in, and on another phone. It ends with what a year costs beside an empty account. `tools/release-e2e/release_stack.py` starts the services and runs it, and `.github/workflows/android-grown.yml` all of it. It takes the app off the emulator |
 | `./check-app.sh release` | the built app's processors, size, pages, symbols, permissions and languages, that all its traffic is encrypted, that it speaks to the real services, and that neither the probe, nor the gallery, nor the drives' eye is in it, and that a new phone gets the stores and nothing else |
 | `./check-address.sh release twin debug` | whom each of the named builds speaks to: the release to `https://windmill.works`, and every other build to this machine alone, which it also tells what fails. A sentence may name the site to a person. Until somebody can sign in the small builds speak to nobody, and it says so |
 | `node drive/app.mjs` | builds the probe, waits for a phone on the cable, and goes through the app on it as a person does |
@@ -74,7 +75,8 @@ else stand in `gradle/libs.versions.toml`, and Gradle's own in the wrapper.
 `-Pwindmill.offersApple=true` builds an app that shows Apple's door beside the one by email, and
 `-Pwindmill.googleClient=` with the name that Google knows our service by shows Google's. Only that build holds Google's
 half of the sheet. No build that goes to anybody shows either door before the accounts service knows it
-([android.md](../../docs/foundation/android.md), §7.1).
+([android.md](../../docs/foundation/android.md), §7.1). `-Pwindmill.restoreKey=true` builds an app that keeps the key for
+its person's next phone (§7.2), and holds Google's half for it too.
 
 ## The oldest Android
 

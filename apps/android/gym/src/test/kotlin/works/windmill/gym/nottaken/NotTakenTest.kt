@@ -154,7 +154,7 @@ class NotTakenTest {
             Triple(store.legs("2", WhyNotTaken.Waits, Remedy.Retry), "Retry", NotTakenAct.Retry),
             Triple(sets.copy(id = "3"), "Retry", NotTakenAct.Retry),
             Triple(sets.copy(id = "4", why = WhyNotTaken.WorkoutDiscarded), "Retry", NotTakenAct.Retry),
-            Triple(store.legs("5", WhyNotTaken.Other, Remedy.Retry), "Retry", NotTakenAct.Retry),
+            Triple(store.legs("5", WhyNotTaken.Other("big-code"), Remedy.Retry), "Retry", NotTakenAct.Retry),
         )
 
         inLog {
@@ -175,6 +175,20 @@ class NotTakenTest {
         }
 
         assertEquals(cases.map { (workout, _, act) -> workout.id to act }, store.asked)
+    }
+
+    @Test
+    fun `the account's own code stands beside the day of a workout for which there are no other words`() {
+        store.waiting = listOf(store.legs("legs", WhyNotTaken.Other("big-code"), Remedy.Fix))
+
+        inLog {
+            tap("Legs · Yesterday · 4 sets")
+            onNodeWithText("Thu, Oct 22 · big-code").assertIsDisplayed()
+
+            store.waiting = listOf(store.legs("legs", WhyNotTaken.Overlap, Remedy.Fix))
+            waitForIdle()
+            onNodeWithText("Thu, Oct 22").assertIsDisplayed()
+        }
     }
 
     @Test

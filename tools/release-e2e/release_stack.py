@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import threading
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "coach-e2e"))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "local-stack"))
@@ -21,6 +22,9 @@ from origin import Origin  # noqa: E402
 # The account that holds a year of work.
 GROWN = "grown@example.com"
 FILL_SECONDS = 20 * 60
+ANSWER = "One small task a day is enough."
+# What an answer waits at most that the drive has asked the provider to hold.
+HOLD_SECONDS = 10 * 60
 
 
 # The phone's origin, which the suite takes away as a phone's connection goes: every request is closed unanswered and every
@@ -57,7 +61,18 @@ class Provider(gym_stack.Provider):
         self.end_headers()
         self.events([{"type": "message_start", "message": {"id": "msg_local", "role": "assistant", "content": [],
             "usage": {"input_tokens": 10, "output_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0}}}])
-        self.said(["One small task a day is enough."])
+        self.said(self.words())
+
+    # The answer at once, or its first words now and the rest once the drive lets it go on.
+    def words(self):
+        if self.server.stack.goes_on.is_set():
+            yield ANSWER
+            return
+
+        first = ANSWER.index("a day")
+        yield ANSWER[:first]
+        self.server.stack.goes_on.wait(HOLD_SECONDS)
+        yield ANSWER[first:]
 
 
 # The listener the suite's test process calls, on a port the stack tells the suite alone.
@@ -90,6 +105,8 @@ class ReleaseStack(LocalStack):
         self.away = False
         # The questions Coach's provider was asked, in order.
         self.asked = []
+        self.goes_on = threading.Event()
+        self.goes_on.set()
 
     def start(self):
         self.serve(Provider, "provider")
@@ -98,7 +115,8 @@ class ReleaseStack(LocalStack):
 
     # What the drive may ask of the stack, by the path it asks at.
     def acts(self):
-        return {"/away": self.go_away, "/back": self.come_back, "/held": self.held, "/asked": lambda: {"questions": self.asked}}
+        return {"/away": self.go_away, "/back": self.come_back, "/hold": self.hold_answers, "/go-on": self.go_on, "/held": self.held,
+                "/asked": lambda: {"questions": self.asked}, "/told": self.told}
 
     # The year of work, over as many workouts as `workouts` says or as grown.mjs makes by itself.
     def fill(self, workouts=None):
@@ -116,6 +134,19 @@ class ReleaseStack(LocalStack):
     def come_back(self):
         self.away = False
         return {}
+
+    # Every answer from now on stops in the middle, until it may go on.
+    def hold_answers(self):
+        self.goes_on.clear()
+        return {}
+
+    def go_on(self):
+        self.goes_on.set()
+        return {}
+
+    # What the apps told of themselves, by their own clocks, and without whose session it was.
+    def told(self):
+        return {"events": [{"name": event["name"], "props": event["props"], "at": event["clientMs"]} for event in self.events]}
 
     # The records a product's service holds for an account, each as the text a pull carries.
     def held(self, product, email):

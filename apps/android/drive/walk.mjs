@@ -38,6 +38,20 @@ export class Walk {
     return (await within(WAIT, () => this.find(words))) !== null;
   }
 
+  // As `shows`, of a list that may go on below the edge.
+  async reaches(words) {
+    const [, width, height] = phone('wm size').match(/(\d+)x(\d+)/).map(Number);
+    const ends = [width / 2, height * 0.7, width / 2, height * 0.4].map(Math.round).join(' ');
+
+    const isThere = await within(WAIT, () => {
+      if (this.find(words)) return true;
+
+      phone(`input swipe ${ends} 400`);
+      return false;
+    });
+    return isThere !== null;
+  }
+
   async holds(words) {
     return (await within(WAIT, () => screen().some(({ said }) => said.includes(words)))) !== null;
   }
@@ -131,8 +145,17 @@ export class Walk {
     await this.addRoutine(name);
   }
 
-  // From the gym's list of routines to one more in it.
+  // From the gym's list of routines to one more in it, which stands below those that somebody has trained.
   async addRoutine(name) {
+    await this.saveRoutine(name);
+    say(await this.shows('Start'), 'a saved routine opens on its own page');
+
+    await this.tap('Back');
+    say((await this.shows('New routine')) && (await this.reaches(name)), 'and Back leads to the list, where it stands');
+  }
+
+  // From the gym's list of routines to wherever the app stands once one more is saved.
+  async saveRoutine(name) {
     await this.tap('New routine');
     await this.tap('Add movement');
     await this.tap('Back Squat');
@@ -140,8 +163,9 @@ export class Walk {
     await this.tap('Routine name');
     await sleep(2_000);
     phone(`input text ${name.replaceAll(' ', '%s')}`);
+    await this.keepPicture('new-routine');
     await this.tap('Save');
-    say((await this.isGone('Save')) && (await this.shows(name)), 'a routine stands in the list once it is saved');
+    say(await this.isGone('Save'), 'a routine is saved');
   }
 
   // Walks to the end or to the first thing that cannot be found, and says whether all of it held and the app stood. `told` has

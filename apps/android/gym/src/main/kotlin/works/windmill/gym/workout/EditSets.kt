@@ -40,6 +40,7 @@ import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.routines.ActRow
 import works.windmill.gym.routines.FormVerb
+import works.windmill.gym.routines.LastSet
 import works.windmill.gym.routines.Limits
 import works.windmill.gym.routines.Loading
 import works.windmill.gym.routines.ProgramRules
@@ -64,6 +65,7 @@ internal class PlanActs(
 @Composable
 internal fun EditSets(
     draft: PlanDraft,
+    last: LastSet?,
     rules: ProgramRules,
     isBusy: Boolean,
     acts: PlanActs,
@@ -75,6 +77,7 @@ internal fun EditSets(
     val lifted = draft.movement
     val loading = Loading(lifted.equipment, lifted.isPair, rules.takesAssistance(lifted.equipment, lifted.isPair))
     val canBe = draft.rows.all { it.target.fault(rules.limits, loading.isAssistable) == null }
+    var asksToRemove by rememberSaveable { mutableStateOf(false) }
 
     val leave = asksBeforeLeaving(draft.isChanged, stringResource(R.string.discard_changes), acts.onClose)
 
@@ -95,7 +98,7 @@ internal fun EditSets(
                 .padding(Space.side, Space.close, Space.side, Space.side + inside.calculateBottomPadding()),
         ) {
             SectionHead(stringResource(R.string.of_this_workout, lifted.name), voice = HeadVoice.Quiet)
-            SetsCard(draft, { change(it) }, loading, rules.limits)
+            SetsCard(draft, { change(it) }, last, loading, rules.limits)
 
             RestRow(
                 draft.restSeconds,
@@ -116,17 +119,24 @@ internal fun EditSets(
                     stringResource(R.string.remove_from_workout),
                     Design.drawable.delete,
                     RowPlace.Bottom,
-                    acts.onRemove,
+                    onTap = { asksToRemove = true },
                     destroys = true,
                 )
             }
+        }
+    }
+
+    if (asksToRemove) {
+        RemoveQuestion(lifted, onNo = { asksToRemove = false }) {
+            asksToRemove = false
+            acts.onRemove()
         }
     }
 }
 
 // Every set on one card, and after them one more. One opens in its place, and closes the one that was open.
 @Composable
-private fun SetsCard(draft: PlanDraft, onChange: (PlanDraft) -> Unit, loading: Loading, limits: Limits) {
+private fun SetsCard(draft: PlanDraft, onChange: (PlanDraft) -> Unit, last: LastSet?, loading: Loading, limits: Limits) {
     val ground = MaterialTheme.colorScheme.surfaceContainerLow
 
     Column(Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(ground)) {
@@ -146,6 +156,7 @@ private fun SetsCard(draft: PlanDraft, onChange: (PlanDraft) -> Unit, loading: L
                             modifier,
                             isNext = at == 0,
                             onHold,
+                            last,
                         ) { onChange(draft.withTarget(row.key, it)) }
                     }
                 }

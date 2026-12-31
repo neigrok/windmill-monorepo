@@ -168,7 +168,8 @@ it starts both together and reads the rows once both have answered. It stops at 
    the device checks §4's states.
 
    A wait with no connection is Offline at once. One in which the pages have not come within
-   `OPEN_WAIT` is told by what the journal's sync heard last, and never by the time alone:
+   `OPEN_WAIT`, or on a quick open within `BRIDGE_WAIT`, is told by what the journal's sync heard
+   last, and never by the time alone:
    - Offline where its last request got no answer. A page that a network puts in an answer's place, as
      one that asks for a sign-in does, is none.
    - Busy where its service answered, a 429 or a 5xx as well as pages of which more are still to come.
@@ -176,7 +177,7 @@ it starts both together and reads the rows once both have answered. It stops at 
    An answer that ends the sync ends the wait with it: a refused session is Signed out, and a refused
    build This build is retired.
 
-   Android does this. The iPhone and the web still say Offline of every wait that `OPEN_WAIT` ends,
+   Android does this. The iPhone and the web still say Offline of every wait that one of the two ends,
    until they follow.
 2. It mints a `callId`, writes the mark, and opens the live door,
    `GET /v1/calls/{callId}/transcription?label=talk`. A mark still standing from an earlier take is

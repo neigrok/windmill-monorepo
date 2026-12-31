@@ -5,15 +5,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import works.windmill.app.ArrivalKeeper
 import works.windmill.app.Page
 import works.windmill.app.UpdateKeeper
+import works.windmill.app.coversPage
 import works.windmill.app.isOfSignIn
 import works.windmill.core.AccountProgress
 import works.windmill.core.AccountWaiting
@@ -23,6 +26,7 @@ import works.windmill.core.AppleWish
 import works.windmill.core.Provider
 import works.windmill.core.ProviderRefusal
 import works.windmill.core.QuestionRefusal
+import works.windmill.core.RestoreDoor
 import works.windmill.core.SignInDoor
 import works.windmill.core.WalkHint
 import works.windmill.shell.AppleQuestion
@@ -203,6 +207,14 @@ class SignInKeeper(
         if (unkept != null) receipt = null
     }
 
+    // The key from the last phone may have opened the account. Whoever has begun to sign in by hand goes on, and the key waits until they are through or have turned back.
+    suspend fun signInByKey(door: RestoreDoor) {
+        snapshotFlow { coversPage || isFinishing }.first { isInTheWay -> !isInTheWay }
+
+        // They may have begun while the account opened, and are done then. Nobody else is told.
+        if (account.signIn(door) && (isOffering || standing?.isOfSignIn == true)) finish()
+    }
+
     // What went wrong on one page is over on the next. A phone that is turned shows the same page, and what went wrong on it.
     fun standOn(page: Page) {
         if (page == standing) return
@@ -349,10 +361,15 @@ class SignInKeeper(
         if (account.lastRest == AccountProgress.Waits(AccountWaiting.UPDATE)) update.refuseSignIn()
 
         if (receipt != null) delay(RECEIPT_STANDS)
+        finish()
+        return null
+    }
+
+    // Whoever made the offer hears of it, and the pages of the sign-in are left.
+    private fun finish() {
         lowerOffer()
         onTurn(OfferTurn.SignedIn)
         reached = Reached.End
-        return null
     }
 
     private fun countDown() {

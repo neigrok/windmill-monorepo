@@ -32,6 +32,9 @@ data class OpenLog(
     val set: SetDraft? = null,
     val weighIn: WeighInDraft? = null,
     val question: LogQuestion? = null,
+
+    // Whether the person has closed the line which says that the log is still on its way.
+    val isWaitKnown: Boolean = false,
 ) {
     val holdsWords get() = set?.isChanged == true || form?.isChanged == true || weighIn?.isChanged == true
 }
@@ -76,6 +79,10 @@ class LogPages(kept: OpenLog = OpenLog()) {
         private set
 
     val isAnyOpen get() = open.workout != null || open.isBodyweight || open.record != null
+
+    fun knowWait(isKnown: Boolean) {
+        open = open.copy(isWaitKnown = isKnown)
+    }
 
     fun showOlder() {
         open = open.copy(pages = open.pages + 1)
@@ -161,7 +168,7 @@ class LogPages(kept: OpenLog = OpenLog()) {
     // Down to the log, for something that is asked for from outside the app. Words that are typed stay, with what lies
     // under them.
     fun closePages() {
-        if (!open.holdsWords) open = OpenLog(pages = open.pages)
+        if (!open.holdsWords) open = OpenLog(pages = open.pages, isWaitKnown = open.isWaitKnown)
     }
 
     // What was done closes what it was asked from.

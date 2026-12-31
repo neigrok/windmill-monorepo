@@ -12,6 +12,7 @@ class CoachWords(
     @param:StringRes val notRead: Int,
     @param:StringRes val notAllHere: Int,
     @param:StringRes val needsSignIn: Int,
+    @param:StringRes val needsConnection: Int,
 
     // In a Windmill without Coach.
     @param:StringRes val stillReadable: Int,

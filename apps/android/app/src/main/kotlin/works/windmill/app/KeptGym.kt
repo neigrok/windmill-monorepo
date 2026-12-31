@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts.RequestPermission
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ fun KeptGym(
 ) {
     var open by remember { mutableStateOf<GymWay?>(null) }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { keeper.look() }
+    ReportDrawnWhen { keeper.gym != null }
     LaunchedEffect(way) {
         if (way != null && !keeper.readNow()) onArrived() else open = way
     }

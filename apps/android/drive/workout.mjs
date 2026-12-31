@@ -56,8 +56,9 @@ async function finish() {
   await walk.keepPicture('receipt');
 
   await walk.tap('Done');
-  say(await walk.shows('New routine'), 'and leads back to the routines');
-  say(await walk.isGone('Workout time'), 'where no workout is under way any more');
+  say((await walk.shows('Share this workout')) && (await walk.shows('Set 3, logged')), 'Done leads to the workout in the log');
+  await walk.tap('Back');
+  say((await walk.shows('Weigh in')) && (await walk.isGone('Workout time')), 'and Back to all of it, where no workout is under way any more');
 }
 
 // Nobody is signed in on this phone.
@@ -76,7 +77,6 @@ async function askToShare() {
 
 async function weighIn() {
   console.log('\nThe log');
-  await walk.tap('The log');
   say(await walk.shows(ROUTINE), 'the workout stands in the log');
   await walk.tap(ROUTINE);
   say((await walk.shows('Set 1, logged')) && (await walk.shows('Set 3, logged')), 'and opens with its sets');

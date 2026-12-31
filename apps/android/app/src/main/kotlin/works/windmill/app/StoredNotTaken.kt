@@ -79,5 +79,5 @@ internal fun shownWhy(why: StoredWhy): WhyNotTaken = when (why) {
     StoredWhy.ThereAlready -> WhyNotTaken.ThereAlready
     StoredWhy.Waits -> WhyNotTaken.Waits
     StoredWhy.LoadUnderZero -> WhyNotTaken.LoadUnderZero
-    StoredWhy.Other -> WhyNotTaken.Other
+    is StoredWhy.Other -> WhyNotTaken.Other(why.code)
 }

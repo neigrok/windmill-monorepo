@@ -19,7 +19,7 @@ import works.windmill.design.theme.WindmillTheme
 @OptIn(ExperimentalTestApi::class)
 class BringingBackTest {
     @Test
-    fun `the page begins with the door that its person came by, or with its title where nobody knows it`() = runComposeUiTest {
+    fun `the page begins with the door that its person came by, or with its title where they chose none`() = runComposeUiTest {
         var door by mutableStateOf<SignInDoor?>(null)
         setContent { WindmillTheme(Palette.Shell) { BringingBack(Room.Gym, rooms = emptyList(), door) } }
 
@@ -28,6 +28,7 @@ class BringingBackTest {
             waitForIdle()
             onNode(hasText("Bringing it back")).fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }.first()
         }
-        assertEquals(listOf("SIGNED IN WITH EMAIL", "SIGNED IN WITH GOOGLE", "SIGNED IN WITH APPLE", "Bringing it back"), named)
+        val chosen = listOf("SIGNED IN WITH EMAIL", "SIGNED IN WITH GOOGLE", "SIGNED IN WITH APPLE")
+        assertEquals(chosen + List(2) { "Bringing it back" }, named)
     }
 }

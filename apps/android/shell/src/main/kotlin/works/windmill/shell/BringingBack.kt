@@ -65,7 +65,8 @@ private fun Head(opening: String, door: SignInDoor?) {
         SignInDoor.EMAIL -> R.string.signed_in_with_email
         SignInDoor.GOOGLE -> R.string.signed_in_with_google
         SignInDoor.APPLE -> R.string.signed_in_with_apple
-        null -> null
+        // The key that came along from the last phone let them in, and they chose no way.
+        SignInDoor.RESTORE_KEY, null -> null
     }
 
     Column(

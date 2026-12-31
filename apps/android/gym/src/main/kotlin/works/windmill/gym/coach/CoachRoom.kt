@@ -86,6 +86,7 @@ internal val gymCoachWords: CoachWords
         notRead = gymNotRead,
         notAllHere = R.string.history_needs_a_connection,
         needsSignIn = R.string.coach_needs_sign_in,
+        needsConnection = R.string.coach_needs_connection,
         stillReadable = R.string.log_still_readable,
         readTwiceCountsOnce = R.string.workout_read_twice_counts_once,
         stillArriving = R.string.log_still_arriving,

@@ -355,6 +355,7 @@ internal fun shownProposal(held: GymProposal) = Proposal(
         is GymProposalStanding.Outdated -> ProposalStanding.Outdated(shownOutdated(standing.why))
     },
     notApplied = held.sent?.let(::shownNotApplied),
+    isUnanswered = held.sent is GymSentDecision.Unanswered,
     loggedSince = held.loggedSince,
     summary = held.summary,
     author = if (held.isCoachS) Author.Coach else Author.Agent(held.agent),
@@ -382,7 +383,6 @@ private fun shownVerdict(held: GymVerdict): Verdict = when (held) {
     GymVerdict.DISMISS -> Verdict.Dismiss
 }
 
-// A decision that the account has not answered is done here already, so nothing is said of it.
 private fun shownNotApplied(held: GymSentDecision): NotApplied? = when (held) {
     is GymSentDecision.Unanswered -> null
     is GymSentDecision.NotApplied -> when (val why = held.why) {

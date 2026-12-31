@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.DeletionKeeper
 import works.windmill.app.account.PlanKeeper
+import works.windmill.app.account.RestoreKeyKeeper
 import works.windmill.app.account.SignInKeeper
 import works.windmill.app.account.SignInMethodsKeeper
 import works.windmill.app.ai.AiAnswersKeeper
@@ -56,6 +57,7 @@ fun Windmill(
     deletion: DeletionKeeper? = null,
     plans: PlanKeeper? = null,
     blocked: BlockedPeopleKeeper? = null,
+    restoreKey: RestoreKeyKeeper? = null,
     onLeft: () -> Unit = {},
 ) {
     val appearance = remembered.appearance
@@ -115,6 +117,7 @@ fun Windmill(
                             rooms,
                             account,
                             isUpdateNeeded = signIn?.update?.isNeeded == true,
+                            restoreKey,
                             onRoom = ::enter,
                             onYou = { pages.open(Page.You) },
                             journal,
@@ -236,6 +239,7 @@ private fun InRoom(
     rooms: RoomsAsLeft,
     account: AccountKeeper?,
     isUpdateNeeded: Boolean,
+    restoreKey: RestoreKeyKeeper?,
     onRoom: (Room) -> Unit,
     onYou: () -> Unit,
     journal: @Composable (menu: @Composable () -> Unit) -> Unit,
@@ -247,7 +251,7 @@ private fun InRoom(
 
     // A newer app holds up whoever is signed in, and whoever is on their way in.
     val isHeldUp = isUpdateNeeded && account != null && (account.person != null || account.isJoining)
-    val isPaused = account?.person?.isPaused == true || isHeldUp
+    val isPaused = (account?.person?.isPaused == true && restoreKey?.mayOpen != true) || isHeldUp
     val menu = @Composable {
         RoomMenu(room, menuOpen, onOpen = { menuOpen = it }, onRoom, onYou, isPaused)
     }

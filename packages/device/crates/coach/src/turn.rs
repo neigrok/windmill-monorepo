@@ -265,6 +265,11 @@ impl Turn {
         matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere)
     }
 
+    // Whether an answer that broke off is asked for again.
+    pub fn is_reconnecting(&self) -> bool {
+        matches!(&self.phase, Phase::Asking(asking) if asking.is_reconnecting())
+    }
+
     // The answer so far.
     pub fn text(&self) -> &Words {
         &self.text

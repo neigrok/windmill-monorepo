@@ -19,8 +19,10 @@ dependencies {
     implementation(libs.googleid)
     implementation(libs.kotlinx.coroutines.android)
     implementation(libs.okhttp)
-    // Google's half of its sheet, which no code of ours names. Android finds it by the manifest, so the shrinker would keep it in a build whose door is shut.
-    if (providers.gradleProperty("windmill.googleClient").get().isNotEmpty()) {
+    // Google's half of its sheet and of the restore key, which no code of ours names. Android finds it by the manifest, so the shrinker would keep it in a build that uses neither.
+    val hasGoogleDoor = providers.gradleProperty("windmill.googleClient").get().isNotEmpty()
+    val hasRestoreKey = providers.gradleProperty("windmill.restoreKey").get().toBoolean()
+    if (hasGoogleDoor || hasRestoreKey) {
         implementation(libs.androidx.credentials.play)
     }
 

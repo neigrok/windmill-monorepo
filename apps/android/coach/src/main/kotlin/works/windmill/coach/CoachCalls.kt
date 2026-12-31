@@ -14,8 +14,14 @@ class CoachCalls(
     // The answer that this phone waits for, in whichever conversation.
     val awaited: AwaitedAnswer? = null,
 
-    // Why the last question was not taken, for as long as that is so.
+    // The phone has no network, so no question can go now.
+    val isOffline: Boolean = false,
+
+    // Why the last question was not taken, or why the next one would not be, for as long as that is so.
     val refusal: CoachRefusal? = null,
+
+    // Somebody has come to a conversation, and hears what stands in their way before they type.
+    val onOpen: (suspend () -> Unit)? = null,
 
     // Asks what is kept in a field, in a conversation or in one that it begins where none is named. It answers with the
     // conversation that the question stands in now, or none where it is still in its field.
@@ -33,15 +39,29 @@ class CoachCalls(
 enum class CoachStands { Open, AccountChanges, Absent }
 
 // Its conversation is none until the question stands there, and of one that an earlier process of the app asked for.
-// Each time its words were written, `textWrites` is another.
-class AwaitedAnswer(val conversation: String?, val isStopping: Boolean, val textWrites: Int = 0)
+// Each time its words were written, `textWrites` is another. One that `isReconnecting` broke off and is asked for again.
+class AwaitedAnswer(val conversation: String?, val isStopping: Boolean, val textWrites: Int = 0, val isReconnecting: Boolean = false)
 
 // Why a question was not taken, and the day on which that is over, where it is known.
 data class CoachRefusal(val why: Why, val until: LocalDate? = null) {
     enum class Why {
         AllowanceUsed,
+
+        // Earlier questions hold the rest of it until what they cost is known.
+        AllowanceHeld,
+
+        // Something is left, and this question needs more.
+        AllowanceTooSmall,
+
+        // Nobody said how much is left.
         AllowanceLacksRoom,
-        CapacityUsed,
+
+        // What everybody without Windmill One shares is used up.
+        DayUsed,
+        MonthUsed,
+
+        // As many of the person's questions are under way as may be.
+        PlacesTaken,
         Busy,
         SignIn,
         Update,

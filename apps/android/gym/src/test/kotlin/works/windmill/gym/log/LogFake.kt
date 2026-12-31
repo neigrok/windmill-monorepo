@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlinx.coroutines.CompletableDeferred
 import works.windmill.gym.routines.Kept
 import works.windmill.gym.routines.Movement
 import works.windmill.gym.routines.MovementChange
@@ -24,6 +25,9 @@ class LogFake(
     private val unsent: Set<String> = emptySet(),
 ) : LogStore {
     val today: LocalDate = LocalDate.of(2026, 10, 23)
+
+    // What a reader waits for.
+    var held: CompletableDeferred<Unit>? = null
 
     // What the next acts are answered with, where that is not what they ask for.
     var refuses: WorkoutRefusal? = null
@@ -50,6 +54,12 @@ class LogFake(
     // Three moments of the log: none that can be read, one that a reader waits for, and what stands.
     fun lose() {
         log = Held(null)
+    }
+
+    // A workout is over just now.
+    fun finish() {
+        workouts = listOf(legs()) + workouts
+        show()
     }
 
     // The rest of it has come.
@@ -129,8 +139,11 @@ class LogFake(
         )
     }
 
-    private inner class Held(private val held: History?) : Log {
-        override suspend fun read() = held
+    private inner class Held(private val history: History?) : Log {
+        override suspend fun read(): History? {
+            held?.await()
+            return history
+        }
     }
 
     private inner class Moment(private val workouts: List<FinishedWorkout>, private val weighed: List<DayWeight>) : History {

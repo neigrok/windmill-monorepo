@@ -324,8 +324,8 @@ turn of Coach's asks anew at each of its writes, and a test winds.
     file, before any session has been here; a loose one, which no session here stands behind; one that is begun; one that is
     kept beside the session that is here. `KeyNote::duty` goes by that note, by who is named here and by whether they have a
     session, and is the one place that decides what is to be done: make a key, open the account by it, or let go of it.
-  - **AccountDesk::key_task** says so wherever the account is at rest. It is asked again after each task, and after a kill it
-    answers from the same note.
+  - **AccountDesk::key_task** says so wherever the account is at rest. The app has one task out at a time and asks again once
+    it is over, where the account came to rest meanwhile. After a kill it answers from the same note.
   - **KeyMaking**: a key begins with its challenge in the note, in the place of whatever the note said before, since the
     phone loses its last key as it makes the next. Only the service's `204` to that very key makes it *kept*. So a phone that
     dies at any step makes another, and an answer that comes after the next sign-in, whose session keeps none, notes nothing.
