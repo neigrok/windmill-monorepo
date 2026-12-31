@@ -11,12 +11,10 @@
 // own user, which an emulator allows and a phone does not. It clears what the app has kept. Pictures of the whole way lie
 // in build/drive afterwards.
 
-import { spawn } from 'node:child_process';
-import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, keyboardIsUp, OPTIONS, phone, say, screen, sdk, within } from './phone.mjs';
+import { adb, allHolds, announced, APP, giveMoment, installProbe, keyboardIsUp, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { begins, calls, says, Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -25,8 +23,6 @@ const BACK = 4;
 const JOB = 1;
 // Android waits half a minute before it starts a job again whose process has died.
 const RESTART = 120_000;
-// So many seconds Android is asked for what it tells TalkBack.
-const LISTENS = 15;
 
 const ROUTINE = 'Big day';
 const FIELD = 'Ask about your training';
@@ -101,6 +97,7 @@ async function consent() {
   await walk.keepPicture('turn-on');
   await walk.tap('Not now');
   say(await walk.shows('Big question'), 'after Not now the question stands in its field');
+  await giveMoment();
   say(services.sent.length === 0, 'and nothing was sent');
 
   await walk.tap(SEND);
@@ -112,6 +109,8 @@ async function consent() {
 
 async function killed() {
   console.log('\nKilled while it is answered');
+  // The question is on its way through a pass and more, and one that is still on the phone would die with the app.
+  await within(20_000, () => services.sent.length > 0);
   say(hasJob(), 'Android has a job for the turn while the app is still in front');
 
   phone(`input keyevent ${HOME}`);
@@ -184,19 +183,16 @@ async function proposal() {
   await walk.tap('Back');
 }
 
-// Whatever Android tells TalkBack while `during` goes on. Nothing else can read the screen meanwhile.
-async function announced(during) {
-  const adbPath = join(sdk, 'platform-tools/adb');
-  const listener = spawn(adbPath, ['shell', `timeout ${LISTENS} uiautomator events`], { stdio: ['ignore', 'pipe', 'ignore'] });
-  const isOver = new Promise((resolve) => listener.once('close', resolve));
-  let heard = '';
-  listener.stdout.on('data', (chunk) => (heard += chunk));
-  await sleep(4_000);
+// Whatever Android tells TalkBack while `during` goes on, and for a while after it has told the first.
+async function announcedWhile(during) {
+  announced();
   await during();
 
-  await isOver;
-  // An event begins with its moment. A line end is no end of one: the words that are told have their own.
-  return heard.split(/^(?=\d\d-\d\d \d\d:\d\d:\d\d)/m).filter((event) => event.includes('TYPE_ANNOUNCEMENT'));
+  const heard = [];
+  await within(15_000, () => heard.push(...announced()) > 0);
+  await sleep(4_000);
+  heard.push(...announced());
+  return heard;
 }
 
 async function readingBack() {
@@ -213,7 +209,7 @@ async function readingBack() {
   const parts = () => screen().filter(({ said }) => /^Part \d+$/.test(said)).map(({ said, y: at }) => `${said} at ${at}`).join(', ');
   const stood = parts();
 
-  const told = await announced(async () => services.end('Part 41\n\nPart 42', `${LONG}Part 41\n\nPart 42`));
+  const told = await announcedWhile(async () => services.end('Part 41\n\nPart 42', `${LONG}Part 41\n\nPart 42`));
   await walk.isGone('Stop response');
   const stands = parts();
   say(stood === stands, `what one reads has not moved as the answer ended: ${stood === stands ? stands : `${stood}, then ${stands}`}`);

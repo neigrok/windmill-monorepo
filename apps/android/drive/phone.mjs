@@ -1,16 +1,20 @@
 // The phone on the cable, for every drive: the build that goes onto it, the way to it, and what is found on it.
 
-import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+
+import { adb, isEmulator, phone, project, timed, wire } from './cable.mjs';
+import { closeEye, screenAtRest } from './eye.mjs';
+
+export { adb, isEmulator, phone, sdk } from './cable.mjs';
+export { announced, parts, screen, screenAtRest } from './eye.mjs';
 
 export const APP = 'works.windmill.app';
 export const COLLECTOR_PORT = 8971;
 
-const project = join(import.meta.dirname, '..');
-export const sdk = process.env.ANDROID_HOME ?? join(homedir(), 'Library/Android/sdk');
 export const outputs = join(project, 'app/build/outputs');
 export const pictures = join(project, 'build/drive');
 
@@ -20,21 +24,13 @@ export const OPTIONS = {
   built: { type: 'boolean', default: false },
 };
 
-// No answer takes a phone this long, the putting on of an app included. One that never comes would hold a drive for good.
-const ANSWER_MS = 120_000;
+export const picture = () => timed('pictures', () => wire(['exec-out', 'screencap', '-p'], 'buffer'));
 
-// A phone's log is longer than the megabyte Node keeps of an answer by itself.
-function wire(command, encoding, timeout = ANSWER_MS) {
-  try {
-    return execFileSync(join(sdk, 'platform-tools/adb'), command, { encoding, timeout, maxBuffer: 256 * 1024 * 1024 });
-  } catch (error) {
-    if (error.code !== 'ETIMEDOUT') throw error;
-    throw new Error(`the phone has not answered in ${timeout / 1000} seconds: ${command.join(' ')}`, { cause: error });
-  }
+// What still moves is blurred in a picture, so the screen has the time of one look to come to rest.
+export function pictureAtRest() {
+  screenAtRest();
+  return picture();
 }
-export const adb = (...command) => wire(command, 'utf8');
-export const phone = (command) => adb('shell', command).trim();
-export const picture = () => wire(['exec-out', 'screencap', '-p'], 'buffer');
 
 // The same as bare colours, four bytes to a place, after a head whose length depends on the version of Android.
 export function colours() {
@@ -52,13 +48,16 @@ export function colours() {
 // A look holds this process for as long as the phone takes over it. So the services it plays have their turn before each one,
 // also where one look after the other finds what it is for.
 export async function within(waitMs, look) {
-  for (const end = Date.now() + waitMs; Date.now() < end; await sleep(500)) {
+  for (const end = Date.now() + waitMs; Date.now() < end; await sleep(200)) {
     await sleep(20);
     const found = look();
     if (found) return found;
   }
   return null;
 }
+
+// What must not come is given a moment to come all the same, before a drive says that it has not.
+export const giveMoment = () => sleep(1_000);
 
 export const keyboardIsUp = () => /mInputShown=true/.test(phone('dumpsys input_method'));
 export const windowInFront = () => phone('dumpsys window').match(/mCurrentFocus=.*/)?.[0] ?? 'nothing';
@@ -111,72 +110,12 @@ export async function open(page, extras = '') {
   if ((await within(60_000, () => windowOver() === null)) === null) throw new Error(`${over} does not go away from over ${page}`);
 }
 
-// What Android said last where it did not write down the screen.
-let refusal = '';
-
-// All that stands on the screen as Android writes it down, or nothing where it moves for as long as Android waits. What it wrote
-// before is of another screen, and is gone by then.
-function partsAtRest() {
-  const file = '/sdcard/windmill.xml';
-  const answer = phone(`rm -f ${file}; uiautomator dump ${file} 2>&1; cat ${file} 2>/dev/null || true`);
-  if (!answer.includes('<hierarchy')) {
-    refusal = answer;
-    return null;
-  }
-
-  const attribute = (node, name) => new RegExp(`${name}="([^"]*)"`).exec(node)[1];
-  // What no line's end may take apart is read like any other.
-  const words = (node, name) => attribute(node, name).replace(/\u00A0|&#160;/g, ' ');
-  const bounds = (node) => attribute(node, 'bounds').match(/-?\d+/g).map(Number);
-
-  const nodes = [...answer.matchAll(/<node [^>]*>/g)].map(([node]) => node);
-  if (nodes.length === 0) return [];
-
-  // The first node is the window. What was moved out of it, or has no area, is written down like the rest, but nobody sees it and
-  // no tap reaches it.
-  const [windowLeft, windowTop, windowRight, windowBottom] = bounds(nodes[0]);
-  return nodes.flatMap((node) => {
-    const [left, top, right, bottom] = bounds(node);
-    const isOutside = right <= windowLeft || left >= windowRight || bottom <= windowTop || top >= windowBottom;
-    if (left >= right || top >= bottom || isOutside) return [];
-
-    return {
-      text: words(node, 'text'),
-      says: words(node, 'content-desc'),
-      isField: attribute(node, 'class').endsWith('EditText'),
-      isFocused: attribute(node, 'focused') === 'true',
-      x: (left + right) / 2,
-      y: (top + bottom) / 2,
-    };
-  });
-}
-
-export function parts() {
-  for (const end = Date.now() + 60_000; Date.now() < end; ) {
-    const written = partsAtRest();
-    if (written !== null) return written;
-  }
-  throw new Error(`the screen has not come to rest: ${refusal}`);
-}
-
-// What stands on the screen, as TalkBack would find it: its words, where each is, and whether it is a field to write in.
-const inWords = (written) =>
-  written.flatMap(({ text, says, isField, x, y }) => (text || says ? [{ said: text || says, isField, x, y }] : []));
-export const screen = () => inWords(parts());
-
-// The same by one look, or nothing where the screen moved.
-export function screenAtRest() {
-  const written = partsAtRest();
-  return written && inWords(written);
-}
-
 // The one a drive sets where it needs a locked phone, and takes away again. The lock of a phone that somebody carries is not
 // touched: this may be its own PIN, and any other would count as a wrong try.
 export const PIN = '1234';
 
 // The same goes for our tile in the shade. While it is there Android binds it, and starts the app for it with nobody asking.
 export const TILE = `${APP}/.outside.WorkoutTile`;
-export const isEmulator = () => phone('getprop ro.boot.qemu; getprop ro.kernel.qemu').split('\n').includes('1');
 
 export const isLocked = () => /mDreamingLockscreen=true|isKeyguardShowing=true|KeyguardShowing=true/.test(phone('dumpsys window'));
 
@@ -187,9 +126,10 @@ function waitForBroadcasts() {
   if (told !== 'told') console.log('         Android has more to tell its apps than it could in a minute');
 }
 
-// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed, nothing open and
-// nothing that starts the app by itself.
+// However the drive before this one ended: the phone is awake, unlocked and upright, with its shade closed, nothing open,
+// nothing that starts the app by itself, and no eye on it.
 async function bringToRest() {
+  closeEye();
   phone('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; settings put system user_rotation 0');
   if ((await within(3_000, () => !isLocked())) === null) {
     if (!isEmulator()) throw new Error('the phone is locked. Unlock it by hand, and start the drive again');
@@ -218,9 +158,9 @@ export function build(name, { abi, built }) {
   if (built) return;
 
   const dsn = `http://probe@127.0.0.1:${COLLECTOR_PORT}/1`;
-  const task = `:app:assemble${name[0].toUpperCase()}${name.slice(1)}`;
+  const tasks = [`:app:assemble${name[0].toUpperCase()}${name.slice(1)}`, ':eye:assembleDebug'];
   const options = [`-Pwindmill.sentryDsn=${dsn}`, `-Pwindmill.abis=${abi}`];
-  const ended = spawnSync(join(project, 'gradlew'), [task, ...options], { cwd: project, stdio: 'inherit' });
+  const ended = spawnSync(join(project, 'gradlew'), [...tasks, ...options], { cwd: project, stdio: 'inherit' });
   if (ended.status !== 0) process.exit(1);
 }
 
@@ -241,11 +181,20 @@ export function meetPhone({ abi }) {
   }
 }
 
+// Whether the phone has this very build already, from the drive before.
+function isOnPhone(apk) {
+  const [there] = /(?<=package:).*/.exec(phone(`pm path ${APP} || true`)) ?? [];
+  if (there === undefined) return false;
+
+  const mark = createHash('sha256').update(readFileSync(apk)).digest('hex');
+  return phone(`sha256sum ${there}`).startsWith(mark);
+}
+
 // Android opens an app again that it renews in front of a person, and ends that one a moment later, with the one the drive
 // has started by then. So none stands open.
-export async function install(app) {
+export async function install(apk) {
   phone(`am force-stop ${APP}`);
-  adb('install', '-r', app);
+  if (!isOnPhone(apk)) timed('installs', () => adb('install', '-r', apk));
   await bringToRest();
 }
 

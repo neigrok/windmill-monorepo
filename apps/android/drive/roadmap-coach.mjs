@@ -11,7 +11,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
 
-import { adb, allHolds, APP, installProbe, OPTIONS, phone, say, screen } from './phone.mjs';
+import { adb, allHolds, APP, installProbe, OPTIONS, phone, say, screen, within } from './phone.mjs';
 import { begins, calls, says, Services, SERVICES_PORT } from './services.mjs';
 import { openApp, Walk } from './walk.mjs';
 
@@ -83,6 +83,7 @@ async function askFromFoot() {
   say(await walk.holds('Coach is '), 'whose foot says what Coach does');
   await walk.keepPicture('foot-working');
 
+  await within(20_000, () => services.sent.length > 0);
   services.end(`${STEP}.`, `Begin with ${STEP}.`);
   say(await walk.shows('Answer ready'), 'and that the answer is ready');
   await walk.keepPicture('foot-ready');
@@ -117,6 +118,7 @@ async function review() {
 async function board() {
   console.log('\nThe roadmap after it');
   await walk.tap('Back');
+  await walk.shows(FIELD);
   await walk.tap('Back');
   say((await walk.shows('Bigger task')) && (await walk.shows('Last task')), 'the Board has the new name and the new step');
   await walk.keepPicture('board');

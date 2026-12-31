@@ -188,6 +188,18 @@ done
 
 "$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$apk" >"$opened/manifest"
 grep -q 'android:targetSdkVersion' "$opened/manifest" || fail "the app's manifest could not be read"
+
+# The drives' eye reads every screen of a phone, so no build of the app may hold any of it. It is looked for in itself first, so
+# that the search is known to see it.
+eye='eye/build/outputs/apk/debug/eye-debug.apk'
+[[ -f "$eye" ]] || { echo "check-app.sh: :eye:assembleDebug has not been built, so it is not known what to look for" >&2; exit 1; }
+unzip -qo "$eye" -d "$opened/eye"
+"$build_tools/aapt2" dump xmltree --file AndroidManifest.xml "$eye" >"$opened/eye/manifest"
+holds_eye() { grep -aqF 'windmill-eye' "$1"/*.dex || grep -q 'E: instrumentation' "$2"; }
+{ grep -aqF 'windmill-eye' "$opened"/eye/*.dex && grep -q 'E: instrumentation' "$opened/eye/manifest"; } ||
+  fail "the eye's name is not found in the eye itself, so nothing is known of the app either"
+! holds_eye "$opened/app" "$opened/manifest" || fail "the app holds the drives' eye, which reads every screen of a phone"
+
 expect_probe "the manifest starts the app with the probe's Coach in it" grep -q 'probe\.ProbeApplication' "$opened/manifest"
 expect_probe "the manifest names network rules of its own" grep -q 'android:networkSecurityConfig' "$opened/manifest"
 if grep -q 'android:usesCleartextTraffic' "$opened/manifest"; then

@@ -11,7 +11,7 @@
 //
 // Pictures of what it saw lie in build/drive afterwards. It clears what the app has kept on the phone.
 
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
@@ -25,14 +25,13 @@ import {
   open,
   OPTIONS,
   phone,
-  picture,
-  pictures,
   say,
   screen,
   windowInFront,
   within,
 } from './phone.mjs';
 import { Services, SERVICES_PORT } from './services.mjs';
+import { openApp, Walk } from './walk.mjs';
 
 const ROADMAP = 'Big plan';
 const STEP = 'Small task';
@@ -57,8 +56,8 @@ const { values: asked } = parseArgs({ options: OPTIONS });
 const find = (words) => screen().find((part) => part.said === words);
 const shows = async (words) => (await within(10_000, () => find(words))) !== null;
 const holds = async (words) => (await within(10_000, () => screen().some((part) => part.said.includes(words)))) !== null;
+const isGone = async (words) => (await within(10_000, () => !find(words))) !== null;
 const type = (words) => phone(`input text '${words.replaceAll(' ', '%s')}'`);
-const openApp = () => open(`${APP}/.MainActivity`);
 
 // A phone that has just started asks for nothing before the service has said which one it is.
 function told(asked, body, headers) {
@@ -80,13 +79,7 @@ const services = new Services(null, (method, address, body, headers) => {
   askedBy.push(headers.authorization ?? 'nobody');
   return { status: 200, told: answer };
 });
-
-let taken = 0;
-async function keepPicture(name) {
-  await sleep(1_000);
-  taken += 1;
-  writeFileSync(join(pictures, `roadmap-${taken}-${name}.png`), picture());
-}
+const walk = new Walk('roadmap');
 
 async function tap(words) {
   const part = await within(10_000, () => find(words));
@@ -108,15 +101,15 @@ async function makeRoadmap() {
   await shows('Where to start?');
   await tap('Roadmap');
   say(await shows('No roadmaps yet'), 'a room that nobody has used says so');
-  await keepPicture('no-roadmaps');
+  await walk.keepPicture('no-roadmaps');
 
   await tap('New roadmap');
   await shows('Name your roadmap');
   await name(ROADMAP);
-  await keepPicture('new-roadmap');
+  await walk.keepPicture('new-roadmap');
   await tap('Create');
   say(await holds('0 of 1 done'), 'a roadmap opens on its Board once it is made, with a first step');
-  await keepPicture('board');
+  await walk.keepPicture('board');
 }
 
 async function addStep() {
@@ -124,10 +117,10 @@ async function addStep() {
   await tap('New step');
   await shows('Name this step');
   await name(STEP);
-  await keepPicture('new-step');
+  await walk.keepPicture('new-step');
   await tap('Create');
   say((await holds('0 of 2 done')) && (await shows(STEP)), 'a step stands on the Board once it is made');
-  await keepPicture('step-made');
+  await walk.keepPicture('step-made');
 }
 
 // On the map a step says its name, how it stands and its kind, and so does the foot while the step is selected.
@@ -137,12 +130,12 @@ async function lookAtGraph() {
 
   await tap('Graph');
   say((await holds('Graph, 0 of 2 done.')) && (await within(10_000, () => said() === 1)) !== null, 'the Graph shows the steps of the Board');
-  await keepPicture('graph');
+  await walk.keepPicture('graph');
 
   const step = screen().find((part) => part.said.startsWith(`${STEP}, `));
   phone(`input tap ${step.x} ${step.y}`);
   say((await within(10_000, () => said() === 2)) !== null, 'a step is selected at a tap, and stands at the foot');
-  await keepPicture('graph-selected');
+  await walk.keepPicture('graph-selected');
 
   const foot = screen().filter((part) => part.said.startsWith(`${STEP}, `)).sort((one, other) => other.y - one.y)[0];
   phone(`input tap ${foot.x} ${foot.y}`);
@@ -154,7 +147,7 @@ async function lookAtGraph() {
   say((await within(10_000, () => said() === 1)) !== null && (await shows('Show Board')), 'Back lets go of it and stays on the Graph');
 
   phone(`input swipe ${step.x} ${step.y} ${step.x} ${step.y + 200} 100`);
-  await keepPicture('graph-moved');
+  await walk.keepPicture('graph-moved');
   await tap('Show Board');
   say(await shows(STEP), 'and the Board is a tap away');
 }
@@ -164,7 +157,7 @@ async function writeNote() {
   console.log('\nA note, and the end of the app');
   await tap(STEP);
   say(await shows('Complete'), 'a tap on a step opens its page');
-  await keepPicture('step');
+  await walk.keepPicture('step');
 
   await tap('New subtask');
   await name(WRITTEN_NOTE);
@@ -176,11 +169,11 @@ async function writeNote() {
   await openApp();
   await tap(STEP);
   say((await shows(WRITTEN_NOTE)) && (await shows('Save')), 'and is there after the end of the app, still to be saved');
-  await keepPicture('note-unsaved');
+  await walk.keepPicture('note-unsaved');
 
   await tap('Save');
-  say((await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
-  await keepPicture('note-saved');
+  say((await isGone('Save')) && (await shows('Complete')) && (await shows(NOTE)), 'and stands on the page once it is saved');
+  await walk.keepPicture('note-saved');
 
   await tap(NOTE);
   say((await shows('Original roadmap')) && (await shows('Show Board')), 'a link in it opens somebody else\'s roadmap');
@@ -195,8 +188,8 @@ async function completeStep() {
   await sleep(3_000);
   phone('input keyevent KEYCODE_BACK');
   say(await holds('1 of 2 done'), 'and is counted on the Board');
-  say((await within(10_000, () => !find(STEP))) !== null, 'and goes from what can be done next');
-  await keepPicture('step-done');
+  say(await isGone(STEP), 'and goes from what can be done next');
+  await walk.keepPicture('step-done');
 }
 
 async function openAgain() {
@@ -204,11 +197,11 @@ async function openAgain() {
   phone(`am force-stop ${APP}`);
   await openApp();
   say((await holds(ROADMAP)) && (await holds('1 of 2 done')), 'the app opens on the roadmap, as far as it was');
-  await keepPicture('opened-again');
+  await walk.keepPicture('opened-again');
 
   await tap('Done');
   say(await shows(STEP), 'and the step is among those that are done');
-  await keepPicture('done');
+  await walk.keepPicture('done');
 }
 
 // Its first step has the roadmap's name, and stands under the title.
@@ -220,12 +213,13 @@ function tapTitle() {
 async function lookBack() {
   console.log('\nWhat happened');
   phone('input keyevent BACK');
+  await isGone(STEP);
   await holds('1 of 2 done');
   tapTitle();
   await tap('Roadmap details');
   await tap('Activity');
   say((await shows('Completed')) && (await shows(STEP)), 'the activity tells that the step was done');
-  await keepPicture('activity');
+  await walk.keepPicture('activity');
 
   await tap(STEP);
   say(await shows('New subtask'), 'and leads to its page');
@@ -239,7 +233,7 @@ async function askToShare() {
   tapTitle();
   await tap('Share');
   say((await shows('Public link')) && (await shows('Sign in to share a roadmap.')), 'sharing says that it takes an account');
-  await keepPicture('share');
+  await walk.keepPicture('share');
 
   await tap('Sign in');
   say(await shows('Sign in to share this roadmap.'), 'and leads to one');
@@ -259,7 +253,7 @@ async function pasteLink() {
   await tap('A copied link');
   say((await holds('Original roadmap')) && (await holds('Someone else’s')), 'a pasted link shows somebody else\'s roadmap');
   say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
-  await keepPicture('pasted-link');
+  await walk.keepPicture('pasted-link');
 
   await tap('Sign in to fork');
   say(await shows('Sign in to fork this roadmap.'), 'and a copy of it takes an account');
@@ -288,17 +282,17 @@ async function goInside() {
   await tap('Edit details');
   await tap('Roadmap');
   say((await shows(OUTER)) && (await shows('This roadmap')), 'the roadmaps that a step may open are listed, and its own says why it is not one');
-  await keepPicture('attach');
+  await walk.keepPicture('attach');
   await pasteLink();
   await tap(ROADMAP);
   await shows('Details');
   phone('input keyevent BACK');
   say((await shows('Open roadmap')) && (await shows('1 of 2 done')), 'the step says how far the roadmap has come that it opens');
-  await keepPicture('opens-a-roadmap');
+  await walk.keepPicture('opens-a-roadmap');
 
   await tap('Open roadmap');
   say((await shows(ROADMAP)) && (await shows('Graph')), 'and leads into it');
-  await keepPicture('inside');
+  await walk.keepPicture('inside');
 
   phone('input keyevent HOME');
   const ended = await within(20_000, () => {
@@ -312,7 +306,7 @@ async function goInside() {
   say((await shows('Open roadmap')) && (await shows(OPENER)), 'Back leads to the page of the step');
   phone('input keyevent BACK');
   say((await shows(OUTER)) && (await shows('Graph')), 'and then to the roadmap it stands in');
-  await keepPicture('outside-again');
+  await walk.keepPicture('outside-again');
 }
 
 // Android asks the site which app its links belong to, and this phone is told it instead.
@@ -334,7 +328,7 @@ async function followLinks() {
   say((await shows('Original roadmap')) && (await shows('Show Board')), 'a link in another app opens somebody else\'s roadmap');
   say(await holds('1 of 3 done'), 'and says how far they are');
   say(askedBy.length > 0 && askedBy.every((who) => who === 'nobody'), 'which was asked for with no credential');
-  await keepPicture('by-link');
+  await walk.keepPicture('by-link');
   await object();
   phone('input keyevent BACK');
   say((await within(10_000, () => !windowInFront().includes(APP))) !== null, 'Back leads to where the link was');
@@ -344,7 +338,7 @@ async function followLinks() {
   tapLinkElsewhere(`${SHARED_LINK}#?step=${SHARED_STEPS.get('Big task')}`);
   const isOnStep = () => find('Big task') && find('Fork roadmap') && !find('Show Board');
   say((await within(10_000, isOnStep)) !== null, 'a link to one step opens that step');
-  await keepPicture('step-by-link');
+  await walk.keepPicture('step-by-link');
 
   await tap('Fork roadmap');
   say(await shows('Sign in to fork this roadmap.'), 'of which a copy takes an account');
@@ -367,38 +361,33 @@ async function object() {
   await tap('Block this person');
   say(await shows('Sign in to block this person.'), 'to block whoever made it takes an account');
   say(await holds('you agree to the Terms'), 'and the way in names the terms');
-  await keepPicture('sign-in-to-block');
+  await walk.keepPicture('sign-in-to-block');
   phone('input keyevent BACK');
   say(await shows('Show Board'), 'from where Back leads to the roadmap again');
 }
 
-mkdirSync(pictures, { recursive: true });
 await installProbe(asked);
 await services.listen();
 adb('reverse', `tcp:${SERVICES_PORT}`, `tcp:${SERVICES_PORT}`);
 phone(`pm clear ${APP}`);
-phone('logcat -b crash -c');
 letLinksOpenTheApp();
 
 try {
-  await makeRoadmap();
-  await addStep();
-  await lookAtGraph();
-  await writeNote();
-  await completeStep();
-  await openAgain();
-  await lookBack();
-  await askToShare();
-  await goInside();
-  await followLinks();
-} catch (error) {
-  say(false, error.message);
+  await walk.run(async () => {
+    await makeRoadmap();
+    await addStep();
+    await lookAtGraph();
+    await writeNote();
+    await completeStep();
+    await openAgain();
+    await lookBack();
+    await askToShare();
+    await goInside();
+    await followLinks();
+  }, () => services.told);
 } finally {
   adb('reverse', '--remove', `tcp:${SERVICES_PORT}`);
   services.close();
 }
 
-const crashes = phone('logcat -b crash -d -v raw');
-const whole = !crashes.includes(APP);
-say(whole, `the app has not crashed on the way${whole ? '' : `:\n${crashes}`}`);
 process.exit(allHolds() ? 0 : 1);

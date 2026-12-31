@@ -131,6 +131,7 @@ apps/android/
   design/                      theme, type, symbols, the stock controls dressed, the few controls of our own
   gallery/                     all of design/ on one page; in the probe and in no release
   pictures/                    takes a picture of what a module draws and holds it to the one kept; for tests alone
+  eye/                         an app of its own that tells a drive what stands on the screen; in no build of the app
   shell/                       introduction, Where to start?, sign-in, the menu of the rooms, You, AI services, Windmill
                                One
   coach/                       a conversation on the screen: transcript, composer, photo
@@ -1007,6 +1008,11 @@ it, whose row says so.
   the walk to Apple and back with the app killed in the middle; a workout logged from the notification with the screen
   locked and the process dead; the tile; a link from another app; the microphone taken by a call during a take; the
   stores after a transfer. Everything else is proven below.
+- **What stands on the screen** a drive asks a small app of its own beside ours, the eye (`eye/`), which stays while the
+  drive goes on. Android's own `uiautomator dump` tells the same, but it begins anew each time and first waits for a second
+  of quiet, and the drives look some 650 times in one run. The eye reads whatever is on a phone, so it is no part of the app:
+  no module names it, `check-app.sh` looks for it in every built app, and a drive takes it off a phone that somebody
+  carries. TalkBack runs on beside it.
 - **What a locked phone shows** the emulator's drive (`drive/outside.mjs`) takes from Android's own record of the
   notification, which proves what Android was given and not what it draws: nobody has seen the locked screen itself yet,
   so the first real phone is looked at for it.
