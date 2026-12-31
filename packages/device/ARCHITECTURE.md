@@ -515,8 +515,8 @@ to it on the screen, so the app has no call for it.
   `Reading::First` reads the part that a person sees as the app opens: the routines, the movements, every workout by itself,
   the sets of the open one, and those of the newest workouts back to the last time of each movement in it. It is made by the
   same rules over fewer records, and what it cannot tell is `LogReach::NotReadYet`, never an empty log. Nobody sees less than
-  the truth by it: where a movement was not met in the newest thirty, where a phone is signed out, holds a refusal or may
-  still undo something, or where a record is not readable, the whole is read at once.
+  the truth by it: where a movement was not met in the newest thirty, where a phone holds a refusal or may still undo
+  something, or where a record is not readable, the whole is read at once.
 - **Program** (`routines.rs`): the routines in the order they are stored, beside the catalogue of the same moment. A
   `ListedRoutine` is one as the list shows it, with when it was last trained: the one trained last comes first
   (`LastTrainings` of `product_gym`, which Coach's program is ordered by too). The list counts finished workouts by the link of
