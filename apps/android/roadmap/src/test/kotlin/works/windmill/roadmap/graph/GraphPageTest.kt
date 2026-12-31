@@ -430,7 +430,10 @@ class GraphPageTest {
 
     @Test
     fun `a hand feels the step it finds, the question before a deletion, what is done and what is not`() = onGraph {
-        touch { click(place("Second task")) }
+        val second = place("Second task")
+        touch { click(second) }
+        touch { click(second + Offset(0f, 200f)) }
+        assertEquals(emptyList<String>(), selected())
         assertEquals(listOf(HapticFeedbackType.SegmentTick), felt)
 
         onNode(onMap("Second task")).performCustomAccessibilityActionWithLabel("Delete step")
