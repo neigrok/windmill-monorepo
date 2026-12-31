@@ -337,6 +337,8 @@
     <string name="proposed_routine_change">Написано предложение для одного из комплексов</string>
     <string name="proposed_routine_removal">Написано предложение удалить комплекс</string>
     <string name="proposed_workout_change">Написано изменение для этой тренировки</string>
+    <string name="shared_a_workout">Создана ссылка на тренировку</string>
+    <string name="ended_a_workout_link">Ссылка на тренировку отключена</string>
     <string name="read_bodyweight">Прочитан вес тела</string>
     <string name="read_last_time">Прочитан прошлый раз по упражнению</string>
     <string name="read_last_times">Прочитан прошлый раз по каждому упражнению</string>

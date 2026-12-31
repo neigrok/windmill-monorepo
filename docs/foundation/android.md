@@ -1053,7 +1053,7 @@ of §11.3, on the release build.
 
 | What | Aim | First measured |
 |---|---|---|
-| The library for one processor, stripped, in the release | 8.07 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
+| The library for one processor, stripped, in the release | 8.08 MB; passing it stops the work for a look, and a step to come raises it by its own part, see below. 7.4 MB before Roadmap's Coach, 4.0 MB for a phone at step 10, 3.0 MB before the gym | step 3 |
 | A call that does nothing, there and back | 20 µs | step 3 |
 | From a tap on the icon to the last room drawn | 1 s; the first reading of a year of the gym alone may take 0.4 s of it, see below | step 9 |
 | From *Log set* to the set on the screen | 100 ms for nineteen in twenty | step 11 |
@@ -1262,8 +1262,8 @@ is set for what is built and for what is being built:
 | Air, for mends | 50 |
 
 Rounded up to the next 50 KB that is 7.9 MB. Activity (step 23) took 11 KB, Share (step 23) 11, somebody else's roadmap with its
-fork (step 23) 24, the page that a link to one opens (step 23) 26, a workout's link (step 23) 6, a report and a block
-(step 23) 11, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
+fork (step 23) 24, the page that a link to one opens (step 23) 26, a workout's link (step 23) 6, Coach's two calls for
+it (step 23) 9, a report and a block (step 23) 11, and the plan (step 31) 13 for its read and 2 for its page, by which it is raised.
 
 The call of Talk (step 30) took 120 where 100 were put aside, by which it is raised again: its rules are 47 KB, the desk that
 looks into a press and gives the orders 22, the calls and types for Kotlin 12.5, and all the rest 38, most of it unwind tables
@@ -1278,10 +1278,10 @@ growth that nobody planned still stops the work. The parts, each by what a like 
 
 | Still to come | KB | Like |
 |---|---|---|
-| The rest of sharing and links (step 23) | 12 | the folders, 98 |
+| The rest of sharing and links (step 23) | 3 | the folders, 98 |
 | The sale (step 33) | 30 | the end of an account below its page, 31 |
 
-That is 42 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
+That is 33 KB. The folders and the end of an account were put at 130 KB together and took 157, so a fifth is added here: with
 all of it in, the library is forecast at about 8.15 MB.
 
 ## §12 The build order
@@ -1337,7 +1337,7 @@ until a store holds a replica every gesture is answered `not-writable`.
 | 20 | **The drive with a grown account** (§11.3), whole. | From here every upload carries a year of work over the version before it. | 19a | — |
 | 21 | **A new phone.** The restore key and its three doors, what is copied and what is not. **Built:** what the first start on a copy does, and what Android copies, proven through its own copy (`drive/new-phone.mjs`); the library's half of the key (§7.2). **Left:** Google's services on the phone, and the doors of the accounts service, which are written and wait for their release. | A phone set up from another opens signed in, as a new replica, signed-out work included. The rules copy `stores/` whole, and `set_aside/` and the guards never. | 19a | SH-96 |
 | 22 | **Deleting the account,** by the plain request (§7.3). **Built.** *Manage subscription* on the page (SH-50) comes with step 33. | The answer lost on the way, and the phone that asks again; a process that dies between any two steps, over real files; another account's kept work beside it; what stays unconfirmed; every state of a plan, by the examples of the contract. | 19a | SH-47 to SH-52 |
-| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link; a roadmap's report, and the block of whoever made one. **Left:** the two abilities of Coach over a workout's link. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
+| 23 | **Sharing and links.** Share, a reader's roadmap, a fork, a shared workout, links from other apps, Activity. **Built:** Activity, of a roadmap and of one step; Share; somebody else's roadmap by a link that is pasted where a step chooses its roadmap, or that is tapped in another app, and a copy of it; a workout's link, which Coach makes and ends too; a roadmap's report, and the block of whoever made one. | Addresses' vectors; a link on Android 14 and on 15. | 17, 19a | RM-036 to RM-038, RM-044, RM-068, RM-069, RM-077 to RM-080, RM-082 to RM-087, GY-56 to GY-58 |
 | 24 | **Gym: workouts the account has not taken.** **Built.** | Each reason, fixed and tried again. | 13, 19a | GY-65 to GY-68 |
 
 **What answers.**
@@ -1650,8 +1650,27 @@ out too, as on the iPhone: `profile.rs` names the three, which the catalog keeps
 Who runs a turn is open too: `GymTurn` and `device_coach`'s `Turn` do no I/O and own no thread, so step 25's client drives
 them, and `device_app` keeps the one that runs. The room hears of each write as it does of any other. A person's stop, a
 change of seat and a lost connection go to `Turn` as they happen, whichever screen is open. `SweepPictures` is called at a
-quiet moment and lets go of the pictures nothing names. `share_session` and `revoke_share` come with step 23 or 27,
-whichever is later.
+quiet moment and lets go of the pictures nothing names.
+
+**A link that Coach makes.** `share_session` makes a workout public, and `revoke_share` ends that. As on the iPhone both run at
+once: nobody confirms them and no card stands under the answer, so a person hears of them from Coach's words and from the
+step's name in What Coach read, and the prompt lets Coach call them only when the person asks. They go by the way of the
+workout's own page (step 23): `LinkCall` is `WorkoutLink`'s call, `CoachTurn::next` gives it as `Asks`, Kotlin carries it under
+the session of the turn's account, and `hear_link` writes the call down with what came of it. The service is asked only where
+Coach's message has room for the call, and Stop waits for its answer. What Coach reads:
+
+| What happened | `share_session` | `revoke_share` |
+|---|---|---|
+| It is done, or was already | the address and its last day | `revoked` |
+| The workout is not with the account, as one that this phone has not sent yet | `refused` | `revoked` |
+| No network, no answer in 15 seconds, no session, or an answer nobody can read | `refused` | `refused` |
+| Nobody is signed in | not offered | not offered |
+
+So Coach has an address only where the service gave one. Where an end is refused the link may still work, and the prompt has
+Coach say so. A link whose answer was lost may stand too, and nobody has its address. The page of the workout does not show it
+either, on this phone or on the iPhone: the service has no door that tells of a standing link, so *Get a link* finds it, and
+*Revoke* ends it there. Words that Coach wrote before the call stand on the screen while the service takes its time, and its
+answer is heard whether they were shown by then or not.
 
 ### Step 17b: folders of roadmaps
 

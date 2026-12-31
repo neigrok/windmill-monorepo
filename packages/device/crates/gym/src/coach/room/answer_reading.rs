@@ -155,7 +155,9 @@ impl AnswerReading {
             | GymAbility::DeleteNote
             | GymAbility::ProposeRoutineChange
             | GymAbility::ProposeRoutineRemoval
-            | GymAbility::ProposeWorkoutChange => {
+            | GymAbility::ProposeWorkoutChange
+            | GymAbility::ShareSession
+            | GymAbility::RevokeShare => {
                 let made = call.created().iter().map(|created| records.made(created));
                 let made = made.collect::<Result<Vec<Option<Made>>, Unreadable>>()?;
                 let mut made: Vec<Made> = made.into_iter().flatten().collect();

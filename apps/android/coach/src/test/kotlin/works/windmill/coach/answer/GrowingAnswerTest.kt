@@ -191,4 +191,29 @@ class GrowingAnswerTest {
         assertEquals("", marked("[a](intent:open) [b](file:///c) ![d](https://example.com/e.png)"))
         assertEquals("https://example.com a", marked("[a](https://example.com \"Title\")"))
     }
+
+    // As a workout's link comes from its tool.
+    @Test
+    fun `an address that stands as it is leads there, with every sign of its own and none of the sentence's`() {
+        val address = "https://example.com/#/s/a_b_c-1"
+        val link = "$address $address"
+
+        assertEquals(link, marked("Your link: $address."))
+        assertEquals(link, marked("It is here ($address), for 30 days"))
+        assertEquals("$link, strong $address", marked("**$address**"))
+        assertEquals("https://example.com/a_(b) https://example.com/a_(b)", marked("https://example.com/a_(b)!"))
+        assertEquals("https://example.com $address", marked("[$address](https://example.com)"))
+        assertEquals("code $address", marked("`$address`"))
+        assertEquals("", marked("nohttps://example.com, https:// and http://..."))
+    }
+
+    @Test
+    fun `an address leads nowhere while more of it may come, and none of its signs is lost`() {
+        val growing = listOf("Here: https://example.com/s/a_b", "Here: https://example.com/s/a_b_", "Here: https://example.com/s/a_b_c, for")
+        val words = growing.map { (AnswerBlocks(it, growing = true).read().single() as AnswerBlock.Paragraph).text.words }
+
+        assertEquals(growing, words)
+        val address = "https://example.com/s/a_b_c"
+        assertEquals(listOf("", "", "$address $address"), growing.map { marked(it, growing = true) })
+    }
 }

@@ -218,6 +218,7 @@ class StoredGymCoachTest {
             ),
             standings.map { answer(it).standing },
         )
+        assertEquals(Ability.entries, GymAbility.entries.map { (answer(GymAnswerStanding.Working(it)).standing as Standing.Working).latest })
     }
 
     @Test

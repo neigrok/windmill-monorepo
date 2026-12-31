@@ -1,5 +1,6 @@
 use std::sync::Arc;
 
+use device_gym::coach::link_call::LinkCall;
 use device_gym::workout_link::{LinkTrouble, WorkoutLink};
 use device_kit::service_call::ServiceAnswer;
 use product_gym::ids::WorkoutId;
@@ -13,10 +14,7 @@ use crate::workout::EpochOut;
 pub fn workout_link_call(workout: String) -> Option<Arc<DoorCall>> {
     let workout = WorkoutId::new(&workout).ok()?;
 
-    Some(Arc::new(DoorCall::new(
-        WorkoutLink::request(&workout),
-        ApiOperation::ShareWorkout,
-    )))
+    Some(Arc::new(DoorCall::from(&LinkCall::Make(workout))))
 }
 
 // The call that ends it.
@@ -24,10 +22,18 @@ pub fn workout_link_call(workout: String) -> Option<Arc<DoorCall>> {
 pub fn revoke_workout_link_call(workout: String) -> Option<Arc<DoorCall>> {
     let workout = WorkoutId::new(&workout).ok()?;
 
-    Some(Arc::new(DoorCall::new(
-        WorkoutLink::revocation(&workout),
-        ApiOperation::RevokeWorkoutLink,
-    )))
+    Some(Arc::new(DoorCall::from(&LinkCall::End(workout))))
+}
+
+impl From<&LinkCall> for DoorCall {
+    fn from(link: &LinkCall) -> Self {
+        let operation = match link {
+            LinkCall::Make(_) => ApiOperation::ShareWorkout,
+            LinkCall::End(_) => ApiOperation::RevokeWorkoutLink,
+        };
+
+        DoorCall::new(link.request(), operation)
+    }
 }
 
 // What anybody reads one workout by. It is no record, since nothing may print its address.

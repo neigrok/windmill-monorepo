@@ -47,7 +47,7 @@ No crate here names a screen, and none but the binding names a phone (D-5). Each
 - **CoachTurn** (`coach_turn.rs`): a turn of a Coach as a phone carries it, in the same way, over the same line. `device_coach`
   decides, and `step` makes one call of the product, on the lane of its store. The words an answer brings are shown as they are heard,
   so `hear_bytes` may write too. Stop closes no connection: what was sent may have been taken, and its answer is read to
-  its end. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of a Coach says by `CHANGES` whether it changes them or the product.
+  its end. A call that the gym's service answers is given as `Asks`, and `hear_link` takes in what it said. `CoachProduct` is what a room brings beside its records and abilities: its lane, its reports, its figures, the conversation its question stands in, whether its store was written since it was last asked, and how often the words of its answer were. Words that grow are read again by their conversation alone: each act of a Coach says by `CHANGES` whether it changes them or the product.
 - **CoachDesk** (`coach_turn.rs`): the one turn this phone runs. What an earlier process left is taken up once for each person, by
   whichever comes first, and before a new question; the pictures that nothing names are let go of right after. A turn whose end the store did not take is left in the same way. **A change of
   account ends the turn** inside its own step, before a store is asked anything (`AccountDesk::changes_hands`), so nobody
@@ -647,9 +647,12 @@ What Coach or a connected agent asked to change, and what a person said to it. A
 
 What the model may read and write of the gym, and the turn that keeps it.
 
-- **GymAbility** (`ability.rs`): the eighteen that this phone runs, one file for each under `reads/` and `writes/`; the two
-  proposals over a routine are one. Each is read from its call, a `CallInput` that holds the bounds a strict schema cannot
-  state, and answered over a `StandingGym`: one reading of the store, of which a part is read only as a call asks for it.
+- **GymAbility** (`ability.rs`): the twenty that Coach has. The phone runs eighteen by itself, one file for each under
+  `reads/` and `writes/`; the two proposals over a routine are one. Each is read from its call, a `CallInput` that holds the
+  bounds a strict schema cannot state, and answered over a `StandingGym`: one reading of the store, of which a part is read
+  only as a call asks for it.
+- **LinkCall** (`link_call.rs`): the other two, which make and end the link to a workout. The gym's service answers them, by
+  the calls of `WorkoutLink`. `GymTurn` holds the call that waits, and `RunCall` writes it down once it is answered.
 - **CoachAnswer** (`answer.rs`): what the model reads, how much of the log it was handed, and a `Draft` that nobody has
   committed. A write whose id stands already is answered by what stands there, and writes nothing. What a call
   makes is named beside its draft; a change to a note or its deletion names nothing.
@@ -688,8 +691,8 @@ What the model may read and write of the gym, and the turn that keeps it.
 On an M-series Mac in a release build, with 200 conversations of 2,390 messages, one of 400 messages is read in some 47 ms
 the first time and 1.3 ms after a write, the list in 0.9 ms, and a window of twenty in 0.6 ms at most. No phone was measured.
 
-They answer eighteen of the files of `abilities-3` to the byte. A test names the others: the two shares are the
-account's to run, and the catalog withholds the rest from Coach.
+They answer twenty of the files of `abilities-3` to the byte. A test names the others, which the catalog withholds from
+Coach.
 
 ## `device_roadmap`
 

@@ -58,8 +58,8 @@ impl TurnPorts {
 pub enum Heard {
     // Of the ask that had this number. What an earlier one still says is not listened to.
     Service { number: u64, heard: ServiceHeard },
-    // The result of an ability that ran elsewhere.
-    Ability(AbilityResult),
+    // What came of an ability that runs elsewhere.
+    Ability(Result<Ran, ProductFailure>),
     Clock,
     Stop,
     SeatChanges,
@@ -260,6 +260,11 @@ impl Turn {
         self.shows_at().is_some_and(|at| at <= now)
     }
 
+    // Whether an ability runs elsewhere, and what came of it is not heard yet.
+    pub fn waits_for_ability(&self) -> bool {
+        matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere)
+    }
+
     // The answer so far.
     pub fn text(&self) -> &Words {
         &self.text
@@ -323,12 +328,12 @@ impl Turn {
                     self.service_answered(heard, now);
                 }
             }
-            Heard::Ability(result) => {
-                if matches!(&self.phase, Phase::Calling(calling) if calling.stage == Stage::Elsewhere)
-                {
-                    self.answer_call(&result);
-                }
-            }
+            Heard::Ability(ran) => match ran {
+                _ if !self.waits_for_ability() => {}
+                Ok(Ran::Answered(result)) => self.answer_call(&result),
+                Ok(Ran::Elsewhere) => {}
+                Err(failure) => self.product_failed(failure, now),
+            },
             Heard::Clock => {
                 if let Phase::Asking(asking) = &mut self.phase {
                     let asked = asking.wake(now);

@@ -11,6 +11,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -30,12 +31,16 @@ import works.windmill.app.CoachSeat
 import works.windmill.app.PhoneDevice
 import works.windmill.app.QuestionEnd
 import works.windmill.app.QuestionMoment
+import works.windmill.app.ServiceCalls
 import works.windmill.app.StoredGymCoach
 import works.windmill.app.account.AccountDoors
 import works.windmill.app.account.AccountKeeper
 import works.windmill.app.account.OpenedSession
 import works.windmill.app.account.Person
 import works.windmill.app.phoneDevice
+import works.windmill.app.syncing.Driver
+import works.windmill.app.syncing.PlainNetwork
+import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.coach.AnswerReport
 import works.windmill.coach.AskedPicture
 import works.windmill.coach.CoachCalls
@@ -46,15 +51,22 @@ import works.windmill.coach.Message
 import works.windmill.coach.Standing
 import works.windmill.core.AccountProgress
 import works.windmill.core.AiFeature
+import works.windmill.core.ApiFailure
+import works.windmill.core.ApiOperation
+import works.windmill.core.AppEvent
 import works.windmill.core.Cause
 import works.windmill.core.Device
 import works.windmill.core.DoorCall
+import works.windmill.core.Heard
 import works.windmill.core.LaneName
 import works.windmill.core.LeaveAnswer
 import works.windmill.core.ProbeCoach
 import works.windmill.core.Report
+import works.windmill.core.TurnOver
 import works.windmill.system.Credential
+import works.windmill.system.Holding
 import works.windmill.system.Seal
+import works.windmill.system.ServiceAnswer
 import works.windmill.system.SessionVault
 
 class CoachTurnsTest {
@@ -86,12 +98,16 @@ class CoachTurnsTest {
         private val passes = AiPasses(phone, lane, server, vault, { }, own)
         private val storedGymCoach = StoredGymCoach(phone)
         private val coaches = listOf(ProductCoach { device, whose -> coach(whose).takeUp(device, whose) }, ProductCoach(storedGymCoach::takeUp), third)
-        val turns = CoachTurns(phone, lane, server, passes, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
+        private val calls = ServiceCalls(server, { told += it })
+        val turns = CoachTurns(phone, lane, server, passes, calls, vault, { coaches }, this, { changes += 1 }, { _, _, _ -> overs += 1 }, own)
         private val account = AccountKeeper(phone, server, vault, { }, { }, BrokenStores(phone, { }, own), { }, ::rests, own)
         private val doors = AccountDoors(server) { }
         val gym = CoachCallsKeeper(LaneName.GYM, storedGymCoach, turns, answers, doors, vault, own)
         val roadmap = CoachCallsKeeper(LaneName.ROADMAP, TypedInRoadmap(), turns, answers, doors, vault, own)
         val stays = mutableListOf<String>()
+
+        // What we are told of the calls to our services.
+        val told = mutableListOf<AppEvent>()
 
         // The turns that came to an end of their own.
         var overs = 0
@@ -128,6 +144,8 @@ class CoachTurnsTest {
             types(question, whose)
             return sends()
         }
+
+        suspend fun losesSession(name: String) = assertTrue(vault.end(name))
 
         suspend fun asksGym(question: String): RunningTurn? {
             val gym = phone.lane(LaneName.GYM)
@@ -348,6 +366,68 @@ class CoachTurnsTest {
         app.turns.finish()
         assertTrue(app.changes > changesBefore)
         app.dies()
+    }
+
+    // What the model reads of the calls of its last answer.
+    private fun PlayedAiService.results(): List<String> {
+        val contents = Regex("\"content\":\"((?:[^\"\\\\]|\\\\.)*)\"").findAll(bodies.last())
+
+        return contents.map { it.groupValues[1].replace("\\\"", "\"") }.toList()
+    }
+
+    @Test
+    fun `a link that Coach asks for is asked of the gym's service for the person, and never without them`() = runBlocking {
+        val john = "John Doe"
+        val share = "{\"toolCall\":{\"id\":\"one\",\"name\":\"share_session\",\"input\":{\"sessionId\":\"big-workout\"}}}"
+        val made = "{\"expiresAt\":1802592000000,\"token\":\"0123abcd\",\"url\":\"https://windmill.works/#/gym/shared/0123abcd\"}"
+        val server = PlayedAiService()
+
+        ServicesOnLoopback(listOf(folder.root)).use { services ->
+            val phone = phoneDevice(folder.root)
+            val app = Process(folder.root, server, this, phone)
+            val synced = PlainNetwork(services.origin, lostAnswers = 0)
+            val driver = Driver(phone, synced, { Holding.Kept(Credential("session of $it")) }, { }, this)
+            driver.start()
+            driver.hear(Heard.InFront)
+            app.signsIn(john)
+            app.turnsCoachOn()
+            app.turns.finish()
+
+            // Coach answers nobody whose log is still on its way.
+            server.link = ServiceAnswer(200, made.toByteArray())
+            server.says += events { started(it) + ended(2, "tool_calls", share) }
+            server.says += whole()
+            while (checkNotNull(app.asksGym("Big task")).ended.await() is TurnOver.Unrecorded) delay(50)
+            assertEquals(listOf("POST /gym/v1/sessions/big-workout/share for John Doe"), server.linksAsked)
+            assertEquals(listOf(made), server.results())
+
+            // The service takes its time, and what Coach has said by then stands on the screen.
+            val answers = CompletableDeferred<Unit>()
+            server.link = ServiceAnswer(404, "{\"code\":\"unknown-record\"}".toByteArray())
+            server.beforeLink = answers::await
+            server.says += events { started(it) + text(2, "One moment.") + ended(3, "tool_calls", "{\"text\":\"One moment.\"},$share") }
+            server.says += whole()
+            val conversation = checkNotNull(checkNotNull(app.asksGym("Next task")).findConversation())
+            until { server.linksAsked.size == 2 }
+            withTimeout(30_000) { while (app.gymAnswer(conversation) != "One moment." to Standing.Working(latest = null)) delay(10) }
+            answers.complete(Unit)
+            app.turns.finish()
+            assertEquals(listOf("{\"code\":\"refused\",\"message\":\"\"}"), server.results())
+            val failures = app.told.map { (it as AppEvent.ApiRequestFailed).run { operation to failure } }
+            assertEquals(listOf(ApiOperation.SHARE_WORKOUT to ApiFailure.HTTP), failures)
+
+            // The session ends while the model answers.
+            val calls = CompletableDeferred<String>()
+            server.says += events(later = listOf(calls)) { started(it) }
+            app.asksGym("Small task")
+            until { server.openStreams == 1 }
+            app.losesSession(john)
+            calls.complete(ended(2, "tool_calls", share))
+            app.turns.finish()
+            assertEquals(2, server.linksAsked.size)
+            app.dies()
+            coroutineContext.job.cancelChildren()
+        }
     }
 
     // As while the model prepares a change: it says nothing more for long, and the last words are what a person looks at.
