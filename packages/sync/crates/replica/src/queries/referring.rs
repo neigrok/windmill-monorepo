@@ -126,7 +126,7 @@ impl TypedQuery for ReferringQuery {
         }
 
         let source = ViewSource::read(reader, registry, handle, scope, &of_type)?;
-        let writings = of_type.writings(handle, scope);
+        let writings = of_type.writings(registry, handle, scope);
         let queue = Queue::read(reader, registry, &writings, &Ending::none())?;
         let (Some(source), Some(queue)) = (source, queue) else {
             return Err(Stopped::Lacking);
