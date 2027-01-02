@@ -650,6 +650,8 @@ class PicturesTest {
             overlaid("share", "german-text-200", germanAndLarge, listOf(shared)) { openShare() } +
             overlaid("share", "only-you", day) { openShare() } +
             overlaid("share", "soon", night, listOf(shared.copy(sharing = shared.sharing.copy(isHeard = false)))) { openShare() } +
+            overlaid("share", "offline", day, listOf(shared), seat = SharingSeat(isSignedIn = true, isOffline = true)) { openShare() } +
+            overlaid("share", "offline-night", night, listOf(shared), seat = SharingSeat(isSignedIn = true, isOffline = true)) { openShare() } +
             overlaid("share", "signed-out", day, seat = SharingSeat()) { openShare() } +
             overlaid("share", "signed-out-night", night, seat = SharingSeat()) { openShare() } +
             overlaid("share", "signed-out-german-text-200", germanAndLarge, seat = SharingSeat()) { openShare() } +

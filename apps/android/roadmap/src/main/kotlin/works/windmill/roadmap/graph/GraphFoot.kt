@@ -8,7 +8,6 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -39,7 +38,6 @@ import works.windmill.roadmap.R
 import works.windmill.roadmap.board.FootCapsule
 import works.windmill.roadmap.board.FootDoor
 import works.windmill.roadmap.board.LeadingFoot
-import works.windmill.roadmap.board.MenuWidth
 import works.windmill.roadmap.board.RestingFoot
 import works.windmill.roadmap.board.RowMenuItems
 import works.windmill.roadmap.board.StateSymbol
@@ -118,7 +116,7 @@ private fun NextButton(graph: Graph, onStep: (StepRow) -> Unit) {
             style = IconButtonStyle.Neutral,
             hold = Hold(stringResource(R.string.open_menu)) { isMenuOpen = true },
         )
-        Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, Modifier.widthIn(min = MenuWidth), atEnd = true) {
+        Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, minWidth = 232.dp, atEnd = true) {
             MenuHead(counted(R.plurals.count_up_next, places.size))
             for (row in rows) {
                 MenuItem(
@@ -173,7 +171,7 @@ private fun StepButton(row: StepRow, state: StepState, acts: StepActs) {
         }
 
         Box(Modifier.align(Alignment.TopEnd)) {
-            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, Modifier.widthIn(min = MenuWidth), atEnd = true) {
+            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
                 RowMenuItems(menu, onPicked = { isMenuOpen = false })
             }
         }

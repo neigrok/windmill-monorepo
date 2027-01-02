@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -38,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -55,7 +57,7 @@ import works.windmill.design.theme.Space
 fun Menu(
     open: Boolean,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
+    minWidth: Dp = 224.dp,
     atEnd: Boolean = false,
     items: @Composable ColumnScope.() -> Unit,
 ) {
@@ -66,7 +68,7 @@ fun Menu(
     DropdownMenuPopup(
         open,
         onDismiss,
-        modifier,
+        Modifier.widthIn(min = minWidth),
         MenuDefaults.rememberDropdownMenuPopupPositionProvider(place),
         OverGlass,
     ) {

@@ -97,4 +97,6 @@ private fun Choices() {
             OnOff(isSecond)
         }
     }
+
+    TwoChoices("Graph", "Changes", isSecond = false, onChoose = {}, overPage = true)
 }

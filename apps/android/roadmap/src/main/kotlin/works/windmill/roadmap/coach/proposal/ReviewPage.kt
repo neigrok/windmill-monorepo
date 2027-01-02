@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -29,6 +30,7 @@ import works.windmill.design.state.LoadingPage
 import works.windmill.design.state.StatePage
 import works.windmill.design.state.StateSymbol
 import works.windmill.design.state.UnreadPage
+import works.windmill.design.theme.ColumnWidth
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.RoomPage
@@ -74,7 +76,8 @@ internal fun ReviewPage(
                             stringResource(R.string.changes),
                             isSecond = inWords,
                             onChoose = { chosen = it },
-                            Modifier.padding(horizontal = Space.side, vertical = Space.close),
+                            Modifier.widthIn(max = ColumnWidth).padding(start = Space.side, end = Space.side, bottom = Space.close),
+                            overPage = true,
                         )
                     }
                     if (inWords) ProposedChanges(open.read, acts.onCopy) else ProposalMap(open, onChanges = { chosen = true })

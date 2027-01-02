@@ -14,6 +14,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.acts.IconButtonStyle
@@ -43,7 +44,7 @@ internal fun StepMenu(page: StepPage, acts: OwnStepActs, onHistory: () -> Unit, 
     Box {
         IconButton(Design.drawable.more_vert, stringResource(R.string.open_menu), onClick = { isOpen = true })
 
-        Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
+        Menu(isOpen, onDismiss = { isOpen = false }, minWidth = 232.dp, atEnd = true) {
             if (page.step.state == StepState.Done && row.opens == null && acts.work.mark(row.id) == null) {
                 MenuItem(
                     stringResource(R.string.reset),

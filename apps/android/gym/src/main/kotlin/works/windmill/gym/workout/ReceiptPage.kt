@@ -41,7 +41,6 @@ import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.dp
 import java.time.LocalDate
 import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
@@ -59,6 +58,7 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowGap
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
+import works.windmill.design.rows.TwoLineRow
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
 import works.windmill.design.theme.largeText
@@ -193,6 +193,7 @@ private fun RecordCard(record: Record, numbers: Numbers, today: LocalDate, pulse
         RowPlace.Alone,
         Modifier
             .padding(bottom = Space.side - RowGap)
+            .heightIn(min = TwoLineRow)
             .graphicsLayer {
                 scaleX = 1 + 0.04f * pulse()
                 scaleY = scaleX
@@ -218,8 +219,9 @@ private fun MovementLine(line: ReceiptLine, numbers: Numbers, place: RowPlace) {
     val spoken = (listOf(line.movement, reading.spoken) + changes + listOfNotNull(comparison)).joinToString(", ")
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val small = MaterialTheme.typography.bodyMedium
+    val least = if (changes.isEmpty() && comparison == null) Modifier else Modifier.heightIn(min = TwoLineRow)
 
-    ListRow(place, Modifier.clearAndSetSemantics { contentDescription = spoken }, RowVoice.Body, padding = LinePadding) {
+    ListRow(place, least.clearAndSetSemantics { contentDescription = spoken }, RowVoice.Body) {
         NameAndReading(
             name = { Text(line.movement, style = MaterialTheme.typography.bodyLarge) },
             reading = { Text(reading.shown, color = quiet, style = small) },
@@ -233,8 +235,6 @@ private fun MovementLine(line: ReceiptLine, numbers: Numbers, place: RowPlace) {
     }
 }
 
-private val LinePadding = PaddingValues(horizontal = Space.side, vertical = 14.dp)
-
 @Composable
 private fun NameAndReading(name: @Composable () -> Unit, reading: @Composable () -> Unit, notes: @Composable () -> Unit) {
     Layout(
@@ -243,7 +243,7 @@ private fun NameAndReading(name: @Composable () -> Unit, reading: @Composable ()
             reading()
             notes()
         },
-        Modifier.heightIn(min = 28.dp).fillMaxWidth(),
+        Modifier.fillMaxWidth(),
     ) { (title, lifted, noted), constraints ->
         val width = constraints.maxWidth
         val gap = Space.side.roundToPx()

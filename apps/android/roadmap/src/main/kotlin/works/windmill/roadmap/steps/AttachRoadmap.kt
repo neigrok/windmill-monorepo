@@ -54,6 +54,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.rows.chosenGround
+import works.windmill.design.rows.padding
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
@@ -301,12 +302,7 @@ private fun RoadmapChoiceRow(
         voice = if (leadsBack == null) RowVoice.Body else RowVoice.Quiet,
         place = place,
         acts = RowActs(onTap).takeIf { leadsBack == null },
-        padding = PaddingValues(
-            start = Space.side + Space.group * row.depth.coerceAtMost(DEEPEST_INDENT),
-            top = Space.line,
-            end = Space.side,
-            bottom = Space.line,
-        ),
+        padding = place.padding(start = Space.side + Space.group * row.depth.coerceAtMost(DEEPEST_INDENT)),
         ground = chosenGround(isChosen),
         trail = if (!isEndTaken) null else ({
             Row(verticalAlignment = Alignment.CenterVertically) {

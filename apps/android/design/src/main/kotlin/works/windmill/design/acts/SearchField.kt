@@ -1,5 +1,6 @@
 package works.windmill.design.acts
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -39,13 +40,14 @@ fun SearchField(
         modifier = modifier.fillMaxWidth(),
         placeholder = hint?.let { { Text(it) } },
         leadingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(painterResource(R.drawable.search), contentDescription = null, Modifier.padding(horizontal = Space.line))
-                within?.invoke()
+            // Material leaves 4 dp more before the words.
+            Row(Modifier.padding(start = Space.side), verticalAlignment = Alignment.CenterVertically) {
+                Icon(painterResource(R.drawable.search), contentDescription = null, Modifier.padding(end = Space.close))
+                within?.let { Box(Modifier.padding(horizontal = Space.hair)) { it() } }
             }
         },
         trailingIcon = if (words.text.isEmpty()) null else ({
-            IconButton(clearSymbol, stringResource(R.string.clear), onClick = { words.clearText() })
+            IconButton(clearSymbol, stringResource(R.string.clear), onClick = { words.clearText() }, Modifier.padding(end = Space.hair))
         }),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         onKeyboardAction = { focus.clearFocus() },

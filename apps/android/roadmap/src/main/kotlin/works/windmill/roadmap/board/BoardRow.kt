@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
@@ -75,7 +74,6 @@ import works.windmill.roadmap.progress
 import works.windmill.roadmap.stepTitle
 
 private const val LIGHT_FADES = 1_200
-internal val MenuWidth = 224.dp
 
 // An act on a step, which its menu shows, TalkBack offers on the row, and a swipe does where it is the main one.
 class RowAct(val words: String, val symbol: Int, val destroys: Boolean = false, val act: () -> Unit)
@@ -136,7 +134,7 @@ internal fun BoardRow(row: StepRow, state: StepState, place: RowPlace, acts: Ste
 
         val press = pressed
         Box(if (press == null) Modifier.align(Alignment.BottomEnd) else Modifier.offset { press }) {
-            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, Modifier.widthIn(min = MenuWidth), atEnd = press == null) {
+            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = press == null) {
                 RowMenuItems(menu, onPicked = { isMenuOpen = false })
             }
         }

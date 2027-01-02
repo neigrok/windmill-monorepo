@@ -90,16 +90,18 @@ private fun Answers(answers: List<Answer>) {
                 Button(answer.words, answer.act, style = style, size = ButtonSize.Small, state = answer.state, textAlign = TextAlign.End)
             }
         },
-        modifier = Modifier.padding(horizontal = Space.group, vertical = 20.dp),
+        modifier = Modifier.padding(horizontal = Space.group),
     ) { buttons, constraints ->
         val gap = Space.close.roundToPx()
         val wide = buttons.sumOf { it.maxIntrinsicWidth(Constraints.Infinity) } + gap * (buttons.size - 1)
         val stacked = large || buttons.size > 2 || wide > constraints.maxWidth
         val placed = buttons.map { it.measure(Constraints(maxWidth = constraints.maxWidth)) }
+        val edge = (if (stacked) Space.side else 20.dp).roundToPx()
+        val high = if (stacked) placed.sumOf { it.height } else placed.maxOf { it.height }
 
-        layout(constraints.maxWidth, if (stacked) placed.sumOf { it.height } else placed.maxOf { it.height }) {
+        layout(constraints.maxWidth, high + edge * 2) {
             var end = constraints.maxWidth
-            var top = 0
+            var top = edge
 
             for (button in placed) {
                 button.placeRelative(end - button.width, top)

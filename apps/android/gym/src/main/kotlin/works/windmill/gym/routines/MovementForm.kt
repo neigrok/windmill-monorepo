@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.acts.TwoChoices
@@ -147,6 +148,7 @@ private fun EquipmentRows(draft: MovementDraft, onChange: (MovementDraft) -> Uni
             chosen = stringResource(equipmentName(draft.equipment)),
             symbol = equipmentSymbol(draft.equipment),
             place = RowPlace.at(0, if (hasCount) 2 else 1),
+            menuWidth = 224.dp,
         ) { close ->
             // Older movements may be lifted with something else, which nobody can choose anew.
             for (equipment in Choices + listOf(draft.before.equipment).filter { it !in Choices }) {
@@ -176,7 +178,13 @@ private fun EquipmentRows(draft: MovementDraft, onChange: (MovementDraft) -> Uni
 }
 
 @Composable
-internal fun RestRow(seconds: Int?, onRest: (Int?) -> Unit, modifier: Modifier = Modifier, choices: List<Int> = Rests) {
+internal fun RestRow(
+    seconds: Int?,
+    onRest: (Int?) -> Unit,
+    modifier: Modifier = Modifier,
+    choices: List<Int> = Rests,
+    menuWidth: Dp = 168.dp,
+) {
     val default = stringResource(R.string.default_rest)
     val rests = (choices + listOfNotNull(seconds)).distinct().sorted()
 
@@ -186,6 +194,7 @@ internal fun RestRow(seconds: Int?, onRest: (Int?) -> Unit, modifier: Modifier =
             chosen = seconds?.let(::clock) ?: default,
             symbol = null,
             place = RowPlace.Alone,
+            menuWidth = menuWidth,
         ) { close ->
             for (rest in listOf(null) + rests) {
                 MenuChoice(
@@ -208,6 +217,7 @@ private fun ChoiceRow(
     chosen: String,
     symbol: Int?,
     place: RowPlace,
+    menuWidth: Dp,
     choices: @Composable (close: () -> Unit) -> Unit,
 ) {
     var isOpen by rememberSaveable { mutableStateOf(false) }
@@ -222,7 +232,7 @@ private fun ChoiceRow(
             trail = { Icon(painterResource(Design.drawable.keyboard_arrow_down), contentDescription = null, Modifier.size(20.dp)) },
         )
 
-        Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) { choices { isOpen = false } }
+        Menu(isOpen, onDismiss = { isOpen = false }, minWidth = menuWidth, atEnd = true) { choices { isOpen = false } }
     }
 }
 

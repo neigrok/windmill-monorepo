@@ -369,7 +369,7 @@ private fun AppearanceRow(appearance: Appearance, onAppearance: (Appearance) -> 
         )
 
         Box(Modifier.align(Alignment.BottomEnd).padding(end = Space.close, bottom = Space.hair)) {
-            Menu(open, onDismiss = { open = false }, Modifier.widthIn(min = 160.dp), atEnd = true) {
+            Menu(open, onDismiss = { open = false }, minWidth = 160.dp, atEnd = true) {
                 for (choice in Appearance.entries) {
                     MenuChoice(
                         stringResource(choice.words),

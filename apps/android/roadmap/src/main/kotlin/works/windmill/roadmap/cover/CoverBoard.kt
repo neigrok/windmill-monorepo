@@ -134,7 +134,7 @@ private fun CoverBar(
         ) { OtherView(isGraph, hasSteps, acts::showBoard, onGraph = { pages.showGraph() }) }
 
         Box(Modifier.align(Alignment.BottomStart).padding(start = 52.dp)) {
-            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }) {
+            Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, minWidth = 232.dp) {
                 FindAStep(hasSteps) {
                     isMenuOpen = false
                     pages.find(Finding())

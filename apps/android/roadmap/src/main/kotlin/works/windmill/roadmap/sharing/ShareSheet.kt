@@ -12,6 +12,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -35,6 +36,7 @@ import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
+import works.windmill.design.theme.RESTING
 import works.windmill.design.theme.Space
 import works.windmill.roadmap.R
 import works.windmill.roadmap.Roadmap
@@ -99,15 +101,17 @@ private fun PublicLink(sharing: Sharing, mayTurn: Boolean, onTurn: (isPublic: Bo
 
     ListRow(
         RowWords(stringResource(R.string.public_link)),
-        Modifier.semantics(mergeDescendants = true) {
-            role = Role.Switch
-            toggleableState = ToggleableState(isPublic)
-            if (!mayTurn) disabled()
-        },
-        voice = if (mayTurn) RowVoice.Body else RowVoice.Quiet,
+        Modifier
+            .alpha(if (mayTurn) 1f else RESTING)
+            .semantics(mergeDescendants = true) {
+                role = Role.Switch
+                toggleableState = ToggleableState(isPublic)
+                if (!mayTurn) disabled()
+            },
+        voice = RowVoice.Body,
         place = RowPlace.Bare,
         acts = if (mayTurn) RowActs(onTap = { onTurn(!isPublic) }) else null,
-        trail = { OnOff(isPublic, enabled = mayTurn) },
+        trail = { OnOff(isPublic) },
     )
 }
 

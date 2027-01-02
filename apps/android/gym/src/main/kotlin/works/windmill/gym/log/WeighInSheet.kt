@@ -7,10 +7,8 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.IntrinsicSize
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -281,11 +279,10 @@ private fun DateRow(draft: WeighInDraft, today: LocalDate, dates: LogDates, onTa
 
     ListRow(
         RowWords(stringResource(R.string.weigh_in_date), day),
-        Modifier.heightIn(min = 72.dp).padding(horizontal = Space.side),
+        Modifier.padding(horizontal = Space.side),
         voice = RowVoice.Body,
         place = RowPlace.Bare,
         acts = if (draft.isNew) RowActs(onTap) else null,
-        padding = PaddingValues(horizontal = Space.side, vertical = Space.close),
         trail = if (draft.isNew) {
             { Icon(painterResource(Design.drawable.keyboard_arrow_down), contentDescription = null, Modifier.size(20.dp)) }
         } else {

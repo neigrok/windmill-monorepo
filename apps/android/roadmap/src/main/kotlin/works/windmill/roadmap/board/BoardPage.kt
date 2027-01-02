@@ -313,7 +313,7 @@ private fun TitleMenu(
 
     if (isOpen) ListInSight(room)
 
-    Menu(isOpen, onDismiss) {
+    Menu(isOpen, onDismiss, minWidth = 232.dp) {
         if (above.isEmpty()) {
             for (roadmap in near) {
                 MenuItem(

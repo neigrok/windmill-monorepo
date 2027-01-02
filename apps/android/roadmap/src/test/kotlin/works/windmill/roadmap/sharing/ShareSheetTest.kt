@@ -16,6 +16,7 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasClickAction
@@ -168,7 +169,7 @@ class ShareSheetTest {
             needs,
         )
         assertEquals(expected, said)
-        onNodeWithText("Public link").assertIsNotEnabled()
+        onNodeWithText("Public link").assertIsNotEnabled().assertHasNoClickAction()
     }
 
     @Test

@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -41,6 +42,7 @@ import works.windmill.design.rows.RowVoice
 import works.windmill.design.rows.RowWords
 import works.windmill.design.rows.SectionHead
 import works.windmill.design.rows.SwipedRow
+import works.windmill.design.rows.TwoLineRow
 import works.windmill.design.state.StatePage
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.WindmillTheme
@@ -257,6 +259,7 @@ private fun BestSymbol() {
 private fun BestRow(row: LogRow.Best, place: RowPlace, numbers: Numbers, acts: LogActs) {
     ListRow(
         place,
+        Modifier.heightIn(min = TwoLineRow),
         acts = RowActs(onTap = { acts.onBest(row) }),
         lead = if (largeText) null else ({ BestSymbol() }),
     ) {
