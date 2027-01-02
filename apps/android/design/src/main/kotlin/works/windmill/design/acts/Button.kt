@@ -60,6 +60,7 @@ fun Button(
 ) {
     val ground = style.ground
     val ink = style.ink
+    val symbolSize = Modifier.size(size.ring.room)
 
     androidx.compose.material3.Button(
         onClick = onClick,
@@ -78,15 +79,15 @@ fun Button(
         contentPadding = size.padding,
     ) {
         if (state == ButtonState.Done) {
-            Icon(painterResource(R.drawable.check), words)
+            Icon(painterResource(R.drawable.check), words, symbolSize)
             return@Button
         }
 
         if (state == ButtonState.Working) {
-            Progress(size.ring, colour = ink)
+            Progress(size.ring, colour = style.ring)
             Spacer(Modifier.width(Space.close))
         } else if (symbol != null) {
-            Icon(painterResource(symbol), contentDescription = null)
+            Icon(painterResource(symbol), contentDescription = null, symbolSize)
             Spacer(Modifier.width(Space.close))
         }
 
@@ -133,6 +134,9 @@ private val ButtonStyle.ink: Color
         ButtonStyle.Danger, ButtonStyle.NeutralDanger -> MaterialTheme.colorScheme.error
         ButtonStyle.FilledDanger -> MaterialTheme.colorScheme.onError
     }
+
+private val ButtonStyle.ring: Color
+    @Composable get() = if (this == ButtonStyle.Neutral) MaterialTheme.colorScheme.onSurfaceVariant else ink
 
 private val ButtonSize.type: TextStyle
     @Composable get() = when (this) {

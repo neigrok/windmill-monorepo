@@ -28,7 +28,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import works.windmill.design.R
 import works.windmill.design.acts.Button
-import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.Progress
 import works.windmill.design.acts.ProgressSize
 import works.windmill.design.theme.Space
@@ -111,5 +110,5 @@ fun StatePage(
 // Something is there and could not be read. Whoever wants to tries once more.
 @Composable
 fun UnreadPage(words: String, onAgain: () -> Unit) {
-    StatePage(StateSymbol.Unread, words) { Button(stringResource(R.string.try_again), onAgain, size = ButtonSize.Small) }
+    StatePage(StateSymbol.Unread, words) { Button(stringResource(R.string.try_again), onAgain) }
 }

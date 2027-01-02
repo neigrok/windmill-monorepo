@@ -20,7 +20,6 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import works.windmill.design.R as Design
 import works.windmill.design.acts.Button
-import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.FloatingButton
 import works.windmill.design.acts.rememberTouch
 import works.windmill.design.over.Answer
@@ -212,7 +211,7 @@ internal fun LogWorkoutPage(place: LogPlace) {
                 StateSymbol.Unread,
                 stringResource(R.string.workout_unavailable),
                 words = stringResource(R.string.workout_not_read),
-            ) { Button(stringResource(Design.string.try_again), place.work::readAgain, size = ButtonSize.Small) }
+            ) { Button(stringResource(Design.string.try_again), place.work::readAgain) }
         }
         else -> ClosedPage(pages::goBack) { StatePage(StateSymbol.Gone, stringResource(R.string.workout_no_longer_here)) }
     }
