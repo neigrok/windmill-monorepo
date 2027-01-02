@@ -167,6 +167,32 @@ class PastedLinkTest {
     }
 
     @Test
+    fun `a copy is under way until its own end comes, whatever became of the one that was asked for before it`() = inList {
+        store.shared.known["another"] = FakeRoadmap("another", "Another roadmap", listOf(FakeStep("task")))
+        val first = CompletableDeferred<Unit>()
+        val second = CompletableDeferred<Unit>()
+
+        paste("https://windmill.works/t/original")
+        store.shared.held = first
+        tap("Fork roadmap")
+        paste("https://windmill.works/t/another")
+        store.shared.held = second
+        tap("Fork roadmap")
+
+        first.complete(Unit)
+        wait(seconds = 1)
+        assertEquals(listOf("roadmap 1"), store.shared.asked.map(Fork::copyId))
+        stands("Another roadmap")
+        stands("Forking…")
+
+        second.complete(Unit)
+        wait(seconds = 1)
+        assertEquals(listOf("roadmap 1", "roadmap 2"), store.shared.asked.map(Fork::copyId))
+        isGone("Another roadmap")
+        stands("Forking…")
+    }
+
+    @Test
     fun `what stands against a link is said beneath it for as long as it does`() = inList {
         paste("John Doe")
         stands("No roadmap you can read is at that address.")
