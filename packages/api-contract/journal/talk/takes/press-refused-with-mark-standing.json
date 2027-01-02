@@ -20,6 +20,12 @@
              "page": {"text": "Up early.\n\nWalked to the river. Cold water.", "unsettled": []},
              "saved": {"body": "Up early.\n\nWalked to the river. Cold water.", "source": "spoken"},
              "mark": null,
+             "wakeAt": null}},
+    {"at": 1790899196000, "in": {"press": true},
+     "out": {"phase": "recovered", "do": [], "send": [],
+             "page": {"text": "Up early.\n\nWalked to the river. Cold water.", "unsettled": []},
+             "saved": {"body": "Up early.\n\nWalked to the river. Cold water.", "source": "spoken"},
+             "mark": null,
              "wakeAt": null}}
   ],
   "end": {"cause": "dayEnd", "code": null, "heard": false, "turns": 0, "commits": 0, "bridges": 0},

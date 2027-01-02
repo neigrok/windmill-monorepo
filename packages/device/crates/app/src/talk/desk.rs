@@ -2099,12 +2099,13 @@ mod tests {
             ]
         );
 
-        // Its account is asked for at every step, and the last is the yes to the microphone.
+        // Its account is asked for at every step, and the last is the yes to the microphone. What is told of the press before is not of this one.
         press(&mut play);
         play.phone.signed_in.replace(SignedIn::Nobody);
         play.wait(0);
         play.phone.signed_in.replace(SignedIn::Account(PlayedPhone::john()));
         press(&mut play);
+        play.answers_plan(5, PlanAnswer::NoWindmillOne);
         play.let_in(7, 8);
         play.phone.signed_in.replace(SignedIn::Nobody);
         play.hear(TalkHeard::MicrophoneAnswered { is_allowed: true });
@@ -2115,6 +2116,7 @@ mod tests {
                 "woke: LetGo(5), LetGo(6), checks no more, says AsksToSignIn",
                 "journal_talk_refused reason signedOut phase before open slow",
                 "pressed: ReadPlan(7), Read(8), forgets the pass, feels Pressed, checks, says nothing, wakes in 10000",
+                "plan 5 NoWindmillOne: wakes in 10000",
                 "read 8: wakes in 10000",
                 "plan 7 WindmillOne: AskMicrophone, lets in",
                 "allowed true: checks no more, says AsksToSignIn",
