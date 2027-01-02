@@ -25,6 +25,7 @@ from typing import ClassVar
 JOBS = 4
 SHORTEST_LIMIT = 120
 LONGEST_FIRST_BUILD = 1500
+LONGEST_QUOTE = 8000
 
 # Of the 1,100 mistakes that were planted on 30 December 2026 about one in six lived.
 LIKELY_TO_LIVE = 1 / 6
@@ -76,6 +77,10 @@ class Tests(ABC):
 
     @abstractmethod
     def sources(self) -> str: ...
+
+    # Those of it that an outcome names.
+    @abstractmethod
+    def these(self, ran: tuple[str, ...]) -> Tests: ...
 
     def only(self, *names: str) -> Tests:
         return replace(self, names=names, minutes=0)
@@ -133,6 +138,9 @@ class Cargo(Tests):
             is_built="error: could not compile" not in said,
         )
 
+    def these(self, ran: tuple[str, ...]) -> Tests:
+        return self.only(*ran)
+
     # Its test programs are of the command's own group.
     def end_the_rest(self) -> None:
         pass
@@ -180,6 +188,10 @@ class Gradle(Tests):
             said=said,
             is_built=code == 0 or bool(cases),
         )
+
+    # An outcome names the package too, which no name of a list does.
+    def these(self, ran: tuple[str, ...]) -> Tests:
+        return self.only(*(".".join(name.split(".")[-2:]) for name in ran))
 
     # The daemon has a session of its own, and a test worker in an endless loop outlives even the daemon.
     def end_the_rest(self) -> None:
@@ -247,6 +259,7 @@ class Verdict(StrEnum):
     CAUGHT_ELSEWHERE = "caught by a test that was not named"
     HARMLESS = "lives, as the list says"
     NOT_HARMLESS = "caught, though the list says that nothing can"
+    UNSTEADY = "lived, and a test that is unsteady failed once"
     LIVED = "lived"
     HUNG = "hung"
     NOT_BUILT = "did not build"
@@ -372,6 +385,7 @@ class Planter:
 
     def judged(self, mistake: Mistake) -> Row:
         seconds = 0.0
+        unsteady: list[str] = []
         for tests in mistake.tests():
             outcome = tests.run(self.limit(tests))
             seconds += outcome.seconds
@@ -384,12 +398,26 @@ class Planter:
             if outcome.is_green:
                 continue
 
-            by = ", ".join(outcome.failed[:2]) or f"the end of {tests.target} with {outcome.code}"
-            more = f" and {len(outcome.failed) - 2} more" if len(outcome.failed) > 2 else ""
+            # Nobody said that these tests see it, so they have to fail twice: one that is unsteady looks just like one that caught it.
+            failed = outcome.failed
+            if failed and (mistake.harmless or tests != mistake.named):
+                those = tests.these(failed)
+                again = those.run(self.limit(those))
+                seconds += again.seconds
+                failed = tuple(name for name in failed if name not in again.passed)
+                if not failed:
+                    print(outcome.said[-LONGEST_QUOTE:], flush=True)
+                    unsteady += outcome.failed
+                    continue
+
+            by = ", ".join(failed[:2]) or f"the end of {tests.target} with {outcome.code}"
+            more = f" and {len(failed) - 2} more" if len(failed) > 2 else ""
             if mistake.harmless:
                 return Row(mistake.name, Verdict.NOT_HARMLESS, by + more, seconds)
             return Row(mistake.name, Verdict.CAUGHT if tests == mistake.named else Verdict.CAUGHT_ELSEWHERE, by + more, seconds)
 
+        if unsteady:
+            return Row(mistake.name, Verdict.UNSTEADY, ", ".join(unsteady), seconds)
         if mistake.harmless:
             return Row(mistake.name, Verdict.HARMLESS, mistake.harmless, seconds)
         return Row(mistake.name, Verdict.LIVED, "", seconds)
