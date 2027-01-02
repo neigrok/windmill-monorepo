@@ -23,8 +23,12 @@ chosen = sys.argv[sys.argv.index("--") + 1:]
 failed = False
 for name, line in holds.items():
     if not chosen or any(word in name for word in chosen):
-        print(f"test {name} ... {'ok' if line in source else 'FAILED'}")
-        failed |= line not in source
+        is_kept = line in source
+        if f"{line} at times" in source and not pathlib.Path("failed once").exists():
+            pathlib.Path("failed once").touch()
+            is_kept = False
+        print(f"test {name} ... {'ok' if is_kept else 'FAILED'}")
+        failed |= not is_kept
 sys.exit(101 if failed else 0)
 """
 GRADLEW = """#!/usr/bin/env python3
@@ -43,6 +47,9 @@ if "no code" in source:
 holds = {"a page opens": "opens", "a page closes": "closes"}
 chosen = [name.removeprefix("*.PageTest").removeprefix(".") for name in sys.argv if name.startswith("*.")]
 cases = {name: line in source for name, line in holds.items() if not chosen or "" in chosen or name in chosen}
+if "a page closes" in cases and "closes at times" in source and not pathlib.Path("failed once").exists():
+    pathlib.Path("failed once").touch()
+    cases["a page closes"] = False
 results = pathlib.Path("journal/build/test-results/testDebugUnitTest")
 results.mkdir(parents=True)
 written = "".join(f'<testcase classname="works.PageTest" name="{name}">{"" if holds else "<failure/>"}</testcase>' for name, holds in cases.items())
@@ -98,11 +105,13 @@ class PlantedMistakes(unittest.TestCase):
             Mistake("another colour", ((RUST, "colour red", "colour blue"),), ends, (PAGE,)),
             Mistake("a colour nobody sees", ((RUST, "colour red", "colour grey"),), ends, (PAGE,), harmless="nothing draws it"),
             Mistake("a page said to end anywhere", ((RUST, "limit 10", "limit 12"),), ends, (PAGE,), harmless="nobody counts"),
+            Mistake("a take kept at times", ((RUST, "keep yes", "keep yes at times"),), ends, (PAGE,)),
             Mistake("a page waited for", ((RUST, "colour red", "wait forever"),), ends, (PAGE,)),
             Mistake("a page of nothing", ((RUST, "colour red", "no code"),), ends, (PAGE,)),
             Mistake("a line that went", ((RUST, "size 4", "size 5"),), ends, (PAGE,)),
             Mistake("a journal that stays shut", ((KOTLIN, "opens", "shut"),), opens, (JOURNAL,)),
             Mistake("a journal that stays open", ((KOTLIN, "closes", "open"),), opens, (JOURNAL,)),
+            Mistake("a journal that closes at times", ((KOTLIN, "closes", "closes at times"),), opens, (JOURNAL,), harmless="nobody looks"),
             Mistake("a journal of nothing", ((KOTLIN, "opens", "no code"),), opens, (JOURNAL,)),
         ])
 
@@ -114,11 +123,13 @@ class PlantedMistakes(unittest.TestCase):
                 ("another colour", Verdict.LIVED, ""),
                 ("a colour nobody sees", Verdict.HARMLESS, "nothing draws it"),
                 ("a page said to end anywhere", Verdict.NOT_HARMLESS, "page::tests::a_page_ends"),
+                ("a take kept at times", Verdict.UNSTEADY, "takes::a_take_is_kept"),
                 ("a page waited for", Verdict.HUNG, "-p page was ended after 0.0 min"),
                 ("a page of nothing", Verdict.NOT_BUILT, "error: could not compile `page` (lib) due to 1 previous error"),
                 ("a line that went", Verdict.NOT_THERE, "0 times in device/src/page.rs: size 4"),
                 ("a journal that stays shut", Verdict.CAUGHT, "works.PageTest.a page opens"),
                 ("a journal that stays open", Verdict.CAUGHT_ELSEWHERE, "works.PageTest.a page closes"),
+                ("a journal that closes at times", Verdict.UNSTEADY, "works.PageTest.a page closes"),
                 ("a journal of nothing", Verdict.NOT_BUILT, "e: Page.kt:1 Expecting an expression"),
             ],
         )
