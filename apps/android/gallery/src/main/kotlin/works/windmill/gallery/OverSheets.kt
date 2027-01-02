@@ -26,6 +26,7 @@ import works.windmill.design.bars.TwoAnswers
 import works.windmill.design.over.Answer
 import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.Dialog
+import works.windmill.design.over.FormHead
 import works.windmill.design.over.LoweredBar
 import works.windmill.design.over.Menu
 import works.windmill.design.over.MenuChoice
@@ -123,7 +124,7 @@ private fun RoadmapSteps(close: () -> Unit) {
 @Composable
 private fun StepForm(close: () -> Unit) {
     BottomSheet(isOpen = true, onClose = close) {
-        SheetHead("Rename", line = "Tie a bowline", onClose = close) {
+        FormHead("Rename", close, line = "Tie a bowline") {
             Button("Save", close, style = ButtonStyle.Text, size = ButtonSize.Small)
         }
         ListRow(RowWords("Its links stay as they are"), voice = RowVoice.Quiet, place = RowPlace.Bare)

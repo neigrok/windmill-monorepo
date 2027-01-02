@@ -30,7 +30,7 @@ import works.windmill.design.acts.Field
 import works.windmill.design.over.Answer
 import works.windmill.design.over.BottomSheet
 import works.windmill.design.over.Dialog
-import works.windmill.design.over.SheetHead
+import works.windmill.design.over.FormHead
 import works.windmill.design.rows.RowPlace
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -75,7 +75,7 @@ internal fun FixSet(
             !nowChanged
         },
     ) {
-        SheetHead(name, line = movement.name, onClose = leave) {
+        FormHead(name, leave, line = movement.name) {
             FormVerb(
                 R.string.save,
                 acts.onSave,
