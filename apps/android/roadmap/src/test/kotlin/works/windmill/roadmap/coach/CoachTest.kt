@@ -130,6 +130,13 @@ class CoachTest {
         field("Ask or make a change…").assertIsFocused()
         goBack()
 
+        // The keyboard comes with the chat, and not once more with each page that is left for it.
+        tap("Ask Coach")
+        tapSymbol("History")
+        goBack()
+        field("Ask or make a change…").assertIsNotFocused()
+        goBack()
+
         tap("Big task")
         tapSymbol("Ask Coach")
         field("Ask about Big task…").assertIsFocused()
@@ -141,16 +148,17 @@ class CoachTest {
     }
 
     @Test
-    fun `what one could ask stands over the keyboard, and one tap asks it`() = inRoom {
+    fun `what one could ask stands over the keyboard, and one tap asks it and opens the conversation that it begins`() = inRoom {
         val sent = mutableListOf<String?>()
         coach.calls = CoachCalls(onSend = { field, conversation ->
             sent += "${coach.typed[field]?.text} in $conversation"
-            null
+            "big-talk"
         })
 
         tap("Ask Coach")
         tap("Is this realistic?")
         assertEquals(listOf<String?>("Is this realistic? in null"), sent)
+        onNodeWithText("Begin with Next task.").assertIsDisplayed()
     }
 
     @Test

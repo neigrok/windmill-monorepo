@@ -65,6 +65,8 @@ class ChatPagesTest {
         val everything = FieldKey()
         pages.knowAbout("other-talk", everything)
         assertEquals(everything to "other-talk", chat)
+        pages.knowAbout("other-talk", ofBig)
+        assertEquals(everything to "other-talk", chat)
         assertEquals(Purpose.Read, pages.open.coach?.talk?.purpose)
 
         pages.showChat(null)
