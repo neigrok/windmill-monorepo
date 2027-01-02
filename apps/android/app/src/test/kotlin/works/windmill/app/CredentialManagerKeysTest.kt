@@ -18,12 +18,15 @@ import androidx.credentials.RestoreCredential
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.ClearCredentialProviderConfigurationException
 import androidx.credentials.exceptions.ClearCredentialUnknownException
+import androidx.credentials.exceptions.ClearCredentialUnsupportedException
 import androidx.credentials.exceptions.CreateCredentialException
 import androidx.credentials.exceptions.CreateCredentialProviderConfigurationException
 import androidx.credentials.exceptions.CreateCredentialUnknownException
+import androidx.credentials.exceptions.CreateCredentialUnsupportedException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnknownException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
 import androidx.credentials.exceptions.restorecredential.E2eeUnavailableException
 import java.util.concurrent.Executor
@@ -135,26 +138,27 @@ class CredentialManagerKeysTest {
 
     @Test
     fun `no other failure asks for a key twice, and only what Google's services could not do is a fault`() = played {
-        manager.making += listOf(CreateCredentialUnknownException(), CreateCredentialProviderConfigurationException())
-        assertEquals(null, keys.make(wished))
-        assertEquals(null, keys.make(wished))
-        assertEquals(List(2) { "make $wished in the cloud true" }, manager.asked)
+        manager.making += listOf(CreateCredentialUnknownException(), CreateCredentialProviderConfigurationException(), CreateCredentialUnsupportedException())
+        repeat(3) { assertEquals(null, keys.make(wished)) }
+        assertEquals(List(3) { "make $wished in the cloud true" }, manager.asked)
         assertEquals(listOf(KeyFault.NotMade), faults)
 
         manager.making += listOf(E2eeUnavailableException("no lock"), CreateCredentialUnknownException())
         assertEquals(null, keys.make(wished))
-        assertEquals(4, manager.asked.size)
+        assertEquals(5, manager.asked.size)
         assertEquals(listOf(KeyFault.NotMade, KeyFault.NotMade), faults)
     }
 
     @Test
     fun `a phone without a key or without Google's services signs nothing and has nothing to forget`() = played {
-        for (none in listOf(NoCredentialException(), GetCredentialProviderConfigurationException())) {
+        for (none in listOf(NoCredentialException(), GetCredentialProviderConfigurationException(), GetCredentialUnsupportedException())) {
             manager.signing = none
             assertEquals(KeySigning.Nothing, keys.sign("{}"))
         }
-        manager.clearing = ClearCredentialProviderConfigurationException()
-        assertEquals(true, keys.forget())
+        for (none in listOf(ClearCredentialProviderConfigurationException(), ClearCredentialUnsupportedException())) {
+            manager.clearing = none
+            assertEquals(true, keys.forget())
+        }
         assertEquals(emptyList<KeyFault>(), faults)
 
         manager.signing = GetCredentialUnknownException()

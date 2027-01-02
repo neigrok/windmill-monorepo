@@ -286,9 +286,11 @@ class PageField(private var kept: Int? = null, goesOn: Boolean = false) {
             return page.subSequence(start, end)
         }
 
+        // While somebody speaks the field holds their words, and none of them was typed.
         private fun tell() {
             val composing = BaseInputConnection.getComposingSpanStart(text) != -1
-            writing.typed(text.toString(), composing)
+            val typed = if (spoken == null) text.toString() else writing.words
+            writing.typed(typed, composing)
         }
 
         // Who listens to the page hears no word of it that may still change.

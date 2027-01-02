@@ -329,7 +329,7 @@ class RoadmapPages(kept: OpenPages = OpenPages(), private val views: () -> LeftV
     fun begun(about: FieldKey, conversation: String) {
         val coach = open.coach
         when {
-            coach?.about == about && coach.talk.conversation == null -> show(coach.copy(talk = coach.talk.begun(conversation)))
+            coach?.about == about -> show(coach.copy(talk = coach.talk.begun(conversation)))
             about !in open.chats -> open = open.copy(chats = open.chats + (about to conversation))
         }
     }

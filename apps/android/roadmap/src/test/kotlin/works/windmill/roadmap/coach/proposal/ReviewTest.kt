@@ -18,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.runAndroidComposeUiTest
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -52,6 +53,7 @@ import works.windmill.roadmap.kept.RoadmapWork
 import works.windmill.roadmap.kept.proposedGraph
 import works.windmill.roadmap.tap
 import works.windmill.roadmap.tapSymbol
+import works.windmill.roadmap.wait
 
 @RunWith(RobolectricTestRunner::class)
 @OptIn(ExperimentalTestApi::class)
@@ -182,6 +184,41 @@ class ReviewTest {
         onNodeWithText("Rejected").assertIsDisplayed()
         onNodeWithText("4 suggested changes").assertIsDisplayed()
         assertGone("Reject", "Review")
+        act("Rejected").assertDoesNotExist()
+    }
+
+    @Test
+    fun `whoever goes back to the Board finds the first new step there, though it comes after the nearest`() {
+        store.change("big") { it + (1..5).map { number -> FakeStep("later $number", "Later task $number", after = setOf("last")) } }
+
+        inTalk {
+            tap("Review")
+            tap("Apply")
+            store.change("big") { it + FakeStep("new", "New task", after = setOf("later 5")) }
+            goBack()
+            onNodeWithText("New task").assertIsDisplayed()
+        }
+    }
+
+    @Test
+    fun `while an answer is on its way none other can be given, and what comes of it is told where no review shows it`() = inTalk {
+        val isAnswered = CompletableDeferred<Unit>()
+        coach.held = isAnswered
+        tap("Review")
+        tap("Apply")
+        act("Reject").assertIsNotEnabled()
+
+        goBack()
+        act("Review").assertIsNotEnabled()
+        act("Reject").assertIsNotEnabled()
+
+        coach.comesTo = ProposalEnd.Refused(ProposalRefusal.RoadmapArriving)
+        isAnswered.complete(Unit)
+        wait(seconds = 1)
+        onNodeWithText("Your roadmap is still arriving on this phone. Apply again in a moment.").assertIsDisplayed()
+        act("Review").assertIsEnabled()
+        act("Reject").assertIsEnabled()
+        assertEquals(listOf("p1" to ProposalStanding.Applied), coach.decided)
     }
 
     @Test

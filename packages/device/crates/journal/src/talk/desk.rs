@@ -106,11 +106,9 @@ impl<'c> StepDesk<'c> {
         }
     }
 
-    // One more captured frame, which joins the run before it.
+    // One more captured frame, which joins the run before it. A take sends each frame it captured in its turn, so the run has no gap.
     pub fn send_audio(&mut self, frame: u64) {
-        if let Some(SentFrame::Audio { last, .. }) = self.sent.last_mut()
-            && *last + 1 == frame
-        {
+        if let Some(SentFrame::Audio { last, .. }) = self.sent.last_mut() {
             *last = frame;
             return;
         }

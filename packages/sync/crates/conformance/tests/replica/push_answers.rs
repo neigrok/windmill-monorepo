@@ -587,3 +587,40 @@ fn what_is_written_after_a_receipt_is_stamped_later_than_all_the_receipt_says() 
         r#"[{"f":{"title":["Johns plan","9000:1:r_aaaaaaaaaaaa"]},"id":"meta","t":"meta"}]"#
     );
 }
+
+// John Doe's command titled the plan, and since then he labelled a tag of it, unless someone else titles the plan first. The server stamped the title by its own clock. The label waits for that stamp now: with the one the phone had guessed, the server would take his own title for someone else's and refuse the label.
+#[test]
+fn a_guard_on_what_a_command_predicted_follows_it_to_the_stamp_its_receipt_says() {
+    let probe = Replica::new(load_probe_registry().unwrap());
+    let mut host = MemoryHost::new(&probe);
+    let command = r#""cmd":{"name":"probe.branch","args":{"parent":"b_00000001","child":"b_00000002","title":"Branch"}}"#;
+    let predictions = r#","predictions":[{"scope":"self/probe","d":[]},
+        {"scope":"tree/b_00000001","d":[{"t":"meta","id":"meta","f":{"title":["Branch","1000:0:r_aaaaaaaaaaaa"]}}]},
+        {"scope":"tree/b_00000002","d":[]}]"#;
+    let label = r#""d":[{"t":"tag","id":"oak","born":"1000:0:r_aaaaaaaaaaaa","life":["alive","1000:0:r_aaaaaaaaaaaa"],
+                        "f":{"label":["Oak","1000:0:r_aaaaaaaaaaaa"]}}],
+                   "guard":[{"t":"meta","id":"meta","field":"title","stamp":"1000:0:r_aaaaaaaaaaaa"}]"#;
+    let entries = [
+        entry(1, "ready", "self/probe", command, predictions),
+        entry(2, "ready", "tree/b_00000001", label, ""),
+    ];
+    let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+    host.request(&StepCall::seed_device(&johns(&entries, ""))).unwrap();
+    push(&mut host, r#"{"limit":1}"#, 1);
+
+    let titled = r#"{"t":"meta","id":"meta","beforeRowSeq":5,"rowSeq":6,"slots":[{"slot":{"kind":"field","name":"title"},"version":{"kind":"stamp","stamp":"9000:0:srv"}}]}"#;
+    let taken = format!(
+        r#"{{"n":1,"s":"ok","seq":2,"write":[],"detail":{{"windmillKit":{{"v":1,"effects":[
+             {{"scope":"self/probe","beforeSeq":1,"seq":2,"rows":[]}},{{"scope":"tree/b_00000001","beforeSeq":5,"seq":6,"rows":[{titled}]}},
+             {{"scope":"tree/b_00000002","beforeSeq":null,"seq":null,"rows":[]}}]}}}}}}"#
+    );
+    hear(&mut host, 200, &answer("ep-1", 1, &[&taken]), 2);
+
+    assert_eq!(queue(&host), pairs(&[("g1", "acked"), ("g2", "ready")]));
+    let replica = first_replica(&host);
+    let labelled = &replica.get("outbox").unwrap().as_array().unwrap()[1];
+    assert_eq!(
+        text(labelled.get("intent").unwrap().get("guard").unwrap()),
+        r#"[{"field":"title","id":"meta","stamp":"9000:0:srv","t":"meta"}]"#
+    );
+}

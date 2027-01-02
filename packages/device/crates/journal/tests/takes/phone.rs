@@ -18,12 +18,17 @@ use sync_core::json::{Json, ObjectBuilder};
 
 use crate::story::{Happening, Story};
 
-// The names a story gives its calls, in the order it uses them.
-struct ListedCallIds(VecDeque<CallId>);
+// The names a story gives its calls, in the order it uses them, and whether one more was asked for.
+struct ListedCallIds {
+    left: VecDeque<CallId>,
+    is_overdrawn: bool,
+}
 
 impl CallIds for ListedCallIds {
     fn mint(&mut self) -> Option<CallId> {
-        self.0.pop_front()
+        let call = self.left.pop_front();
+        self.is_overdrawn = self.is_overdrawn || call.is_none();
+        call
     }
 }
 
@@ -51,13 +56,17 @@ impl StoryPhone {
             offset_seconds: story.offset_seconds(),
             page: story.given("page").clone(),
             mark: story.given("mark").clone(),
-            calls: ListedCallIds(story.calls().into()),
+            calls: ListedCallIds {
+                left: story.calls().into(),
+                is_overdrawn: false,
+            },
             registry: Rc::clone(registry),
         }
     }
 
-    pub fn has_calls_left(&self) -> bool {
-        !self.calls.0.is_empty()
+    // Whether the takes made the calls their story names, and no other.
+    pub fn has_made_its_calls(&self) -> bool {
+        self.calls.left.is_empty() && !self.calls.is_overdrawn
     }
 
     pub fn text(&self) -> &str {

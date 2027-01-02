@@ -1,6 +1,7 @@
 package works.windmill.journal.talk
 
 import android.content.ComponentName
+import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.EditText
@@ -20,6 +21,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.v2.runAndroidComposeUiTest
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import java.time.Duration
 import java.time.LocalDate
 import java.util.Locale
 import kotlinx.coroutines.CoroutineScope
@@ -225,7 +227,12 @@ class TalkTest {
         val heard = edit().createAccessibilityNodeInfo().text.toString()
         assertEquals("Big task and more" to "Big task", edit().text.toString() to heard)
         assertFalse(edit().isEnabled)
-        assertEquals("Big task", writing.words)
+
+        // What was said has settled, and still nobody typed it.
+        talk.listens("Big task and more", unsettled = " tasks")
+        waitForIdle()
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(1))
+        assertEquals("Big task and more tasks" to "Big task", edit().text.toString() to writing.words)
 
         writing.arrived(DayPage(tonight, "Big task and more tasks"))
         talk.shown = PlayedTalk.shown(TalkPhase.ENDED, answer = TalkAnswer.Added)

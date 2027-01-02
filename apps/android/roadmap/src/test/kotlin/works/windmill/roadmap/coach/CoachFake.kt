@@ -4,6 +4,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.LocalDate
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import works.windmill.coach.CoachCalls
 import works.windmill.coach.ComesTo
@@ -109,13 +110,15 @@ class CoachFake(scope: CoroutineScope, chats: List<FakeChat> = emptyList(), prop
     // What was asked of it, in turn, and what comes of that where it is not done.
     val decided = mutableListOf<Pair<String, ProposalStanding>>()
     var comesTo: ProposalEnd? = null
+    var held: CompletableDeferred<Unit>? = null
 
     override suspend fun apply(conversation: String, proposal: OpenProposal) = decide(proposal.id, ProposalStanding.Applied)
 
     override suspend fun reject(conversation: String, proposal: String) = decide(proposal, ProposalStanding.Rejected)
 
-    private fun decide(id: String, standing: ProposalStanding): ProposalEnd {
+    private suspend fun decide(id: String, standing: ProposalStanding): ProposalEnd {
         decided += id to standing
+        held?.await()
         val end = comesTo ?: ProposalEnd.Stands(standing)
         if (end is ProposalEnd.Stands) proposed = proposed.map { if (it.id == id) it.standing(end.standing) else it }
 

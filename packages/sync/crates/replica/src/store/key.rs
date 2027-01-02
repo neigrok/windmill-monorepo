@@ -596,13 +596,10 @@ impl SearchKey {
         Self::drawing(handle, type_name, id).then(KeyPart::scope(scope))
     }
 
-    // The same of the records that the queue only refers to.
-    pub fn referring_type(handle: &Handle, type_name: &str) -> Self {
-        Self::new("referred", &[handle.as_str(), type_name].map(KeyPart::text))
-    }
-
+    // What the keys of a record that the queue only refers to begin with, and last the scope it lives in.
     pub fn referring(handle: &Handle, type_name: &str, id: &RecordId) -> Self {
-        Self::referring_type(handle, type_name).then(KeyPart::id(id))
+        let of_type = Self::new("referred", &[handle.as_str(), type_name].map(KeyPart::text));
+        of_type.then(KeyPart::id(id))
     }
 
     // A record an entry touches and does not draw: one that a value of it, a guard, an argument or a bound target names.

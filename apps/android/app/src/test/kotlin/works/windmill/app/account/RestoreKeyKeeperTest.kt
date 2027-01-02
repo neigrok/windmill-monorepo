@@ -506,6 +506,9 @@ class RestoreKeyKeeperTest {
                 carried.isReady = true
                 app.key.askAgain()
                 waitUntilSo { !shows("Syncing paused") }
+
+                // The sign-in is told of a moment after the pause is over.
+                waitUntilSo { app.signIns().size == 2 }
                 assertEquals(listOf(SignInDoor.RESTORE_KEY to SignInOutcome.NOT_YET, SignInDoor.RESTORE_KEY to SignInOutcome.OK), app.signIns())
                 scope.cancel()
                 activity.close()
