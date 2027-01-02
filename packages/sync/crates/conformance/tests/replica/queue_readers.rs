@@ -157,15 +157,19 @@ fn queue(lineage: &str) -> Vec<String> {
             r#","cmd":{"name":"probe.start","args":{"id":"run00001","startedAt":5000,"join":false}}"#,
             &format!(r#","predict":[{run}]"#),
         ),
-        // A command of the probe's own scope that predicts the tag in the tree.
+        // A command of the probe's own scope beside a write of a fourth card, which predicts the first card there and the tag in the tree.
         entry(
             "g_capture/0",
             own,
             8,
             &ready,
-            r#","cmd":{"name":"probe.capture","args":{}}"#,
             &format!(
-                r#","predictions":[{{"scope":"tree/b_00000001","d":[{}]}}]"#,
+                r#"{},"cmd":{{"name":"probe.capture","args":{{}}}}"#,
+                writes(&[card("card0004", "Captured task")])
+            ),
+            &format!(
+                r#","predictions":[{{"scope":"{own}","d":[{}]}},{{"scope":"tree/b_00000001","d":[{}]}}]"#,
+                card("card0001", "Predicted task"),
                 tag()
             ),
         ),
@@ -475,19 +479,19 @@ fn signed_out_a_record_is_answered_the_gestures_whose_own_deltas_write_it_oldest
     assert_eq!(
         pending,
         [
-            r#"[["card","card0001"],["card","card0002"],["card","card0003"],["run","run00001"]]"#,
+            r#"[["card","card0001"],["card","card0002"],["card","card0003"],["card","card0004"],["run","run00001"]]"#,
             r#"[["tag","ash"]]"#,
         ]
     );
 
-    // A record is asked in three rounds: the replicas, the entries that draw it in its scope, then the other half of each of the five: the one that only names it is not among them. A scope's commands are asked as its whole view asks its queue: all nine entries that write it. So is what is pending, and no row is.
+    // A record is asked in three rounds: the replicas, the entries that draw it in its scope, then the other half of each of the six: the one that only names it is not among them. A scope's commands are asked as its whole view asks its queue: all nine entries that write it. So is what is pending, and no row is.
     let first_card = StepCall::unsent_writes(&own, &names(&cards[..1]));
     assert_eq!(
         rounds(&replica, &by_calls, &first_card),
         [
             vec!["a range of ReplicaMeta"],
             vec!["a search of OutboxEntry"],
-            vec!["5 by key of OutboxEntry"],
+            vec!["6 by key of OutboxEntry"],
         ]
     );
     assert_eq!(
