@@ -86,7 +86,8 @@ function pullOne(state, registry, account, ref, cursorText, limits) {
   const atHead = page.cursor.m === 'live' && page.cursor.k === undefined && page.cursor.s === scope.seq;
   const out = { scope: ref, kind: 'rows', rows: page.rows, cursor: Cursor.encode(page.cursor), more: !atHead, seq: scope.seq, digest: scope.digest };
   if (page.total !== undefined) out.total = page.total;
-  if (target.kind === 'tree') out.header = { owner: { name: state.accounts[scope.owner]?.name ?? '' } };
+  // A tree names its owner to that owner alone: to every other reader, signed in or not, the name is empty.
+  if (target.kind === 'tree') out.header = { owner: { name: scope.owner === account ? state.accounts[account]?.name ?? '' : '' } };
   return out;
 }
 

@@ -1978,8 +1978,8 @@ nobody replaces again, or forgets, keeps what it has.
 ### §9.4 Accounts
 
 Accounts belong to the platform, and the accounts service owns them. A product service holds only what
-its engine needs: each owner's display name for a page's `header` and a key for `owner`. Its
-operations keep that copy, each called through the product service's internal door
+its engine needs: each owner's display name, which a page's `header` shows that owner alone, and a key
+for `owner`. Its operations keep that copy, each called through the product service's internal door
 (roadmap-service.md §8.5):
 - **`Engine::put_account(id, name, order)`** upserts the account, on sign-up and on a rename. A name is an
   `AccountName`: any text PostgreSQL stores, empty too, of at most 320 bytes; one holding U+0000 or longer

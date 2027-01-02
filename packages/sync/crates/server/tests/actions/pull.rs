@@ -4,13 +4,16 @@ use std::sync::Arc;
 use sync_core::clock::EpochMs;
 use sync_core::cursor::{Cursor, CursorKey, CursorMode};
 use sync_core::declarations::registry::Registry;
-use sync_core::id::RecordId;
+use sync_core::id::{AccountId, RecordId};
 use sync_core::json::{Json, Object};
 use sync_core::limits::ByteCount;
 use sync_core::seq::Seq;
+use sync_memory::clock::MemoryClock;
+use sync_memory::credentials::MemoryCredentials;
 use sync_probe::binding::ProbeBinding;
 use sync_server::actions::pull::{Pull, PullLimits};
 use sync_server::envelope::Received;
+use sync_server::ports::principal::{Session, SessionId};
 
 use crate::recorded::{Log, RecordedBeforePull};
 use crate::{body, johns_phone, recorded_store};
@@ -261,6 +264,71 @@ fn a_pull_makes_the_same_store_calls_however_many_rows_its_scope_and_its_page_ho
         [
             (1, Some(Json::parse(b"1").unwrap()), Some(header.clone())),
             (12, Some(Json::parse(b"12").unwrap()), Some(header)),
+        ]
+    );
+}
+
+#[test]
+fn a_public_trees_page_names_its_owner_to_that_owner_and_to_nobody_else() {
+    let registry = Arc::clone(ProbeBinding::new().unwrap().registry());
+    let log = Arc::new(Log::default());
+    let store = recorded_store(
+        r#"{"epoch": "Epoch one", "clock": {"ms": 0, "counter": 0},
+            "accounts": {"u_1": {"name": "John Doe"}, "u_2": {"name": "Jane Doe"}},
+            "scopes": {
+                "acct:u_1/probe": {"kind": "product", "owner": "u_1", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "00000000000000000000000000000000000000000000000000000000000000aa"},
+                "tree:b_00000001": {"kind": "tree", "owner": "u_1", "state": "alive", "seq": 1,
+                    "counters": {}, "digest": "00000000000000000000000000000000000000000000000000000000000000bb",
+                    "governedBy": "acct:u_1/probe#board#b_00000001"}},
+            "rows": {
+                "acct:u_1/probe": [{"t": "board", "id": "b_00000001", "life": ["alive", "1000:0:r_aaaaaaaaaaaa"],
+                    "born": "1000:0:r_aaaaaaaaaaaa", "seq": 1, "rc": 1000, "ru": 1000}],
+                "tree:b_00000001": [{"t": "meta", "id": "meta",
+                    "f": {"title": ["Big plan", "1000:0:r_aaaaaaaaaaaa"], "visibility": ["public", "1500:0:srv"]},
+                    "seq": 1, "rc": 1000, "ru": 1000}]}}"#,
+        &registry,
+        &log,
+    )
+    .unwrap();
+
+    let now = EpochMs::new(1_000_000).unwrap();
+    let phone = |id: &str, account: &str| {
+        let account = AccountId::new(account).unwrap();
+        Session::new(
+            SessionId::new(id),
+            account,
+            EpochMs::new(9_000_000).unwrap(),
+        )
+    };
+    let credentials = MemoryCredentials::new(Arc::new(MemoryClock::new(now)))
+        .with_session("john-phone", phone("s_john", "u_1"))
+        .with_session("jane-phone", phone("s_jane", "u_2"));
+
+    let before_pull = RecordedBeforePull::new(Arc::clone(&registry), Arc::clone(&log));
+    let pull = Pull::new(&store, &credentials, &before_pull, PullLimits::new());
+    let answered = |headers: &[(&str, &[u8])]| {
+        let request = br#"{"scopes":[{"cursor":null,"scope":"tree/b_00000001"}]}"#;
+        let received = Received::new(Some("6"), headers, request);
+        let answer = log.record_run(pull.run(&received, now)).unwrap();
+        answer.body().as_str().to_owned()
+    };
+
+    let to_john = answered(&[("Authorization", b"Bearer john-phone")]);
+    let to_jane = answered(&[("Authorization", b"Bearer jane-phone")]);
+    let to_anyone = answered(&[]);
+
+    let body = |served: &str, name: &str| {
+        format!(
+            r#"{{"as":{served},"epoch":"Epoch one","pages":[{{"cursor":"eyJlIjoiRXBvY2ggb25lIiwibSI6ImxpdmUiLCJzIjoxfQ","digest":"00000000000000000000000000000000000000000000000000000000000000bb","header":{{"owner":{{"name":"{name}"}}}},"kind":"rows","more":false,"rows":[{{"f":{{"title":["Big plan","1000:0:r_aaaaaaaaaaaa"],"visibility":["public","1500:0:srv"]}},"id":"meta","rc":1000,"ru":1000,"seq":1,"t":"meta"}}],"scope":"tree/b_00000001","seq":1,"total":1}}],"serverTime":1000000}}"#
+        )
+    };
+    assert_eq!(
+        [to_john, to_jane, to_anyone],
+        [
+            body(r#""u_1""#, "John Doe"),
+            body(r#""u_2""#, ""),
+            body("null", ""),
         ]
     );
 }
