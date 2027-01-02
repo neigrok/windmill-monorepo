@@ -169,7 +169,7 @@ async function proposal() {
   await hideKeyboard();
   say(await walk.shows('Set: Two, Load: 97.5 kg'), 'and under its words a table, read row by row');
   await walk.keepPicture('proposal');
-  await walk.tap('Changed, Back Squat');
+  await walk.tap('Back Squat');
   say(await walk.holds('From Coach'), 'the change opens the review');
   await walk.keepPicture('review');
   await walk.tap('Back');
