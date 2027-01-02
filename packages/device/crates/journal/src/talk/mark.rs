@@ -174,3 +174,39 @@ impl TakeMark {
         named(self) == named(other)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::{Value, json};
+
+    use super::*;
+
+    #[test]
+    fn a_row_is_a_mark_only_while_every_part_of_it_is_legible() {
+        let row = json!({
+            "day": "2026-10-04",
+            "bytesBefore": 9,
+            "pageDigest": "0613a7c564fd765d",
+            "sessions": [{ "callId": "AAAAAAAAAAAAAAAAAAAAAA", "bytesSaved": 7, "heardAt": 1000 }],
+        });
+        let json = |row: &Value| Json::parse(row.to_string().as_bytes()).unwrap();
+        let mark = TakeMark::from_row(&json(&row)).unwrap();
+        assert_eq!(mark.to_row(), json(&row));
+
+        let broken = [
+            ("/day", json!(4)),
+            ("/bytesBefore", json!(-9)),
+            ("/pageDigest", json!("Up early")),
+            ("/sessions", json!(null)),
+            ("/sessions/0/callId", json!("A")),
+            ("/sessions/0/bytesSaved", json!("7")),
+            ("/sessions/0/heardAt", json!(null)),
+        ];
+        let marks = broken.map(|(place, part)| {
+            let mut row = row.clone();
+            *row.pointer_mut(place).unwrap() = part;
+            TakeMark::from_row(&json(&row))
+        });
+        assert_eq!(marks, [const { None }; 7]);
+    }
+}

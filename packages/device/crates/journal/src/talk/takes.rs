@@ -355,3 +355,99 @@ impl Takes {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use device_ai::live::LiveMessage;
+    use device_ai::words::Words;
+    use product_journal::day::Day;
+    use product_journal::page::{Page, WrittenPage};
+
+    use super::*;
+
+    struct CountedCallIds(u128);
+
+    impl CallIds for CountedCallIds {
+        fn mint(&mut self) -> Option<CallId> {
+            self.0 += 1;
+            Some(CallId::drawn(self.0))
+        }
+    }
+
+    // A shared story of a page this long would be a file of megabytes.
+    #[test]
+    fn a_full_page_keeps_what_is_saved_and_takes_a_result_that_still_fits() {
+        let long_page = "x".repeat(131_072 - 2 - 20);
+        let written = WrittenPage {
+            body: Some(long_page.clone()),
+            ..WrittenPage::default()
+        };
+        let page = Page::new(Day::new("2026-10-01").unwrap(), written).unwrap();
+        let mut held = HeldPage::new(page, None, false);
+        let mut takes = Takes::default();
+        let mut calls = CountedCallIds(0);
+
+        let words = |text: &str| Words::new(text.to_owned());
+        let heard = |call: u128, message: LiveMessage| TakeInput::Heard {
+            call: CallId::drawn(call),
+            message,
+        };
+        let turn = |call: u128, turn: u64, text: &str| {
+            let words = words(text);
+            heard(call, LiveMessage::Turn { turn, words })
+        };
+        let result = |call: u128, text: &str| TakeInput::Result {
+            call: CallId::drawn(call),
+            result: LiveResult::Words(words(text)),
+        };
+        let steps = [
+            (0, TakeInput::Press),
+            (1_000, heard(1, LiveMessage::Started)),
+            (2_000, turn(1, 1, "Walked.")),
+            (3_000, TakeInput::Lost(CallId::drawn(1))),
+            (4_000, heard(2, LiveMessage::Started)),
+            // All that the lost call heard has no room, so its turn stays.
+            (5_000, result(1, "Walked to the river and back.")),
+            (6_000, turn(2, 1, "Tea.")),
+            (7_000, TakeInput::Lost(CallId::drawn(2))),
+            (8_000, heard(3, LiveMessage::Started)),
+            (9_000, turn(3, 1, "Out.")),
+            // Nor has this turn, which ends the take.
+            (10_000, turn(3, 2, "Home by dark.")),
+            // Beside what is saved of the last call there are seven bytes for the one before it.
+            (11_000, result(2, "Tea up.")),
+            (25_000, TakeInput::Wake),
+        ];
+
+        let spoken = steps.map(|(after, input)| {
+            let at = EpochMillis::new(1_790_856_000_000 + after);
+            let step = takes.step(input, StepMoment::new(at, 0), held.clone(), &mut calls);
+            held = step.saves().iter().fold(held.clone(), |held, save| held.after(save));
+            held.text().strip_prefix(&long_page).unwrap().trim_start().to_owned()
+        });
+        assert_eq!(
+            spoken,
+            [
+                "",
+                "",
+                "Walked.",
+                "Walked.",
+                "Walked.",
+                "Walked.",
+                "Walked. Tea.",
+                "Walked. Tea.",
+                "Walked. Tea.",
+                "Walked. Tea. Out.",
+                "Walked. Tea. Out.",
+                "Walked. Tea up. Out.",
+                "Walked. Tea up. Out.",
+            ]
+        );
+
+        let ended = takes.take().and_then(Take::ended).unwrap();
+        assert_eq!(ended.cause(), EndCause::PageFull);
+        let sessions = held.mark().unwrap().sessions().iter();
+        let bytes_saved: Vec<usize> = sessions.map(|session| session.bytes_saved()).collect();
+        assert_eq!(bytes_saved, [7, 7, 4]);
+    }
+}
