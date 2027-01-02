@@ -326,7 +326,7 @@ private fun WindowChoice(recent: String, window: ChartWindow, onWindow: (ChartWi
             Icon(painterResource(Design.drawable.keyboard_arrow_down), contentDescription = null, Modifier.size(20.dp), ink)
         }
 
-        Menu(isOpen, onDismiss = { isOpen = false }) {
+        Menu(isOpen, onDismiss = { isOpen = false }, minWidth = 168.dp) {
             for ((choice, name) in names) {
                 MenuChoice(
                     name,

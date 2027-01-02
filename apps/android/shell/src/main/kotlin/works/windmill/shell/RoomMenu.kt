@@ -3,7 +3,6 @@ package works.windmill.shell
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -31,7 +30,7 @@ fun RoomMenu(room: Room, open: Boolean, onOpen: (Boolean) -> Unit, onRoom: (Room
     Box {
         IconButton(room.symbol, stringResource(room.title), { onOpen(true) })
 
-        Menu(open, onDismiss = { onOpen(false) }, Modifier.widthIn(min = 208.dp)) {
+        Menu(open, onDismiss = { onOpen(false) }, minWidth = 208.dp) {
             for (choice in Room.entries) {
                 MenuChoice(
                     stringResource(choice.title),

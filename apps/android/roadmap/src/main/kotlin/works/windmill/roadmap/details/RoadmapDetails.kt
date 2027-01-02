@@ -24,6 +24,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
@@ -162,7 +163,7 @@ private fun <T> ChoiceRow(title: Int, choices: List<Pair<T, String>>, chosen: T,
             trail = { Icon(painterResource(Design.drawable.unfold_more), contentDescription = null) },
         )
 
-        Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
+        Menu(isOpen, onDismiss = { isOpen = false }, minWidth = 216.dp, atEnd = true) {
             for ((choice, name) in choices) {
                 MenuChoice(
                     name,

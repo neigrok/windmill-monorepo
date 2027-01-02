@@ -24,6 +24,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.bars.CloseButton
 import works.windmill.design.bars.TopBar
@@ -105,6 +106,7 @@ internal fun EditSets(
                 onRest = { change(now.copy(restSeconds = it)) },
                 Modifier.padding(top = Space.side),
                 choices = Rests,
+                menuWidth = 152.dp,
             )
 
             Column(Modifier.padding(top = Space.side), Arrangement.spacedBy(RowGap)) {

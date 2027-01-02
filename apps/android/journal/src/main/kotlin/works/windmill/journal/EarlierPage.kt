@@ -8,7 +8,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.requiredHeight
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -95,7 +94,7 @@ private fun DateMenu(page: DayPage, comesHere: Boolean, onCopy: () -> Unit, onDe
 
         // The menu hangs under what a finger can press, which is higher than the line is to the eye.
         Box(Modifier.matchParentSize().requiredHeight(Touched)) {
-            Menu(open, onDismiss = { open = false }, Modifier.widthIn(min = 224.dp)) {
+            Menu(open, onDismiss = { open = false }) {
                 MenuItem(copy, { open = false; onCopy() }, symbol = works.windmill.design.R.drawable.content_copy)
                 MenuItem(
                     delete,

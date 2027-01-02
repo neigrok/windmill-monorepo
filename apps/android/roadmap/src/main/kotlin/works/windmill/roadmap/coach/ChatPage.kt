@@ -13,6 +13,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import works.windmill.coach.CoachFoot
 import works.windmill.coach.Conversation
 import works.windmill.coach.HistoryButton
@@ -183,7 +184,7 @@ internal fun ChatHistory(roadmap: String, open: OpenCoach, place: ChatPlace) {
     val by = open.only?.let { roadmapTitle(place.roadmaps.listing(it)?.title) } ?: every
 
     val narrowed = Narrowed(by) { isOpen, onClose ->
-        Menu(isOpen, onClose) {
+        Menu(isOpen, onClose, minWidth = 248.dp) {
             val choose = { only: String? ->
                 onClose()
                 place.pages.narrowHistory(only)

@@ -22,6 +22,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.CloseButton
@@ -155,7 +156,7 @@ private fun ChangeMenu(change: AsideChange, onCopy: (words: String) -> Unit, onD
     Box {
         IconButton(Design.drawable.more_vert, stringResource(R.string.more), onClick = { isOpen = true })
 
-        Menu(isOpen, onDismiss = { isOpen = false }, atEnd = true) {
+        Menu(isOpen, onDismiss = { isOpen = false }, minWidth = 200.dp, atEnd = true) {
             MenuItem(
                 stringResource(R.string.copy_words),
                 onClick = {

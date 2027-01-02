@@ -82,7 +82,7 @@ private fun StepMenu(close: () -> Unit) {
 
 @Composable
 private fun RoomMenu(close: () -> Unit) {
-    Menu(open = true, onDismiss = close) {
+    Menu(open = true, onDismiss = close, minWidth = 208.dp) {
         MenuChoice("Journal", chosen = false, close, R.drawable.edit)
         MenuChoice("Gym", chosen = true, close, R.drawable.list_alt)
         MenuChoice("Roadmap", chosen = false, close, R.drawable.flag)

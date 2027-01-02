@@ -206,7 +206,7 @@ internal fun ActedRow(place: RowPlace, acts: List<LineAct>, row: @Composable (Ho
             fromEnd = acts.find(LineAct::destroys)?.let { Swipe(it.words, it.symbol, destroys = true, act = it.act) },
         ) { row(Hold(stringResource(R.string.open_menu), spoken) { isMenuOpen = true }) }
 
-        Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, atEnd = true) {
+        Menu(isMenuOpen, onDismiss = { isMenuOpen = false }, minWidth = 176.dp, atEnd = true) {
             for (act in acts) {
                 MenuItem(
                     act.words,
