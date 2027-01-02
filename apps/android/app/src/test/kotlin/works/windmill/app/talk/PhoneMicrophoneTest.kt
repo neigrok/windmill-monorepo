@@ -211,7 +211,7 @@ class ContraryAudio : ShadowAudioManager() {
     }
 }
 
-// Earbuds hear the first tenth of a second and are gone, and the phone's own microphone would go on.
+// Earbuds hear the first tenth of a second and are gone. The phone's own microphone would hear one more, and then it breaks.
 @Implements(AudioRecord::class)
 class LostEarbuds {
     private var given = 0
@@ -221,6 +221,8 @@ class LostEarbuds {
 
     @Implementation
     fun native_read_in_byte_array(sound: ByteArray, from: Int, size: Int, waits: Boolean): Int {
+        if (given == 2) return AudioRecord.ERROR_DEAD_OBJECT
+
         given += 1
         sound.fill(given.toByte(), from, from + size)
         return size

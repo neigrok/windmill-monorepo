@@ -26,6 +26,7 @@ import works.windmill.app.Page
 import works.windmill.app.WindmillApplication
 import works.windmill.app.account.Whose
 import works.windmill.app.behind.WorkBehind
+import works.windmill.app.pageField
 import works.windmill.app.syncing.PlainNetwork
 import works.windmill.app.syncing.ServicesOnLoopback
 import works.windmill.core.AccountProgress
@@ -186,6 +187,7 @@ class TalkInAppTest {
             app.signIn.follow()
 
             isOver()
+            waitUntilSo { app.account.progress == AccountProgress.Rests && !app.aiAnswers.isReading }
             assertEquals(false, talk.goesOn)
             if (app.account.whose is Whose.Persons) signOut()
         }
@@ -238,13 +240,15 @@ class TalkInAppTest {
         waitForIdle()
 
         // This one waits for what was typed to be kept, and the lock is told after it.
-        app.journal.open?.writing?.typed("Small task", composing = false)
+        val page = checkNotNull(phone.get().pageField())
+        page.setText("Small task")
         talk.press()
         talk.leaveFront()
         talk.locked()
         waitUntilSo { TalkFeel.LOCKED in felt }
+        assertEquals("Small task", app.journal.open?.writing?.given?.words)
 
-        app.journal.open?.writing?.typed("Small task again", composing = false)
+        page.setText("Small task again")
         talk.press()
         talk.leaveFront()
 
