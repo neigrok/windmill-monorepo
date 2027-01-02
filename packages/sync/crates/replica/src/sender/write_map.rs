@@ -76,7 +76,7 @@ impl<'w> WriteMap<'w> {
         }
     }
 
-    // The queued entries the map may reach: those that name one of its records by any name it had, those of a scope one governs, and where the server resolved a record the command never told of, every one that names its type.
+    // The queued entries the map may reach: those that name one of its records by any name it had, those of a scope one governs, and where the server resolved a record the command never told of, every one that draws a record of its type, since a delete among them may be of that one.
     fn ranges(&self, work: &Work<'_>) -> BTreeSet<KeySet> {
         let handle = work.meta().handle();
         let mut ranges = BTreeSet::new();
@@ -98,7 +98,7 @@ impl<'w> WriteMap<'w> {
             let untold = self.command.write_targets().is_some() && resolved.previous.is_none();
             if untold && resolved.mapped.born().is_some() {
                 let type_name = resolved.source.type_name();
-                ranges.extend(KeySet::touching_type(handle, type_name));
+                ranges.insert(KeySet::drawing_type(handle, type_name));
             }
         }
 
