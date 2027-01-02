@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">This suggestion was already answered. Not applied.</string>
     <string name="applied_removal">Applied · %1$s · routine removed</string>
     <string name="applied_what">Applied · %1$s</string>
+    <string name="applying">Applying…</string>
     <string name="ask_about_training">Ask about your training</string>
     <string name="barbell">Barbell</string>
     <string name="best_in_twelve_weeks">Best in 12 weeks: %1$s, from %2$s.</string>
@@ -342,6 +343,7 @@
     <string name="removed_from_plan">Removed</string>
     <string name="removes_copy_on_device">This permanently removes the copy saved on this device.</string>
     <string name="removes_copy_on_phone">This permanently removes the copy saved on this phone.</string>
+    <string name="removing">Removing…</string>
     <string name="renamed_in_proposal">Renamed</string>
     <string name="replaced_not_applied">A newer suggestion replaced this one. Not applied.</string>
     <string name="reps">Reps</string>

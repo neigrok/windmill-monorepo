@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">Dieser Vorschlag wurde bereits beantwortet. Nicht übernommen.</string>
     <string name="applied_removal">Übernommen · %1$s · Routine entfernt</string>
     <string name="applied_what">Übernommen · %1$s</string>
+    <string name="applying">Wird übernommen…</string>
     <string name="ask_about_training">Frag etwas zu deinem Training</string>
     <string name="barbell">Langhantel</string>
     <string name="best_in_twelve_weeks">Bestwert in 12 Wochen: %1$s, aus %2$s.</string>
@@ -342,6 +343,7 @@
     <string name="removed_from_plan">Entfernt</string>
     <string name="removes_copy_on_device">Dadurch wird die Kopie auf diesem Gerät endgültig entfernt.</string>
     <string name="removes_copy_on_phone">Dadurch wird die Kopie auf diesem Smartphone endgültig entfernt.</string>
+    <string name="removing">Wird entfernt…</string>
     <string name="renamed_in_proposal">Umbenannt</string>
     <string name="replaced_not_applied">Ein neuerer Vorschlag hat diesen ersetzt. Nicht übernommen.</string>
     <string name="reps">Wdh.</string>

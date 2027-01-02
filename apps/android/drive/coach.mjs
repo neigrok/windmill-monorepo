@@ -165,15 +165,18 @@ async function reported() {
 async function proposal() {
   console.log('\nA change to a routine');
   await ask('Heavier squat');
-  say(await walk.shows('Review'), 'Coach proposes a change, and its card stands in the conversation');
+  say(await walk.shows('Apply'), 'Coach proposes a change, and its card stands in the conversation');
   await hideKeyboard();
   say(await walk.shows('Set: Two, Load: 97.5 kg'), 'and under its words a table, read row by row');
   await walk.keepPicture('proposal');
-  await walk.tap('Review');
-  say(await walk.shows('Apply'), 'the change is applied from its review alone');
+  await walk.tap('Back Squat');
+  say(await walk.holds('From Coach'), 'the change opens the review');
   await walk.keepPicture('review');
+  await walk.tap('Back');
+  say(await walk.shows('History'), 'and Back leads to the conversation');
+
   await walk.tap('Apply');
-  say(await walk.holds(`Applied · ${ROUTINE}`), 'and the card says that it is applied');
+  say(await walk.holds(`Applied · ${ROUTINE}`), 'the change is applied from its card, which says so');
   await walk.keepPicture('applied');
 
   await walk.tap('Routines');

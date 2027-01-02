@@ -1593,8 +1593,11 @@ for a step, for what was read and for what a conversation came to are `Worded`.
 **The acts are values.** To send, to stop, to sign in and to report come to the screens from outside, and one that is none has
 no button.
 
-**Apply stands in one place.** A card offers Review and Reject, also where the boards draw Apply on it (GY-72, GY-85), and the
-review has Apply under all the changes. A removal is asked about there too.
+**A proposal is answered on its card and on its page.** Gym's card offers *Reject* and *Apply*, as its boards draw it (GY-72,
+GY-85; the owner, 2 January 2027). A tap on one of its changes opens the review, which lists them all over the same two
+answers, and there too they are equally wide. What the buttons say while an answer is under way is one rule for both
+(`ProposalAnswers`). A removal is asked about first from either: `OpenCoach` holds whose, and `OverCoach` asks. Roadmap's card
+keeps its own rule: it never applies, and offers *Reject* and *Review* ([roadmap-coach.md](../design/roadmap-coach.md)).
 
 **A decision is said once.** Where its card is in sight the card says it, and TalkBack is told; where it is not, a line at the
 foot does (`PartsInSight`).

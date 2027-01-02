@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performSemanticsAction
+import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -17,6 +18,7 @@ import works.windmill.gym.coach.Change
 import works.windmill.gym.coach.ChangeKind
 import works.windmill.gym.coach.ChangedValue
 import works.windmill.gym.coach.CoachRig
+import works.windmill.gym.coach.NotApplied
 import works.windmill.gym.coach.OutdatedBy
 import works.windmill.gym.coach.Proposal
 import works.windmill.gym.coach.ProposalId
@@ -119,6 +121,11 @@ class ProposalPicturesTest {
         card("applied-here", day, heavy.copy(standing = ProposalStanding.Decided(Verdict.Apply), isUnanswered = true)),
         card("out-of-date", day, heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         card("removal", day, removal),
+        card("not-applied", day, heavy.copy(notApplied = NotApplied.Settled)),
+        card("applying", night, layers = 1) { rig ->
+            runBlocking { rig.talks.slowly.lock() }
+            act(hasText("Apply"))
+        },
         picture("proposal-card", "two-over-the-workout", night, CoachRig(listOf(ofWorkout, heavy.copy(changes = listOf(moved))), isTraining = true)) {
             act(hasContentDescription("Coach"))
             openTalk()
@@ -131,6 +138,7 @@ class ProposalPicturesTest {
         review("text-200", narrow, everyKind.copy(changes = changedAlone, countOfChanges = changedAlone.size)),
         review("wide", wide),
         review("every-kind", tall, everyKind),
+        review("not-applied", day, heavy.copy(author = Author.Agent("Claude"), notApplied = NotApplied.Settled)),
         review("out-of-date", day, heavy.copy(author = Author.Agent(null), standing = ProposalStanding.Outdated(OutdatedBy.RoutineChanged))),
         review("removal", day, removal),
         review("removal-question", day, removal, layers = 1) { act(hasText("Remove")) },
@@ -142,12 +150,21 @@ class ProposalPicturesTest {
     )
     private val pictures = Pictures(all)
 
-    private fun card(name: String, phone: Phone, of: Proposal = heavy, lead: ComposeUiTest.() -> Unit = {}) =
-        picture("proposal-card", name, phone, CoachRig(listOf(of))) {
+    private fun card(
+        name: String,
+        phone: Phone,
+        of: Proposal = heavy,
+        layers: Int = 0,
+        lead: ComposeUiTest.(CoachRig) -> Unit = {},
+    ): Picture {
+        val rig = CoachRig(listOf(of))
+
+        return picture("proposal-card", name, phone, rig, layers) {
             act(hasText("Coach"))
             openTalk()
-            lead()
+            lead(rig)
         }
+    }
 
     private fun review(
         name: String,

@@ -22,9 +22,9 @@ data class OpenCoach(
     // Whether it lies over the workout, where no tabs are.
     val isOverWorkout: Boolean = false,
 
-    // The proposal that is reviewed, and whether what it removes is asked about.
+    // The proposal that is reviewed, and the one that is asked about before its routine goes.
     val review: ProposalId? = null,
-    val isRemovalAsked: Boolean = false,
+    val removing: ProposalId? = null,
 
     // The notes, the one that is written, and one that is asked about before it is deleted.
     val isNotes: Boolean = false,
@@ -59,15 +59,15 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
     }
 
     fun openReview(proposal: ProposalId) {
-        open = open.copy(review = proposal, isRemovalAsked = false)
+        open = open.copy(review = proposal)
     }
 
     fun closeReview() {
-        open = open.copy(review = null, isRemovalAsked = false)
+        open = open.copy(review = null, removing = null)
     }
 
-    fun askRemoval(isAsked: Boolean) {
-        open = open.copy(isRemovalAsked = isAsked)
+    fun askRemoval(proposal: ProposalId?) {
+        open = open.copy(removing = proposal)
     }
 
     fun openNotes() {
@@ -91,7 +91,7 @@ class CoachPages(kept: OpenCoach = OpenCoach()) : TalkPages {
     fun goBack() {
         open = when {
             open.talk.photo != null -> open.copy(talk = open.talk.back())
-            open.review != null -> open.copy(review = null, isRemovalAsked = false)
+            open.review != null -> open.copy(review = null, removing = null)
             open.note != null -> open.copy(note = null, deletingNote = null)
             open.isNotes -> open.copy(isNotes = false)
             open.talk.isHistory -> open.copy(talk = open.talk.back())

@@ -31,6 +31,8 @@ import works.windmill.design.R as Design
 import works.windmill.design.acts.IconButton
 import works.windmill.design.bars.BackButton
 import works.windmill.design.bars.TopBar
+import works.windmill.design.over.Answer
+import works.windmill.design.over.Dialog
 import works.windmill.design.pages.PageColumn
 import works.windmill.design.pages.whileOpen
 import works.windmill.design.rows.RowPlace
@@ -43,10 +45,9 @@ import works.windmill.gym.coach.proposal.ProposalActs
 import works.windmill.gym.coach.proposal.ProposalPage
 import works.windmill.gym.coach.proposal.ProposalReader
 import works.windmill.gym.coach.proposal.ProposalRow
-import works.windmill.gym.coach.proposal.RemovalQuestion
-import works.windmill.gym.coach.proposal.ReviewActs
 import works.windmill.gym.coach.proposal.applied
 import works.windmill.gym.coach.proposal.isRemoval
+import works.windmill.gym.coach.proposal.name
 import works.windmill.gym.coach.proposal.overRoutines
 import works.windmill.gym.coach.proposal.rejected
 import works.windmill.gym.coach.proposal.words
@@ -77,6 +78,13 @@ internal class CoachPlace(
 ) {
     val open = pages.open
     val talks = coach.talks
+
+    // What is said to a proposal, on its card and on its page alike. A routine goes only after a question.
+    val answers = ProposalActs(
+        coach.work.decision,
+        onApply = { if (it.isRemoval) pages.askRemoval(it.id) else coach.work.decide(it, Verdict.Apply) },
+        onReject = { coach.work.decide(it, Verdict.Dismiss) },
+    )
 }
 
 // Coach says who it is until something was asked, to whoever is not signed in or has no routine yet.
@@ -118,11 +126,8 @@ internal fun CoachTab(place: CoachPlace, talk: Read<Conversation<GymPart>>?) {
     val acts = GymPartActs(
         place.reader,
         place.isWorkoutOpen,
-        ProposalActs(
-            isBusy = place.coach.work.decision != null,
-            onReview = { pages.openReview(it.id) },
-            onReject = { place.coach.work.decide(it, Verdict.Dismiss) },
-        ),
+        place.answers,
+        onReview = { pages.openReview(it.id) },
         place.onRoutine,
         onNote = { pages.write(NoteDraft.over(it)) },
         onKeep,
@@ -181,37 +186,41 @@ internal fun proposalRows(place: CoachPlace, isInSight: Boolean): List<@Composab
 @Composable
 internal fun CoachReviewPage(place: CoachPlace) {
     val id = whileOpen(place.open.review) ?: return
-    val pages = place.pages
-    val work = place.coach.work
     val read = read(place.talks, id, place.open.review != null) { proposals() }
 
     ProposalPage(
         id,
         read,
         place.reader,
-        ReviewActs(
-            underWay = work.decision?.verdict,
-            onApply = { if (it.isRemoval) pages.askRemoval(true) else work.decide(it, Verdict.Apply) },
-            onReject = { work.decide(it, Verdict.Dismiss) },
-            onReadAgain = place.talk.work::readAgain,
-            onBack = pages::goBack,
-        ),
+        place.answers,
         place.isWorkoutOpen,
+        onReadAgain = place.talk.work::readAgain,
+        onBack = place.pages::goBack,
         place.talk.snackbar,
-    )
-
-    val asked = read.told?.find(id)?.takeIf { place.open.isRemovalAsked && it.standing == ProposalStanding.Waiting } ?: return
-    RemovalQuestion(
-        asked,
-        onRemove = {
-            pages.askRemoval(false)
-            work.decide(asked, Verdict.Apply)
-        },
-        onNo = { pages.askRemoval(false) },
     )
 }
 
-// What a person is asked before a note goes, and what they must know of a proposal and of a note afterwards.
+// What a person is asked before their routine goes, whether they said yes on the card or on the page.
+@Composable
+private fun RemovalQuestion(place: CoachPlace) {
+    val id = place.open.removing ?: return
+    val read = read(place.talks, id, isInSight = true) { proposals() }
+    val proposal = read.told?.find(id)?.takeIf { it.standing == ProposalStanding.Waiting } ?: return
+    val routine = proposal.target.name()
+
+    Dialog(
+        stringResource(R.string.remove_question, routine),
+        yes = Answer(stringResource(R.string.remove_routine), destroys = true) {
+            place.pages.askRemoval(null)
+            place.coach.work.decide(proposal, Verdict.Apply)
+        },
+        onNo = { place.pages.askRemoval(null) },
+        text = stringResource(R.string.suggested_this, proposal.author.words(), routine),
+        no = stringResource(Design.string.cancel),
+    )
+}
+
+// What a person is asked before a note or a routine goes, and what they must know of a proposal and of a note afterwards.
 @Composable
 @Suppress("DEPRECATION")
 internal fun OverCoach(place: CoachPlace) {
@@ -222,6 +231,7 @@ internal fun OverCoach(place: CoachPlace) {
 
     OverTalk(place.talk)
     DeleteNoteQuestion(place)
+    RemovalQuestion(place)
 
     val outcome = place.coach.work.outcome
     val told = when (outcome) {
