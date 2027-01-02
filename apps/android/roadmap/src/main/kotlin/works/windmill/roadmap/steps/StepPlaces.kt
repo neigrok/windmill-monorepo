@@ -1,7 +1,7 @@
 package works.windmill.roadmap.steps
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -151,11 +151,10 @@ private fun PlaceRow(
 ) {
     ListRow(
         RowWords(stringResource(title), second = chosen, shortened = true),
-        if (rests) Modifier.alpha(RESTING).semantics { disabled() } else Modifier,
+        Modifier.padding(horizontal = Space.close).then(if (rests) Modifier.alpha(RESTING).semantics { disabled() } else Modifier),
         voice = RowVoice.Body,
         place = RowPlace.Bare,
         acts = onTap?.takeUnless { rests }?.let { RowActs(it) },
-        padding = PaddingValues(horizontal = Space.group, vertical = Space.line),
         trail = trail,
     )
 }

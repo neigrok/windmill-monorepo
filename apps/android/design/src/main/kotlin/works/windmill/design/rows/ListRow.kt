@@ -32,6 +32,7 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import works.windmill.design.theme.Space
 import works.windmill.design.theme.fitting
@@ -60,7 +61,8 @@ enum class RowPlace {
 // How far neighbours of one group stand apart.
 val RowGap = 2.dp
 
-private val RowPadding = PaddingValues(horizontal = Space.side, vertical = 14.dp)
+// The least height of a row with a line under its name. One without it has Material's own 56 dp.
+val TwoLineRow = 72.dp
 
 // The ground of a row that is chosen among the others.
 @Composable
@@ -95,7 +97,7 @@ fun ListRow(
     voice: RowVoice = RowVoice.Name,
     place: RowPlace = RowPlace.Alone,
     acts: RowActs? = null,
-    padding: PaddingValues = RowPadding,
+    padding: PaddingValues = place.padding(),
     ground: Color = Color.Unspecified,
     lead: (@Composable () -> Unit)? = null,
     metaSymbol: (@Composable () -> Unit)? = null,
@@ -107,7 +109,9 @@ fun ListRow(
     val trailing: (@Composable () -> Unit)? =
         if (stacked || (words.meta == null && trail == null)) null else ({ Trail(words.meta, metaSymbol, trail) })
 
-    ListRow(place, modifier, voice, acts, padding, ground, lead = leading, trail = trailing) {
+    val sized = if (words.second == null) modifier else modifier.heightIn(min = TwoLineRow)
+
+    ListRow(place, sized, voice, acts, padding, ground, lead = leading, trail = trailing) {
         if (stacked) StackedWords(words, voice, lead, metaSymbol, trail) else Words(words, voice)
     }
 }
@@ -119,7 +123,7 @@ fun ListRow(
     modifier: Modifier = Modifier,
     voice: RowVoice = RowVoice.Name,
     acts: RowActs? = null,
-    padding: PaddingValues = RowPadding,
+    padding: PaddingValues = place.padding(),
     ground: Color = Color.Unspecified,
     lead: (@Composable () -> Unit)? = null,
     trail: (@Composable () -> Unit)? = null,
@@ -246,6 +250,13 @@ private fun Meta(words: String, symbol: (@Composable () -> Unit)?) {
         CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurfaceVariant) { symbol?.invoke() }
         Second(words, shortened = false)
     }
+}
+
+// What is left around a row's words. Above and below it is the least, and large text asks for more, on a card for most.
+@Composable
+fun RowPlace.padding(start: Dp = Space.side): PaddingValues {
+    val above = if (!largeText) Space.close else if (this == RowPlace.Bare) 10.dp else 14.dp
+    return PaddingValues(start = start, top = above, end = Space.side, bottom = above)
 }
 
 private val RowVoice.type: TextStyle
