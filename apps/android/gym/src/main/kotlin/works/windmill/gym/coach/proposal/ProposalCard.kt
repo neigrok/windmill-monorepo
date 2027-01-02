@@ -64,7 +64,7 @@ internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutO
             TwoAnswers(
                 no = { Button(stringResource(OfCoach.string.reject), { acts.onReject(proposal) }, size = ButtonSize.Small, state = state) },
                 yes = { Button(stringResource(OfCoach.string.review), { acts.onReview(proposal) }, size = ButtonSize.Small, state = state) },
-                Modifier.padding(top = Space.close, bottom = Space.side),
+                Modifier.padding(bottom = Space.line),
             )
         }
         is ProposalStanding.Outdated -> Card {
@@ -195,7 +195,7 @@ private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: B
 @Composable
 private fun MoreLine(count: Int, isOpen: Boolean, onTap: () -> Unit) {
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onTap).padding(vertical = Space.line),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

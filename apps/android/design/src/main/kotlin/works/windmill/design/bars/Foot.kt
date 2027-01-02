@@ -87,8 +87,12 @@ fun TwoAnswers(no: @Composable () -> Unit, yes: @Composable () -> Unit, modifier
             }
         }
 
+        // Only the lower of two is stretched: a small button is lower than the room it has for a finger.
         val height = answers.maxOf { it.maxIntrinsicHeight(half) }
-        val (refusal, consent) = answers.map { it.measure(Constraints.fixed(half, height)) }
+        val (refusal, consent) = answers.map {
+            val isLower = it.maxIntrinsicHeight(half) < height
+            it.measure(Constraints(minWidth = half, maxWidth = half, minHeight = if (isLower) height else 0))
+        }
 
         layout(constraints.maxWidth, height) {
             refusal.placeRelative(0, 0)
