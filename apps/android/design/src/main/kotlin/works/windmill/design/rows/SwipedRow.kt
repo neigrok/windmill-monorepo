@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.launch
 import works.windmill.design.R
 import works.windmill.design.theme.Space
@@ -51,11 +52,8 @@ fun SwipedRow(
         },
         backgroundContent = {
             if (swiped.dismissDirection == SwipeToDismissBoxValue.EndToStart) {
-                Box(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.error, place.shape).padding(Space.group),
-                    Alignment.CenterEnd,
-                ) {
-                    Icon(painterResource(R.drawable.delete), contentDescription = null, tint = MaterialTheme.colorScheme.onError)
+                Under(place, Alignment.CenterEnd, destroys = true, atSides = Space.group) {
+                    Icon(painterResource(R.drawable.delete), contentDescription = null)
                 }
             }
         },
@@ -105,17 +103,23 @@ fun SwipedRow(
 
 @Composable
 private fun Under(swipe: Swipe, place: RowPlace, side: Alignment) {
-    val colours = MaterialTheme.colorScheme
-    val ground = if (swipe.destroys) colours.error else colours.primary
-    val ink = if (swipe.destroys) colours.onError else colours.onPrimary
-
-    Box(Modifier.fillMaxSize().background(ground, place.shape).padding(horizontal = Space.side), side) {
-        CompositionLocalProvider(LocalContentColor provides ink) {
-            Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(Space.close), Alignment.CenterVertically) {
-                if (side == Alignment.CenterStart) Icon(painterResource(swipe.symbol), contentDescription = null)
-                Text(swipe.words, style = MaterialTheme.typography.labelLarge)
-                if (side == Alignment.CenterEnd) Icon(painterResource(swipe.symbol), contentDescription = null)
-            }
+    Under(place, side, swipe.destroys, atSides = Space.side) {
+        Row(Modifier.clearAndSetSemantics {}, Arrangement.spacedBy(Space.close), Alignment.CenterVertically) {
+            if (side == Alignment.CenterStart) Icon(painterResource(swipe.symbol), contentDescription = null)
+            Text(swipe.words, style = MaterialTheme.typography.labelLarge)
+            if (side == Alignment.CenterEnd) Icon(painterResource(swipe.symbol), contentDescription = null)
         }
+    }
+}
+
+// The ground that a swipe uncovers. Nothing is left free above and below: a low row has just the height for its symbol.
+@Composable
+private fun Under(place: RowPlace, side: Alignment, destroys: Boolean, atSides: Dp, says: @Composable () -> Unit) {
+    val colours = MaterialTheme.colorScheme
+    val ground = if (destroys) colours.error else colours.primary
+    val ink = if (destroys) colours.onError else colours.onPrimary
+
+    Box(Modifier.fillMaxSize().background(ground, place.shape).padding(horizontal = atSides), side) {
+        CompositionLocalProvider(LocalContentColor provides ink, content = says)
     }
 }
