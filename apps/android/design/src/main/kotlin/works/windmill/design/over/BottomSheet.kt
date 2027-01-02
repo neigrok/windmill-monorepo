@@ -87,11 +87,22 @@ fun Handle() {
     )
 }
 
-// What a sheet is. A form has a cross before its title and its one verb after it, and a second line for what it is about.
+// What a sheet is.
 @Composable
-fun SheetHead(title: String, line: String? = null, onClose: (() -> Unit)? = null, verb: (@Composable () -> Unit)? = null) {
-    val isForm = onClose != null
+fun SheetHead(title: String) {
+    Text(
+        title,
+        Modifier
+            .fillMaxWidth()
+            .padding(start = Space.group, top = Space.line, end = Space.group, bottom = Space.close)
+            .semantics { heading() },
+        style = MaterialTheme.typography.titleLargeEmphasized,
+    )
+}
 
+// What a form is, between its cross and its one verb, with a second line for what it is about.
+@Composable
+fun FormHead(title: String, onClose: () -> Unit, line: String? = null, verb: @Composable () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -99,18 +110,18 @@ fun SheetHead(title: String, line: String? = null, onClose: (() -> Unit)? = null
             .padding(Space.hair),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        onClose?.let { CloseButton(it) }
+        CloseButton(onClose)
 
         Column(
             Modifier
                 .weight(1f)
-                .padding(start = if (isForm) Space.hair else 20.dp, end = Space.close)
+                .padding(start = Space.hair, end = Space.close)
                 .semantics(mergeDescendants = true) { heading() },
         ) {
-            Text(title, style = MaterialTheme.typography.run { if (isForm) titleLarge else titleLargeEmphasized })
+            Text(title, style = MaterialTheme.typography.titleLarge)
             line?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall) }
         }
 
-        verb?.invoke()
+        verb()
     }
 }

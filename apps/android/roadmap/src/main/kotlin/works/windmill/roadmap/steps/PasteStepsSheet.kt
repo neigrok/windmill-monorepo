@@ -16,8 +16,8 @@ import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
 import works.windmill.design.acts.ButtonState
 import works.windmill.design.acts.ButtonStyle
+import works.windmill.design.over.FormHead
 import works.windmill.design.over.Handle
-import works.windmill.design.over.SheetHead
 import works.windmill.design.over.sheetShape
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowPlace
@@ -48,7 +48,7 @@ fun PasteStepsSheet(plan: Plan, refusal: Refusal?, isBusy: Boolean, onAdd: () ->
         scrimColor = MaterialTheme.colorScheme.scrim,
         dragHandle = { Handle() },
     ) {
-        SheetHead(stringResource(R.string.paste_steps), onClose = onClose) {
+        FormHead(stringResource(R.string.paste_steps), onClose) {
             Button(
                 stringResource(R.string.add_steps),
                 onAdd,

@@ -55,7 +55,7 @@ import java.time.LocalDate
 import kotlinx.coroutines.flow.drop
 import works.windmill.design.R as Design
 import works.windmill.design.over.BottomSheet
-import works.windmill.design.over.SheetHead
+import works.windmill.design.over.FormHead
 import works.windmill.design.rows.ListRow
 import works.windmill.design.rows.RowActs
 import works.windmill.design.rows.RowPlace
@@ -138,7 +138,7 @@ private fun ColumnScope.WeighInForm(
     var fault by rememberSaveable { mutableStateOf<TypedWeight.Fault?>(null) }
     var isChoosing by rememberSaveable { mutableStateOf(false) }
 
-    SheetHead(stringResource(R.string.weigh_in), onClose = onLeave) {
+    FormHead(stringResource(R.string.weigh_in), onLeave) {
         FormVerb(
             R.string.save,
             onClick = { if (typed is TypedWeight.Kg) acts.onSave(typed.kg) },
