@@ -235,7 +235,7 @@ mod tests {
 
     use super::*;
     use crate::talk::mark::{PageDigest, TakeMark};
-    use crate::talk::spoken_save::SpokenSave;
+    use crate::talk::spoken_save::{HeldPage, SpokenSave};
 
     fn text(json: &Json, name: &str) -> Option<String> {
         json.get(name).and_then(Json::as_str).map(str::to_owned)
@@ -394,7 +394,7 @@ mod tests {
             assert_eq!(gesture, expected, "{name}");
         }
 
-        assert_eq!(answered, 40 + 21);
+        assert_eq!(answered, 40 + 22);
     }
 
     fn page(body: &str) -> Page {
@@ -478,6 +478,30 @@ mod tests {
 
         let expected = Draft::new().letting_go(&[refused[1].as_read().clone()]);
         assert_eq!(gesture(draft), gesture(expected));
+    }
+
+    // A take goes on from the page as it expects its save to leave it, so what it expects is what is written.
+    #[test]
+    fn a_take_expects_its_words_beside_the_refused_ones_they_are_joined_to() {
+        let refused = refused(&[("2026-10-04", "Up early.\nTea.", "Up early.")]);
+        let day = held_page("Up early.", &refused, false);
+
+        let spoken = page("Up early.\n\nWalked.").with_source(Source::Spoken);
+        let save = SpokenSave::new(spoken, page("Up early."), None);
+        let expected = HeldPage::new(day.shown(), None, day.joins_here()).after(&save);
+        assert_eq!(expected.text(), "Up early.\nTea.\n\nWalked.");
+
+        let draft = save.draft(&day).unwrap().unwrap();
+        let write = RecordWrite::new("page", "2026-10-04")
+            .with_value("source", Json::String("spoken".into()))
+            .with_text("body", expected.text(), "Up early.");
+        let first_run = HeldDay::first_run_write(FirstRun::default().with_words());
+        let written = Draft::new()
+            .with(write)
+            .with(first_run)
+            .letting_go(&[refused[0].as_read().clone()])
+            .with_device_row(TakeMark::KEY, None);
+        assert_eq!(gesture(draft), gesture(written));
     }
 
     // The page was on the screen before the account's answer came, so what is typed on it fits and what it is joined to does not.

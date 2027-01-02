@@ -21,8 +21,8 @@ python3 packages/api-contract/journal/talk/check.py --self-test
 | File | Cases | Runs |
 |---|---|---|
 | `pauses.json` | 6 frames and their energies, 22 sequences and their commits | `PauseRule` |
-| `saves.json` | 21 scenes | `SaveSpoken` |
-| `takes/<name>.json` | 175 stories, 1,187 steps | `Talk`, `Take`, `TakeRecovery` |
+| `saves.json` | 22 scenes | `SaveSpoken` |
+| `takes/<name>.json` | 180 stories, 1,223 steps | `Talk`, `Take`, `TakeRecovery` |
 
 `pauses.json` and `saves.json` are the kit's arrays of `{name, input, expect}`, compared by JCS
 ([kit forms](../../domain-kit/README.md)). A file of `takes/` is one story in the form `journal-take/v1`, a
@@ -418,6 +418,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `press-with-mark-standing`, `press-during-recovery` | §5.1 step 2: a press over a standing mark, and a result after it |
 | `press-refused-with-mark-standing`, `press-while-ending` | §5.1 step 5: a press that opens no take |
 | `quick-open-and-end` | §5.1 a quick open keeps what it captures and sends it at `started`, then the live audio |
+| `quick-page-changed-before-the-check` | §5.1 a quick open reads its page once its check has passed |
 | `quick-hold-lifted-before-the-check`, `quick-hold-lifted-before-started` | §5.1 a quick open ended before `started`, by a hold lifted (D-6, §5.4) |
 | `quick-ended-before-the-check-without-speech`, `quick-ended-before-started-without-speech` | §5.1 a quick open ended before `started` with no speech kept |
 | `quick-refused-by-the-check`, `quick-first-failed`, `quick-lost-before-started`, `quick-no-started` | §5.1 a quick open refused by §4, a first `failed`, a loss or `OPEN_WAIT` |
@@ -450,7 +451,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `end-undo`, `end-undo-mark-standing`, `end-undo-after-typing`, `undo-after-recovery`, `undo-during-recovery`, `undo-after-press-over-recovery`, `undo-refused-during-recovery` | §5.4 step 4 |
 | `undo-after-refused-press`, `undo-after-press-on-a-full-page`, `undo-after-refused-press-with-mark-standing` | §5.4 step 4: Undo after a press that opens no take |
 | `undo-after-refused-take`, `undo-after-end-while-connecting`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` | §5.4 step 4: Undo only while the page differs from the page the take found |
-| `unsaved-turn-then-next-turn`, `unsaved-last-save-of-an-ended-take`, `unsaved-recovery-write` | §5.3: a save the store did not take |
+| `unsaved-turn-then-next-turn`, `unsaved-last-words-of-a-bridged-session`, `unsaved-last-save-of-an-ended-take`, `unsaved-recovery-write` | §5.3: a save the store did not take |
 | `unsaved-only-the-end-waits-save-landed`, `unsaved-only-a-recoverys-write-landed` | §5.3: a step whose first saves landed keeps them |
 | `unsaved-another-hands-page-is-not-the-takes` | §5.3: a page shown that is not the take's lights no passage |
 | `unsaved-press-takes-its-head-from-the-stored-page` | §5.3: a take that has saved no page reads its head from the page stored |
@@ -458,7 +459,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `unsaved-press-keeps-undo-withdrawn` | §5.4 step 4: a press withdraws Undo whatever its saves did |
 | `unsaved-restart-on-an-older-mark-moves-no-undo` | §5.4 step 4: Undo guards on what the take or its own recovery saved |
 | `unsaved-last-answer-is-read-again`, `unsaved-undo-during-a-recovery` | §5.6: a recovery an uncommitted write ended reads on |
-| `unsaved-recovery-begun-on-no-stored-mark`, `unsaved-recovery-begun-on-an-older-mark`, `unsaved-restart-on-the-same-session-heard-earlier` | §5.6: a recovery reads by no mark the store does not hold |
+| `unsaved-recovery-begun-on-no-stored-mark`, `unsaved-recovery-begun-on-an-older-mark`, `unsaved-restart-on-the-same-session-heard-earlier`, `unsaved-recovery-begun-on-a-mark-of-more-words` | §5.6: a recovery reads by no mark the store does not hold |
 | `end-wait-past-a-late-wake` | the orders of a step: `end` sent and the door closed in one step |
 | `late-message-after-refused-press` | §5.1 step 5: a press that opens no take shows the page it found and hears nothing |
 | `undo-at-the-end-wait`, `frames-empty-at-the-limit` | the clock: two writes at one instant, and a run of no frames |
@@ -483,7 +484,7 @@ One set of rules, `TakeRecovery`'s, which a `Take` uses for its lost sessions.
 | `recover-page-changed`, `recover-same-length-edit`, `recover-changed-meanwhile`, `recovery-under-another-hands-edit-of-the-same-length` | §5.6: writes only while the page has the digest |
 | `recover-still-open`, `recover-expired` | §5.6: reads repeat, and `RECOVER_FOR` |
 | `recover-during-recovery`, `recover-at-a-due-poll`, `undo-after-recovery-and-room-returned` | §5.6: a `recover` while a recovery reads, and after one |
-| `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline` | §5.6: a mark that does not fit its page |
+| `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline`, `recover-mark-of-no-words-under-a-page-with-some`, `recover-mark-found-not-to-fit-at-an-answer` | §5.6: a mark that does not fit its page |
 
 Every frame sequence of a story begins its session with a quiet second and sets speech at 1,000,000 against a
 quiet of 0, so a revised floor does not move a commit here.
@@ -491,7 +492,8 @@ quiet of 0, so a revised floor does not move a commit here.
 `page-full`, `page-full-failed`, `open-page-full`, `open-near-day-end-full-page` and `undo-after-press-on-a-full-page`
 hold their pages whole, 131 KB a copy, as the journal corpus holds its bodies at the limit: 1.4 MB, 1.2 MB, 0.4 MB,
 0.4 MB and 1.7 MB. A result too large for the page has no
-story for that cost; `page-full` pins the rule for a last message, and `SaveSpoken` refuses the page either way.
+story for that cost; `page-full` pins the rule for a last message, and `SaveSpoken` refuses the page either way. The Rust
+crate plays one beside its `Takes`, with a page made there.
 
 ### Readings
 
@@ -506,9 +508,10 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A press that opens no take keeps the Undo an earlier take offers, and is the take `end` reads. | `undo-after-refused-press`, `undo-after-press-on-a-full-page` |
 | Undo is offered only while the page differs from the page the take found. | `undo-after-refused-take`, `undo-after-a-take-that-wrote-nothing`, `undo-after-the-passage-emptied` |
 | A save the store did not take is taken back: the words it lacks are unsettled, and an Undo returns only while the page still guards. | `unsaved-turn-then-next-turn`, `undo-not-saved-then-again`, `undo-refused-by-another-hand`, `undo-refused-stays-spent-when-the-page-returns` |
-| A mark fits only the page it rebuilds byte for byte. | `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline` |
+| A mark fits only the page it rebuilds byte for byte. | `recover-mark-that-stops-short`, `recover-mark-whose-space-is-a-newline`, `recover-mark-of-no-words-under-a-page-with-some` |
 | The saves of a step that landed are read off the store as it is held, and only what the others changed is taken back. | `unsaved-only-the-end-waits-save-landed`, `unsaved-only-a-recoverys-write-landed`, `unsaved-press-keeps-undo-withdrawn` |
 | A recovery an uncommitted write ended reads that session again `RESULT_POLL` after the store's word. | `unsaved-last-answer-is-read-again`, `unsaved-recovery-write` |
+| A recovery whose sessions the stored mark names reads by that mark, by its digest and lengths, and orders no read again. | `unsaved-recovery-begun-on-a-mark-of-more-words` |
 | A recovery whose sessions the stored mark does not name starts again from it, and ends `dropped` with none. | `unsaved-recovery-begun-on-an-older-mark`, `unsaved-recovery-begun-on-no-stored-mark` |
 | A stored mark names a recovery's sessions by `callId` and the instant each was heard, and a restart orders no read already in flight. | `unsaved-restart-on-the-same-session-heard-earlier` |
 | A recovery reading a mark the take did not write moves none of that take's Undo. | `unsaved-restart-on-an-older-mark-moves-no-undo` |
@@ -516,7 +519,7 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A `recover` while a recovery reads, and one with no mark once a part acts, change nothing. | `recover-during-recovery`, `undo-after-recovery-and-room-returned` |
 | An open and a close of one `callId` in one step cancel; an order is listed once. | `bridge-retry-and-background-one-step`, `recover-at-a-due-poll` |
 | A page that holds no text is read as no page. | `page-whitespace-alone`, `undo-after-refused-take` |
-| A mark that does not fit its page is dropped. | `recover-mark-cuts-a-character`, `recover-mark-past-the-page` |
+| A mark that does not fit its page is dropped, when the recovery begins or at the answer that finds it. | `recover-mark-cuts-a-character`, `recover-mark-past-the-page`, `recover-mark-found-not-to-fit-at-an-answer` |
 | Text holds text by the journal's `hasText`. | `turn-whitespace-alone`, `passage-empties`, `page-whitespace-alone` |
 | `end` counts turns that hold text, commits sent and bridges. | `turn-forced`, `page-full`, `bridge-provider-failed` |
 | A clear of the mark is not guarded by the page. | `recover-page-changed`; the scene "the mark is cleared on a page that has changed" |
@@ -536,6 +539,7 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | A recovery that finished before the take's press is no part of Undo's guard. | `undo-after-press-over-recovery` |
 | A deadline takes effect before an input of the same instant. | `end-ended-at-deadline` |
 | A result after midnight finds the mark cleared. | `recover-result-after-midnight` |
+| A connection that closes after its session's last message is no loss. | `unsaved-last-words-of-a-bridged-session` |
 | Each frame is its own input: a deadline falls between two frames. | `end-limit-inside-frames` |
 | A door with no `started` within `OPEN_WAIT` ends the take `refused`; the service's own reason arrives inside that wait. | `open-no-started`, `open-provider-unavailable` |
 | Of two deadlines at one instant, the take's day's end comes before the limit. | `end-day-end-and-limit-together-at-the-margin` |
@@ -558,6 +562,7 @@ Where the specification leaves a choice, this is the one the stories take, and t
 | Every cause of an end before a quick open's `started`, but leaving the foreground, is answered as the person's: speech kept is sent at `started`, then `end`. | `quick-hold-lifted-before-the-check`, `quick-day-end-before-the-check` |
 | Kept frames hold speech when a `PauseRule` that starts with them finds a speech frame among them. | `quick-ended-before-the-check-without-speech`, `quick-hold-lifted-before-the-check` |
 | A quick open withdraws Undo and ends a recovery only when its check passes and its door opens. | `quick-refused-over-a-recovery`, `undo-after-a-quick-open-that-opened-nothing` |
+| A quick open takes its head from the page as its check finds it, not as its touch did. | `quick-page-changed-before-the-check` |
 | A check that answers after the take ended changes nothing. | `quick-ended-before-the-check-without-speech`, `quick-microphone-not-opened` |
 
 ### What has no story

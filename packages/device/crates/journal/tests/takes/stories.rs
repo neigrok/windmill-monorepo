@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use device_journal::talk::pause_rule::Energy;
@@ -127,13 +128,16 @@ fn a_take_goes_as_every_shared_story_says() {
         let ended = Told::end(takes.take().and_then(|take| take.ended()));
         let recovered = takes.recovery().and_then(|recovery| recovery.ended());
         let recovered = Told::recovered(recovered);
-        if ended != *story.end() || recovered != *story.recovered() || run.phone.has_calls_left() {
+        if ended != *story.end() || recovered != *story.recovered() {
             wrong.push(format!("{}: how it ended", story.name()));
+        }
+        if !run.phone.has_made_its_calls() {
+            wrong.push(format!("{}: the calls it made", story.name()));
         }
     }
 
     assert_eq!(wrong, Vec::<String>::new());
-    assert_eq!((stories.len(), steps), (175, 1_187));
+    assert_eq!((stories.len(), steps), (180, 1_223));
 }
 
 // The ways a take stops listening that a person or the phone brings about at any instant.
@@ -264,12 +268,13 @@ fn once_a_take_is_stopped_nothing_listens_and_no_sound_goes_out() {
     assert!(stopped_while_listening > 1_000);
 }
 
-// INV-4: whoever prints a take, what came to it or what it asks for learns lengths and counts alone.
+// INV-4: whoever prints a take, what came to it or what it asks for learns lengths and counts alone. A digest would tell a short page to whoever guesses it.
 #[test]
-fn no_word_no_level_and_no_name_of_a_call_is_printed() {
+fn no_word_no_level_no_digest_and_no_name_of_a_call_is_printed() {
     let registry = StoryPhone::registry();
     let mut printed = String::new();
     let mut calls = Vec::new();
+    let mut digests = BTreeSet::new();
 
     for story in Story::all() {
         let mut phone = StoryPhone::new(&story, &registry);
@@ -286,6 +291,10 @@ fn no_word_no_level_and_no_name_of_a_call_is_printed() {
                 phone.save(save);
             }
             printed.push_str(&format!("{stepped:?}{:?}", phone.takes));
+            if let Some(digest) = phone.mark.get("pageDigest").and_then(Json::as_str) {
+                let number = u64::from_str_radix(digest, 16).unwrap();
+                digests.extend([digest.to_owned(), number.to_string()]);
+            }
         }
     }
 
@@ -293,5 +302,6 @@ fn no_word_no_level_and_no_name_of_a_call_is_printed() {
         assert!(!printed.contains(secret), "{secret} is printed");
     }
     assert!(calls.iter().all(|call| !printed.contains(call.as_str())));
+    assert!(digests.iter().all(|digest| !printed.contains(digest.as_str())));
     assert!(printed.contains("Words(20 bytes)"));
 }

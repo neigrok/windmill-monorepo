@@ -44,8 +44,20 @@
              "page": {"text": "Up early.\n\nTea first.", "unsettled": []},
              "saved": {"body": "Up early.\n\nTea first.", "source": "spoken"},
              "mark": {"day": "2026-10-01", "bytesBefore": 9, "pageDigest": "5e4ad27e5b707044", "sessions": [{"callId": "AAAAAAAAAAAAAAAAAAAAAA", "bytesSaved": 10, "heardAt": 1790856006100}]},
-             "wakeAt": 1790856600000}}
+             "wakeAt": 1790856600000}},
+    {"at": 1790856006500, "in": {"end": true},
+     "out": {"phase": "ending", "do": [{"microphone": "closed"}], "send": [{"type": "end"}],
+             "page": {"text": "Up early.\n\nTea first.", "unsettled": []},
+             "saved": {"body": "Up early.\n\nTea first.", "source": "spoken"},
+             "mark": {"day": "2026-10-01", "bytesBefore": 9, "pageDigest": "5e4ad27e5b707044", "sessions": [{"callId": "AAAAAAAAAAAAAAAAAAAAAA", "bytesSaved": 10, "heardAt": 1790856006100}]},
+             "wakeAt": 1790856021500}},
+    {"at": 1790856007100, "in": {"heard": {"callId": "AAAAAAAAAAAAAAAAAAAAAA", "message": {"type": "ended", "stop": "completed", "code": null, "text": "Tea first.", "seconds": 1, "charged": "0.000283334", "allowance": {"tier": "one", "period": "calendar_month_utc", "limit": "7", "used": "0.000283334", "reserved": "0", "remaining": "6.999716666", "resetsAt": 1801440000000, "budgetResetsAt": null, "code": "ok", "capabilities": {"text": {"large": "large", "medium": "medium", "small": "small"}, "transcription": true}}}}},
+     "out": {"phase": "ended", "do": [], "send": [],
+             "page": {"text": "Up early.\n\nTea first.", "unsettled": []},
+             "saved": {"body": "Up early.\n\nTea first.", "source": "spoken"},
+             "mark": null,
+             "wakeAt": null}}
   ],
-  "end": null,
+  "end": {"cause": "person", "code": null, "heard": true, "turns": 1, "commits": 2, "bridges": 0},
   "recovered": null
 }
