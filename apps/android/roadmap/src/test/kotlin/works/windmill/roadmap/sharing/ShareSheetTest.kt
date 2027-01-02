@@ -217,12 +217,20 @@ class ShareSheetTest {
     }
 
     @Test
-    fun `once every step is done the Board itself offers to share`() {
-        store.change("big") { steps -> steps.map { it.copy(opens = null, doneAt = Instant.parse("2030-01-31T12:00:00Z")) } }
+    fun `once every step is done the Board itself offers to share, but not one that a step owns`() {
+        for (roadmap in listOf("big", "small")) {
+            store.change(roadmap) { steps -> steps.map { it.copy(doneAt = Instant.parse("2030-01-31T12:00:00Z")) } }
+        }
 
         inRoom {
             tap("Share")
             assertEquals(listOf("Off", "Only you can view this roadmap."), told())
+            closeSheet()
+
+            tap("Big task")
+            tap("Open subtree")
+            onNodeWithText("Add a step whenever you’re ready.").assertIsDisplayed()
+            onNodeWithText("Share").assertDoesNotExist()
         }
     }
 }
