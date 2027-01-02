@@ -33,36 +33,63 @@ class FakeGraph(
         )
     }
 
-    // Each name has the side that its step says, while the steps are far enough from each other, and all of them stay.
+    // Each name has the side that its step says, or the next that has room, while the steps are far enough from each other,
+    // and all of them stay. One without room is left out, as the library does it: only the chosen step's, which comes first,
+    // stands all the same.
     override suspend fun names(type: NameType) = object : Names {
         override suspend fun place(moment: NamesMoment, now: Long, last: StandingNames?) = object : StandingNames {
             override val changesAt = null
-            override val names = if (moment.camera.zoom < 0.4) emptyList() else rows.indices.map { name(it, moment, type) }
+            override val names = if (moment.camera.zoom < 0.4) emptyList() else apart(moment, type)
         }
     }
 
-    private fun name(step: Int, moment: NamesMoment, type: NameType): StandingName {
+    private fun apart(moment: NamesMoment, type: NameType): List<StandingName> {
+        val free = with(moment.canvas) { Bounds(left, top, width - right, height - bottom) }
+        val taken = rows.indices.map { disc(it, moment) }.toMutableList()
+
+        fun hasRoom(name: Bounds): Boolean {
+            val isInside = name.left >= free.left && name.top >= free.top && name.right <= free.right && name.bottom <= free.bottom
+            return isInside && taken.none { name.left < it.right && it.left < name.right && name.top < it.bottom && it.top < name.bottom }
+        }
+
+        return rows.indices.sortedBy { it != moment.selected }.mapNotNull { step ->
+            val names = (listOf(sides[step]) + NameSide.entries).map { name(step, it, moment, type) }
+            val name = names.find { hasRoom(it.box) } ?: names.first().takeIf { step == moment.selected }
+
+            name?.also { taken += it.box }
+        }
+    }
+
+    private val StandingName.box get() = Bounds(left, top, left + width, top + height)
+
+    private fun disc(step: Int, moment: NamesMoment): Bounds {
+        val half = (if (seats.crowned[step]) seats.disc.crownedWidth else seats.disc.width) * moment.camera.zoom / 2
+        val across = (seats.across[step] - moment.camera.across) * moment.camera.zoom + moment.canvas.middleAcross
+        val down = (seats.down[step] - moment.camera.down) * moment.camera.zoom + moment.canvas.middleDown
+
+        return Bounds(across - half, down - half, across + half, down + half)
+    }
+
+    private fun name(step: Int, side: NameSide, moment: NamesMoment, type: NameType): StandingName {
         val under = moment.additions.find { it.step == step }
         val before = under?.before ?: 0.0
         val lines = wrapped(rows[step].title.orEmpty(), type, before)
         val width = maxOf(type.measure(lines).max() + before, under?.underWidth ?: 0.0) + 8
         val height = type.line * lines.size + (under?.underHeight ?: 0.0)
 
-        val disc = (if (seats.crowned[step]) seats.disc.crownedWidth else seats.disc.width) * moment.camera.zoom
-        val across = (seats.across[step] - moment.camera.across) * moment.camera.zoom + moment.canvas.middleAcross
-        val down = (seats.down[step] - moment.camera.down) * moment.camera.zoom + moment.canvas.middleDown
-        val left = when (sides[step]) {
-            NameSide.Below, NameSide.Above -> across - width / 2
-            NameSide.Right -> across + disc / 2 + 8
-            NameSide.Left -> across - disc / 2 - 8 - width
+        val disc = disc(step, moment)
+        val left = when (side) {
+            NameSide.Below, NameSide.Above -> (disc.left + disc.right - width) / 2
+            NameSide.Right -> disc.right + 8
+            NameSide.Left -> disc.left - 8 - width
         }
-        val top = when (sides[step]) {
-            NameSide.Below -> down + disc / 2 + 8
-            NameSide.Above -> down - disc / 2 - 8 - height
-            NameSide.Right, NameSide.Left -> down - height / 2
+        val top = when (side) {
+            NameSide.Below -> disc.bottom + 8
+            NameSide.Above -> disc.top - 8 - height
+            NameSide.Right, NameSide.Left -> (disc.top + disc.bottom - height) / 2
         }
 
-        return StandingName(step, lines, sides[step], left, top, width, height, waits = false)
+        return StandingName(step, lines, side, left, top, width, height, waits = false)
     }
 
     // On two lines where one is too short for it.
