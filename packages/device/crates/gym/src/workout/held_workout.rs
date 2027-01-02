@@ -124,11 +124,9 @@ impl HeldWorkout {
         }
     }
 
-    // Whether it is finished as it is drawn, or closed itself.
+    // Whether someone finished it, or it closed itself.
     pub fn is_over(&self) -> bool {
-        let shown = NotedWorkout::new(self.workout().clone(), self.stored_sets.clone());
-
-        shown.logged().is_closed(self.now)
+        self.logged().is_closed(self.now)
     }
 }
 
@@ -147,7 +145,7 @@ mod tests {
     use crate::workout::log::HeldLog;
     use crate::workout::sets::SetBook;
 
-    // A workout that is over and one that is open, with a set each. The reps are those of the set in the first.
+    // A workout that is over and one that is open, with a set each, and one that was deleted from the second. The reps are those of the set in the first.
     fn gym(reps: &str) -> HeldGym {
         let record = |type_name: &str, id: &str, fields: &str| {
             let stamp = "1000:0:r_aaaaaaaaaaaa";
@@ -170,6 +168,8 @@ mod tests {
             record("set", "set00001", &set("session1", reps)),
             record("session", "session2", r#""startedAt":[4000,"@"]"#),
             record("set", "set00002", &set("session2", r#""reps":[5,"@"],"#)),
+            record("set", "set00003", &set("session2", r#""reps":[5,"@"],"#))
+                .replace("alive", "dead"),
         ];
 
         let rows = Json::parse(format!("[{}]", rows.join(",")).as_bytes()).unwrap();
@@ -195,8 +195,29 @@ mod tests {
         assert_eq!(open.id().as_str(), "session2");
     }
 
+    // Each of two phones may have begun one before it heard of the other's.
     #[test]
-    fn a_set_is_not_written_over_one_of_another_workout() {
+    fn of_two_workouts_that_are_open_a_person_is_in_the_one_begun_last() {
+        let begun = |id: &str, at: u64| {
+            let workout = Workout::new(WorkoutId::new(id).unwrap(), EpochMillis::new(at));
+            HeldWorkout::new(
+                StoredWorkout::new(workout, None),
+                vec![],
+                EpochMillis::new(5000),
+            )
+        };
+
+        let open = HeldWorkout::open_among(vec![
+            begun("session2", 2000),
+            begun("session3", 3000),
+            begun("session1", 1000),
+        ]);
+
+        assert_eq!(open.unwrap().id().as_str(), "session3");
+    }
+
+    #[test]
+    fn a_set_is_written_over_none_of_another_workout_and_none_that_was_deleted() {
         let gym = gym(r#""reps":[5,"@"],"#);
         let now = EpochMillis::new(5000);
         let open = HeldWorkout::open(&gym, now).unwrap().unwrap();
@@ -215,8 +236,9 @@ mod tests {
             book.log(&NotedSet::new(set, String::new())).map(|_| "written")
         };
 
-        let taken = Refused::Taken(RecordRef::Set(SetId::new("set00001").unwrap()));
-        assert_eq!(logged("set00001"), Err(taken));
-        assert_eq!(logged("set00003"), Ok("written"));
+        let taken = |id: &str| Err(Refused::Taken(RecordRef::Set(SetId::new(id).unwrap())));
+        assert_eq!(logged("set00001"), taken("set00001"));
+        assert_eq!(logged("set00003"), taken("set00003"));
+        assert_eq!(logged("set00004"), Ok("written"));
     }
 }

@@ -208,15 +208,6 @@ impl KeySet {
         touched.map(|touched| Self::search_range(Table::OutboxEntry, touched))
     }
 
-    // The entries that touch a record of one type, whichever scope each lives in.
-    pub fn touching_type(handle: &Handle, type_name: &str) -> [Self; 2] {
-        let touching = [
-            SearchKey::drawing_type(handle, type_name),
-            SearchKey::referring_type(handle, type_name),
-        ];
-        touching.map(|touching| Self::search_range(Table::OutboxEntry, touching))
-    }
-
     // The entries that write a scope: by their intent, or by a prediction of their command.
     pub fn touching_scope(handle: &Handle, scope: &ScopeRef) -> Self {
         Self::search_range(Table::OutboxEntry, SearchKey::written(handle, scope))

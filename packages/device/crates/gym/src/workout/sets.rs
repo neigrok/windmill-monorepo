@@ -7,7 +7,6 @@ use product_gym::workout::{LoggedSet, LoggedWorkout, NotedSet};
 use sync_core::id::RecordId;
 use sync_core::json::Json;
 use sync_core::number::Number;
-use sync_core::record::Record;
 
 use crate::catalogue::Catalogue;
 use crate::errors::Refused;
@@ -48,8 +47,8 @@ impl<'w> SetBook<'w> {
         if self.catalogue.find(set.movement()).is_none() {
             return Err(Refused::UnknownMovement(set.movement().clone()));
         }
-        let under_its_id = self.drawn.record(GymScope::SET, set.id().as_str());
-        if under_its_id.is_some_and(Record::is_visible) {
+        // An id is one set's for good, whether or not that one was deleted since.
+        if self.drawn.record(GymScope::SET, set.id().as_str()).is_some() {
             return Err(Refused::Taken(RecordRef::Set(set.id().clone())));
         }
 
