@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">এই প্রস্তাবের উত্তর আগেই দেওয়া হয়েছে। প্রয়োগ হয়নি।</string>
     <string name="applied_removal">প্রয়োগ হয়েছে · %1$s · রুটিন সরানো হয়েছে</string>
     <string name="applied_what">প্রয়োগ হয়েছে · %1$s</string>
+    <string name="applying">প্রয়োগ হচ্ছে…</string>
     <string name="ask_about_training">আপনার ট্রেনিং নিয়ে জিজ্ঞেস করুন</string>
     <string name="barbell">বারবেল</string>
     <string name="best_in_twelve_weeks">12 সপ্তাহে সেরা: %1$s, %2$s থেকে।</string>
@@ -342,6 +343,7 @@
     <string name="removed_from_plan">সরানো হয়েছে</string>
     <string name="removes_copy_on_device">এতে এই ডিভাইসে সেভ করা কপিটি স্থায়ীভাবে মুছে যাবে।</string>
     <string name="removes_copy_on_phone">এতে এই ফোনে সেভ করা কপিটি স্থায়ীভাবে মুছে যাবে।</string>
+    <string name="removing">সরানো হচ্ছে…</string>
     <string name="renamed_in_proposal">নাম বদলেছে</string>
     <string name="replaced_not_applied">নতুন একটি প্রস্তাব এটির জায়গা নিয়েছে। প্রয়োগ হয়নি।</string>
     <string name="reps">রেপ</string>

@@ -3,11 +3,14 @@ package works.windmill.gym.coach.proposal
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -31,10 +34,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
-import works.windmill.design.acts.Button
 import works.windmill.design.acts.ButtonSize
-import works.windmill.design.acts.ButtonState
-import works.windmill.design.bars.TwoAnswers
+import works.windmill.design.acts.ButtonStyle
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
 import works.windmill.gym.coach.Proposal
@@ -47,23 +48,34 @@ import works.windmill.gym.routines.counted
 // So many changes are shown before one asks for the rest.
 private const val AT_FIRST = 2
 
-// What one can do with a proposal from its card. It is never applied from there: that stands in the review, under all of
-// its changes. While a decision is under way neither can be pressed.
-internal class ProposalActs(val isBusy: Boolean, val onReview: (Proposal) -> Unit, val onReject: (Proposal) -> Unit)
-
-// What was proposed, where it was said. Decided, it stays as the record of what changed.
+// What was proposed, where it was said, and answered there. Its changes open all of them on a page. Decided, it stays as the
+// record of what changed.
 @Composable
-internal fun ProposalCard(proposal: Proposal, reader: ProposalReader, isWorkoutOpen: Boolean, acts: ProposalActs) {
+internal fun ProposalCard(
+    proposal: Proposal,
+    reader: ProposalReader,
+    isWorkoutOpen: Boolean,
+    acts: ProposalActs,
+    onReview: (Proposal) -> Unit,
+) {
     when (val standing = proposal.standing) {
         ProposalStanding.Waiting -> Card {
-            Head(proposal.subject(isWorkoutOpen), proposal.target.name(), proposal.suggested(isWorkoutOpen))
-            ShortChanges(proposal, reader, isDimmed = false)
+            val subject = proposal.subject(isWorkoutOpen)
+
+            Head(subject, proposal.target.name(), proposal.suggested(isWorkoutOpen))
+            ShortChanges(proposal, reader, isDimmed = false, onReview = { onReview(proposal) })
             proposal.notApplied?.let { NotAppliedLine(proposal.words(it)) }
 
-            val state = if (acts.isBusy) ButtonState.Disabled else ButtonState.Enabled
-            TwoAnswers(
-                no = { Button(stringResource(OfCoach.string.reject), { acts.onReject(proposal) }, size = ButtonSize.Small, state = state) },
-                yes = { Button(stringResource(OfCoach.string.review), { acts.onReview(proposal) }, size = ButtonSize.Small, state = state) },
+            ProposalAnswers(
+                proposal,
+                acts,
+                yes = if (proposal.isRemoval) R.string.remove_routine else OfCoach.string.apply,
+                style = when {
+                    proposal.isRemoval -> ButtonStyle.Danger
+                    subject == Subject.Later -> ButtonStyle.Neutral
+                    else -> ButtonStyle.Filled
+                },
+                ButtonSize.Small,
                 Modifier.padding(bottom = Space.line),
             )
         }
@@ -163,7 +175,7 @@ internal fun Head(subject: Subject, title: String, line: String?, isDimmed: Bool
 
 // The first of them, and the rest behind a line that opens them. Once all are shown, so is how much it leaves alone.
 @Composable
-private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: Boolean) {
+private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: Boolean, onReview: (() -> Unit)? = null) {
     val changes = proposal.shownChanges(reader)
     val more = changes.drop(AT_FIRST)
     var isOpen by rememberSaveable { mutableStateOf(false) }
@@ -171,7 +183,7 @@ private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: B
     if (changes.isEmpty()) return
 
     HorizontalDivider()
-    ChangeLines(changes.take(AT_FIRST), isDimmed)
+    ChangeLines(changes.take(AT_FIRST), isDimmed, onReview)
 
     if (more.isNotEmpty()) {
         HorizontalDivider()
@@ -179,7 +191,7 @@ private fun ShortChanges(proposal: Proposal, reader: ProposalReader, isDimmed: B
         if (!isOpen) return
 
         HorizontalDivider()
-        ChangeLines(more, isDimmed)
+        ChangeLines(more, isDimmed, onReview)
     }
     if (proposal.unchanged > 0) {
         HorizontalDivider()
@@ -210,13 +222,22 @@ private fun MoreLine(count: Int, isOpen: Boolean, onTap: () -> Unit) {
 
 // The account did not follow an Apply, and the person can answer it once more.
 @Composable
-internal fun NotAppliedLine(words: String) =
-    Text(
-        words,
-        Modifier.padding(vertical = Space.line).semantics { liveRegion = LiveRegionMode.Polite },
-        color = MaterialTheme.colorScheme.error,
-        style = MaterialTheme.typography.bodyMedium,
-    )
+internal fun NotAppliedLine(words: String, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.error
+
+    Row(
+        modifier
+            .fillMaxWidth()
+            .padding(bottom = Space.line)
+            .semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        Arrangement.spacedBy(Space.line),
+    ) {
+        Box(Modifier.width(24.dp), Alignment.Center) {
+            Icon(painterResource(Design.drawable.warning), contentDescription = null, Modifier.size(20.dp), ink)
+        }
+        Text(words, color = ink, style = MaterialTheme.typography.bodyMedium)
+    }
+}
 
 // One line where a card stood: it was rejected, or is gone.
 @Composable

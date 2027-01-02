@@ -9,11 +9,15 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.AndroidComposeUiTest
 import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.StateRestorationTester
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasScrollToIndexAction
+import androidx.compose.ui.test.isNotEnabled
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -70,23 +74,30 @@ class ProposalTest {
         RuntimeEnvironment.setQualifiers("en-w412dp-h915dp-mdpi")
     }
 
-    private fun inRoom(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) =
+    private fun inRoom(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
         runAndroidComposeUiTest<ComponentActivity> {
-            setContent { rig.Room() }
+            val restoration = StateRestorationTester(this)
+            restoration.setContent { rig.Room() }
             waitForIdle()
-            steps()
+            steps(restoration)
         }
 
-    private fun inTalk(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.() -> Unit) = inRoom(rig) {
-        tap("Coach")
-        onAllNodesWithContentDescription("History").onLast().performClick()
-        waitForIdle()
-        tap("Big talk")
-        steps()
-    }
+    private fun inTalk(rig: CoachRig, steps: AndroidComposeUiTest<ComponentActivity>.(StateRestorationTester) -> Unit) =
+        inRoom(rig) { restoration ->
+            tap("Coach")
+            onAllNodesWithContentDescription("History").onLast().performClick()
+            waitForIdle()
+            tap("Big talk")
+            steps(restoration)
+        }
 
     private fun AndroidComposeUiTest<ComponentActivity>.tap(words: String) {
         onAllNodesWithText(words).onLast().performClick()
+        waitForIdle()
+    }
+
+    private fun AndroidComposeUiTest<ComponentActivity>.tapFirst(words: String) {
+        onAllNodesWithText(words).onFirst().performClick()
         waitForIdle()
     }
 
@@ -113,18 +124,18 @@ class ProposalTest {
     }
 
     @Test
-    fun `a card tells the first changes and offers no way to apply them unseen`() = inTalk(CoachRig(listOf(heavy))) {
+    fun `a card tells the first changes, each in one breath, and the rest when it is asked`() = inTalk(CoachRig(listOf(heavy))) {
         val expected = listOf(
             "Legs 3 suggested changes",
-            "Changed, Back Squat", "Sets, 3 to 4", "Reps, 5", "Load, 100\u00A0kg to 102.5\u00A0kg",
-            "Changed, Leg Curl", "Sets, 3 to 4", "Reps, 5", "Load, 100\u00A0kg to 102.5\u00A0kg",
-            "1 more change", "Reject", "Review",
+            "Changed, Back Squat Sets, 3 to 4 Reps, 5 Load, 100\u00A0kg to 102.5\u00A0kg",
+            "Changed, Leg Curl Sets, 3 to 4 Reps, 5 Load, 100\u00A0kg to 102.5\u00A0kg",
+            "1 more change", "Reject", "Apply",
         )
         assertEquals(expected, spokenCard())
 
         tap("1 more change")
         assertShows("No change: 1 movement")
-        assertGone("Apply")
+        assertGone("From Coach")
     }
 
     @Test
@@ -144,29 +155,66 @@ class ProposalTest {
 
             val expected = listOf(
                 "Legs 1 suggested change · next time",
-                "Changed, Back Squat", "Target, 2 × 5 at 100\u00A0kg to 5 × 100\u00A0kg, 5 × 110\u00A0kg", "Rest, 2 min to 150 s",
-                "Reject", "Review",
+                "Changed, Back Squat Target, 2 × 5 at 100\u00A0kg to 5 × 100\u00A0kg, 5 × 110\u00A0kg Rest, 2 min to 150 s",
+                "Reject", "Apply",
             )
             assertEquals(expected, spokenCard())
 
-            tap("Review")
+            tap("Back Squat")
             assertShows("1 change · next time")
         }
     }
 
     @Test
-    fun `a proposal is applied from its review alone, and its card says so`() {
+    fun `a person applies a proposal from its card, and the other one still waits`() {
+        val rig = CoachRig(listOf(proposal("first"), proposal("second", "Arms")))
+        inTalk(rig) {
+            tap("Apply")
+            assertEquals(listOf(ProposalId.OfRoutine("second") to Verdict.Apply), rig.talks.decisions)
+            assertShows("Applied · Arms")
+            assertShows("1 suggested change")
+            onNodeWithText("Apply").assertIsEnabled()
+        }
+    }
+
+    @Test
+    fun `a card's changes open its review, which applies it as well`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
-            tap("Review")
+            tap("Back Squat")
             assertShows("From Coach")
             assertShows("3 changes")
             assertEquals(emptyList<Any>(), rig.talks.decisions)
 
             tap("Apply")
             assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
-            assertGone("From Coach", "Reject", "Review")
+            assertGone("From Coach", "Reject", "Apply")
             assertShows("Applied · Legs")
+        }
+    }
+
+    @Test
+    fun `while an Apply is under way its card and its review say so, and no proposal takes another answer`() {
+        val rig = CoachRig(listOf(proposal("first"), proposal("second", "Arms")))
+        inTalk(rig) {
+            runBlocking { rig.talks.slowly.lock() }
+            tap("Apply")
+            onNodeWithText("Applying…").assertIsNotEnabled()
+            onNodeWithText("Apply").assertIsNotEnabled()
+            onAllNodesWithText("Reject").assertAll(isNotEnabled())
+
+            tap("Applying…")
+            tap("Apply")
+            tap("Reject")
+            tap("Back Squat")
+            assertShows("From Coach")
+            onAllNodesWithText("Applying…").onLast().assertIsNotEnabled()
+            onAllNodesWithText("Reject").assertAll(isNotEnabled())
+
+            tap("Applying…")
+            rig.talks.slowly.unlock()
+            waitForIdle()
+            assertEquals(listOf(ProposalId.OfRoutine("second") to Verdict.Apply), rig.talks.decisions)
         }
     }
 
@@ -180,7 +228,6 @@ class ProposalTest {
 
         val seen = CoachRig(listOf(heavy))
         inTalk(seen) {
-            tap("Review")
             tap("Apply")
             onAllNodesWithText("Applied · Legs").assertCountEquals(1)
             assertEquals(listOf("Applied · Legs"), announced())
@@ -202,7 +249,7 @@ class ProposalTest {
         inTalk(halfAway) {
             halfAway.talks.tell("big", answer("a2", (1..14).joinToString("\n\n") { "Part $it" }, "2030-06-15T10:20:10"))
             waitForIdle()
-            onNodeWithText("Review").assertIsDisplayed()
+            onNodeWithText("Apply").assertIsDisplayed()
             onNodeWithText("3 suggested changes").assertIsNotDisplayed()
 
             halfAway.asks.decide(heavy, Verdict.Apply)
@@ -250,9 +297,11 @@ class ProposalTest {
         val rig = CoachRig(listOf(heavy.copy(notApplied = NotApplied.Settled)))
         inTalk(rig) {
             assertShows("This suggestion was already answered. Not applied.")
-            tap("Review")
+            onNodeWithText("Try again").assertIsEnabled()
+
+            tap("Back Squat")
             assertShows("This suggestion was already answered. Not applied.")
-            tap("Apply")
+            tap("Try again")
             assertEquals(listOf(heavyId to Verdict.Apply), rig.talks.decisions)
         }
 
@@ -275,7 +324,7 @@ class ProposalTest {
         val lost = RefusedChange("1", WhyRefused.WorkoutFinished, RefusedSet("Back Squat", Lift(102.5, 5)))
         val rig = CoachRig(listOf(heavy), refused = lost)
         inTalk(rig) {
-            tap("Review")
+            tap("Back Squat")
             onNodeWithText("Back Squat 102.5 × 5 not sent. This workout has already finished.").assertIsDisplayed()
 
             tap("Apply")
@@ -304,7 +353,7 @@ class ProposalTest {
             runBlocking { rig.talks.slowly.lock() }
             tap("Reject")
             onNodeWithText("Reject").assertIsNotEnabled()
-            onNodeWithText("Review").assertIsNotEnabled()
+            onNodeWithText("Apply").assertIsNotEnabled()
 
             rig.asks.decide(heavy, Verdict.Dismiss)
             rig.asks.keep(NoteDraft.new("big", hint = null).copy(text = "Big goal"))
@@ -320,7 +369,11 @@ class ProposalTest {
 
     @Test
     fun `a routine goes only after a question, which one can say no to`() {
-        val rig = CoachRig(emptyList(), tools = listOf(proposal("gone", "Arms", isRemoval = true, author = Author.Agent("Claude"))))
+        val tool = Author.Agent("Claude")
+        val rig = CoachRig(
+            emptyList(),
+            tools = listOf(proposal("gone", "Arms", isRemoval = true, author = tool), proposal("other", isRemoval = true, author = tool)),
+        )
         inRoom(rig) {
             tap("Arms · a removal")
             tap("Remove")
@@ -334,6 +387,28 @@ class ProposalTest {
             assertEquals(listOf(ProposalId.OfRoutine("gone") to Verdict.Apply), rig.talks.decisions)
             mainClock.advanceTimeBy(500)
             assertShows("Applied · Arms · routine removed")
+        }
+    }
+
+    @Test
+    fun `a removal asks from its card as well, about its own routine, and still once Android has ended the app`() {
+        val rig = CoachRig(listOf(proposal("legs", isRemoval = true), proposal("arms", "Arms", isRemoval = true)))
+        inTalk(rig) { restoration ->
+            tapFirst("Remove routine")
+            assertShows("Remove Legs?")
+            assertShows("Coach suggested this. Your past Legs workouts stay in the log.")
+            tap("Cancel")
+            assertGone("Remove Legs?")
+            assertEquals(emptyList<Any>(), rig.talks.decisions)
+
+            tap("Remove routine")
+            restoration.emulateSaveAndRestore()
+            waitForIdle()
+            assertShows("Remove Arms?")
+            tap("Remove routine")
+            assertEquals(listOf(ProposalId.OfRoutine("arms") to Verdict.Apply), rig.talks.decisions)
+            assertShows("Applied · Arms · routine removed")
+            onAllNodesWithText("Remove routine").assertCountEquals(1)
         }
     }
 
@@ -357,7 +432,7 @@ class ProposalTest {
     fun `what is not applied stays in review, with why`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
-            tap("Review")
+            tap("Back Squat")
             rig.talks.writes = false
             tap("Apply")
             assertShows("Gym could not save this change. Try again.")
@@ -366,7 +441,7 @@ class ProposalTest {
 
         val late = CoachRig(listOf(heavy))
         inTalk(late) {
-            tap("Review")
+            tap("Back Squat")
             late.talks.refuses = DecisionRefusal.Outdated(OutdatedBy.RoutineChanged)
             tap("Apply")
             assertShows("Legs changed after this suggestion. Not applied.")
@@ -381,16 +456,16 @@ class ProposalTest {
     fun `what goes out of date while it is reviewed can no longer be decided`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
-            tap("Review")
+            tap("Back Squat")
             rig.talks.change(heavy.copy(standing = ProposalStanding.Outdated(OutdatedBy.Replaced)))
             waitForIdle()
             assertShows("Out of date")
             assertShows("A newer suggestion replaced this one. Nothing was applied.")
-            assertGone("Apply", "Reject", "Review")
+            assertGone("Apply", "Reject")
 
             goBack()
             assertShows("Legs · Out of date")
-            assertGone("Apply", "Reject", "Review")
+            assertGone("Apply", "Reject")
         }
     }
 
@@ -398,7 +473,7 @@ class ProposalTest {
     fun `a proposal that is gone is said to be only where all of them are here`() {
         val rig = CoachRig(listOf(heavy))
         inTalk(rig) {
-            tap("Review")
+            tap("Back Squat")
             rig.talks.isWhole = false
             rig.talks.propose(emptyList())
             waitForIdle()

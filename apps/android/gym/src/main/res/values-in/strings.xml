@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">Saran ini sudah dijawab. Tidak diterapkan.</string>
     <string name="applied_removal">Diterapkan · %1$s · rutinitas dihapus</string>
     <string name="applied_what">Diterapkan · %1$s</string>
+    <string name="applying">Menerapkan…</string>
     <string name="ask_about_training">Tanya soal latihanmu</string>
     <string name="barbell">Barbel</string>
     <string name="best_in_twelve_weeks">Terbaik dalam 12 minggu: %1$s, dari %2$s.</string>
@@ -324,6 +325,7 @@
     <string name="removed_from_plan">Dihapus</string>
     <string name="removes_copy_on_device">Ini menghapus permanen salinan yang tersimpan di perangkat ini.</string>
     <string name="removes_copy_on_phone">Ini menghapus permanen salinan yang tersimpan di ponsel ini.</string>
+    <string name="removing">Menghapus…</string>
     <string name="renamed_in_proposal">Nama diganti</string>
     <string name="replaced_not_applied">Saran yang lebih baru menggantikan saran ini. Tidak diterapkan.</string>
     <string name="reps">Rep</string>

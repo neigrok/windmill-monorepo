@@ -1,5 +1,6 @@
 package works.windmill.gym.coach.proposal
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -18,12 +19,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.sp
+import works.windmill.coach.R as OfCoach
 import works.windmill.design.R as Design
 import works.windmill.design.theme.Space
 import works.windmill.gym.R
@@ -61,23 +64,26 @@ private fun Change.shown(reader: ProposalReader): ShownChange {
     return ShownChange(kind, title, values.map { it.words(moved, reader.numbers) })
 }
 
-// Each change under the one before it, with a line between them.
+// Each change under the one before it, with a line between them. Where they stand short of all there is, each opens the review.
 @Composable
-internal fun ChangeLines(changes: List<ShownChange>, isDimmed: Boolean) {
+internal fun ChangeLines(changes: List<ShownChange>, isDimmed: Boolean, onReview: (() -> Unit)? = null) {
     changes.forEachIndexed { at, change ->
         if (at > 0) HorizontalDivider()
-        ChangeLine(change, isDimmed)
+        ChangeLine(change, isDimmed, onReview)
     }
 }
 
 @Composable
-private fun ChangeLine(change: ShownChange, isDimmed: Boolean) {
+private fun ChangeLine(change: ShownChange, isDimmed: Boolean, onReview: (() -> Unit)?) {
     val quiet = MaterialTheme.colorScheme.onSurfaceVariant
     val kind = stringResource(change.kind.words())
     val isGone = change.kind == ChangeKind.Removed
     val spoken = if (change.title == kind) kind else "$kind, ${change.title}"
+    val opening = onReview?.let {
+        Modifier.clickable(onClickLabel = stringResource(OfCoach.string.review), role = Role.Button, onClick = it)
+    } ?: Modifier
 
-    Row(Modifier.fillMaxWidth().padding(vertical = Space.line), Arrangement.spacedBy(Space.line)) {
+    Row(opening.fillMaxWidth().padding(vertical = Space.line), Arrangement.spacedBy(Space.line)) {
         Icon(painterResource(change.kind.symbol()), contentDescription = null, tint = if (isDimmed) quiet else change.kind.ink())
 
         Column(verticalArrangement = Arrangement.spacedBy(Space.hair)) {

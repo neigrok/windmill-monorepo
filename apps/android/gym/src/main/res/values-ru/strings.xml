@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">На это предложение уже есть ответ. Не применено.</string>
     <string name="applied_removal">Применено · %1$s · комплекс удалён</string>
     <string name="applied_what">Применено · %1$s</string>
+    <string name="applying">Применяем…</string>
     <string name="ask_about_training">Спроси о своих тренировках</string>
     <string name="barbell">Штанга</string>
     <string name="best_in_twelve_weeks">Лучшее за 12 недель: %1$s, по подходу %2$s.</string>
@@ -378,6 +379,7 @@
     <string name="removed_from_plan">Удалено</string>
     <string name="removes_copy_on_device">Копия на этом устройстве будет удалена навсегда.</string>
     <string name="removes_copy_on_phone">Копия на этом телефоне будет удалена навсегда.</string>
+    <string name="removing">Удаление…</string>
     <string name="renamed_in_proposal">Переименовано</string>
     <string name="replaced_not_applied">Это предложение заменено более новым. Не применено.</string>
     <string name="reps">Повторения</string>

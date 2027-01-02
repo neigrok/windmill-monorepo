@@ -47,7 +47,8 @@ private const val DOT = " · "
 internal class GymPartActs(
     val reader: ProposalReader,
     val isWorkoutOpen: Boolean,
-    val proposals: ProposalActs,
+    val answers: ProposalActs,
+    val onReview: (Proposal) -> Unit,
     val onRoutine: ((String) -> Unit)?,
     val onNote: ((Note) -> Unit)?,
     val onKeep: (() -> Unit)?,
@@ -56,7 +57,7 @@ internal class GymPartActs(
 @Composable
 internal fun GymPartView(part: GymPart, acts: GymPartActs) {
     when (part) {
-        is GymPart.Proposed -> ProposalCard(part.proposal, acts.reader, acts.isWorkoutOpen, acts.proposals)
+        is GymPart.Proposed -> ProposalCard(part.proposal, acts.reader, acts.isWorkoutOpen, acts.answers, acts.onReview)
         is GymPart.GoneProposals -> Column { repeat(part.count) { QuietProposalLine(stringResource(R.string.proposal_is_gone)) } }
         is GymPart.Routines -> MadeRoutines(part.routines, acts.onRoutine)
         is GymPart.SavedNote -> SavedNote(part.note, acts.onNote)

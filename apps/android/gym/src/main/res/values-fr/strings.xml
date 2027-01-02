@@ -17,6 +17,7 @@
     <string name="already_answered_not_applied">Cette suggestion a déjà reçu une réponse. Non appliquée.</string>
     <string name="applied_removal">Appliquée · %1$s · routine supprimée</string>
     <string name="applied_what">Appliquée · %1$s</string>
+    <string name="applying">Application…</string>
     <string name="ask_about_training">Pose une question sur ton entraînement</string>
     <string name="barbell">Barre</string>
     <string name="best_in_twelve_weeks">Meilleur sur 12 semaines : %1$s, avec %2$s.</string>
@@ -360,6 +361,7 @@
     <string name="removed_from_plan">Retiré</string>
     <string name="removes_copy_on_device">Cela supprime définitivement la copie enregistrée sur cet appareil.</string>
     <string name="removes_copy_on_phone">Cela supprime définitivement la copie enregistrée sur ce téléphone.</string>
+    <string name="removing">Suppression…</string>
     <string name="renamed_in_proposal">Renommée</string>
     <string name="replaced_not_applied">Une suggestion plus récente a remplacé celle-ci. Non appliquée.</string>
     <string name="reps">Rép.</string>
