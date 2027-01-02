@@ -326,9 +326,12 @@ class GymRoomTest {
         onNodeWithText("Name it to save it.", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(0, store.saves.size)
 
-        onNode(field("Routine name")).performTextInput("Big routine")
-        waitForIdle()
-        onNodeWithText("Name it to save it.", useUnmergedTree = true).assertDoesNotExist()
+        // Once one was typed it is asked for at the next Save alone.
+        for (name in listOf("Small routine", "", "Big routine")) {
+            onNode(field("Routine name")).performTextReplacement(name)
+            waitForIdle()
+            onNodeWithText("Name it to save it.", useUnmergedTree = true).assertDoesNotExist()
+        }
         tap("Save")
         assertEquals(listOf("back-squat"), store.saves.single().lines.map { it.movement })
     }

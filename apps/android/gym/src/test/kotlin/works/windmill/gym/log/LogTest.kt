@@ -423,15 +423,17 @@ class LogTest {
     @Test
     fun `a log with nothing in it is called empty only once all of it is here`() {
         store = LogFake(program, isEmpty = true, isWhole = false)
-        inLog {
+        inLog { restoration ->
             assertSays("Your full training history needs a connection to finish syncing.")
             onNodeWithText("No workouts yet").assertDoesNotExist()
 
-            // It stands until it is closed, and is not told again on the way back.
+            // It stands until it is closed, and is not told again on the way back, nor as the phone is turned.
             mainClock.advanceTimeBy(60_000)
             tapSymbol("Dismiss")
             goBack()
             tap("The log")
+            restoration.emulateSaveAndRestore()
+            mainClock.advanceTimeBy(500)
             onNodeWithText("Your full training history needs a connection to finish syncing.").assertDoesNotExist()
 
             store.complete()
