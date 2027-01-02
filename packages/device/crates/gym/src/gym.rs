@@ -262,6 +262,7 @@ mod tests {
     use crate::coach::standing_gym::StandingGym;
     use crate::history::chart::ChartWindow;
     use crate::history::log_page::LogPage;
+    use crate::history::logbook::LogReach;
     use crate::history::past::History;
     use crate::history::record::MovementRecord;
     use crate::history::weigh_ins::WeighInSave;
@@ -654,12 +655,28 @@ mod tests {
             Outcome::Done(())
         );
         phone.start(Some(&routine));
-        assert!(phone.open_workout().unwrap().movements()[0].last_time().is_some());
+
+        // By the part that a person sees first, and by all of it.
+        let told = || {
+            [Reading::First, Reading::Whole].map(|reading| {
+                let read = phone.gym.picture(EpochMillis::new(phone.now), reading).unwrap();
+                let held = read.into_parts().0.unwrap();
+                let shown = held.shown();
+                let open = shown.workout().unwrap().unwrap();
+                (shown.log_reach(), open.movements()[0].last_time().is_some())
+            })
+        };
+        assert_eq!(
+            told(),
+            [(LogReach::NotReadYet, true), (LogReach::Whole, true)]
+        );
 
         phone.sign_in();
 
-        assert!(phone.open_workout().unwrap().movements()[0].last_time().is_none());
-        assert!(!phone.held().shown().logbook().unwrap().is_whole());
+        assert_eq!(
+            told(),
+            [(LogReach::NotReadYet, false), (LogReach::NotWhole, false)]
+        );
         assert!(!phone.held().shown().is_whole());
     }
 
@@ -826,6 +843,30 @@ mod tests {
         let remove = WorkoutEdit::Remove(movement("back-squat"));
         assert_eq!(phone.edit(&id, remove), Outcome::Done(()));
         assert!(walked(&phone.open_workout().unwrap()).is_empty());
+    }
+
+    // The rack shows what is drawn, so the set that waits there is the one after the last that is drawn.
+    #[test]
+    fn a_set_is_logged_in_the_place_of_one_whose_deletion_may_still_be_undone() {
+        let phone = Phone::new("held_set");
+        let routine = phone.add_day("Big day", &["back-squat"]);
+        let id = phone.start(Some(&routine));
+        for _ in 0..2 {
+            assert_eq!(phone.log_set(&id, "back-squat", 80.0), Outcome::Done(()));
+        }
+
+        let open = phone.open_workout().unwrap();
+        let deletion = HeldDeletion {
+            type_name: GymScope::SET,
+            id: open.movements()[0].sets()[1].set().id().as_str().to_owned(),
+        };
+        phone.gym.store.write(phone.plan(), deletion).unwrap();
+        assert_eq!(walked(&phone.open_workout().unwrap()), [("back-squat", 1)]);
+
+        assert_eq!(phone.log_set(&id, "back-squat", 90.0), Outcome::Done(()));
+        let open = phone.open_workout().unwrap();
+        let loads = open.movements()[0].sets().iter().map(|set| set.set().load().kg());
+        assert_eq!(loads.collect::<Vec<_>>(), [80.0, 90.0]);
     }
 
     #[test]
@@ -1582,15 +1623,18 @@ mod tests {
         assert_eq!(phone.act(below), Outcome::Refused(gone));
     }
 
-    // A note whose deletion waits for its Undo, as another app of the account leaves one.
+    // A deletion that waits for its Undo, as another app of the account leaves one.
     #[derive(Clone)]
-    struct DeleteNote(&'static str);
+    struct HeldDeletion {
+        type_name: &'static str,
+        id: String,
+    }
 
-    impl WritingFunction for DeleteNote {
+    impl WritingFunction for HeldDeletion {
         type Answer = ();
 
         fn run(self, desk: &mut WritingDesk<'_, '_>) -> Result<Drafted<()>, TurnError> {
-            let delete = RecordWrite::delete(GymScope::NOTE, RecordId::named(self.0));
+            let delete = RecordWrite::delete(self.type_name, RecordId::named(&self.id));
             let gym = GymScope::new()?;
             let draft = Draft::new().with(delete).held();
             let gesture = draft.gesture(desk.store().registry(), gym.scope())?;
@@ -1605,7 +1649,11 @@ mod tests {
         let same = r#"{"id":"note-0002","title":"Big note","body":"First"}"#;
 
         let saved = phone.ask(GymAbility::SaveNote, first);
-        phone.gym.store.write(phone.plan(), DeleteNote("note-0001")).unwrap();
+        let deletion = HeldDeletion {
+            type_name: GymScope::NOTE,
+            id: "note-0001".to_owned(),
+        };
+        phone.gym.store.write(phone.plan(), deletion).unwrap();
 
         assert_eq!(phone.ask(GymAbility::ListNotes, "{}"), r#"{"notes":[]}"#);
         assert_eq!(phone.ask(GymAbility::SaveNote, first), saved);

@@ -56,7 +56,7 @@ impl PlanChange {
     }
 
     pub fn refuse_closed(workout: &HeldWorkout) -> Result<(), Refused> {
-        match workout.logged().is_closed(workout.now()) {
+        match workout.is_over() {
             true => Err(Refused::WorkoutFinished(workout.id().clone())),
             false => Ok(()),
         }
