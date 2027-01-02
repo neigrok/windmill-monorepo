@@ -83,11 +83,6 @@ impl Session {
         self.commits
     }
 
-    // Whether a message of it is still listened to.
-    pub fn is_heard(&self) -> bool {
-        !self.is_lost && self.last_words.is_none()
-    }
-
     // Whether it was heard to its own end.
     pub fn is_whole(&self) -> bool {
         self.has_started && self.is_answered && !self.is_lost

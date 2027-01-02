@@ -272,9 +272,9 @@ impl Take {
         self.offset_seconds = offset_seconds;
     }
 
-    // It listens already, and whether it may begin is still being asked.
+    // It listens already, and whether it may begin is still being asked. A slow one has a session from its press on.
     pub fn awaits_check(&self) -> bool {
-        self.opening == Opening::Quick && self.sessions.is_empty() && !self.has_ended()
+        !self.has_sessions() && !self.has_ended()
     }
 
     // Until then nothing of it has reached the service.
@@ -424,10 +424,10 @@ impl Take {
         self.phase = TakePhase::Ended;
     }
 
-    // The first cause stays, and the last code.
+    // The first cause stays. A code comes with what ends the take at once, so no other stands before it.
     fn blame(&mut self, cause: EndCause, code: Option<LiveCode>) {
         self.cause = self.cause.or(Some(cause));
-        self.code = code.or(self.code);
+        self.code = code;
     }
 
     fn mark(&self) -> TakeMark {
@@ -598,14 +598,13 @@ impl Take {
         self.sessions.iter_mut().find(|session| session.call() == call)
     }
 
-    // The session that a message or a loss is of, or none where it is an earlier one's or nobody listens to it any more.
+    // The session that a message or a loss is of. Only the last is listened to: where one was lost or gave its last words, another follows or the take ends.
     fn heard_session(&mut self, call: &CallId) -> Option<&mut Session> {
-        let is_last = self.sessions.last().is_some_and(|session| session.call() == call);
-        if self.has_ended() || !is_last {
+        if self.has_ended() {
             return None;
         }
 
-        self.session(call).filter(|session| session.is_heard())
+        self.sessions.last_mut().filter(|session| session.call() == call)
     }
 
     pub fn hear(

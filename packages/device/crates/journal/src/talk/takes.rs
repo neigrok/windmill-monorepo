@@ -95,16 +95,16 @@ impl Takes {
         }
     }
 
-    // The next that is due, and whose. Of two at one instant and of one kind the take's comes first: a quick one listens while a recovery still reads.
+    // The next that is due, and whose. A quick take listens while a recovery still reads, and the two wait for nothing of one kind.
     fn deadline(&self) -> Option<(Part, Deadline)> {
         let take = self.take.as_ref().and_then(Take::deadline);
         let recovery = self.recovery.as_ref().and_then(TakeRecovery::deadline);
+        let waiting = [
+            take.map(|deadline| (Part::Take, deadline)),
+            recovery.map(|deadline| (Part::Recovery, deadline)),
+        ];
 
-        match (take, recovery) {
-            (Some(take), Some(recovery)) if recovery < take => Some((Part::Recovery, recovery)),
-            (Some(take), Some(_) | None) => Some((Part::Take, take)),
-            (None, recovery) => recovery.map(|recovery| (Part::Recovery, recovery)),
-        }
+        waiting.into_iter().flatten().min_by_key(|(_, deadline)| *deadline)
     }
 
     fn meet_deadlines(&mut self, until: EpochMillis, desk: &mut StepDesk<'_>) {
