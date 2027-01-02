@@ -308,7 +308,8 @@ service links it (`services/roadmap`, `services/gym`). The client half grows bes
     `NoCommands` is. `NothingElsewhere` is the part of a product that holds no global id outside its scopes.
   - `ports::call`: what a server-origin call admits. An `IntentBuilder` opens an intent or a scope with
     its trees (`Initial`) and, under their locks, builds what it writes there (`Built`). `CallAdmits`
-    gives a call's first builder and each later one from the results so far. `FixedIntent` is the
+    gives a call's first builder and each later one from the results so far, and the `CallNote` its
+    commits hand to the product's projection unread. `FixedIntent` is the
     builder of an intent known whole, and `InOrder` the admits known before the call runs.
   - `ports::clock` (`Clock`, `Entropy`, and `ClockFloor`, which seeds a restarted engine's clock
     above every stored server stamp), `ports::publisher` (`Publisher` and the committed

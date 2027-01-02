@@ -20,8 +20,8 @@ use sync_server::ports::call::{
     Built, BuiltDeltas, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder,
 };
 use sync_server::ports::product::{
-    Binding, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery, Effects,
-    IdState, Locked, NothingElsewhere, OwnScope, Projection, ResolvedPart,
+    Binding, CallNote, CommandCall, CommandOutcome, Commands, Committed, Declared, Discovery,
+    Effects, IdState, Locked, NothingElsewhere, OwnScope, Projection, ResolvedPart,
 };
 use sync_server::refusal::Refusal;
 use sync_server::runtimes::{InlineRuntime, TokioRuntime};
@@ -216,6 +216,10 @@ struct TwoCards<'r> {
 impl<T> CallAdmits<T> for TwoCards<'_> {
     type Builder = NextRecord;
 
+    fn note(&self) -> Option<&CallNote> {
+        None
+    }
+
     fn first(&self) -> NextRecord {
         NextRecord::card(self.registry, "Big task")
     }
@@ -281,7 +285,7 @@ impl<T: Send> Commands<T> for SilentCommands {
     }
 }
 
-// A read model of what each committed admission tells it: its gesture, changes and created scopes.
+// A read model of what each committed admission tells it: its gesture, its call's note, changes and created scopes.
 struct Told {
     committed: Arc<Mutex<Vec<String>>>,
 }
@@ -305,9 +309,10 @@ impl<T: Send> Projection<T> for Told {
 
     fn project(&self, committed: &Committed) {
         let gesture = committed.gesture().map_or("none", GestureId::as_str);
+        let note = committed.note().map_or("no note", CallNote::as_str);
         let created: Vec<String> = committed.created().iter().map(ScopeKey::to_string).collect();
         let told = format!(
-            "{gesture}: {} changed, {created:?} created",
+            "{gesture}, {note}: {} changed, {created:?} created",
             committed.changes().len()
         );
         self.committed.lock().unwrap_or_else(PoisonError::into_inner).push(told);
@@ -611,7 +616,7 @@ fn a_builder_with_nothing_to_write_advances_and_publishes_nothing_and_its_answer
     assert!(engine.frames().is_empty());
     assert_eq!(
         *committed.lock().unwrap(),
-        [r#"Original request: 0 changed, ["acct:John Doe/probe"] created"#]
+        [r#"Original request, no note: 0 changed, ["acct:John Doe/probe"] created"#]
     );
     assert_eq!(
         engine.dumped().unwrap(),
@@ -793,7 +798,7 @@ fn a_builder_reads_an_id_another_scope_holds_or_whose_tree_another_governs_as_fo
 }
 
 #[test]
-fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
+fn every_intent_of_a_call_carries_the_calls_gesture_and_its_note_whatever_it_names_itself() {
     let committed = Arc::default();
     let probe = ProbeBinding::new().unwrap();
     let registry = probe.registry();
@@ -831,7 +836,9 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
         br#"{"scope": "self/probe", "cmd": {"name": "probe.copy", "args": {"src": "b_00000001", "dst": "b_00000002"}}}"#,
     )
     .unwrap();
-    let card_and_day = InOrder::new(FixedIntent::new(&card)).then(FixedIntent::new(&day));
+    let card_and_day = InOrder::new(FixedIntent::new(&card))
+        .then(FixedIntent::new(&day))
+        .with_note(CallNote::new("from Big laptop"));
     let same_day_twice = InOrder::new(FixedIntent::new(&day)).then(FixedIntent::new(&day));
     let copied = InOrder::new(Scripted::new(
         "self/probe",
@@ -862,11 +869,11 @@ fn every_intent_of_a_call_carries_the_calls_gesture_whatever_it_names_itself() {
     assert_eq!(
         *committed.lock().unwrap(),
         [
-            r#"Original request: 1 changed, ["acct:John Doe/probe"] created"#,
-            "Original request: 1 changed, [] created",
-            "srv_00000000000000000000000000000001: 1 changed, [] created",
-            "srv_00000000000000000000000000000001: 1 changed, [] created",
-            "srv_00000000000000000000000000000002: 0 changed, [] created",
+            r#"Original request, from Big laptop: 1 changed, ["acct:John Doe/probe"] created"#,
+            "Original request, from Big laptop: 1 changed, [] created",
+            "srv_00000000000000000000000000000001, no note: 1 changed, [] created",
+            "srv_00000000000000000000000000000001, no note: 1 changed, [] created",
+            "srv_00000000000000000000000000000002, no note: 0 changed, [] created",
         ]
     );
 }

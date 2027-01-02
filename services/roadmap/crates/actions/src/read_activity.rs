@@ -74,6 +74,6 @@ impl<S: Store, A> ReadActivity<S, A> {
         let limit = asked.limit().count();
         let rows = self.activity.find_latest_after(read, tree, asked.since(), limit).await?;
 
-        Ok(rows.iter().filter_map(|row| ActivityEvent::new(roadmap, row)).collect())
+        Ok(rows.iter().filter_map(|row| ActivityEvent::new(roadmap, row, reader)).collect())
     }
 }

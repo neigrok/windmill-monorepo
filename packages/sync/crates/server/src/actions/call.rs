@@ -63,6 +63,7 @@ where
             let sender = Sender::Call {
                 gesture: &gesture,
                 part: request.as_ref().map(|request| CallPart::new(request, k)),
+                note: admits.note(),
             };
             let admission = Admission::new(caller, sender, self.clock().server_now());
 

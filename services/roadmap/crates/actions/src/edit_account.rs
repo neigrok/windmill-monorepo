@@ -99,7 +99,7 @@ impl<S: Store, C: PlannedCalls> EditAccount<S, C> {
             };
             let call = Arc::new(call);
 
-            let called = self.calls.call(caller.account(), sending.request(), Arc::clone(&call));
+            let called = self.calls.call(caller, sending.request(), Arc::clone(&call));
             match (called.await, refused) {
                 (Ok(CallAnswer::Done(reply)), _) => return Ok(reply),
                 (Ok(CallAnswer::Refused(refusal)), _) => {

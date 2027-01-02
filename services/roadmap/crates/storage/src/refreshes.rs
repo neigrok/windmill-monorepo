@@ -1,6 +1,6 @@
 use product_roadmap::PRODUCT;
-use product_roadmap::ids::TreeId;
-use product_roadmap::refresh::{ListingRefresh, RefreshState, Staleness, Version};
+use product_roadmap::ids::{TreeId, Version};
+use product_roadmap::refresh::{ListingRefresh, RefreshState, Staleness};
 use product_roadmap::repositories::RefreshRepository;
 use product_roadmap::time::EpochMillis;
 use sqlx::postgres::PgRow;
@@ -16,16 +16,6 @@ pub struct PgRefreshes;
 impl PgRefreshes {
     pub fn new() -> PgRefreshes {
         PgRefreshes
-    }
-
-    // How many rows the table holds.
-    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
-        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.refreshes")
-            .fetch_one(connection)
-            .await
-            .map_err(store_fault)?;
-
-        Ok(counted.cast_unsigned())
     }
 
     pub fn stored_refresh(row: &PgRow) -> Result<ListingRefresh, StoreFault> {

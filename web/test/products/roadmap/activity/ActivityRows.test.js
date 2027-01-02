@@ -17,6 +17,17 @@ test('a completion snapshot names no actor while known actors retain their attri
   assert.equal(render(EventSentence, { event: { ...event, actor: 'You' }, node: null }), '<b>You</b> completed <span class="st-event-obj st-event-obj--dead">Choose a course</span>');
 });
 
+test('what an agent did names its connection, and a change of the roadmap itself reads as the service tells it', () => {
+  const added = { verb: 'added', label: 'Big task', actor: 'Claude Code', summary: 'added Big task' };
+  const described = { verb: 'described', label: 'Big task', actor: 'Claude Code', summary: 'changed the description of Big task' };
+  const guided = { verb: 'changed-guide', label: '', actor: null, summary: 'changed the guide' };
+
+  assert.equal(render(EventSentence, { event: added, node: null }), '<b>Claude Code</b> added a step <span class="st-event-obj st-event-obj--dead">Big task</span>');
+  assert.equal(render(EventSentence, { event: described, node: null }), '<b>Claude Code</b> changed the description of Big task');
+  assert.equal(render(EventSentence, { event: guided, node: null }), ' changed the guide');
+  assert.match(render(ActorAvatar, { event: guided }), /st-event-avatar--system.*lucide-pencil/);
+});
+
 test('touch Activity renders the exact shipped empty state outside the Tab order', () => {
   assert.equal(render(ActivityRows, { groups: [], nodesById: new Map(), onOpenStep() {} }),
     `<div class="st-roadmap-activity-rows" tabindex="-1"><p class="st-activity-empty">${ACTIVITY.empty}</p></div>`);

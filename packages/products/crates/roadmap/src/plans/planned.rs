@@ -12,7 +12,7 @@ use crate::reads::reader::Reader;
 use crate::records::{Edge, EdgeKey, Hue, Kind, Life, Step, Tree};
 use crate::roadmap::Roadmap;
 use crate::time::RecordStamp;
-use crate::values::{KindDescription, KindLabel};
+use crate::values::{AgentName, KindDescription, KindLabel};
 
 // A plan's writes and its receipt, with the trees whose rows the receipt counts, which its call pins as it read them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -85,6 +85,7 @@ impl Grant {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Caller {
     account: AccountId,
+    agent: Option<AgentName>,
     grants: BTreeSet<Grant>,
 }
 
@@ -92,12 +93,22 @@ impl Caller {
     pub fn new(account: AccountId, grants: &[Grant]) -> Caller {
         Caller {
             account,
+            agent: None,
             grants: grants.iter().copied().collect(),
         }
     }
 
+    pub fn with_agent(self, agent: Option<AgentName>) -> Caller {
+        Caller { agent, ..self }
+    }
+
     pub fn account(&self) -> &AccountId {
         &self.account
+    }
+
+    // The agent that calls for the account, none where the person's own app does.
+    pub fn agent(&self) -> Option<&AgentName> {
+        self.agent.as_ref()
     }
 
     pub fn require(&self, grant: Grant) -> Result<(), PlanError> {

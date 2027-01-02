@@ -241,7 +241,9 @@ must be public.
   `0005_threshold_limits.sql` (`ai · a closed period keeps the limit it last admitted under, and a crossing
   fires once for each limit`) refuses a ledger that has applied it:
   rolled back to, it exits at start and restarts in a loop, and `/v1/calls/*` answers 502; dispatch
-  with that commit or a newer one ([services/ai/RUNBOOK.md](../services/ai/RUNBOOK.md)). Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
+  with that commit or a newer one ([services/ai/RUNBOOK.md](../services/ai/RUNBOOK.md)). A `roadmap-<sha>` built before
+  roadmap's `0003_activity_agent.sql` (`roadmap · the activity names the agent an edit came through`) refuses its store in the
+  same way, and `/roadmap/*` and `/v1/trees/*` answer 502: past that migration too the way is forward. Only the images go back: the run renders `.env` and ships `docker-compose.yml`, the Caddyfile and
   `deploy-production.sh` from the branch it is dispatched on (`main` only). Nothing refuses a commit too old for those
   files, but for one from before the accounts service (`39d867761` is the last): its image has no `windmill-accounts` to ask
   about its settings, so the run ends on `FAIL the server does not start on these settings; nothing was deployed`.

@@ -1,7 +1,7 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 
 use product_roadmap::batch::{Batch, VersionedBatch};
-use product_roadmap::errors::{BatchError, OptimisticLockingError};
+use product_roadmap::errors::{BatchError, OptimisticLockingError, VersionedRow};
 use product_roadmap::ids::{AccountId, TreeId, TreeSeq};
 use product_roadmap::repositories::BatchWriter;
 use sqlx::PgConnection;
@@ -9,6 +9,8 @@ use sync_postgres::store::PgHandle;
 use sync_server::errors::StoreFault;
 
 use crate::activity::PgActivity;
+use crate::agents::PgAgents;
+use crate::assignments::PgAssignments;
 use crate::forks::PgForks;
 use crate::listings::PgListings;
 use crate::refreshes::PgRefreshes;
@@ -19,6 +21,8 @@ pub struct PgBatchWriter {
     forks: PgForks,
     listings: PgListings,
     refreshes: PgRefreshes,
+    agents: PgAgents,
+    assignments: PgAssignments,
 }
 
 impl PgBatchWriter {
@@ -27,12 +31,16 @@ impl PgBatchWriter {
         forks: PgForks,
         listings: PgListings,
         refreshes: PgRefreshes,
+        agents: PgAgents,
+        assignments: PgAssignments,
     ) -> PgBatchWriter {
         PgBatchWriter {
             activity,
             forks,
             listings,
             refreshes,
+            agents,
+            assignments,
         }
     }
 
@@ -43,6 +51,8 @@ impl PgBatchWriter {
             PgForks::new(),
             PgListings::new(),
             PgRefreshes::new(),
+            PgAgents::new(),
+            PgAssignments::new(),
         )
     }
 
@@ -84,25 +94,14 @@ impl PgBatchWriter {
             self.forks.remove(connection, &purged).await?;
             self.listings.remove(connection, &purged).await?;
             self.refreshes.purge(connection, &purged).await?;
+            self.assignments.purge(connection, &purged).await?;
         }
 
         let erased: Vec<&AccountId> = batch.erased().iter().collect();
         self.listings.erase(connection, &erased).await?;
+        self.agents.erase(connection, &erased).await?;
 
         Ok(())
-    }
-
-    // How many rows each of roadmap's tables holds, by its name: a copy fills them while they hold none.
-    pub async fn count_rows(
-        &self,
-        connection: &mut PgConnection,
-    ) -> Result<BTreeMap<&'static str, u64>, StoreFault> {
-        Ok(BTreeMap::from([
-            ("roadmap.activity", self.activity.count(connection).await?),
-            ("roadmap.forks", self.forks.count(connection).await?),
-            ("roadmap.listings", self.listings.count(connection).await?),
-            ("roadmap.refreshes", self.refreshes.count(connection).await?),
-        ]))
     }
 }
 
@@ -127,8 +126,44 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
         let connection = handle.connection();
         let batch = saved.batch();
 
+        // The agents that go make the places of those that come.
+        for agent in saved.forgotten_agents().values() {
+            let stood = self.agents.delete(connection, agent).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let conflict = OptimisticLockingError::new(VersionedRow::Agent, agent.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+        for agent in saved.agents().values() {
+            let stood = self.agents.save(connection, agent).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let conflict = OptimisticLockingError::new(VersionedRow::Agent, agent.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+
+        // A step that goes from one agent to another is forgotten before it is taken.
+        for (place, assignment) in saved.forgotten_assignments() {
+            let stood =
+                self.assignments.delete(connection, assignment).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Assignment(place.tree());
+                let conflict = OptimisticLockingError::new(row, assignment.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+        for (place, assignment) in saved.assignments() {
+            let stood =
+                self.assignments.insert(connection, assignment).await.map_err(BatchError::Fault)?;
+            if !stood {
+                let row = VersionedRow::Assignment(place.tree());
+                let conflict = OptimisticLockingError::new(row, assignment.version());
+                return Err(BatchError::Conflict(conflict));
+            }
+        }
+
         let saved_trees = saved.refreshes().keys();
-        let forgotten_trees = saved.forgotten().keys();
+        let forgotten_trees = saved.forgotten_refreshes().keys();
         let marked_trees = batch.stale().keys();
         let refreshed_rows: BTreeSet<TreeId> =
             saved_trees.chain(forgotten_trees).chain(marked_trees).copied().collect();
@@ -137,15 +172,17 @@ impl<H: PgHandle> BatchWriter<H> for PgBatchWriter {
                 let stood =
                     self.refreshes.save(connection, refresh).await.map_err(BatchError::Fault)?;
                 if !stood {
-                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    let row = VersionedRow::Refresh(tree);
+                    let conflict = OptimisticLockingError::new(row, Some(refresh.version()));
                     return Err(BatchError::Conflict(conflict));
                 }
             }
-            if let Some(refresh) = saved.forgotten().get(&tree) {
+            if let Some(refresh) = saved.forgotten_refreshes().get(&tree) {
                 let stood =
                     self.refreshes.delete(connection, refresh).await.map_err(BatchError::Fault)?;
                 if !stood {
-                    let conflict = OptimisticLockingError::new(tree, refresh.version());
+                    let row = VersionedRow::Refresh(tree);
+                    let conflict = OptimisticLockingError::new(row, Some(refresh.version()));
                     return Err(BatchError::Conflict(conflict));
                 }
             }
