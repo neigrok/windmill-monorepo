@@ -123,7 +123,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
                 reply,
             ));
 
-            let called = self.calls.call(caller.account(), sending.request(), Arc::clone(&call));
+            let called = self.calls.call(caller, sending.request(), Arc::clone(&call));
             match called.await {
                 Ok(CallAnswer::Done(reply)) => return Ok(reply),
                 Ok(CallAnswer::Refused(refusal)) => {
@@ -158,7 +158,7 @@ impl<S: Store, C: PlannedCalls> EditTree<S, C> {
         }
 
         let call = Arc::new(EditCall::declined(E::CALL, sending.args()));
-        match self.calls.call(caller.account(), sending.request(), call).await {
+        match self.calls.call(caller, sending.request(), call).await {
             Ok(CallAnswer::Done(reply)) => Ok(reply),
             Ok(CallAnswer::Refused(refusal)) => {
                 let stored = EditFailure::engine(Some(edit.tree()), refusal);

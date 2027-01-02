@@ -180,7 +180,7 @@ served web directory. See [deployment](deploy/README.md) and
   screens, and in [apps/android](apps/android/README.md).
   [The table of its screens](docs/design/android/screens.md) says what becomes of each of the iPhone's.
   [Agents on the tree](docs/foundation/roadmap-agents.md), which lets agents take a roadmap's steps by themselves,
-  is designed and not built.
+  is designed. The runner, in a repository of its own, is built; the service's part is not.
   [One address for agents](docs/foundation/agents-gateway.md) serves `/mcp` in front of every product's tools; the
   gateway's [ARCHITECTURE.md](services/agents-gateway/ARCHITECTURE.md) says how it is made.
   [The accounts service](docs/foundation/accounts-service.md) keeps the accounts every product shares; its

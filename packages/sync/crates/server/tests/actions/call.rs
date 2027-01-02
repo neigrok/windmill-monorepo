@@ -8,7 +8,7 @@ use sync_memory::store::MemoryProductStorage;
 use sync_probe::memory::MemoryProbeTables;
 use sync_server::errors::{AdapterReport, FaultCause, RuleError, StoreFault};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
-use sync_server::ports::product::Locked;
+use sync_server::ports::product::{CallNote, Locked};
 use sync_server::ports::publisher::{Frame, Publisher};
 
 use crate::recorded::{FailedWrite, RecordedProbe};
@@ -49,6 +49,10 @@ struct Slow<'c> {
 
 impl<'c> CallAdmits<MemoryProductStorage<MemoryProbeTables>> for Slow<'c> {
     type Builder = FixedIntent<'c>;
+
+    fn note(&self) -> Option<&CallNote> {
+        None
+    }
 
     fn first(&self) -> Self::Builder {
         FixedIntent::new(self.card)

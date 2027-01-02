@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use actions::calls::{PlannedCalls, ServerCalls};
 use actions::claim_listing_refresh::ClaimListingRefresh;
@@ -11,7 +12,8 @@ use binding::calls::planned::{CallProgress, PlannedAdmits, PlannedCall, PlannedR
 use binding::codec::RecordCodec;
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
-use product_roadmap::ids::{AccountId, RequestId, TreeId};
+use product_roadmap::ids::{RequestId, TreeId};
+use product_roadmap::plans::planned::Caller;
 use product_roadmap::time::EpochMillis;
 use sqlx::PgPool;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -256,17 +258,17 @@ impl<'e, 'c> EngineCalls<'e, 'c> {
 impl ServerCalls for EngineCalls<'_, '_> {
     async fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         _place: Arc<CallPlace>,
     ) -> Result<CallAnswer<C::Receipt, C::Refusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
-        let admits = BuiltAdmits::new(&self.codec, &*call);
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
+        let admits = BuiltAdmits::new(&self.codec, &*call, caller.agent());
         let request = request.map(RequestId::as_str);
         let args = call.args();
 
-        let called = self.engine.engine().call(&caller, request, call.tool(), &args, &admits);
+        let called = self.engine.engine().call(&account, request, call.tool(), &args, &admits);
         let admitted = called.await.map_err(CallFailure::Call)?;
         Ok(admits.answer(&admitted))
     }
@@ -275,17 +277,41 @@ impl ServerCalls for EngineCalls<'_, '_> {
 impl PlannedCalls for EngineCalls<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
-        let caller = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let progress = CallProgress::new();
-        let admits = PlannedAdmits::new(&self.codec, &*call, &progress);
+        let admits = PlannedAdmits::new(&self.codec, &*call, &progress, caller.agent());
         let request = request.map(RequestId::as_str);
 
-        let called = self.engine.engine().call(&caller, request, call.tool(), call.args(), &admits);
+        let called =
+            self.engine.engine().call(&account, request, call.tool(), call.args(), &admits);
         admits.answer(called.await).map_err(CallFailure::from)
+    }
+}
+
+// Returns once so many sessions of the test's database wait on an advisory lock; fails after ten seconds.
+pub async fn wait_for_locked(tables: &PgPool, sessions: i64) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+
+    loop {
+        let waiting: i64 = sqlx::query_scalar(
+            "select count(*) from pg_locks where locktype = 'advisory' and not granted
+               and database = (select oid from pg_database where datname = current_database())",
+        )
+        .fetch_one(tables)
+        .await
+        .unwrap();
+        if waiting >= sessions {
+            return;
+        }
+        if Instant::now() > deadline {
+            panic!("waited for {sessions} sessions on an advisory lock, saw {waiting}");
+        }
+
+        tokio::time::sleep(Duration::from_millis(10)).await;
     }
 }
 

@@ -6,7 +6,7 @@ use sync_core::id::{ScopeRef, TreeId};
 use sync_core::json::{Json, Object};
 
 use crate::errors::RuleError;
-use crate::ports::product::Locked;
+use crate::ports::product::{CallNote, Locked};
 
 // One admit of a server-origin call: what it opens, then what it writes there.
 pub trait IntentBuilder<T>: Send + Sync {
@@ -114,6 +114,9 @@ impl<T> IntentBuilder<T> for FixedIntent<'_> {
 pub trait CallAdmits<T>: Send + Sync {
     type Builder: IntentBuilder<T>;
 
+    // What every commit of the call hands the product's projection, unread by the engine.
+    fn note(&self) -> Option<&CallNote>;
+
     fn first(&self) -> Self::Builder;
 
     // The admit after these results, new and replayed ones alike, or none to end the call.
@@ -125,6 +128,7 @@ pub trait CallAdmits<T>: Send + Sync {
 pub struct InOrder<B> {
     first: B,
     later: Vec<B>,
+    note: Option<CallNote>,
 }
 
 impl<B> InOrder<B> {
@@ -132,6 +136,14 @@ impl<B> InOrder<B> {
         Self {
             first,
             later: Vec::new(),
+            note: None,
+        }
+    }
+
+    pub fn with_note(self, note: CallNote) -> Self {
+        Self {
+            note: Some(note),
+            ..self
         }
     }
 
@@ -143,6 +155,10 @@ impl<B> InOrder<B> {
 
 impl<T, B: IntentBuilder<T> + Clone> CallAdmits<T> for InOrder<B> {
     type Builder = B;
+
+    fn note(&self) -> Option<&CallNote> {
+        self.note.as_ref()
+    }
 
     fn first(&self) -> B {
         self.first.clone()

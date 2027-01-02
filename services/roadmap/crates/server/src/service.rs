@@ -67,7 +67,7 @@ impl Service {
         Running::run(Self::start(config, clock), stop).await
     }
 
-    // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub and the listings.
+    // `clock` is the wall time every part reads: the engine, the credentials' cache, the live hub, the listings, the agents.
     pub async fn start(config: &Config, clock: Arc<dyn Clock>) -> Result<Running, StartError> {
         let web_root = WebRoot::new(config.web_root()).await?;
 

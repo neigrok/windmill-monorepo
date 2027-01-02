@@ -524,6 +524,7 @@ where
         }
 
         let (mut batch, committed, frames) = applied.into_parts(admission.origin(), working);
+        let committed = committed.with_note(admission.note().cloned());
         if let Some(receipt) = &receipt {
             receipt.store(&result, &mut batch);
         }

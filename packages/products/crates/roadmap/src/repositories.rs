@@ -1,5 +1,7 @@
 use std::future::Future;
 
+use crate::agents::agent::Agent;
+use crate::agents::assignments::Assignment;
 use crate::batch::{Batch, VersionedBatch};
 use crate::deeds::ActivityRow;
 use crate::errors::BatchError;
@@ -89,7 +91,29 @@ pub trait RefreshRepository<H>: Send + Sync {
     ) -> impl Future<Output = Result<Vec<ListingRefresh>, Self::Fault>> + Send;
 }
 
-// Writes a blind batch, failing only by a fault, or saves a versioned one, refused whole where a refresh moved.
+pub trait AgentRepository<H>: Send + Sync {
+    type Fault: Send;
+
+    // The account's agents, however long silent.
+    fn find_by_owner(
+        &self,
+        handle: &mut H,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<Agent>, Self::Fault>> + Send;
+}
+
+pub trait AssignmentRepository<H>: Send + Sync {
+    type Fault: Send;
+
+    // Every step the account's agents took and have not left for another, those whose hold is over among them.
+    fn find_by_owner(
+        &self,
+        handle: &mut H,
+        owner: &AccountId,
+    ) -> impl Future<Output = Result<Vec<Assignment>, Self::Fault>> + Send;
+}
+
+// Writes a blind batch, failing only by a fault, or saves a versioned one, refused whole where a row moved.
 pub trait BatchWriter<H>: Send + Sync {
     type Fault: Send;
 

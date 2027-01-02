@@ -79,6 +79,33 @@ impl FolderId {
     }
 }
 
+// An agent's id, which its runner made and keeps: whatever the agent is named and serves, it is the same one.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AgentId(Box<str>);
+
+impl AgentId {
+    pub const MAX_CHARS: usize = 64;
+
+    pub fn new(value: &str) -> Result<AgentId, IdError> {
+        let length = 1..=AgentId::MAX_CHARS;
+        let length_fits = length.contains(&value.len());
+        let alphabet_fits =
+            value.bytes().all(|byte| byte.is_ascii_alphanumeric() || byte == b'_' || byte == b'-');
+        if !length_fits || !alphabet_fits {
+            return Err(IdError::Agent {
+                value: value.to_owned(),
+                length,
+            });
+        }
+
+        Ok(AgentId(value.into()))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RequestId(Box<str>);
 
@@ -355,6 +382,20 @@ impl GestureId {
     }
 }
 
+// The version a row was stored at: the store moves it at every write, and a write names the one it loaded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Version(u64);
+
+impl Version {
+    pub fn new(value: u64) -> Version {
+        Version(value)
+    }
+
+    pub fn value(self) -> u64 {
+        self.0
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct TreeSeq(u64);
 
@@ -555,6 +596,40 @@ mod tests {
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "t_0123456789abcdef0" is not"#.to_owned()),
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "0123456789abcdef" is not"#.to_owned()),
                 Err(r#"a tree id is t_ and 16 lowercase hex digits, and "t_0123456789abcdeg" is not"#.to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn an_agent_id_takes_1_to_64_letters_digits_and_marks() {
+        let ids = [
+            "7",
+            "laptop-1_A",
+            &"a".repeat(64),
+            "",
+            &"a".repeat(65),
+            "big laptop",
+            "é",
+        ]
+        .map(|value| {
+            AgentId::new(value).map(|id| id.as_str().len()).map_err(|error| error.to_string())
+        });
+
+        let refused = |value: &str| {
+            Err(format!(
+                "an agent id is 1 to 64 of A-Z, a-z, 0-9, _ and -, and {value:?} is not"
+            ))
+        };
+        assert_eq!(
+            ids,
+            [
+                Ok(1),
+                Ok(10),
+                Ok(64),
+                refused(""),
+                refused(&"a".repeat(65)),
+                refused("big laptop"),
+                refused("é"),
             ]
         );
     }

@@ -192,13 +192,14 @@ languages, name one address. Settings no longer tells two connections apart by p
 switches, which no board draws, so [consistency.md](../design/consistency.md) records them.
 
 **Documents that name the old addresses:** roadmap-service.md §7.1, §8, §11 and R-7; gym-service.md §0, §3 and §7;
-[roadmap-agents.md](roadmap-agents.md) §7 (below); the accounts service's AUTH, AUTHZ and RUNBOOK, and `deploy/README.md`; the
+[roadmap-agents.md](roadmap-agents.md) §8 (below); the accounts service's AUTH, AUTHZ and RUNBOOK, and `deploy/README.md`; the
 ARCHITECTURE and RUNBOOK of both services and of `packages/service`; consistency.md; marketing report 12; the `verify`
 skill. The local stack, the roadmap rig and the iPhone's gym flow connect at `/mcp` too.
 
 **Agents on the tree keep an address of their own,** as the owner ruled on 2026-12-22 and again on 2026-12-24. Their key
-opens nothing at `/mcp`. `/roadmap/mcp` closes with this change like `/gym/mcp`, and the build of the agents opens it
-again for their keys alone ([roadmap-agents.md](roadmap-agents.md) §7). Until then no agent's key exists.
+opens nothing at `/mcp`. `/roadmap/mcp` closes with this change like `/gym/mcp`, and opens again for their keys alone
+([roadmap-agents.md](roadmap-agents.md) §8). That is put off until the owner asks for it. Until then no agent's key
+exists, and an agent works through its owner's connection at `/mcp`.
 
 ## §8 What speaks against one address
 
