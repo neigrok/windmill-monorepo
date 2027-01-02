@@ -443,6 +443,10 @@ impl Account {
         roadmap.steps().iter().filter_map(|step| self.opened.opening(id, step.id())).collect()
     }
 
+    pub fn opening(&self, id: TreeId, step: &StepId) -> Option<&Opening> {
+        self.opened.opening(id, step)
+    }
+
     pub fn followed_opening(&self, id: TreeId, step: &StepId) -> Option<&Opening> {
         self.opened.followed_opening(id, step)
     }

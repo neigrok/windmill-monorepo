@@ -78,7 +78,7 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             answered.extend(results.iter().map(|result| result["s"].as_str().unwrap().to_owned()));
         }
 
-        // No door writes forks or requests yet, and roadmap declares no serial: each is written as one would be.
+        // Forks, requests and agents have doors of their own, and roadmap declares no serial: each is written as one would be.
         let written = [
             "insert into roadmap.forks (fork, source, owner) values
                ('t_0000000000000001', 't_0000000000000003', 'u-john-doe'),
@@ -89,6 +89,12 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             "insert into sync.row_serials (scope_id, type, id, field, grp, serial)
              select id, 'node', convert_to('\"big-task\"', 'UTF8'), 'probe', sha256('probe'), 1 from sync.scopes
              where key in ('tree:t_0000000000000001', 'tree:t_0000000000000003')",
+            "insert into roadmap.agents (owner, id, name, folder, kinds, running_since, lease_ends_at, version)
+             select account, 'laptop', 'Big laptop', 'f_0000000000000001', '{Developer}', 1000, 2000, 1
+             from (values ('u-john-doe'), ('u-jane-doe')) as accounts (account)",
+            "insert into roadmap.assignments (owner, tree, step, agent, taken_at, version) values
+               ('u-john-doe', 't_0000000000000001', 'big-task', 'laptop', 1000, 1),
+               ('u-jane-doe', 't_0000000000000003', 'big-task', 'laptop', 1000, 2)",
         ];
         for statement in written {
             sqlx::query(statement).execute(&mut tool).await.unwrap();
@@ -136,6 +142,8 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
                 "roadmap.activity",
                 vec!["t_0000000000000002 1", "t_0000000000000002 2", "t_0000000000000003 1", "t_0000000000000003 2"],
             ),
+            ("roadmap.agents", vec!["u-jane-doe laptop"]),
+            ("roadmap.assignments", vec!["u-jane-doe t_0000000000000003 big-task"]),
             ("roadmap.forks", vec!["t_0000000000000002"]),
             ("roadmap.listings", vec!["t_0000000000000002", "t_0000000000000003"]),
             ("roadmap.refreshes", vec!["t_0000000000000002", "t_0000000000000003"]),
@@ -191,6 +199,8 @@ async fn an_account_erased_twice_has_its_sockets_closed_and_leaves_no_row_of_it(
             tables_of_john,
             [
                 "roadmap.activity",
+                "roadmap.agents",
+                "roadmap.assignments",
                 "roadmap.forks",
                 "roadmap.listings",
                 "roadmap.refreshes",

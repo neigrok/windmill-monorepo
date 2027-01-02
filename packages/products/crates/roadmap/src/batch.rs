@@ -1,8 +1,11 @@
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::agents::agent::Agent;
+use crate::agents::assignments::Assignment;
 use crate::deeds::ActivityRow;
 use crate::gallery::{Fork, Listing};
-use crate::ids::{AccountId, TreeId, TreeSeq};
+use crate::ids::{AccountId, AgentId, TreeId, TreeSeq};
+use crate::records::Parent;
 use crate::refresh::{ListingRefresh, Staleness};
 
 // Every blind write one transaction makes of the read models' tables, keyed by row so a later write stands.
@@ -55,7 +58,7 @@ impl Batch {
         self.purged.extend(trees.iter().copied());
     }
 
-    // What an erasure takes: the account's listings, and its forks, whose sources then count one fewer.
+    // What an erasure takes: the account's listings, agents, their steps, and forks, whose sources count one fewer.
     pub fn erase(&mut self, owner: AccountId, forks: &[Fork]) {
         for fork in forks {
             self.remove_fork(fork.fork());
@@ -89,20 +92,23 @@ impl Batch {
     }
 }
 
-// A batch with the refreshes it saves or deletes at their loaded versions, refused whole when one has moved since.
+// A batch with the rows it saves or deletes at their loaded versions, refused whole when one has moved since.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct VersionedBatch {
     refreshes: BTreeMap<TreeId, ListingRefresh>,
-    forgotten: BTreeMap<TreeId, ListingRefresh>,
+    forgotten_refreshes: BTreeMap<TreeId, ListingRefresh>,
+    agents: BTreeMap<(AccountId, AgentId), Agent>,
+    forgotten_agents: BTreeMap<(AccountId, AgentId), Agent>,
+    assignments: BTreeMap<Parent, Assignment>,
+    forgotten_assignments: BTreeMap<Parent, Assignment>,
     batch: Batch,
 }
 
 impl VersionedBatch {
     pub fn new(batch: Batch) -> VersionedBatch {
         VersionedBatch {
-            refreshes: BTreeMap::new(),
-            forgotten: BTreeMap::new(),
             batch,
+            ..VersionedBatch::default()
         }
     }
 
@@ -115,11 +121,44 @@ impl VersionedBatch {
     }
 
     pub fn forget_refresh(&mut self, refresh: ListingRefresh) {
-        self.forgotten.insert(refresh.tree(), refresh);
+        self.forgotten_refreshes.insert(refresh.tree(), refresh);
     }
 
-    pub fn forgotten(&self) -> &BTreeMap<TreeId, ListingRefresh> {
-        &self.forgotten
+    pub fn forgotten_refreshes(&self) -> &BTreeMap<TreeId, ListingRefresh> {
+        &self.forgotten_refreshes
+    }
+
+    pub fn save_agent(&mut self, agent: Agent) {
+        self.agents.insert((agent.owner().clone(), agent.id().clone()), agent);
+    }
+
+    pub fn agents(&self) -> &BTreeMap<(AccountId, AgentId), Agent> {
+        &self.agents
+    }
+
+    pub fn forget_agent(&mut self, agent: Agent) {
+        self.forgotten_agents.insert((agent.owner().clone(), agent.id().clone()), agent);
+    }
+
+    pub fn forgotten_agents(&self) -> &BTreeMap<(AccountId, AgentId), Agent> {
+        &self.forgotten_agents
+    }
+
+    // One forgotten and one saved of the same step hand it from an agent to another.
+    pub fn save_assignment(&mut self, assignment: Assignment) {
+        self.assignments.insert(assignment.place().clone(), assignment);
+    }
+
+    pub fn assignments(&self) -> &BTreeMap<Parent, Assignment> {
+        &self.assignments
+    }
+
+    pub fn forget_assignment(&mut self, assignment: Assignment) {
+        self.forgotten_assignments.insert(assignment.place().clone(), assignment);
+    }
+
+    pub fn forgotten_assignments(&self) -> &BTreeMap<Parent, Assignment> {
+        &self.forgotten_assignments
     }
 
     pub fn batch(&self) -> &Batch {

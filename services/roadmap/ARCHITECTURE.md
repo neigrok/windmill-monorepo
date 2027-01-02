@@ -38,7 +38,7 @@ Roadmap on the library's rails (roadmap-service.md §6.2), depending on `product
   `RoadmapCommands` and `RoadmapInverses` build their command tables from their codec's registry, so the two cannot
   disagree, and the library's `NothingElsewhere` holds no declaration and answers none. `RoadmapProjection::new`
   takes the codec and the read models' tables, built at the composition root. It decodes each commit into the
-  domain's `Commit` (`project`, pure), then reads the gesture's activity rows and the ended forks, and writes the
+  domain's `Commit` (`project`, pure), the agent read from the note its call left (`RecordCodec::call_note`), then reads the gesture's activity rows and the ended forks, and writes the
   commit's `Batch` in the admitting transaction; a purge writes its own, and an erasure reads the account's forks
   and writes its own.
 - **Built calls** (`calls/`): the server's calls of several admits (engine.md §6.3), each built under its own
@@ -97,9 +97,11 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 
 ### `storage`
 
-The read models' tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql` and `0002_listings_public.sql`,
-migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
-`PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
+The product's own tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql`,
+`0003_activity_agent.sql`, `0004_agents.sql` and `0005_assignments.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per
+table, each on its own table alone: `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest
+first), `PgAgents` (an account's agents, a new one inserted only while fewer than 50 stand), `PgAssignments` (who took
+which step, a row inserted only where the step has none, never updated, and deleted with its agent), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of
 public listings read from the partial index `listings_public` alone) and `PgRefreshes`, whose every write draws a version
@@ -113,7 +115,9 @@ visibility map covers the table), and the projection moving and rolling back wit
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
 through the server's door and a replica. It pins the tree order too: a save, a write and a purge, each held between
 its two refresh rows by a third session's row lock while a writer of the same rows comes second, finish first, and
-the second waits for them, with no deadlock.
+the second waits for them, with no deadlock; so do a purge and a save that end the same assignments. And it pins an
+agent changed or forgotten only at the version it was loaded at, a step taken once and handed over only from the row
+that was read, and the assignments of a replaced agent, a purged roadmap and an erased account gone.
 
 ### `actions`
 
@@ -200,6 +204,15 @@ leaving an empty account empty, a landed rename's and a landed founding's resend
 plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone, and the statements
 a delete and a folder's delete cost at 1 and 60 roadmaps.
 
+An agent's request, behind the `Takes` port: `TakeNode` (`take_node.rs`) reads the owner's whole account, agents and
+assignments in one snapshot, has the domain decide, and saves under `Store::write(owner)`, whole again for as long as a
+save meets another's. `tests/postgres/take_node.rs` pins ten agents that ask at once handed a step each and the same one
+again, an agent that turns back to its step as another takes it, a dead agent's step handed to one of nine as its lease
+ends, none of ten agents that were silent together for an hour handed another's step, an agent made, changed and renewed
+beside another account's, a folder deleted or another's refused, the 51st refused until the longest silent has been so
+for a day, two first requests at once under one id and for the last place, and an erased account's agents gone with all
+they took.
+
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
 (`refresh_listing.rs`) refreshes one from one snapshot of its tree's neighbourhood (`StoredNeighbourhood`,
@@ -221,13 +234,13 @@ holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 
-Roadmap's tools behind the shared MCP protocol ([`service_mcp`](../../packages/service/ARCHITECTURE.md)), over the `Reads`
-and `Edits` ports, with no HTTP in it (§7). `roadmap_tools.rs`'s `RoadmapTools` implements the protocol's `Tools`: it runs a
+Roadmap's tools behind the shared MCP protocol ([`service_mcp`](../../packages/service/ARCHITECTURE.md)), over the `Reads`,
+`Edits` and `Takes` ports, with no HTTP in it (§7). `roadmap_tools.rs`'s `RoadmapTools` implements the protocol's `Tools`: it runs a
 call the shared endpoint admitted, whose caller holds the tool's grant and sent only keys its schema declares, and serves
 `quickstart.md`, which the crate embeds, as the server's one resource. `catalogue.rs` declares the tools, their grants and
-schemas; `arguments.rs` is `RoadmapArguments`, roadmap's own readers (ids, links, kinds, the request) on the shared
+schemas, and which `tools/list` leaves out (`take_node` alone); `arguments.rs` is `RoadmapArguments`, roadmap's own readers (ids, links, kinds, the request) on the shared
 `Arguments`; `shapes.rs` shapes the domain's answers (its links by the domain's `AppOrigin`), and `tools/` holds one file
-per tool. Its answers are held to the MCP transcript by the functional tests, which replay it whole.
+per tool. The listed tools' answers are held to the MCP transcript by the functional tests, which replay it whole.
 
 ### `rest`
 

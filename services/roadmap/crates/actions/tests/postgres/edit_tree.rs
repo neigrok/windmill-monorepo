@@ -39,7 +39,7 @@ use sync_core::json::Json;
 use sync_postgres::store::PgStore;
 use sync_server::errors::{AdapterReport, CallError, RuleError, StoreFault, TransientCause};
 use sync_server::ports::call::{Built, CallAdmits, FixedIntent, InOrder, Initial, IntentBuilder};
-use sync_server::ports::product::Locked;
+use sync_server::ports::product::{CallNote, Locked};
 
 use crate::support::{
     EngineBeside, EngineCalls, admit_as, anns_roadmap, engine, engine_beside, json, tree,
@@ -107,7 +107,7 @@ impl<'e, 'c> Racing<'e, 'c> {
 impl PlannedCalls for Racing<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
@@ -164,6 +164,10 @@ enum CutAdmit<'c> {
 impl<'c, T, C: PlannedCall> CallAdmits<T> for CutAdmits<'c, C> {
     type Builder = CutAdmit<'c>;
 
+    fn note(&self) -> Option<&CallNote> {
+        <PlannedAdmits<'c, C> as CallAdmits<T>>::note(&self.admits)
+    }
+
     fn first(&self) -> CutAdmit<'c> {
         CutAdmit::Admit(<PlannedAdmits<'c, C> as CallAdmits<T>>::first(&self.admits))
     }
@@ -206,7 +210,7 @@ struct CutOnce<'e, 'c> {
 impl PlannedCalls for CutOnce<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {
@@ -214,10 +218,10 @@ impl PlannedCalls for CutOnce<'_, '_> {
             return self.calls.call(caller, request, call).await;
         }
 
-        let account = EngineAccount::new(caller.as_str()).unwrap();
+        let account = EngineAccount::new(caller.account().as_str()).unwrap();
         let progress = CallProgress::new();
         let admits = CutAdmits {
-            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress),
+            admits: PlannedAdmits::new(self.calls.codec(), &*call, &progress, caller.agent()),
         };
         let request = request.map(RequestId::as_str);
         let engine = self.calls.engine().engine();
@@ -235,7 +239,7 @@ struct CommitLost<'e, 'c> {
 impl PlannedCalls for CommitLost<'_, '_> {
     async fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> Result<CallAnswer<String, PlannedRefusal>, CallFailure> {

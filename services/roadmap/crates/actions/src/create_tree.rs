@@ -84,7 +84,7 @@ impl<S: Store, C: ServerCalls> CreateTree<S, C> {
         let Some(place) = self.ceiling.take() else {
             return Err(EditFailure::Busy(Resend::Same));
         };
-        let called = self.calls.call(caller.account(), sending.request(), call, place);
+        let called = self.calls.call(caller, sending.request(), call, place);
         let failure = match called.await {
             Ok(CallAnswer::Done(tree)) => {
                 return Ok(TreeCreated::new(tree, new_tree.legend().clone()));

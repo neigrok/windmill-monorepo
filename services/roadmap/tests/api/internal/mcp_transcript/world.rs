@@ -6,23 +6,28 @@ use actions::create_tree::CreateTree;
 use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
 use actions::edits::StoreEdits;
+use actions::errors::TakeFailure;
 use actions::reads::StoreReads;
+use actions::take_node::Takes;
 use binding::binding::{RoadmapBinding, RoadmapProjection};
 use binding::commands::dispatch::{RoadmapCommands, RoadmapInverses};
 use binding::rules::RoadmapRules;
 use mcp::roadmap_tools::RoadmapTools;
 use product_roadmap::addresses::AppOrigin;
+use product_roadmap::agents::agent::SentAgent;
+use product_roadmap::agents::assignments::AgentSteps;
 use product_roadmap::batch::{Batch, VersionedBatch};
 use product_roadmap::deeds::ActivityRow;
 use product_roadmap::errors::BatchError;
 use product_roadmap::gallery::Fork;
 use product_roadmap::ids::{AccountId, GestureId, TreeId, TreeSeq};
+use product_roadmap::plans::planned::Caller;
 use product_roadmap::repositories::{ActivityRepository, BatchWriter, ForkRepository};
 use serde_json::{Value, json};
 use server::engine_calls::EngineCalls;
 use service_mcp::endpoint::{AnswerRoom, Endpoint, Posted};
 use service_mcp::protocol::{PostedBody, TransportRefusal};
-use service_mcp::tools::{AgentName, Caller, CredentialKey};
+use service_mcp::tools::{AgentName, Caller as McpCaller, CredentialKey};
 use service_shell::engine::turns::AccountTurns;
 use sync_core::clock::{EpochMs, ServerClock};
 use sync_core::declarations::registry::Registry;
@@ -77,7 +82,9 @@ impl AnswerRoom for NoAnswer {
 
 // The fixture's world served as the service serves it, over the memory store: its engine, calls, edits and endpoint.
 pub struct World {
-    endpoint: Endpoint<RoadmapTools<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>>>,
+    endpoint: Endpoint<
+        RoadmapTools<StoreReads<SharedStore>, StoreEdits<SharedStore, Calls>, UnreadTables>,
+    >,
     clock: Arc<SteppedClock>,
 }
 
@@ -156,7 +163,12 @@ impl World {
             ),
         );
         let reads = StoreReads::new(door_store, codec);
-        let tools = RoadmapTools::new(reads, edits, AppOrigin::new(fixture.app_origin()));
+        let tools = RoadmapTools::new(
+            reads,
+            edits,
+            UnreadTables,
+            AppOrigin::new(fixture.app_origin()),
+        );
         let world = World {
             endpoint: Endpoint::new("roadmap.mcp".to_owned(), tools).unwrap(),
             clock: Arc::clone(&clock),
@@ -244,7 +256,7 @@ impl World {
         let account = EngineAccount::new(caller.account()).unwrap();
         let grants = caller.scope().split(' ').map(str::to_owned).collect();
         let credential = CredentialKey::new(caller.scope());
-        let caller = Caller::new(account, credential, AgentName::new("Big laptop"), grants);
+        let caller = McpCaller::new(account, credential, AgentName::new("Big laptop"), grants);
 
         let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
         let sent = PostedBody::new(request.to_string().as_bytes()).unwrap();
@@ -337,8 +349,19 @@ impl Entropy for CountedIds {
     }
 }
 
-// The activity and gallery tables, which no tool reads: they hold nothing and take every write.
+// The product's own tables, which no tool of the transcript reads: they hold nothing and take every write.
 struct UnreadTables;
+
+impl Takes for UnreadTables {
+    async fn take_node(
+        &self,
+        _caller: &Caller,
+        _sent: &SentAgent,
+        _ready: bool,
+    ) -> Result<AgentSteps, TakeFailure> {
+        unreachable!("the transcript calls the listed tools alone")
+    }
+}
 
 impl<H: Send> ActivityRepository<H> for UnreadTables {
     type Fault = StoreFault;

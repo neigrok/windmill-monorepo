@@ -1,10 +1,16 @@
 use std::time::{Duration, Instant};
 
+use product_roadmap::agents::agent::{Agent, SentAgent, ServedKinds};
+use product_roadmap::agents::assignments::Assignment;
 use product_roadmap::batch::{Batch, VersionedBatch};
-use product_roadmap::ids::TreeId;
+use product_roadmap::ids::{AccountId, AgentId, FolderId, StepId, TreeId};
+use product_roadmap::records::Parent;
 use product_roadmap::refresh::{ListingRefresh, RefreshState, Staleness};
-use product_roadmap::repositories::{BatchWriter, RefreshRepository};
+use product_roadmap::repositories::{AssignmentRepository, BatchWriter, RefreshRepository};
+use product_roadmap::time::EpochMillis;
+use product_roadmap::values::AgentLabel;
 use sqlx::{PgPool, Postgres, Transaction};
+use storage::assignments::PgAssignments;
 use storage::batch::PgBatchWriter;
 use storage::refreshes::PgRefreshes;
 
@@ -213,6 +219,64 @@ async fn a_purge_held_between_its_refresh_rows_and_a_write_marking_the_same_tree
                 ("t_0000000000000002".to_owned(), "stale".to_owned(), true),
             ]
         );
+    })
+    .await;
+}
+
+// `small-task` is stored before `big-task` and the table analyzed, so a delete in storage order reaches it first.
+#[tokio::test]
+#[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
+async fn a_purge_held_between_an_agent_s_steps_and_a_save_that_ends_its_holds_do_not_deadlock() {
+    with_postgres("batch_purge_steps", async |_, tables| {
+        let john = AccountId::new("john-doe");
+        let folder = FolderId::new("f_0000000000000001").unwrap();
+        let sent = SentAgent::new(
+            AgentId::new("laptop").unwrap(),
+            AgentLabel::new("Laptop").unwrap(),
+            ServedKinds::new(folder, &["Developer"]).unwrap(),
+        );
+        let mut asked = VersionedBatch::new(Batch::new());
+        asked.save_agent(Agent::new(john.clone(), sent, EpochMillis::new(1_000)));
+        save_in_transaction(tables, &asked).await.unwrap();
+        for step in ["small-task", "big-task"] {
+            let place = Parent::new(TreeId::derived(1), StepId::new(step).unwrap());
+            let laptop = AgentId::new("laptop").unwrap();
+            let mut taken = VersionedBatch::new(Batch::new());
+            taken.save_assignment(Assignment::new(john.clone(), laptop, place, EpochMillis::new(1_000)));
+            save_in_transaction(tables, &taken).await.unwrap();
+        }
+
+        let mut connection = tables.acquire().await.unwrap();
+        sqlx::query("analyze roadmap.assignments").execute(&mut *connection).await.unwrap();
+        let held = PgAssignments::new().find_by_owner(&mut *connection, &john).await.unwrap();
+        drop(connection);
+        let mut ended = VersionedBatch::new(Batch::new());
+        for assignment in held {
+            ended.forget_assignment(assignment);
+        }
+        let mut expired = Batch::new();
+        expired.purge(&[TreeId::derived(1)]);
+
+        let mut holder = tables.begin().await.unwrap();
+        sqlx::query("select step from roadmap.assignments where step = 'small-task' for update")
+            .execute(&mut *holder)
+            .await
+            .unwrap();
+        let purge = write_in_transaction(tables, &expired);
+        let save = async {
+            wait_for_waiters(tables, 1).await;
+
+            save_in_transaction(tables, &ended).await
+        };
+        let release = async {
+            wait_for_waiters(tables, 2).await;
+
+            holder.rollback().await.unwrap();
+        };
+        let (purged, saved, ()) = tokio::join!(purge, save, release);
+
+        let moved = "the hold of a step in t_0000000000000001 was loaded at version 2, and another write has moved it since";
+        assert_eq!([purged, saved], [Ok(()), Err(moved.to_owned())]);
     })
     .await;
 }

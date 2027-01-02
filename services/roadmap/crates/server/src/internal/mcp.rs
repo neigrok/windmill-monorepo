@@ -6,18 +6,26 @@ use actions::edit_account::EditAccount;
 use actions::edit_tree::EditTree;
 use actions::edits::StoreEdits;
 use actions::reads::StoreReads;
+use actions::take_node::TakeNode;
 use binding::codec::RecordCodec;
 use mcp::roadmap_tools::RoadmapTools;
 use product_roadmap::addresses::AppOrigin;
 use service_shell::clock::OsEntropy;
 use service_shell::errors::StartError;
+use storage::agents::PgAgents;
+use storage::assignments::PgAssignments;
+use storage::batch::PgBatchWriter;
 use sync_postgres::store::PgStore;
 
 use crate::engine_calls::{EngineCalls, ServedCalls};
 use crate::service::RoadmapHost;
 
-// The roadmap's tools as the service serves them: reads over its store, edits as the engine's calls.
-pub type ServedTools = RoadmapTools<StoreReads<PgStore>, StoreEdits<PgStore, ServedCalls>>;
+// The roadmap's tools as the service serves them: reads over its store, edits as the engine's calls, agents in its table.
+pub type ServedTools = RoadmapTools<
+    StoreReads<PgStore>,
+    StoreEdits<PgStore, ServedCalls>,
+    TakeNode<PgStore, PgAgents, PgAssignments, PgBatchWriter>,
+>;
 
 pub fn served_tools(
     host: &RoadmapHost<'_>,
@@ -52,7 +60,7 @@ pub fn served_tools(
             Arc::clone(&planting_ceiling),
         ),
         CreateSubtree::new(
-            store,
+            Arc::clone(&store),
             calls()?,
             Arc::clone(codec),
             Arc::new(OsEntropy),
@@ -60,7 +68,16 @@ pub fn served_tools(
         ),
     );
 
-    Ok(RoadmapTools::new(reads, edits, origin))
+    let takes = TakeNode::new(
+        store,
+        Arc::clone(codec),
+        PgAgents::new(),
+        PgAssignments::new(),
+        PgBatchWriter::tables(),
+        Arc::clone(host.clock()),
+    );
+
+    Ok(RoadmapTools::new(reads, edits, takes, origin))
 }
 
 #[cfg(test)]
@@ -70,8 +87,9 @@ mod tests {
 
     use actions::create_subtree::SubtreeAnswer;
     use actions::edits::{AccountEdit, AccountReplies, Edits, Replies, Sending, TreeEdit};
-    use actions::errors::{EditFailure, ReadFailure, Resend};
+    use actions::errors::{EditFailure, ReadFailure, Resend, TakeFailure};
     use actions::reads::Reads;
+    use actions::take_node::Takes;
     use axum::body::{Body, to_bytes};
     use axum::extract::Request;
     use binding::binding::RoadmapBinding;
@@ -79,6 +97,8 @@ mod tests {
     use binding::errors::{CodecError, StoredAccountError};
     use product_roadmap::account::Account;
     use product_roadmap::addresses::AppOrigin;
+    use product_roadmap::agents::agent::SentAgent;
+    use product_roadmap::agents::assignments::AgentSteps;
     use product_roadmap::ids::{AccountId, FracKey, StepId, TreeId, TreeSeq};
     use product_roadmap::plans::create_subtree::NewSubtree;
     use product_roadmap::plans::create_tree::{NewTree, TreeCreated};
@@ -183,6 +203,19 @@ mod tests {
         }
     }
 
+    // No connection is free for an agent that asks for a step.
+    impl Takes for NoTrees {
+        async fn take_node(
+            &self,
+            _caller: &Caller,
+            _sent: &SentAgent,
+            _ready: bool,
+        ) -> Result<AgentSteps, TakeFailure> {
+            let pool = AdapterReport::new("postgres", "no connection is free");
+            Err(StoreFault::Transient(TransientCause::Pool(pool)).into())
+        }
+    }
+
     // A roadmap whose texts identify its owner, one whose title the codec cannot read, and one no connection is free for.
     struct SecretReads;
 
@@ -250,6 +283,7 @@ mod tests {
         let tools = RoadmapTools::new(
             SecretReads,
             NoTrees,
+            NoTrees,
             AppOrigin::new("https://windmill.works"),
         );
         let route = McpRoute::new(
@@ -273,6 +307,7 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"roadmap_find_nodes","arguments":{"treeId":"t_0000000000000001","query":"John Doe's secret"}}}"#,
             r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000002"}}}"#,
             r#"{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"roadmap_get_tree","arguments":{"treeId":"t_0000000000000003"}}}"#,
+            r#"{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"roadmap_take_node","arguments":{"agent":"secret-laptop","name":"John Doe's secret laptop","folder":"f_0000000000000001","kinds":["secret"],"ready":true}}}"#,
         ];
         let mut answers = Vec::new();
         for call in calls {
@@ -302,11 +337,15 @@ mod tests {
                 ("roadmap.mcp.find_nodes", "ok", true),
                 ("roadmap.mcp.get_tree", "failed", true),
                 ("roadmap.mcp.get_tree", "busy", true),
+                ("roadmap.mcp.take_node", "busy", true),
             ]
         );
         assert_eq!(
-            answers[3],
-            r#"{"id":5,"jsonrpc":"2.0","result":{"content":[{"text":"roadmap_get_tree: the roadmap is busy just now and this send wrote nothing. Send the same call again in a moment.","type":"text"}],"isError":true}}"#
+            answers[3..],
+            [
+                r#"{"id":5,"jsonrpc":"2.0","result":{"content":[{"text":"roadmap_get_tree: the roadmap is busy just now and this send wrote nothing. Send the same call again in a moment.","type":"text"}],"isError":true}}"#,
+                r#"{"id":6,"jsonrpc":"2.0","result":{"content":[{"text":"roadmap_take_node: the roadmap is busy just now and this send wrote nothing. Send the same call again in a moment.","type":"text"}],"isError":true}}"#,
+            ]
         );
         assert_eq!(answered_secret, 2);
         assert_eq!(lines.matches("secret").count(), 0);

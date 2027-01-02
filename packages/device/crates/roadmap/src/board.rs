@@ -3,11 +3,11 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use product_roadmap::account::Counts;
-use product_roadmap::folders::FolderName;
 use product_roadmap::ids::StepId;
 use product_roadmap::reads::graph::StepState;
 use product_roadmap::records::{Hue, Step};
 use product_roadmap::time::EpochMillis;
+use product_roadmap::values::NameKey;
 
 use crate::chosen_steps::ChosenSteps;
 use crate::found_line::FoundLine;
@@ -299,7 +299,7 @@ impl BoardQuery {
 
     pub fn with_words(self, words: &str) -> BoardQuery {
         BoardQuery {
-            needle: words.trim_matches(&FolderName::BLANKS[..]).to_lowercase(),
+            needle: words.trim_matches(&NameKey::BLANKS[..]).to_lowercase(),
             ..self
         }
     }

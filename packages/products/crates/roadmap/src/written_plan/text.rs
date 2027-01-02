@@ -1,4 +1,4 @@
-use crate::folders::FolderName;
+use crate::values::NameKey;
 
 // A part of a written plan by the plan's own rules of text, which no locale and no library's idea of a blank or of a line changes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -15,7 +15,7 @@ impl<'t> PlanText<'t> {
     }
 
     pub(crate) fn is_blank(character: char) -> bool {
-        FolderName::BLANKS.contains(&character)
+        NameKey::BLANKS.contains(&character)
     }
 
     pub(crate) fn as_str(self) -> &'t str {

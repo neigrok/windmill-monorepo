@@ -3,7 +3,8 @@ use std::sync::Arc;
 
 use binding::calls::built::{BuiltCall, CallAnswer};
 use binding::calls::planned::{PlannedCall, PlannedRefusal};
-use product_roadmap::ids::{AccountId, RequestId};
+use product_roadmap::ids::RequestId;
+use product_roadmap::plans::planned::Caller;
 use sync_server::threads::CallPlace;
 
 use crate::errors::CallFailure;
@@ -12,7 +13,7 @@ use crate::errors::CallFailure;
 pub trait ServerCalls: Send + Sync {
     fn call<C: BuiltCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
         place: Arc<CallPlace>,
@@ -23,7 +24,7 @@ pub trait ServerCalls: Send + Sync {
 pub trait PlannedCalls: Send + Sync {
     fn call<C: PlannedCall + 'static>(
         &self,
-        caller: &AccountId,
+        caller: &Caller,
         request: Option<&RequestId>,
         call: Arc<C>,
     ) -> impl Future<Output = Result<CallAnswer<String, PlannedRefusal>, CallFailure>> + Send;
