@@ -21,32 +21,6 @@ impl PgActivity {
         PgActivity
     }
 
-    // How many rows the table holds.
-    pub async fn count(&self, connection: &mut PgConnection) -> Result<u64, StoreFault> {
-        let counted: i64 = sqlx::query_scalar("select count(*) from roadmap.activity")
-            .fetch_one(connection)
-            .await
-            .map_err(store_fault)?;
-
-        Ok(counted.cast_unsigned())
-    }
-
-    // Every row, by tree and seq.
-    pub async fn find_all(
-        &self,
-        connection: &mut PgConnection,
-    ) -> Result<Vec<ActivityRow>, StoreFault> {
-        let rows = sqlx::query(
-            "select tree, seq, gesture, actor, agent, deeds::text as deeds, at from roadmap.activity
-             order by tree collate \"C\", seq",
-        )
-        .fetch_all(connection)
-        .await
-        .map_err(store_fault)?;
-
-        rows.iter().map(PgActivity::stored_row).collect()
-    }
-
     pub fn stored_row(row: &PgRow) -> Result<ActivityRow, StoreFault> {
         let tree: String = row.try_get("tree").map_err(store_fault)?;
         let seq: i64 = row.try_get("seq").map_err(store_fault)?;

@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use axum::routing::{post, put};
 use serde_json::{Value, json};
 use service_shell::clock::WallClock;
+use sqlx::{Connection, PgConnection};
 use sync_core::clock::EpochMs;
 use sync_memory::clock::MemoryClock;
 use tokio::io::AsyncWriteExt;
@@ -72,6 +73,14 @@ async fn a_read_key_lists_and_calls_the_read_tools_and_an_app_session_opens_none
         .json()
         .await
         .unwrap();
+        let unlisted: Value = call(
+            r#"{"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"roadmap_take_node","arguments":{"agent":"laptop","name":"Big laptop","folder":"f_0000000000000001","kinds":["Developer"],"ready":true}}}"#,
+        )
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
         let resources: Value = call(r#"{"jsonrpc":"2.0","id":6,"method":"resources/list"}"#)
             .await
             .unwrap()
@@ -120,6 +129,21 @@ async fn a_read_key_lists_and_calls_the_read_tools_and_an_app_session_opens_none
                 },
             })
         );
+        assert_eq!(
+            unlisted,
+            json!({
+                "jsonrpc": "2.0",
+                "id": 7,
+                "result": {
+                    "content": [{
+                        "type": "text",
+                        "text": "roadmap_take_node: no folder \"f_0000000000000001\" of yours. Call list_trees without \
+                                 \"folder\" to see each roadmap's folder.",
+                    }],
+                    "isError": true,
+                },
+            })
+        );
         assert_eq!(trees["result"]["structuredContent"], json!({"trees": []}));
         assert_eq!(resource_uris, ["windmill://roadmap/quickstart"]);
 
@@ -130,7 +154,8 @@ async fn a_read_key_lists_and_calls_the_read_tools_and_an_app_session_opens_none
 
 #[tokio::test]
 #[cfg_attr(not(postgres_tests), ignore = "needs ROADMAP_TEST_DATABASE_URL")]
-async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole() {
+async fn a_write_key_edits_a_roadmap_through_the_tools_reads_it_back_whole_and_has_an_agent_ask_for_its_folder_s_steps()
+ {
     with_database("mcp_writes", async |database_url| {
         let platform = axum::Router::new()
             .route(
@@ -269,6 +294,36 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
         )
         .await;
 
+        let foldered = call(
+            11,
+            "roadmap_update_folders",
+            json!({"rows": [{"op": "create", "name": "Big folder"}]}),
+        )
+        .await;
+        let folder = &foldered["result"]["structuredContent"]["rows"][0]["folderId"];
+        let filed = call(
+            12,
+            "roadmap_update_folders",
+            json!({"rows": [{"op": "file", "treeId": tree, "folderId": folder}]}),
+        )
+        .await;
+        let unlocked = call(
+            13,
+            "roadmap_update_nodes",
+            json!({"treeId": tree, "updates": [{"nodeId": "small-task", "status": "complete"}]}),
+        )
+        .await;
+
+        let ask = |ready: bool| {
+            json!({"agent": "laptop", "name": "Big laptop", "folder": folder, "kinds": ["Build"], "ready": ready})
+        };
+        let not_ready = call(14, "roadmap_take_node", ask(false)).await;
+        let taken = call(15, "roadmap_take_node", ask(true)).await;
+        let asked_again = call(16, "roadmap_take_node", ask(false)).await;
+        let mut tool = PgConnection::connect(database_url).await.unwrap();
+        let agents: Vec<(String, String, String, Vec<String>)> =
+            sqlx::query_as("select owner, id, folder, kinds from roadmap.agents").fetch_all(&mut tool).await.unwrap();
+
         let pushed: Vec<&Value> = pushed.iter().map(|result| &result["s"]).collect();
         assert_eq!(pushed, ["ok", "ok", "ok"]);
 
@@ -400,6 +455,24 @@ async fn a_write_key_edits_a_roadmap_through_the_tools_and_reads_it_back_whole()
                 },
             }))
         );
+
+        let laptop = (
+            "john-doe".to_owned(),
+            "laptop".to_owned(),
+            folder.as_str().unwrap().to_owned(),
+            vec!["Build".to_owned()],
+        );
+        let new_task = json!({
+            "node": {"treeId": tree, "nodeId": "new-task"},
+            "holds": [{"treeId": tree, "nodeId": "new-task", "standing": "workable"}],
+        });
+        assert_eq!([filed, unlocked].map(|answer| answer["result"]["isError"].clone()), [false, false]);
+        assert_eq!(not_ready, answered(14, json!({"node": null, "holds": []})));
+        assert_eq!(
+            [taken, asked_again],
+            [answered(15, new_task.clone()), answered(16, new_task)]
+        );
+        assert_eq!(agents, [laptop]);
 
         served.stop().await.unwrap();
     })

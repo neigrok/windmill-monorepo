@@ -427,6 +427,15 @@ impl<'a> Arguments<'a> {
         }
     }
 
+    pub fn required_bool(&self, name: &str) -> Result<bool, ArgumentRefusal> {
+        match self.optional_bool(name)? {
+            Some(flag) => Ok(flag),
+            None => Err(ArgumentRefusal::MissingArgument {
+                path: self.path(name),
+            }),
+        }
+    }
+
     pub fn optional_string(
         &self,
         name: &str,
@@ -886,6 +895,25 @@ mod tests {
         );
         assert_eq!(accepted, (Ok(None), Ok(Some(258)), Ok(Ok(2))));
         assert_eq!(literals, ["0.1", "1e+300", "-3", "true", "an array"]);
+    }
+
+    #[test]
+    fn a_flag_a_tool_requires_is_read_as_sent_and_refused_where_it_is_left_out_null_or_no_flag() {
+        let sent = json!({"dry": false, "shaded": null, "row": "true"});
+        let arguments = Arguments::new(&sent).unwrap();
+
+        let flags = ["dry", "shaded", "sunny", "row"]
+            .map(|name| arguments.required_bool(name).map_err(|refusal| refusal.to_string()));
+
+        assert_eq!(
+            flags,
+            [
+                Ok(false),
+                Err("missing required argument \"shaded\"".to_owned()),
+                Err("missing required argument \"sunny\"".to_owned()),
+                Err("argument \"row\" must be a boolean, got string".to_owned()),
+            ]
+        );
     }
 
     #[test]

@@ -102,7 +102,12 @@ async function toldSteps(page, count) {
   await page.waitForFunction((least) => window.events.filter(({ name }) => name === 'roadmap_folder').length >= least, count);
   return folderSteps(page);
 }
-const focused = (page) => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+// Waits for the focus on the control of that name: an act gives it back once it has landed, a beat after the page shows it.
+async function focuses(page, name) {
+  const focused = () => page.evaluate(() => document.activeElement.getAttribute('aria-label') ?? document.activeElement.textContent);
+  for (let turn = 0; turn < 100 && await focused() !== name; turn += 1) await page.waitForTimeout(50);
+  assert.equal(await focused(), name);
+}
 
 test('a folder is made, filled from a row, renamed in place and deleted with its roadmap, and Undo brings both back', async () => {
   const page = await opened();
@@ -119,7 +124,7 @@ test('a folder is made, filled from a row, renamed in place and deleted with its
       await page.getByRole('menuitemradio', { name: 'Water' }).click();
       await reads(page, ['Water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
       await page.locator('.st-board-toast-message', { hasText: 'Moved to Water' }).waitFor();
-      assert.equal(await focused(page), 'Move Learn to sail to a folder');
+      await focuses(page, 'Move Learn to sail to a folder');
 
       const more = page.locator('.st-folder-more');
       await more.click();
@@ -132,7 +137,7 @@ test('a folder is made, filled from a row, renamed in place and deleted with its
       await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
       const question = page.getByRole('alertdialog', { name: 'Delete On the water and its roadmap?' });
       await question.waitFor();
-      assert.equal(await focused(page), 'Keep');
+      await focuses(page, 'Keep');
       await question.getByRole('button', { name: 'Delete 1 roadmap' }).click();
       await reads(page, ['Learn to row']);
 
@@ -245,7 +250,7 @@ test('a move within a delete’s hold leaves the delete its Undo, which brings t
       await page.getByRole('dialog', { name: 'New folder' }).getByRole('textbox').fill('Water');
       await page.keyboard.press('Enter');
       await reads(page, ['Land, 0 roadmaps', 'Drag a roadmap here', 'Water, 1 roadmap', 'Learn to sail', 'No folder 1', 'Learn to row']);
-      assert.equal(await focused(page), 'Move Learn to sail to a folder');
+      await focuses(page, 'Move Learn to sail to a folder');
 
       await page.locator('.st-folder-more').nth(1).click();
       await page.getByRole('menuitem', { name: /^Delete folder/ }).click();
@@ -320,7 +325,7 @@ test('a guide whose folder goes while it is written keeps its draft to copy, and
       await gone('Land');
       await page.getByRole('alertdialog').waitFor({ state: 'detached' });
       await reads(page, ['Learn to row', 'Learn to sail']);
-      assert.equal(await focused(page), 'New folder');
+      await focuses(page, 'New folder');
     });
   } finally { await page.close(); }
 });

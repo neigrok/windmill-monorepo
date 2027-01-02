@@ -6,10 +6,10 @@ use binding::calls::planned::{
     AdmitPart, AdmitScope, CallPlan, LandedAdmits, PlannedFailure, PlannedRefusal,
 };
 use binding::errors::{CallRefusal, StoredAccountError, StoredRefusal};
-use domain::errors::{ForkError, PlanError, RefreshError};
+use domain::errors::{AgentRefusal, ForkError, PlanError, RefreshError};
 use domain::ids::{AccountId, RequestId, StepId, TreeId, TreeSeq};
 use domain::intent::MetaRegister;
-use sync_server::errors::{CallError, EngineRefusal, StoreFault};
+use sync_server::errors::{CallError, EngineRefusal, OpenError, StoreFault};
 use sync_server::refusal::RefusalCode;
 
 // Why a listing worker's action did not finish.
@@ -112,6 +112,65 @@ impl From<StoreFault> for ReadFailure {
 impl From<StoredAccountError> for ReadFailure {
     fn from(error: StoredAccountError) -> Self {
         ReadFailure::Account(error)
+    }
+}
+
+// Why an agent's request was not answered: refused, or the store or a stored folder failed it.
+#[derive(Debug)]
+pub enum TakeFailure {
+    Refused(AgentRefusal),
+    Open(OpenError),
+    Account(StoredAccountError),
+}
+
+impl fmt::Display for TakeFailure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TakeFailure::Refused(refusal) => write!(formatter, "{refusal}"),
+            TakeFailure::Open(error) => write!(formatter, "{error}"),
+            TakeFailure::Account(error) => write!(formatter, "{error}"),
+        }
+    }
+}
+
+impl Error for TakeFailure {}
+
+impl TakeFailure {
+    // The store failed the request for a moment: nothing was saved, and asked again it may answer.
+    pub fn is_transient(&self) -> bool {
+        match self {
+            TakeFailure::Open(OpenError::Store(fault))
+            | TakeFailure::Account(StoredAccountError::Store(fault)) => {
+                matches!(fault, StoreFault::Transient(_))
+            }
+            TakeFailure::Refused(_)
+            | TakeFailure::Open(OpenError::Erased)
+            | TakeFailure::Account(_) => false,
+        }
+    }
+}
+
+impl From<AgentRefusal> for TakeFailure {
+    fn from(refusal: AgentRefusal) -> Self {
+        TakeFailure::Refused(refusal)
+    }
+}
+
+impl From<OpenError> for TakeFailure {
+    fn from(error: OpenError) -> Self {
+        TakeFailure::Open(error)
+    }
+}
+
+impl From<StoreFault> for TakeFailure {
+    fn from(fault: StoreFault) -> Self {
+        TakeFailure::Open(OpenError::Store(fault))
+    }
+}
+
+impl From<StoredAccountError> for TakeFailure {
+    fn from(error: StoredAccountError) -> Self {
+        TakeFailure::Account(error)
     }
 }
 

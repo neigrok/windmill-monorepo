@@ -29,6 +29,27 @@ impl BoundedText {
     }
 }
 
+// What tells two names apart: the name without JavaScript's blanks around it, its ASCII case folded.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct NameKey(Box<str>);
+
+impl NameKey {
+    pub const BLANKS: [char; 25] = [
+        '\u{0009}', '\u{000A}', '\u{000B}', '\u{000C}', '\u{000D}', '\u{0020}', '\u{00A0}',
+        '\u{1680}', '\u{2000}', '\u{2001}', '\u{2002}', '\u{2003}', '\u{2004}', '\u{2005}',
+        '\u{2006}', '\u{2007}', '\u{2008}', '\u{2009}', '\u{200A}', '\u{2028}', '\u{2029}',
+        '\u{202F}', '\u{205F}', '\u{3000}', '\u{FEFF}',
+    ];
+
+    pub fn new(name: &str) -> NameKey {
+        NameKey(name.trim_matches(&NameKey::BLANKS[..]).to_ascii_lowercase().into())
+    }
+
+    pub fn is_blank(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
 // What the connection an agent works through is named, such as `Claude Code`; one with no name is still an agent's.
 #[derive(Clone, PartialEq, Eq)]
 pub struct AgentName(Box<str>);
@@ -53,6 +74,27 @@ impl AgentName {
 impl fmt::Debug for AgentName {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str("AgentName(..)")
+    }
+}
+
+// What an owner reads one of their agents as, `windmill · Developer`, which its runner made; two may share one.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AgentLabel(BoundedText);
+
+impl AgentLabel {
+    pub const MAX_CHARS: usize = 60;
+
+    pub fn new(text: &str) -> Result<AgentLabel, TextError> {
+        let label = BoundedText::new(text, AgentLabel::MAX_CHARS)?;
+        if NameKey::new(text).is_blank() {
+            return Err(TextError::Blank);
+        }
+
+        Ok(AgentLabel(label))
+    }
+
+    pub fn as_str(&self) -> &str {
+        &self.0.0
     }
 }
 
@@ -368,6 +410,37 @@ mod tests {
         assert_eq!(
             StepIcon::new("star").map(|icon| icon.as_str().to_owned()),
             Ok("star".to_owned())
+        );
+    }
+
+    #[test]
+    fn an_agent_is_read_as_1_to_60_characters_that_are_not_all_blank() {
+        let longest = "é".repeat(60);
+        let too_long = "é".repeat(61);
+
+        let labels = [
+            "windmill · Developer",
+            &longest,
+            &too_long,
+            " \n",
+            "\u{a0}\u{3000}",
+            "Big\0laptop",
+        ]
+        .map(|text| AgentLabel::new(text).map(|label| label.as_str().chars().count()));
+
+        assert_eq!(
+            labels,
+            [
+                Ok(20),
+                Ok(60),
+                Err(TextError::TooLong {
+                    chars: 61,
+                    max_chars: 60
+                }),
+                Err(TextError::Blank),
+                Err(TextError::Blank),
+                Err(TextError::Nul),
+            ]
         );
     }
 

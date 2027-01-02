@@ -26,7 +26,7 @@ I/O, the one crate `check-dependencies.sh` allows it.
   it); the wall-clock `EpochMillis`; and a stamp dated by one, `DatedStamp`.
 - **Values** (`values.rs`): what a caller sends, capped at `::new` in code points, each bound an associated
   constant: `StepLabel`, `StepIcon`, `StepDescription` (with the blank line an appended one follows),
-  `KindLabel`, `KindDescription`, `TreeTitle`, `GuideText` (blank reads as cleared), and `Links`, which also
+  `KindLabel`, `KindDescription`, `TreeTitle`, `GuideText` (blank reads as cleared), `AgentLabel`, and `Links`, which also
   says which urls a person is shown and how added links join the held ones.
 - **Addresses** (`addresses.rs`): `AppOrigin`, the app's origin and the addresses on it that
   `packages/api-contract/roadmap-addresses.json` holds: a tree and a step, the owner's in the app and anyone else's
@@ -46,11 +46,12 @@ I/O, the one crate `check-dependencies.sh` allows it.
   `revive` reads of it: a create is another op of the engine's, so the rule never sees one.
 - **Changes** (`changes.rs`): what the rules append, one `Change` per thing said, and `Changes`, which says each
   once so outcomes merge in order.
-- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its key (trimmed of JavaScript's
-  blanks, ASCII case folded); `SentFolderName`, a sent name trimmed and bounded, the only name a plan takes, which
-  refuses itself when it collides with another folder; and `Folders`, every folder held with each alive twin read
-  as the first born, its `group` (the eldest and its twins), its count against `MAX_FOLDERS`, and `with_writes`,
-  the folders after a gesture, twinned again only when the gesture writes a folder.
+- **Folders** (`folders.rs`): `Folder`; `FolderName`, the name as written with its `NameKey` (`values.rs`: trimmed of
+  JavaScript's blanks, ASCII case folded, and what an agent's kinds are matched by too); `SentFolderName`, a sent name
+  trimmed and bounded, the only name a plan takes, which refuses itself when it collides with another folder; and
+  `Folders`, every folder held with each alive twin read as the first born, its `group` (the eldest and its twins),
+  its count against `MAX_FOLDERS`, and `with_writes`, the folders after a gesture, twinned again only when the gesture
+  writes a folder.
 - **Coach** (`coach.rs`): `CoachThread`, `CoachMessage`, `CoachProposal` and `CoachWriteFate`, and `Coach`, which
   groups them once by what names them: a conversation's messages and proposals, a message's write fates, and the
   conversations and proposals about a roadmap.
@@ -96,6 +97,19 @@ I/O, the one crate `check-dependencies.sh` allows it.
   an owner's top-level roadmaps from their dates; `share`'s `SharedRoadmap` is what a roadmap's share page tells
   anyone with its link (its title, present steps, forks and `Lineage`, the source named only as `Source` names it),
   none where that reader may not read it or it does not stand.
+- **Agents** (`agents/`): who asks an account for steps, what of its work they could start on, and who took what
+  (roadmap-agents.md).
+  `agent.rs` holds `ServedKinds`, one folder and the 1 to 6 kinds served in it by name; `SentAgent`, an agent as its runner
+  sends it; `Agent`, the versioned entity: that, since when it runs and until when its lease lasts; and `AccountAgents`,
+  which takes one request against all of an account's agents: an `AskedAgent`, made or renewed, with the longest silent it
+  replaces where 50 stand, or an `AgentRefusal`. `AskedAgent::may_take_over` says from whom it may take a step still held:
+  one it replaces, or one whose lease has ended, once it has itself asked for 5 minutes. `standings.rs` holds
+  `StepStandings`, which reads the graph and the legend of every standing roadmap once, answers a step's `StepStanding`
+  to an agent, the first of its six that holds, and lists the `workable` steps of the folder in order. It knows no agent
+  and no hold.
+  `assignments.rs` holds `Assignment`, that an agent took a step, which never changes, and `AccountAssignments`, which
+  answers the agent that asked: the `AgentSteps` it holds, a first free one among them where it is ready and has none to
+  work, and the `VersionedBatch` that saves it all.
 - **Branches** (`branches.rs`): the owner's tree records, held and read as branches: where a subtree hangs, its
   root, the alive subtrees under a roadmap and under a step (each seat mapped to its live trees), and how deep a
   subtree sits; `with_writes` lands a gesture's tree writes and indexes them again. The account holds one, and the
@@ -183,11 +197,13 @@ I/O, the one crate `check-dependencies.sh` allows it.
   nothing lasting and a mark or a birth landing meanwhile is read again; the tree's other rows are its purge's.
 - **Batch** (`batch.rs`): `Batch`, every blind write of the read models' tables keyed as each table is, so a later
   key stands: rows put and deleted, stale marks, purges, and an erasure with the forks it takes, whose sources it
-  marks. `VersionedBatch` adds the refreshes a worker saves or deletes, each at the version it was loaded at.
-- **Repositories** (`repositories.rs`): the read models' ports, one per table, each generic over the handle it
+  marks. `VersionedBatch` adds the agents a request saves or replaces, the assignments it makes or ends, and the refreshes
+  a worker saves or deletes, each at the version it was loaded at.
+- **Repositories** (`repositories.rs`): the ports of the product's own tables, one per table, each generic over the handle it
   reads through (the admitting transaction's storage or a snapshot), and `BatchWriter`: `write` takes a `Batch`
   and fails only by a fault, `save` takes a `VersionedBatch` and refuses it whole with an `OptimisticLockingError`
-  when a refresh moved since it was loaded.
+  when an agent, an assignment or a refresh moved since it was loaded, a step was taken meanwhile, or no place is left
+  for a new agent.
 - **Reachability** (`reachability.rs`): the bit sets, strongly connected components and reachability the
   graph and the account's loops read through.
 - **Errors** (`errors.rs`): every refusal of the crate (`IdError`, `RoadmapError`, `AccountError`,
@@ -288,9 +304,11 @@ elsewhere among them) and for proptest's accounts under `TestRunner::determinist
 
 ### `storage`
 
-The read models' tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql` and
-`0003_activity_agent.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per table, each on its own table alone:
-`PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest first), `PgForks`,
+The product's own tables in the `roadmap` schema (`migrations/`, `0001_roadmap.sql`, `0002_listings_public.sql`,
+`0003_activity_agent.sql`, `0004_agents.sql` and `0005_assignments.sql`, migrated by `schema::MIGRATOR` after the engine's own), one repository per
+table, each on its own table alone: `PgActivity` (a tree's latest rows after a seq, read newest first and answered oldest
+first), `PgAgents` (an account's agents, a new one inserted only while fewer than 50 stand), `PgAssignments` (who took
+which step, a row inserted only where the step has none, never updated, and deleted with its agent), `PgForks`,
 `PgListings` (the gallery's page in `Listing::rank` order, sought past a `RankCursor` by a row comparison that
 bounds `listings_gallery`'s scan at the cursor, so a page reads what it holds whatever its depth, and the count of
 public listings read from the partial index `listings_public` alone) and `PgRefreshes`, whose every write draws a version
@@ -304,7 +322,9 @@ visibility map covers the table), and the projection moving and rolling back wit
 its admission, a refused one included: a gesture's row folding to the later seq, and a fork's birth and death
 through the server's door and a replica. It pins the tree order too: a save, a write and a purge, each held between
 its two refresh rows by a third session's row lock while a writer of the same rows comes second, finish first, and
-the second waits for them, with no deadlock.
+the second waits for them, with no deadlock; so do a purge and a save that end the same assignments. And it pins an
+agent changed or forgotten only at the version it was loaded at, a step taken once and handed over only from the row
+that was read, and the assignments of a replaced agent, a purged roadmap and an erased account gone.
 
 ### `actions`
 
@@ -391,6 +411,15 @@ leaving an empty account empty, a landed rename's and a landed founding's resend
 plantings at once, a subtree renamed under a racing holder edit, a delete's counts raced by a phone, and the statements
 a delete and a folder's delete cost at 1 and 60 roadmaps.
 
+An agent's request, behind the `Takes` port: `TakeNode` (`take_node.rs`) reads the owner's whole account, agents and
+assignments in one snapshot, has the domain decide, and saves under `Store::write(owner)`, whole again for as long as a
+save meets another's. `tests/postgres/take_node.rs` pins ten agents that ask at once handed a step each and the same one
+again, an agent that turns back to its step as another takes it, a dead agent's step handed to one of nine as its lease
+ends, none of ten agents that were silent together for an hour handed another's step, an agent made, changed and renewed
+beside another account's, a folder deleted or another's refused, the 51st refused until the longest silent has been so
+for a day, two first requests at once under one id and for the last place, and an erased account's agents gone with all
+they took.
+
 The listing worker's two actions, each retried whole on an `OptimisticLockingError`: `ClaimListingRefresh`
 (`claim_listing_refresh.rs`) claims the longest stale refresh for a lease, and `RefreshListing`
 (`refresh_listing.rs`) refreshes one from one snapshot of its tree's neighbourhood (`StoredNeighbourhood`,
@@ -412,13 +441,13 @@ holding no fork outcome failing for good, and a fork at the legal maximum.
 
 ### `mcp`
 
-Roadmap's tools behind the shared MCP protocol ([`service_mcp`](../../packages/service/ARCHITECTURE.md)), over the `Reads`
-and `Edits` ports, with no HTTP in it (§7). `roadmap_tools.rs`'s `RoadmapTools` implements the protocol's `Tools`: it runs a
+Roadmap's tools behind the shared MCP protocol ([`service_mcp`](../../packages/service/ARCHITECTURE.md)), over the `Reads`,
+`Edits` and `Takes` ports, with no HTTP in it (§7). `roadmap_tools.rs`'s `RoadmapTools` implements the protocol's `Tools`: it runs a
 call the shared endpoint admitted, whose caller holds the tool's grant and sent only keys its schema declares, and serves
 `quickstart.md`, which the crate embeds, as the server's one resource. `catalogue.rs` declares the tools, their grants and
-schemas; `arguments.rs` is `RoadmapArguments`, roadmap's own readers (ids, links, kinds, the request) on the shared
+schemas, and which `tools/list` leaves out (`take_node` alone); `arguments.rs` is `RoadmapArguments`, roadmap's own readers (ids, links, kinds, the request) on the shared
 `Arguments`; `shapes.rs` shapes the domain's answers (its links by the domain's `AppOrigin`), and `tools/` holds one file
-per tool. Its answers are held to the MCP transcript by the functional tests, which replay it whole.
+per tool. The listed tools' answers are held to the MCP transcript by the functional tests, which replay it whole.
 
 ### `rest`
 
